@@ -1,15 +1,9 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct SurfaceEffectsControls: View {
     let appModel: AppModel
-    @Environment(\.openWindow) private var openWindow
-    @State private var isImporting = false
     @State private var isCompiling = false
     @State private var errorMessage: String?
-    @State private var isExporting = false
-    @State private var exportDocument: SurfaceEffectDocument?
-    @State private var exportName = "Surface Effect"
     @State private var selectionTask: Task<Void, Never>?
 
     private var config: SurfaceEffectConfig {
@@ -59,51 +53,17 @@ struct SurfaceEffectsControls: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .moduleCard(.blue)
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: [UTType(filenameExtension: "threshfx") ?? .json]) { result in
-            switch result {
-            case .success(let url): appModel.openExternalFile(url)
-            case .failure(let error): errorMessage = error.localizedDescription
-            }
-        }
-        .fileExporter(isPresented: $isExporting, document: exportDocument,
-                      contentType: SurfaceEffectDocument.contentType, defaultFilename: exportName) { result in
-            if case .failure(let error) = result { errorMessage = error.localizedDescription }
-            exportDocument = nil
-        }
         .onDisappear { selectionTask?.cancel() }
     }
 
     private var effectActions: some View {
-        Menu {
-            #if os(macOS) || os(iOS)
-            Button("New Effect…", systemImage: "plus") {
-                var effect = BundledSurfaceEffects.simple
-                effect.id = "user.surface.\(UUID().uuidString.lowercased())"
-                effect.name = String(localized: "New Surface Effect")
-                edit(effect)
-            }
-            if let effect = config.effect {
-                Button("Edit Effect…", systemImage: "pencil") { edit(effect) }
-            }
-            Divider()
-            #endif
-            Button("Import .threshfx…", systemImage: "square.and.arrow.down") { isImporting = true }
-            if let effect = config.effect {
-                Button("Export .threshfx…", systemImage: "square.and.arrow.up") {
-                    errorMessage = nil
-                    exportDocument = SurfaceEffectDocument(container: EmbeddedFormulaContainer(formula: effect))
-                    exportName = PresetManager.sanitizedExportFileNameStem(effect.name)
-                    isExporting = true
-                }
-            }
-        } label: {
-            Label("Effect Actions", systemImage: "ellipsis")
-                .labelStyle(.iconOnly)
-        }
-        .menuIndicator(.hidden)
-        .controlSize(.small)
+        EffectActionsMenu(appModel: appModel, kind: .surface, current: config.effect, makeDraft: {
+            var effect = BundledSurfaceEffects.simple
+            effect.id = "user.surface.\(UUID().uuidString.lowercased())"
+            effect.name = String(localized: "New Surface Effect")
+            return effect
+        }, onError: { errorMessage = $0 })
         .disabled(isCompiling)
-        .help("Create, edit, import, or export a surface effect")
     }
 
     // MARK: Choices
@@ -177,7 +137,12 @@ struct SurfaceEffectsControls: View {
         }
     }
 
-    private func select(_ next: SurfaceEffectConfig) {
+    private func select(_ choice: SurfaceEffectConfig) {
+        // A surface choice replaces the surface only: the custom atmosphere
+        // shown beside it belongs to the same config and stays.
+        var next = choice
+        next.atmosphere = config.atmosphere
+        next.atmosphereValues = config.atmosphereValues
         selectionTask?.cancel()
         selectionTask = Task { @MainActor in
             isCompiling = true
@@ -191,40 +156,9 @@ struct SurfaceEffectsControls: View {
             }
         }
     }
-
-    private func edit(_ effect: EmbeddedFormula) {
-        appModel.formulaEditorSeed = FormulaEditorSeed(formula: effect, activatesImmediately: false)
-        #if os(macOS)
-        openWindow(id: AppModel.formulaEditorWindowID)
-        #elseif os(iOS)
-        appModel.openFormulaEditorHandler?()
-        #endif
-    }
 }
 
-private struct SurfaceEffectDocument: FileDocument {
-    static var contentType: UTType { UTType(filenameExtension: "threshfx") ?? .json }
-    static var readableContentTypes: [UTType] { [contentType] }
-    let container: EmbeddedFormulaContainer
-
-    init(container: EmbeddedFormulaContainer) {
-        self.container = container
-    }
-
-    init(configuration: ReadConfiguration) throws {
-        guard let data = configuration.file.regularFileContents else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        container = try JSONDecoder().decode(EmbeddedFormulaContainer.self, from: data)
-        try container.formula.validate()
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: try container.encode())
-    }
-}
-
-/// Shares the same independent parameter controls with Surface Effect Studio.
+/// Shares the same independent parameter controls with Metal Studio.
 struct SurfaceEffectParameters: View {
     let appModel: AppModel
     private var config: SurfaceEffectConfig {

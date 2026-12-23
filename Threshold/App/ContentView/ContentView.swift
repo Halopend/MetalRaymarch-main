@@ -578,10 +578,7 @@ struct ContentView: View {
         }
         // Post Processing › Add Layer › Import .threshfx…: a filter file opens
         // like any other, and a filter lands as a new layer.
-        .fileImporter(isPresented: $isImportingFilter,
-                      allowedContentTypes: [UTType(filenameExtension: "threshfx") ?? .json]) { result in
-            if case .success(let url) = result { appModel.openExternalFile(url) }
-        }
+        .threshFXImporter(isPresented: $isImportingFilter, appModel: appModel)
         // Edit Mode on iPhone, iPad and Vision Pro: leaving an edited scene
         // asks whether to save it (AppModel.openLibraryScene).
         .alert("Save Changes?", isPresented: Binding(
@@ -621,7 +618,10 @@ struct ContentView: View {
                     cancelExternalFileImport(request)
                 }
             )
-            .presentationDetents([.height(390), .height(460)])
+            .environment(appModel)
+            // A `.threshfx` also explains its kind, which needs more room.
+            .presentationDetents(request.importedEffect != nil
+                                 ? [.large] : [.height(390), .height(460)])
             .presentationDragIndicator(.hidden)
             .interactiveDismissDisabled()
         }
@@ -837,6 +837,10 @@ struct ContentView: View {
             }
         case .animation:
             appModel.navigationStore.select(.animationLibrary)
+        case .effect:
+            // An effect changes the scene on screen; the sheet already says
+            // where its controls are, so the current page stays.
+            break
         }
     }
     

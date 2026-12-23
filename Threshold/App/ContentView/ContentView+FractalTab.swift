@@ -210,7 +210,7 @@ extension ContentView {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .accessibilityLabel("Edit formula")
-                .help("Open Distance Estimator Studio")
+                .help("Open Metal Studio")
                 #endif
             }
 
@@ -290,7 +290,7 @@ extension ContentView {
                 .controlSize(.small)
                 .fixedSize()
                 .layoutPriority(1)
-                .help("Open the Metal DE Studio")
+                .help("Open Metal Studio")
                 Spacer(minLength: 4)
                 Text(activeCustom?.name ?? cache.fractalType.displayName)
                     .font(.caption.weight(.semibold))
@@ -352,7 +352,7 @@ extension ContentView {
         editing formula: EmbeddedFormula? = nil,
         activatesImmediately: Bool = true
     ) {
-        // M4: the DE Studio's draft pipeline is fractal-only
+        // M4: Metal Studio's draft pipeline is fractal-only
         // (`FormulaEditorModel.currentDraft()` hardcodes `.fractal` and the
         // compile path registers `.custom` fractal descriptors) — seeding it
         // with a space-warp payload used to re-register the warp as the
@@ -361,7 +361,7 @@ extension ContentView {
         // editor; the Transformations rail edits warp instances instead.
         if let formula, formula.effectKind == .spaceWarp {
             appModel.errorReporter.report(
-                .preset(.importFailed(String(localized: "Space warps are edited in Transformations, not in the Metal DE Studio."))))
+                .preset(.importFailed(String(localized: "Metal Studio cannot edit a space warp yet. Change its .threshfx file and import it again."))))
             return
         }
         appModel.formulaEditorSeed = formula.map {

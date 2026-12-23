@@ -18,7 +18,7 @@ struct InfiniteZoomControls: View {
     var body: some View {
         let scene = cache.zoomControls
         VStack(alignment: .leading, spacing: 10) {
-            if let op = scene.leadingRepeat, scene.supportsTransforms {
+            if let op = scene.leadingRepeat {
                 Toggle(isOn: enabled(in: scene)) {
                     Label("Infinite Zoom", systemImage: "infinity").font(.headline)
                 }
@@ -44,9 +44,15 @@ struct InfiniteZoomControls: View {
                         }
                     }
                     Spacer(minLength: 4)
-                    if cache.zoomSetupUndo != nil {
-                        Button("Undo Setup") { cache.undoZoomSetup(in: scene) }
-                            .controlSize(.small)
+                    // Always there while a repeat leads the stack, so Scale
+                    // and Spiral can be swapped without opening Transform.
+                    if cache.canUndoZoomSetup(in: scene) {
+                        Button(cache.hasRecordedZoomSetup(in: scene) ? "Undo Setup" : "Change Repeat") {
+                            cache.undoZoomSetup(in: scene)
+                        }
+                        .controlSize(.small)
+                        .help("Take this repeat out and choose between Scale and Spiral again.")
+                        .accessibilityHint("Takes this repeat out so you can choose between Scale and Spiral")
                     }
                 }
                 .font(.caption)
@@ -83,9 +89,7 @@ struct InfiniteZoomControls: View {
 
     @ViewBuilder
     private func setupOptions(_ scene: ZoomControlState) -> some View {
-        if !scene.supportsTransforms {
-            Text("This custom scene handles its own transforms.").font(.caption)
-        } else if scene.editableKinds?.isDisjoint(with: [SpaceWarpKind.scaleRepeat.rawValue,
+        if scene.editableKinds?.isDisjoint(with: [SpaceWarpKind.scaleRepeat.rawValue,
                                                          SpaceWarpKind.spiralRepeat.rawValue]) == true {
             Text("Enable repeat editing in Shape → Transform to set up a loop.").font(.caption)
         } else if scene.setup(for: .scaleRepeat) == nil && scene.setup(for: .spiralRepeat) == nil {

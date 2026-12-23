@@ -437,9 +437,10 @@ extension ContentView {
                 ForEach(availableCustomFilters, id: \.id) { effect in
                     Button(effect.name) { addFilterLayer(.custom(CustomFilterSettings(effect: effect))) }
                 }
-                Button("Import .threshfx…", systemImage: "square.and.arrow.down") { isImportingFilter = true }
+                // New and Import here; Edit and Export are on each layer's
+                // card, since they act on that layer's filter.
                 #if os(macOS) || os(iOS)
-                Button("New Filter…", systemImage: "plus") {
+                Button(EffectActionLabel.new(.filter), systemImage: "plus") {
                     var draft = BundledFilterEffects.posterize
                     draft.id = "user.filter.\(UUID().uuidString.lowercased())"
                     draft.name = String(localized: "New Filter")
@@ -447,6 +448,7 @@ extension ContentView {
                     openFilterStudio(draft)
                 }
                 #endif
+                Button(EffectActionLabel.importFile, systemImage: "square.and.arrow.down") { isImportingFilter = true }
             }
         } label: {
             Label("Add Layer", systemImage: "plus")
@@ -462,12 +464,7 @@ extension ContentView {
     }
 
     func openFilterStudio(_ effect: EmbeddedFormula) {
-        appModel.formulaEditorSeed = FormulaEditorSeed(formula: effect, activatesImmediately: false)
-        #if os(macOS)
-        openWindow(id: AppModel.formulaEditorWindowID)
-        #elseif os(iOS)
-        appModel.openFormulaEditorHandler?()
-        #endif
+        openMetalStudio(editing: effect, appModel: appModel, openWindow: openWindow)
     }
 
     private func addFilterLayer(_ filter: PostFilterLayer.Filter) {
@@ -567,6 +564,10 @@ extension ContentView {
                     }
                 }
                 .disabled(!layer.isVisible)
+                // Editing and exporting the Metal do not need the layer shown.
+                if case .custom(let settings) = layer.filter {
+                    customFilterActions(settings)
+                }
             }
         }
         .padding(10)
@@ -740,10 +741,18 @@ extension ContentView {
             .disabled(settings.isAtDefault(LightingConfig.kaleidoscopeCentreIndices))
             .help("Move the kaleidoscope's centre back to the middle of the image.")
         }
-        #if os(macOS) || os(iOS)
-        Button("Edit in Studio…", systemImage: "pencil") { openFilterStudio(settings.effect) }
-            .controlSize(.small)
-        #endif
+    }
+
+    private func customFilterActions(_ settings: CustomFilterSettings) -> some View {
+        HStack(spacing: 8) {
+            #if os(macOS) || os(iOS)
+            Button(EffectActionLabel.edit, systemImage: "pencil") { openFilterStudio(settings.effect) }
+            #endif
+            EffectExportButton(effect: settings.effect) { message in
+                appModel.errorReporter.report(.preset(.exportFailed(message)))
+            }
+        }
+        .controlSize(.small)
     }
 
 }

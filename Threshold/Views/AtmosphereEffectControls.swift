@@ -5,7 +5,6 @@ import SwiftUI
 /// shader alongside the surface effect, so a change can take a moment.
 struct AtmosphereEffectControls: View {
     let appModel: AppModel
-    @Environment(\.openWindow) private var openWindow
     @State private var isCompiling = false
     @State private var errorMessage: String?
     @State private var selectionTask: Task<Void, Never>?
@@ -22,27 +21,17 @@ struct AtmosphereEffectControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Custom Atmosphere").font(.subheadline.weight(.medium))
+                Label("Custom Atmosphere", systemImage: "cloud.fog").font(.headline)
                 Spacer()
-                #if os(macOS) || os(iOS)
-                Menu {
-                    Button("New Atmosphere…", systemImage: "plus") {
-                        var draft = BundledAtmosphereEffects.heightFog
-                        draft.id = "user.atmosphere.\(UUID().uuidString.lowercased())"
-                        draft.name = String(localized: "New Atmosphere")
-                        select(draft)
-                        edit(draft)
-                    }
-                    if let current {
-                        Button("Edit in Studio…", systemImage: "pencil") { edit(current) }
-                    }
-                } label: {
-                    Label("Atmosphere Actions", systemImage: "ellipsis").labelStyle(.iconOnly)
-                }
-                .menuIndicator(.hidden)
-                .controlSize(.small)
-                .fixedSize()
-                #endif
+                EffectActionsMenu(appModel: appModel, kind: .atmosphere, current: current, makeDraft: {
+                    var draft = BundledAtmosphereEffects.heightFog
+                    draft.id = "user.atmosphere.\(UUID().uuidString.lowercased())"
+                    draft.name = String(localized: "New Atmosphere")
+                    // The scene shows the draft while it is being written.
+                    select(draft)
+                    return draft
+                }, onError: { errorMessage = $0 })
+                .disabled(isCompiling)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -76,7 +65,7 @@ struct AtmosphereEffectControls: View {
                         step: parameter.step >= 1 && parameter.step.rounded() == parameter.step ? parameter.step : nil)
                 }
             } else {
-                Text("Runs after fog and glow, with each ray's direction and distance. Write your own in Atmosphere Studio.")
+                Text("Runs after fog and glow, with each ray's direction and distance. Write your own in Metal Studio.")
                     .font(.caption2).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -123,14 +112,5 @@ struct AtmosphereEffectControls: View {
         change(&next)
         appModel.renderSettings.surfaceEffect = next
         appModel.controlStateStore.display.surfaceEffect = next
-    }
-
-    private func edit(_ effect: EmbeddedFormula) {
-        appModel.formulaEditorSeed = FormulaEditorSeed(formula: effect, activatesImmediately: false)
-        #if os(macOS)
-        openWindow(id: AppModel.formulaEditorWindowID)
-        #elseif os(iOS)
-        appModel.openFormulaEditorHandler?()
-        #endif
     }
 }

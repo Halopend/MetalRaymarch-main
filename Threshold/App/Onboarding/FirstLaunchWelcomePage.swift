@@ -45,7 +45,7 @@ struct FirstLaunchWelcomePage: View {
                     .font(.caption.weight(.bold))
                     .tracking(1.2)
                     .foregroundStyle(.purple)
-                Text("Fractal formulas apply a rule repeatedly. Threshold calculates each view through a finite number of iterations—the computation that makes real-time exploration possible. In Metal DE Studio, you can work directly with a distance-estimator formula and see its mathematics take shape.")
+                Text("Fractal formulas apply a rule repeatedly. Threshold calculates each view through a finite number of iterations—the computation that makes real-time exploration possible. In Metal Studio, you can work directly with a distance-estimator formula and see its mathematics take shape.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

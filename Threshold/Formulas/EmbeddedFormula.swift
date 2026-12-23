@@ -28,13 +28,13 @@ import Synchronization
 ///
 /// * `kind` is required (version 1 read a missing kind as a fractal).
 /// * `entry` names the function the kind calls (`DE_<stem>`,
-///   `Surface_<stem>`, `Filter_<stem>`, `Volume_<stem>`, `sceneDE`,
+///   `Surface_<stem>`, `Filter_<stem>`, `Atmosphere_<stem>`,
 ///   `customSpaceWarp`) instead of a stem plus a prefix the reader had to know.
 /// * Parameters are written once: when the source declares them with
 ///   `// @param` lines the file has no `params` array; a source without them
 ///   keeps the array.
 /// * The shader contract's fields sit beside the rest: `abi` (the entry
-///   points' signature: 1, 2, or 3 for a scene function) and `dependencies`;
+///   points' signature: 1 or 2) and `dependencies`;
 ///   `implicitHelpers` marks a formula written before dependencies were
 ///   declared, which still sees every bundled helper.
 ///
@@ -93,17 +93,16 @@ struct ThreshFXEffect: Codable {
     private enum CodingKeys: String, CodingKey {
         case kind, id, name, category, author, description
         case entry, stem, abi, implicitHelpers, dependencies
-        case polarRotation, marchProfile, geometryBindings, sceneFunction
+        case polarRotation, marchProfile, geometryBindings
         case params, defaultIterations, defaultColorIterations, supportedEffectTags
         case source
     }
 
     /// The function a kind's renderer calls, for a stem. A space warp's
     /// functions have fixed names, so its stem is stored apart.
-    static func entry(kind: EffectKind, stem: String, abi: Int?) -> String {
+    static func entry(kind: EffectKind, stem: String) -> String {
         switch kind {
-        case .fractal:
-            return abi == FormulaShaderContract.sceneFunctionVersion ? EmbeddedFormula.sceneFunctionName : "DE_\(stem)"
+        case .fractal: return "DE_\(stem)"
         case .spaceWarp: return "customSpaceWarp"
         case .surface: return "Surface_\(stem)"
         case .filter: return "Filter_\(stem)"
@@ -111,11 +110,9 @@ struct ThreshFXEffect: Codable {
         }
     }
 
-    static func stem(kind: EffectKind, entry: String, abi: Int?) -> String? {
+    static func stem(kind: EffectKind, entry: String) -> String? {
         switch kind {
-        case .fractal:
-            if abi == FormulaShaderContract.sceneFunctionVersion { return EmbeddedFormula.sceneFunctionName }
-            return entry.hasPrefix("DE_") ? String(entry.dropFirst(3)) : nil
+        case .fractal: return entry.hasPrefix("DE_") ? String(entry.dropFirst(3)) : nil
         case .spaceWarp: return nil
         case .surface: return entry.hasPrefix("Surface_") ? String(entry.dropFirst(8)) : nil
         case .filter: return entry.hasPrefix("Filter_") ? String(entry.dropFirst(7)) : nil
@@ -129,11 +126,17 @@ struct ThreshFXEffect: Codable {
         let source = try c.decode(String.self, forKey: .source)
         let abi = try c.decodeIfPresent(Int.self, forKey: .abi)
         let entry = try c.decode(String.self, forKey: .entry)
-        let expected = Self.entry(kind: kind, stem: "", abi: abi)
+        // Scene functions (abi 3, entry `sceneDE`) were removed with the tiled
+        // raymarcher. Say so, rather than report a malformed entry name.
+        if abi == FormulaShaderContract.retiredSceneFunctionVersion
+            || (kind == .fractal && entry == FormulaShaderContract.retiredSceneFunctionEntry) {
+            throw EmbeddedFormula.ValidationError.sceneFunctionNoLongerSupported
+        }
+        let expected = Self.entry(kind: kind, stem: "")
         let stem: String
         if let explicit = try c.decodeIfPresent(String.self, forKey: .stem) {
             stem = explicit
-        } else if let derived = Self.stem(kind: kind, entry: entry, abi: abi) {
+        } else if let derived = Self.stem(kind: kind, entry: entry) {
             stem = derived
         } else {
             throw DecodingError.dataCorruptedError(
@@ -146,8 +149,7 @@ struct ThreshFXEffect: Codable {
                 dependencies: try c.decodeIfPresent([FormulaSourceModule].self, forKey: .dependencies) ?? [],
                 polarRotation: try c.decodeIfPresent(FormulaPolarRotation.self, forKey: .polarRotation),
                 marchProfile: try c.decodeIfPresent(DEMarchProfile.self, forKey: .marchProfile),
-                geometryBindings: try c.decodeIfPresent(FormulaGeometryBindings.self, forKey: .geometryBindings),
-                sceneFunction: try c.decodeIfPresent(FormulaSceneFunctionOptions.self, forKey: .sceneFunction))
+                geometryBindings: try c.decodeIfPresent(FormulaGeometryBindings.self, forKey: .geometryBindings))
         }
         let params = try c.decodeIfPresent([FormulaParamDescriptor].self, forKey: .params)
             ?? FormulaPragmaParser.parse(source).params
@@ -172,16 +174,15 @@ struct ThreshFXEffect: Codable {
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         let kind = formula.effectKind
-        let abi = formula.shaderContract?.version
         try c.encode(kind, forKey: .kind)
         try c.encode(formula.id, forKey: .id)
         try c.encode(formula.name, forKey: .name)
         try c.encodeIfPresent(formula.category, forKey: .category)
         try c.encodeIfPresent(formula.author, forKey: .author)
         try c.encodeIfPresent(formula.formulaDescription, forKey: .description)
-        let entry = Self.entry(kind: kind, stem: formula.functionStem, abi: abi)
+        let entry = Self.entry(kind: kind, stem: formula.functionStem)
         try c.encode(entry, forKey: .entry)
-        if Self.stem(kind: kind, entry: entry, abi: abi) != formula.functionStem {
+        if Self.stem(kind: kind, entry: entry) != formula.functionStem {
             try c.encode(formula.functionStem, forKey: .stem)
         }
         if formula.schemaVersion < 2 { try c.encode(true, forKey: .implicitHelpers) }
@@ -191,7 +192,6 @@ struct ThreshFXEffect: Codable {
             try c.encodeIfPresent(contract.polarRotation, forKey: .polarRotation)
             try c.encodeIfPresent(contract.marchProfile, forKey: .marchProfile)
             try c.encodeIfPresent(contract.geometryBindings, forKey: .geometryBindings)
-            try c.encodeIfPresent(contract.sceneFunction, forKey: .sceneFunction)
         }
         // Written once: the source's `// @param` lines when they say the same.
         let declared = FormulaPragmaParser.parse(formula.metalSource)
@@ -218,6 +218,9 @@ struct ThreshFXEffect: Codable {
 /// identical (`.threshfx`); only the required Metal functions + the compiler's
 /// injection point differ. Stored as an OPTIONAL on `EmbeddedFormula` so old files
 /// (no key) decode to nil → treated as `.fractal` (full backward compatibility).
+///
+/// What each kind is, when it runs, where it appears and what it replaces is
+/// written once, in `EffectKind.guide` (EffectKindGuide.swift).
 enum EffectKind: String, Codable, Equatable, Sendable {
     /// A fractal distance estimator: defines `DE_<stem>` + `DE_<stem>_Dist`,
     /// injected at the dispatch markers; rides `FractalModelType.custom`.
@@ -242,7 +245,7 @@ enum EffectKind: String, Codable, Equatable, Sendable {
     /// Metal contract, and these three labels.
     var librarySectionTitle: String {
         switch self {
-        case .fractal: return String(localized: "Distance Estimators")
+        case .fractal: return String(localized: "Fractal Formulas")
         case .spaceWarp: return String(localized: "Space Warps")
         case .surface: return "Surface Effects"
         case .filter: return String(localized: "Filters")
@@ -253,7 +256,7 @@ enum EffectKind: String, Codable, Equatable, Sendable {
     /// Short human label for provenance captions and pickers.
     var displayName: String {
         switch self {
-        case .fractal: return String(localized: "Distance Estimator")
+        case .fractal: return String(localized: "Fractal Formula")
         case .spaceWarp: return String(localized: "Space Warp")
         case .surface: return String(localized: "Surface Effect")
         case .filter: return String(localized: "Filter")
@@ -348,55 +351,20 @@ struct FormulaGeometryBindings: Codable, Equatable, Sendable {
     }
 }
 
-/// Tuning for a scene-function formula (shader contract version 3). Both keys
-/// are optional in JSON; a missing key takes the default.
-struct FormulaSceneFunctionOptions: Codable, Equatable, Sendable {
-    static let defaultBoundsRadius: Float = 3.0
-    static let defaultStepScale: Float = 0.95
-    /// Floats bound as `params`: the sixteen formula parameter slots.
-    static let parameterCount = 16
-
-    /// Radius of a sphere around the origin that contains the whole scene.
-    var boundsRadius: Float = FormulaSceneFunctionOptions.defaultBoundsRadius
-    /// Fraction of `sceneDE` that is safe to step: 1 for an exact distance
-    /// field, lower for an estimate that can overshoot.
-    var stepScale: Float = FormulaSceneFunctionOptions.defaultStepScale
-
-    enum CodingKeys: String, CodingKey {
-        case boundsRadius
-        case stepScale
-    }
-
-    init(boundsRadius: Float = FormulaSceneFunctionOptions.defaultBoundsRadius,
-         stepScale: Float = FormulaSceneFunctionOptions.defaultStepScale) {
-        self.boundsRadius = boundsRadius
-        self.stepScale = stepScale
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        boundsRadius = try container.decodeIfPresent(Float.self, forKey: .boundsRadius)
-            ?? FormulaSceneFunctionOptions.defaultBoundsRadius
-        stepScale = try container.decodeIfPresent(Float.self, forKey: .stepScale)
-            ?? FormulaSceneFunctionOptions.defaultStepScale
-    }
-}
-
 struct FormulaShaderContract: Codable, Equatable, Sendable {
-    /// Version 3 is the scene-function contract: the source defines one
-    /// `float sceneDE(float3 p, constant float *params, int iterations, float time)`
-    /// (and optionally `sceneColor`) instead of the `DE_<stem>` pair, and the
-    /// tiled compute raymarcher draws it (TiledRaymarchCompiler). It uses none
-    /// of the bundled helpers, so `dependencies` is ignored.
-    static let sceneFunctionVersion = 3
+    /// The entry-point signatures this build compiles.
+    static let supportedVersions = 1...2
+    /// Version 3 was the scene-function contract (one `sceneDE`, drawn by a
+    /// separate tiled raymarcher). It was removed; the number and entry name
+    /// stay so an old file is refused by name instead of misread.
+    static let retiredSceneFunctionVersion = 3
+    static let retiredSceneFunctionEntry = "sceneDE"
 
     var version: Int = 1
     var dependencies: [FormulaSourceModule] = []
     var polarRotation: FormulaPolarRotation?
     var marchProfile: DEMarchProfile?
     var geometryBindings: FormulaGeometryBindings?
-    /// Read only when `version` is `sceneFunctionVersion`.
-    var sceneFunction: FormulaSceneFunctionOptions?
 }
 
 // MARK: - Embedded formula payload
@@ -502,11 +470,6 @@ struct EmbeddedFormula: Codable, Equatable {
         if let shaderContract {
             let modules = FormulaSourceModule.resolve(shaderContract.dependencies).map(\.rawValue).joined(separator: ",")
             hasher.update(data: Data("|abi:\(shaderContract.version)|modules:\(modules)".utf8))
-            if shaderContract.version == FormulaShaderContract.sceneFunctionVersion {
-                // Compiled into the kernel as constants, so part of its identity.
-                let options = shaderContract.sceneFunction ?? FormulaSceneFunctionOptions()
-                hasher.update(data: Data("|scene:\(options.boundsRadius):\(options.stepScale)".utf8))
-            }
         }
         let hexDigits = Array("0123456789abcdef".utf8)
         var hex = [UInt8]()
@@ -518,31 +481,16 @@ struct EmbeddedFormula: Codable, Equatable {
         return String(decoding: hex, as: UTF8.self)
     }
 
-    /// The one entry point a scene-function formula defines, and its `functionStem`.
-    static let sceneFunctionName = "sceneDE"
-
-    /// True when the source follows the scene-function contract (shader
-    /// contract version 3) and is drawn by the tiled compute raymarcher instead
-    /// of being spliced into the fragment renderer.
-    var usesSceneFunctionContract: Bool {
-        effectKind == .fractal && shaderContract?.version == FormulaShaderContract.sceneFunctionVersion
-    }
-
-    /// Scene-function tuning with defaults filled in.
-    var sceneFunctionOptions: FormulaSceneFunctionOptions {
-        shaderContract?.sceneFunction ?? FormulaSceneFunctionOptions()
-    }
-
     /// The line that marks a custom fractal as a primitive (see `isUserPrimitive`).
     static let primitivePragma = "// @primitive"
 
-    /// A primitive written in Metal DE Studio: one distance to a solid,
+    /// A primitive written in Metal Studio: one distance to a solid,
     /// evaluated once after the transform stack, with no iteration loop. It
     /// is listed with the Primitives rather than the formulas, and the shader
     /// treats it like the built-in seeds. The marker is a line of the source,
     /// so it travels with the file and is part of `sourceHash`.
     var isUserPrimitive: Bool {
-        effectKind == .fractal && !usesSceneFunctionContract
+        effectKind == .fractal
             && metalSource.split(separator: "\n", omittingEmptySubsequences: true).contains {
                 $0.trimmingCharacters(in: .whitespaces) == Self.primitivePragma
             }
@@ -556,14 +504,14 @@ struct EmbeddedFormula: Codable, Equatable {
 
     /// Built-in construction primitives are shipped as embedded formulas so a
     /// scene remains self-contained, but unlike imported `.threshfx` files they
-    /// are trusted app content and do not require the experimental-import flag.
+    /// are trusted app content, drawn by the precompiled primitive shader.
     /// Trust is granted by source hash, never by id alone: the payload must be
     /// byte-identical to the formula this build generates or to a revision an
     /// earlier build shipped (`historicalBundledSourceHashes`). The historical
     /// set is what keeps saved scenes and the auto-saved last session restoring
     /// as primitives across payload edits — without it, editing a primitive's
     /// Metal source demotes every previously saved scene embedding it to the
-    /// gated `.custom` path ("Custom scenes are experimental"). Accepting a
+    /// runtime-compiled `.custom` path. Accepting a
     /// historical payload is safe: recognition always routes rendering to the
     /// precompiled `.constructionPrimitive` type, so the embedded source of a
     /// trusted primitive is never runtime-compiled.
@@ -1579,11 +1527,14 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
 extension EmbeddedFormula {
 
     /// Reasons an embedded formula payload may be rejected before compilation.
-    enum ValidationError: Error, Equatable, CustomStringConvertible {
+    enum ValidationError: LocalizedError, Equatable, CustomStringConvertible {
+        // Banners and the import sheet read `localizedDescription`.
+        var errorDescription: String? { description }
+
         case unsupportedSchemaVersion(Int)
         case invalidGeometryBindings
         case invalidMarchProfile
-        case invalidSceneFunction
+        case sceneFunctionNoLongerSupported
         case emptyId
         case invalidFunctionStem(String)
         case emptyMetalSource
@@ -1600,8 +1551,8 @@ extension EmbeddedFormula {
                 return String(localized: "Geometry bindings must reference distinct, declared numeric parameters.")
             case .invalidMarchProfile:
                 return String(localized: "The formula march profile requires finite values: omega in 1...2, positive hit scale, and nonnegative start distance.")
-            case .invalidSceneFunction:
-                return String(localized: "A scene-function formula must be a distance estimator with a finite, positive bounds radius and a step scale above 0 and at most 1.")
+            case .sceneFunctionNoLongerSupported:
+                return String(localized: "Scene-function effects are no longer supported.")
             case .unsupportedSchemaVersion(let v):
                 return String(localized: "Embedded formula schema version \(v) is not supported by this build.")
             case .emptyId:
@@ -1672,16 +1623,13 @@ extension EmbeddedFormula {
                 throw ValidationError.paramIndexOutOfRange(index)
             }
         }
-        if let shaderContract, !(1...FormulaShaderContract.sceneFunctionVersion).contains(shaderContract.version) {
-            throw ValidationError.unsupportedSchemaVersion(shaderContract.version)
+        // Checked before the range so an old scene-function payload (also the
+        // form embedded in saved scenes) is refused by name.
+        if shaderContract?.version == FormulaShaderContract.retiredSceneFunctionVersion {
+            throw ValidationError.sceneFunctionNoLongerSupported
         }
-        if shaderContract?.version == FormulaShaderContract.sceneFunctionVersion {
-            let options = sceneFunctionOptions
-            guard effectKind == .fractal,
-                  options.boundsRadius.isFinite, options.boundsRadius > 0,
-                  options.stepScale.isFinite, options.stepScale > 0, options.stepScale <= 1 else {
-                throw ValidationError.invalidSceneFunction
-            }
+        if let shaderContract, !FormulaShaderContract.supportedVersions.contains(shaderContract.version) {
+            throw ValidationError.unsupportedSchemaVersion(shaderContract.version)
         }
         guard schemaVersion >= 1, schemaVersion <= Self.currentSchemaVersion else {
             throw ValidationError.unsupportedSchemaVersion(schemaVersion)
@@ -1713,9 +1661,7 @@ extension EmbeddedFormula {
         let requiredFunctions: [String]
         switch effectKind {
         case .fractal:
-            requiredFunctions = usesSceneFunctionContract
-                ? [Self.sceneFunctionName]
-                : ["DE_\(functionStem)", "DE_\(functionStem)_Dist"]
+            requiredFunctions = ["DE_\(functionStem)", "DE_\(functionStem)_Dist"]
         case .spaceWarp:
             // Bare names: the compiler's `#define THRESHOLD_CUSTOM_SPACE_WARP`
             // skips the built-in defaults, so there is no symbol collision.

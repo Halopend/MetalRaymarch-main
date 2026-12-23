@@ -4,7 +4,9 @@
 //
 //  Open-file flow (.thresh / .threshanim / .threshfx, plus legacy aliases):
 //  open -> background decode -> direct load when already in the active store,
-//  otherwise preview (with restore-on-cancel) -> import commit.
+//  otherwise a confirmation sheet -> preview (with restore-on-cancel) or
+//  import commit. Nothing is saved, installed or compiled before the sheet's
+//  Import or Preview is chosen.
 //  Kept outside AppModel so the app coordinator remains focused.
 //
 
@@ -43,6 +45,7 @@ extension AppModel {
         let generation = externalImportDecodeGeneration
 
         clearExternalPreview(restorePreviewedState: true)
+        cancelExternalEffectImport()
         pendingExternalImport = nil
 
         guard let format = ThresholdExportFormat(fileExtension: url.pathExtension) else {
@@ -200,35 +203,17 @@ extension AppModel {
             ensureWindowContentVisible()
 
         case .formula(let container):
-            if container.formula.effectKind == .surface {
-                importSurfaceEffect(container.formula)
-                ensureWindowContentVisible()
-                return
-            }
-            if container.formula.effectKind == .filter {
-                importFilterEffect(container.formula)
-                ensureWindowContentVisible()
-                return
-            }
-            if container.formula.effectKind == .atmosphere {
-                importAtmosphereEffect(container.formula)
-                ensureWindowContentVisible()
-                return
-            }
-            if container.formula.effectKind == .spaceWarp {
-                // A space-warp effect applies to the current fractal — install
-                // it directly rather than routing through the custom-fractal
-                // preset/preview path.
-                installSpaceWarp(container.formula)
-                saveLastState()
-                ensureWindowContentVisible()
-                return
-            }
-            let preset = AppModel.makeCustomPreset(from: container.formula)
+            // Every kind is confirmed first: the sheet says what the file is
+            // and what it replaces. A fractal opens as a scene built around
+            // it, so it keeps the preset path and its live preview; the other
+            // kinds change one part of the current scene.
+            let payload: ExternalFileImportPayload = container.formula.effectKind == .fractal
+                ? .preset(AppModel.makeCustomPreset(from: container.formula))
+                : .effect(container.formula)
             pendingExternalImport = ExternalFileImportRequest(
                 fileName: fileName,
                 fileExtension: format.ext,
-                payload: .preset(preset)
+                payload: payload
             )
             ensureWindowContentVisible()
         }
@@ -389,6 +374,11 @@ extension AppModel {
                 guard ready, activeExternalPreviewID == request.id else { return }
                 animationManager?.currentScene = scene
             }
+
+        case .effect:
+            // No live preview: applying an effect means compiling it into the
+            // scene, which is the import itself.
+            break
         }
     }
 
@@ -422,7 +412,7 @@ extension AppModel {
             } else {
                 importExternalFile(request)
             }
-        case .animation:
+        case .animation, .effect:
             importExternalFile(request)
         }
         // No unconditional reset here: each commit path ends the session via
@@ -500,10 +490,131 @@ extension AppModel {
                 ensureWindowContentVisible()
             }
             return
+
+        case .effect(let formula):
+            guard externalImportStatus != .working(request.id) else { return }
+            externalEffectImportTask?.cancel()
+            externalImportStatus = .working(request.id)
+            externalEffectImportTask = Task { @MainActor [self] in
+                let failure = await importConfirmedEffect(formula)
+                // Cancel, or a newer file, already retired this request.
+                guard !Task.isCancelled, pendingExternalImport?.id == request.id else { return }
+                externalEffectImportTask = nil
+                if let failure {
+                    externalImportStatus = .failed(request.id, failure)
+                } else {
+                    externalImportStatus = nil
+                    pendingExternalImport = nil
+                    ensureWindowContentVisible()
+                }
+            }
+            return
         }
     }
 
+    /// What importing `formula` would displace right now, for the sheet.
+    func effectImportContext(for formula: EmbeddedFormula) -> EffectImportContext {
+        var context = EffectImportContext()
+        if let active = activeEmbeddedFormula, !active.isBundledConstructionPrimitive {
+            switch active.effectKind {
+            case .spaceWarp: context.spaceWarpName = active.name
+            case .fractal where renderSettings.fractalType == .custom: context.customFractalName = active.name
+            default: break
+            }
+        }
+        let surface = renderSettings.surfaceEffect
+        context.surfaceName = surface.effect?.name
+        context.atmosphereName = surface.atmosphere?.name
+        context.filterLayerCount = renderSettings.filterLayers.count
+        if let existing = formulaLibrary.entries.first(where: { $0.formula.id == formula.id })?.formula {
+            context.libraryMatch = existing.sourceHash == formula.sourceHash
+                ? .identical
+                : .differentSource(name: existing.name)
+        }
+        return context
+    }
+
+    /// Import a surface effect, atmosphere, filter or space warp the sheet
+    /// confirmed. The Metal is compiled first and the library file is written
+    /// only once it builds, so a file that does not compile leaves nothing
+    /// behind. Returns the message to show in the sheet, or nil on success.
+    private func importConfirmedEffect(_ formula: EmbeddedFormula) async -> String? {
+        do { try formula.validate() } catch { return error.localizedDescription }
+
+        switch formula.effectKind {
+        case .surface, .atmosphere:
+            let outcome = formula.effectKind == .surface
+                ? await installSurfaceEffectForLiveEdit(formula)
+                : await installAtmosphereForLiveEdit(formula)
+            switch outcome {
+            case .ready:
+                do { _ = try formulaLibrary.save(formula) }
+                catch {
+                    // Applied but not filed: the scene still carries it.
+                    errorReporter.report(.preset(.importFailed(String(localized: "“\(formula.name)” is applied to this scene, but could not be saved to your library: \(error.localizedDescription)"))))
+                }
+                saveLastState()
+                return nil
+            case .compileFailed(let error) where error is CancellationError:
+                // Another shader compile started first; the file is not at fault.
+                return Task.isCancelled ? nil : String(localized: "Another shader compile interrupted this import. Choose Import again.")
+            case .invalid(let error), .compileFailed(let error):
+                return error.localizedDescription
+            case .rendererUnavailable, .disabled:
+                // Without a renderer there is nothing to compile against (on
+                // Vision Pro, before the immersive space opens). Keep the file
+                // so it can be chosen once the renderer is up.
+                do { _ = try formulaLibrary.save(formula) } catch { return error.localizedDescription }
+                errorReporter.report(.preset(.importFailed(String(localized: "“\(formula.name)” was saved without being checked. Open the renderer, then choose it to apply it."))))
+                return nil
+            }
+
+        case .filter:
+            switch await compileFilterEffect(formula) {
+            case .ready: break
+            case .invalid(let error), .compileFailed(let error): return error.localizedDescription
+            case .rendererUnavailable, .disabled:
+                return String(localized: "This device has no Metal renderer to check the filter with.")
+            }
+            guard !Task.isCancelled else { return nil }
+            do { _ = try formulaLibrary.save(formula) } catch { return error.localizedDescription }
+            var layers = renderSettings.filterLayers
+            // A full stack keeps the saved filter out of the scene; the sheet
+            // said so before Import was chosen.
+            if layers.count < PostFilterLayer.maximumCount {
+                layers.append(PostFilterLayer(filter: .custom(CustomFilterSettings(effect: formula))))
+                renderSettings.filterLayers = layers
+                controlStateStore.loadFromSettings()
+                saveLastState()
+            }
+            return nil
+
+        case .spaceWarp:
+            // The install reports a compile error through the error banner.
+            guard await applySpaceWarp(formula) else {
+                return Task.isCancelled ? nil : String(localized: "The space warp could not be applied. Nothing was changed.")
+            }
+            saveLastState()
+            return nil
+
+        case .fractal:
+            // Fractal files are confirmed as scenes (`.preset`), never here.
+            return nil
+        }
+    }
+
+    /// Stop an effect import that is still compiling, so it cannot land after
+    /// its sheet was cancelled or replaced.
+    private func cancelExternalEffectImport() {
+        externalEffectImportTask?.cancel()
+        externalEffectImportTask = nil
+        externalImportStatus = nil
+    }
+
     func cancelExternalImport(_ request: ExternalFileImportRequest) {
+        if externalImportStatus?.requestID == request.id {
+            cancelExternalEffectImport()
+        }
         if activeExternalPreviewID == request.id {
             clearExternalPreview(restorePreviewedState: true)
         }

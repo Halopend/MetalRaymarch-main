@@ -369,7 +369,7 @@ struct FirstLaunchWindowView: View {
                 IntroTipRow(
                     icon: AppIcons.function,
                     title: "How the shape is rendered",
-                    detail: "Distance estimators and SDFs tell the renderer how far a point is from geometry. Rays advance through those distances until they converge on a surface. Open Metal DE Studio to create or edit a formula."
+                    detail: "Distance estimators and SDFs tell the renderer how far a point is from geometry. Rays advance through those distances until they converge on a surface. Open Metal Studio to create or edit a formula."
                 )
                 fileFormatShareSection
 
@@ -411,7 +411,7 @@ struct FirstLaunchWindowView: View {
                 IntroTipRow(
                     icon: AppIcons.function,
                     title: "SDFs, fractals, and formulas",
-                    detail: "Distance estimators and signed distance fields (SDFs) describe how far a point is from geometry. Rays advance through those distances until they converge on a surface. Combine fractals with SDF primitives, then use Metal DE Studio to create or edit a formula."
+                    detail: "Distance estimators and signed distance fields (SDFs) describe how far a point is from geometry. Rays advance through those distances until they converge on a surface. Combine fractals with SDF primitives, then use Metal Studio to create or edit a formula."
                 )
                 fileFormatShareSection
                 IntroTipRow(

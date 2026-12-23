@@ -310,16 +310,6 @@ struct EmbeddedFormulaCompileTests {
         }
 
         let kind = formula.effectKind.rawValue
-        if formula.usesSceneFunctionContract {
-            // Scene functions compile into the tiled raymarcher's own library.
-            do {
-                let function = try #require(formula.raymarchFunction)
-                _ = try await TiledRaymarchCompiler(device: device).pipeline(for: function)
-            } catch {
-                Issue.record("Scene function '\(formula.name)' from \(compileCase.sourceName) FAILED to compile: \(error)")
-            }
-            return
-        }
         do {
             // Route exactly as Renderer.activateEmbeddedFormula does: a warp
             // rides the built-in DEs (spaceWarp slot), a fractal supplies its

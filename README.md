@@ -79,7 +79,7 @@ flowchart LR
 - **A real Metal DE contract:** Threshold injects a validated formula body into
   its renderer and calls a distance-only function for marching plus an
   orbit-aware function for coloring.
-- **Live authoring:** On macOS and iPadOS, **Metal DE Studio** provides a source-first
+- **Live authoring:** On macOS and iOS, **Metal Studio** provides a source-first
   edit/compile loop. On every platform, `.threshfx` and `.thresh` files can
   be previewed, imported, shared, and reopened.
 - **Designed for the rest of the app:** Custom geometry works at runtime with
@@ -309,8 +309,8 @@ in [CUSTOM_SCENES.md](Context/CUSTOM_SCENES.md).
 3. Load [Accidental Sphere Projection](Threshold/Examples/Scenes/Accidental%20Sphere%20Projection.thresh)
    for a complete scene whose DE is embedded, or [Polychora 24-Cell](<Threshold/Examples/Custom%20Scene%20Example/Polychora%2024-Cell.thresh>)
    for a 4D stereographic-projection example.
-4. On macOS or iPadOS, open **Shape → Fractal Formula → Metal DE Studio** to create or
-   edit a formula. Export the active result as either a self-contained
+4. On macOS or iOS, open **Shape → Formula** and use the Add card or the hammer
+   button to create or edit a formula in **Metal Studio**. Export the active result as either a self-contained
    `.thresh` or a reusable `.threshfx`.
 
 Standalone `.threshfx` files placed in the selected library's `Formulas/` folder

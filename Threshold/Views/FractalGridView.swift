@@ -2104,7 +2104,7 @@ struct FractalFormulaGrid: View {
             if sections.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     formulaSectionLabel("Effects")
-                    Text("Save a formula in Metal DE Studio or enable Show Formula in Fractal Type Menu when editing a scene.")
+                    Text("Save a formula in Metal Studio or enable Show Formula in Fractal Type Menu when editing a scene.")
                         .font(.system(size: 9))
                         .foregroundStyle(.tertiary)
                 }

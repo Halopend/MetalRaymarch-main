@@ -31,7 +31,7 @@ extension AppModel {
         return .ready
     }
 
-    /// A Studio edit of an atmosphere: the scene uses the draft (keeping the
+    /// A Metal Studio edit of an atmosphere: the scene uses the draft (keeping the
     /// values of parameters it still has) and recompiles.
     func installAtmosphereForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {
         var config = renderSettings.surfaceEffect
@@ -59,7 +59,11 @@ extension AppModel {
     func installSurfaceEffectForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {
         var config = renderSettings.surfaceEffect
         if config.effect?.id != draft.id {
+            // A new surface keeps the scene's custom atmosphere.
+            let (atmosphere, atmosphereValues) = (config.atmosphere, config.atmosphereValues)
             config = SurfaceEffectConfig(effect: draft, useSceneColors: draft.id != BundledSurfaceEffects.simple.id)
+            config.atmosphere = atmosphere
+            config.atmosphereValues = atmosphereValues
         } else { config.effect = draft }
         return await selectSurfaceEffect(config)
     }
@@ -106,10 +110,10 @@ extension AppModel {
         saveLastState()
     }
 
-    /// A Studio edit of a filter: compile it to report errors on the draft's
-    /// lines, then swap it into every layer that uses that filter.
-    func installFilterEffectForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {
-        do { try draft.validate() } catch { return .invalid(error) }
+    /// Validates and compiles a filter without touching the scene or the
+    /// library: `.ready` means its Metal builds on this device.
+    func compileFilterEffect(_ effect: EmbeddedFormula) async -> LiveEditCompileOutcome {
+        do { try effect.validate() } catch { return .invalid(error) }
         guard let device = MTLCreateSystemDefaultDevice() else { return .rendererUnavailable }
         #if os(visionOS)
         let layout = CustomFilterPipelines.Layout.stereo
@@ -117,9 +121,17 @@ extension AppModel {
         let layout = CustomFilterPipelines.Layout.mono
         #endif
         let compile = Task.detached(priority: .userInitiated) {
-            try CustomFilterPipelines.build(draft, device: device, format: .bgra8Unorm, layout: layout)
+            try CustomFilterPipelines.build(effect, device: device, format: .bgra8Unorm, layout: layout)
         }
         do { _ = try await compile.value } catch { return .compileFailed(error) }
+        return .ready
+    }
+
+    /// A Metal Studio edit of a filter: compile it to report errors on the draft's
+    /// lines, then swap it into every layer that uses that filter.
+    func installFilterEffectForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {
+        let outcome = await compileFilterEffect(draft)
+        guard case .ready = outcome else { return outcome }
         var layers = renderSettings.filterLayers
         var changed = false
         for index in layers.indices {

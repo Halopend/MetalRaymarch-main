@@ -36,7 +36,7 @@ enum PrimitiveTransformSuggestions {
 
 struct PrimitivesSection: View {
     let cache: ControlStateStore
-    /// Source of the primitives written in Metal DE Studio.
+    /// Source of the primitives written in Metal Studio.
     var formulaLibrary: FormulaLibraryStore? = nil
     /// Opens the Studio on a new primitive; nil where there is no Studio.
     var onNewPrimitive: (() -> Void)? = nil
@@ -125,7 +125,7 @@ struct PrimitivesSection: View {
 
             if !userPrimitives.isEmpty || onNewPrimitive != nil {
                 seedGroup(title: String(localized: "Your Primitives"),
-                          subtitle: String(localized: "Written in Metal DE Studio. Right-click or long-press one to edit it.")) {
+                          subtitle: String(localized: "Written in Metal Studio. Right-click or long-press one to edit it.")) {
                     if let onNewPrimitive {
                         newPrimitiveCard(onNewPrimitive)
                     }
@@ -258,7 +258,7 @@ struct PrimitivesSection: View {
 
     private func userPrimitiveCard(_ formula: EmbeddedFormula) -> some View {
         seedCard(icon: "cube.transparent", name: formula.name,
-                 summary: formula.formulaDescription ?? String(localized: "Written in Metal DE Studio."),
+                 summary: formula.formulaDescription ?? String(localized: "Written in Metal Studio."),
                  isSelected: cache.fractalType == .custom
                     && cache.activeCustomFormulaHash == formula.shortHash,
                  accessibilityName: String(localized: "Your primitive: \(formula.name)")) {
@@ -266,14 +266,14 @@ struct PrimitivesSection: View {
         }
         .contextMenu {
             if let onEditPrimitive {
-                Button("Edit in Metal DE Studio") { onEditPrimitive(formula) }
+                Button(EffectActionLabel.edit) { onEditPrimitive(formula) }
             }
         }
     }
 
     private func newPrimitiveCard(_ action: @escaping () -> Void) -> some View {
         seedCard(icon: "plus", name: String(localized: "New Primitive"),
-                 summary: String(localized: "Write one in Metal DE Studio."),
+                 summary: String(localized: "Write one in Metal Studio."),
                  isSelected: false, accessibilityName: String(localized: "New primitive"),
                  isAddCard: true, action: action)
     }

@@ -361,7 +361,7 @@ FORCE_INLINE float FractalDE_WithOrbit(float3 pos, int fractalType, FormulaParam
 
 // A primitive is a distance to one solid, evaluated once after the transform
 // stack: the built-in seeds, and a custom formula written as a primitive in
-// Metal DE Studio (`// @primitive`, which makes the compiler define
+// Metal Studio (`// @primitive`, which makes the compiler define
 // THRESHOLD_CUSTOM_PRIMITIVE). Normals, iteration colouring and the warped
 // march treat both the same.
 FORCE_INLINE bool isAnalyticPrimitiveType(int type) {

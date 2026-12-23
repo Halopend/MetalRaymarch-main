@@ -44,7 +44,6 @@ extension ControlStateStore {
         // Enable switches and identity values can change which groups run
         // without changing the structure of the authored stack.
         _ = spaceWarpPreviewRevision
-        guard zoomControls.supportsTransforms else { return [] }
         return TransformGroupBudget.active(in: spaceWarpStack, generation: zoomControls.generation,
                                            editableKinds: zoomControls.editableKinds)
     }
@@ -55,7 +54,7 @@ extension ControlStateStore {
             // A drag may outlive its scene. Resolve the group against the live
             // stack so reorders and other edits made since the last refresh survive.
             let scene = ZoomControlState(settings)
-            guard scene.generation == group.generation, scene.supportsTransforms,
+            guard scene.generation == group.generation,
                   TransformGroupBudget.active(in: scene.stack, generation: scene.generation,
                                               editableKinds: scene.editableKinds)
                     .contains(where: { $0.id == group.id && $0.isEditable }) else { return }

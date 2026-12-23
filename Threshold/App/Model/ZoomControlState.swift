@@ -7,7 +7,6 @@ struct ZoomControlState: Equatable {
     var stack: [SpaceWarpOpValue] = []
     var generation: UInt64 = 0
     var playing = false
-    var supportsTransforms = true
     var editableKinds: Set<Int32>?
 
     init() {}
@@ -21,8 +20,6 @@ struct ZoomControlState: Equatable {
             state.generation = settings.sceneLoadGeneration
             state.playing = settings.isAnimationPlaying
             state.editableKinds = settings.editableWarpKinds
-            let (geometry, formula) = settings.geometryForControls
-            state.supportsTransforms = geometry.fractalType != .custom || formula?.usesSceneFunctionContract != true
             return state
         }
     }
@@ -32,7 +29,7 @@ struct ZoomControlState: Equatable {
     }
 
     var editableRepeatID: UUID? {
-        guard supportsTransforms, !playing, let op = leadingRepeat,
+        guard !playing, let op = leadingRepeat,
               editableKinds?.contains(op.type) != false else { return nil }
         return op.id
     }
@@ -57,7 +54,7 @@ struct ZoomControlState: Equatable {
     /// Never take an operation out of a repeat group or let a prepend truncate
     /// the user's last transform. Reusing a standalone repeat needs no free slot.
     func setup(for kind: SpaceWarpKind) -> Setup? {
-        guard supportsTransforms, !playing, leadingRepeat == nil,
+        guard !playing, leadingRepeat == nil,
               kind == .scaleRepeat || kind == .spiralRepeat,
               editableKinds?.contains(kind.rawValue) != false else { return nil }
         if let slot = stack.firstIndex(where: { $0.kind == kind && $0.groupID == nil }) {
@@ -75,7 +72,7 @@ struct ZoomSetupUndo {
 
     func matches(_ current: ZoomControlState) -> Bool {
         current.generation == before.generation && current.stack == appliedStack &&
-            current.editableKinds == before.editableKinds && current.supportsTransforms
+            current.editableKinds == before.editableKinds
     }
 }
 
@@ -99,8 +96,7 @@ extension ControlStateStore {
         return settings.withSceneTransaction {
             let current = ZoomControlState(settings)
             guard !current.playing, current.generation == expected.generation,
-                  current.stack == expected.stack, current.editableKinds == expected.editableKinds,
-                  current.supportsTransforms == expected.supportsTransforms else { return false }
+                  current.stack == expected.stack, current.editableKinds == expected.editableKinds else { return false }
             edit(settings)
             return true
         }
@@ -153,8 +149,31 @@ extension ControlStateStore {
         }
     }
 
+    /// Whether this session's setup can be taken back exactly as it was.
+    func hasRecordedZoomSetup(in scene: ZoomControlState) -> Bool {
+        zoomSetupUndo?.matches(scene) == true
+    }
+
+    /// Whether the leading repeat can be taken out again, so the other kind
+    /// can be chosen. Always true while an editable repeat leads the stack,
+    /// with or without a setup recorded this session.
+    func canUndoZoomSetup(in scene: ZoomControlState) -> Bool {
+        hasRecordedZoomSetup(in: scene) || scene.editableRepeatID != nil
+    }
+
     func undoZoomSetup(in scene: ZoomControlState) {
-        guard let undo = zoomSetupUndo, undo.matches(scene) else { return }
+        guard let undo = zoomSetupUndo, undo.matches(scene) else {
+            // Nothing recorded (a loaded scene, or the stack was edited
+            // since): take the leading repeat out and stop the zoom, which
+            // brings back the choice between Scale and Spiral.
+            guard let id = scene.editableRepeatID else { return }
+            editZoom(scene) { settings in
+                settings.infiniteZoomEnabled = false
+                replaceSpaceWarpStack(scene.stack.filter { $0.id != id })
+                zoomSetupUndo = nil
+            }
+            return
+        }
         editZoom(scene) { settings in
             guard undo.mappings == settings.musicReactiveMappings else { return }
             settings.infiniteZoomEnabled = false

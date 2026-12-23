@@ -699,11 +699,6 @@ final class ViewportRenderer {
     /// Holds the active runtime-compiled custom (`.threshfx`) library + hash.
     /// Read on the render thread, written by the activation handler; guarded.
     private let customShaderBox = CustomShaderSession()
-    /// Scene-function formulas (shader contract 3) are drawn by the tiled
-    /// compute raymarcher instead of the fragment pipeline; see
-    /// TiledRaymarchViewport.swift. Created on first use, on the main thread.
-    private lazy var tiledSession = TiledRaymarchSession(device: device, colorPixelFormat: colorPixelFormat)
-    private lazy var tiledPass = TiledRaymarchViewportPass(device: device)
     private let spatialUpscaler: ViewportSpatialUpscaler
     private let temporalUpscaler: ViewportTemporalUpscaler
     /// Frame-to-frame march warm start; see MarchGuide.swift.
@@ -1397,11 +1392,6 @@ final class ViewportRenderer {
         // (better stability/detail); the spatial scaler is the fallback.
         let sceneFrame = prepareSceneFrame(appModel: appModel)
         let resolutionScale = sceneFrame.settings.resolutionScale
-        // A scene-function formula (shader contract 3) is drawn by the tiled
-        // compute raymarcher further down; it uses none of the upscalers.
-        let sceneFunction = sceneFrame.settings.fractalType == .custom
-            ? sceneFrame.settings.formulaDefinition.flatMap { $0.usesSceneFunctionContract ? $0 : nil }
-            : nil
         var temporalPass: (color: MTLTexture, depth: MTLTexture, motion: MTLTexture, output: MTLTexture)?
         var spatialPass: (color: MTLTexture, depth: MTLTexture, output: MTLTexture)?
         var usesBasicUpscale = false
@@ -1410,7 +1400,7 @@ final class ViewportRenderer {
         // bright. Those scenes take the single-frame path with Edge AA.
         let metalFXMode: MetalFXModeSetting.Mode = MetalFXModeSetting.renderMode == .temporal
             && resolved(sceneFrame.settings.convolutionEffect).isActive ? .spatial : MetalFXModeSetting.renderMode
-        if sceneFunction == nil, metalFXMode != .off, resolutionScale < 0.985, blitPipelineState != nil {
+        if metalFXMode != .off, resolutionScale < 0.985, blitPipelineState != nil {
             // Definition is a manual, exact render scale. It must not silently
             // collapse below the value shown in the UI: doing so made a displayed
             // 75% setting render at 34%, while lowering the slider could produce no
@@ -1528,7 +1518,7 @@ final class ViewportRenderer {
         // edge is a stair-step. Unless Antialiasing is off it is drawn into a
         // side target and antialiased on its way to the drawable (or to the
         // output filters): the pass the single-frame upscales already run.
-        let nativeAntialias = temporalPass == nil && spatialPass == nil && sceneFunction == nil
+        let nativeAntialias = temporalPass == nil && spatialPass == nil
             ? planEdgeAntialias(width: drawableWidth, height: drawableHeight,
                                 format: blitDestination.pixelFormat)
             : nil
@@ -1547,7 +1537,7 @@ final class ViewportRenderer {
         }
 
         publishUpscalerPath(
-            sceneFunction != nil ? "Tiled" : temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct")),
+            temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct")),
             appModel: appModel
         )
         #if os(iOS)
@@ -1674,9 +1664,9 @@ final class ViewportRenderer {
 
         let framePacingTracker = self.framePacingTracker
         // Only count successfully rendered frames submitted for display.
-        // Other buffers may be committed to release an in-flight slot, e.g.
-        // while a tiled formula is compiling. Measure intervals between GPU
-        // completions, including idle time, rather than inverse GPU cost.
+        // Other buffers may be committed to release an in-flight slot. Measure
+        // intervals between GPU completions, including idle time, rather than
+        // inverse GPU cost.
         func presentFrame() {
             commandBuffer.addCompletedHandler { buffer in
                 guard buffer.status == .completed else { return }
@@ -1706,35 +1696,6 @@ final class ViewportRenderer {
             }
         }
         #endif
-
-        // A scene-function formula is drawn by the tiled compute raymarcher
-        // from the same camera and scene values; the fragment pipeline, the
-        // upscalers and the output filters are not involved.
-        if let formula = sceneFunction {
-            if let ready = tiledSession.ready(for: formula) {
-                let frameUniforms = uniformBuffer.contents()
-                    .bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0
-                if tiledPass.encode(commandBuffer: commandBuffer,
-                                    destination: drawable.texture,
-                                    ready: ready,
-                                    boundsRadius: formula.sceneFunctionOptions.boundsRadius,
-                                    frame: frameUniforms,
-                                    renderScale: resolutionScale,
-                                    background: clearColor) {
-                    presentFrame()
-                }
-            } else {
-                // Not compiled for this renderer yet: keep the last presented
-                // frame on screen and prepare it in the background.
-                tiledSession.recover(formula)
-            }
-            // This frame recorded nothing the next fragment frame may start from.
-            marchGuide.invalidate()
-            wasTemporalActive = false
-            // The completed handler above signals the in-flight gate.
-            commandBuffer.commit()
-            return
-        }
 
         guard let activePipeline = resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else {
             // Cannot happen after the top-of-frame guard, but keep the in-flight
@@ -2245,16 +2206,8 @@ final class ViewportRenderer {
         let box = customShaderBox
         let builder = specializedPipelineBuilder
         let device = self.device
-        let tiled = tiledSession
         // RenderSettings is @unchecked Sendable; it carries the composable
         return { formula in
-            if let formula, formula.usesSceneFunctionContract {
-                // Compiled into its own compute pipeline. Nothing is registered
-                // with RenderSettings: the frame finds it through the snapshot's
-                // formula definition.
-                try await tiled.prepare(formula)
-                return
-            }
             let prepared = try await box.activate(formula,
                                    surfaceEffect: renderSettings.surfaceEffect,
                                    device: device, builder: builder)
@@ -2268,14 +2221,7 @@ final class ViewportRenderer {
         let box = customShaderBox
         let builder = specializedPipelineBuilder
         let device = self.device
-        let tiled = tiledSession
         return { formula, surface in
-            if let formula, formula.usesSceneFunctionContract {
-                // The tiled raymarcher shades scene functions itself; a custom
-                // surface effect does not apply to them.
-                try await tiled.prepare(formula)
-                return
-            }
             let prepared = try await box.activate(formula?.isBundledConstructionPrimitive == true ? nil : formula,
                 surfaceEffect: surface, device: device, builder: builder)
             if let prepared { renderSettings.registerPreparedShader(prepared, for: formula) }
@@ -2292,18 +2238,8 @@ final class ViewportRenderer {
         let cache = specializedPipelineCache
         let builder = specializedPipelineBuilder
         let device = self.device
-        let tiled = tiledSession
         return {
             let formula = await MainActor.run { appModel.activeEmbeddedFormula }
-            if let formula, formula.usesSceneFunctionContract {
-                tiled.evictAll()
-                do {
-                    try await tiled.prepare(formula)
-                    return String(localized: "Recompiled '\(formula.name)' for the tiled raymarcher.")
-                } catch {
-                    return "⚠️ Recompile of '\(formula.name)' failed: \(error.localizedDescription)"
-                }
-            }
             return await box.forceRecompile(formula: formula, device: device, cache: cache, builder: builder, renderSettings: appModel.renderSettings)
         }
     }
@@ -2316,12 +2252,7 @@ final class ViewportRenderer {
         let box = customShaderBox
         let device = self.device
         let builder = specializedPipelineBuilder
-        let tiled = tiledSession
         return { formula in
-            if formula.usesSceneFunctionContract {
-                try await tiled.prepare(formula)
-                return
-            }
             try await box.prewarm(formula,
                                   surfaceEffect: renderSettings.surfaceEffect,
                                   device: device,

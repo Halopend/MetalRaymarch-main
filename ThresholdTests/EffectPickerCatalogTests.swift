@@ -124,7 +124,7 @@ struct EffectPickerCatalogTests {
         let sections = EffectPickerCatalog.sections(rows)
 
         #expect(sections.map(\.kind) == [.fractal, .spaceWarp])
-        #expect(sections.first?.title == "Distance Estimators")
+        #expect(sections.first?.title == "Fractal Formulas")
         #expect(sections.first?.entries.map(\.formula.name) == ["Alpha DE", "Beta DE"])
         #expect(sections.last?.entries.map(\.formula.name) == ["Zeta Warp"])
         #expect(sections.last?.title == "Space Warps")

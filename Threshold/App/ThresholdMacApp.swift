@@ -116,7 +116,7 @@ struct ThresholdMacApp: App {
         // Live formula editor: its own window so the fractal viewport stays
         // visible while typing — sliders regenerate per keystroke, the shader
         // swaps in a debounce later.
-        Window("Formula Editor", id: AppModel.formulaEditorWindowID) {
+        Window("Metal Studio", id: AppModel.formulaEditorWindowID) {
             FormulaEditorWindowView()
                 .environment(appModel)
         }

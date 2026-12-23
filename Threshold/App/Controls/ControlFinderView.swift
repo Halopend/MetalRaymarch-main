@@ -108,8 +108,8 @@ struct ControlFinderDestination: Identifiable {
         // Shape
         destination(
             ShapeRailSection.formula,
-            description: String(localized: "Choose the fractal formula, or edit one in the Metal DE Studio."),
-            keywords: ["formula", "fractal type", "distance estimator", "metal de studio", "mandelbox", "mandelbulb", "menger", "julia"]
+            description: String(localized: "Choose the fractal formula, or edit one in Metal Studio."),
+            keywords: ["formula", "fractal type", "distance estimator", "metal studio", "metal de studio", "mandelbox", "mandelbulb", "menger", "julia"]
         ),
         destination(
             ShapeRailSection.primitives,

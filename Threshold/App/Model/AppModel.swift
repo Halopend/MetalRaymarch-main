@@ -88,6 +88,38 @@ final class HandTrackingState {
 enum ExternalFileImportPayload {
     case preset(FractalPreset)
     case animation(AnimationScene)
+    /// A `.threshfx` that changes part of the current scene instead of opening
+    /// one: a surface effect, atmosphere, filter or space warp. (A fractal
+    /// `.threshfx` opens as a scene built around it, so it is a `.preset`.)
+    case effect(EmbeddedFormula)
+}
+
+extension ExternalFileImportRequest {
+    /// The effect a `.threshfx` request carries, whichever payload it rides in.
+    /// Nil for scenes and animations, including ones that embed a formula.
+    var importedEffect: EmbeddedFormula? {
+        switch payload {
+        case .effect(let formula): return formula
+        case .preset(let preset):
+            return ThresholdExportFormat(fileExtension: fileExtension)?.category == .formula
+                ? preset.embeddedFormula : nil
+        case .animation: return nil
+        }
+    }
+}
+
+/// Progress of the import the open-file sheet is confirming.
+enum ExternalImportStatus: Equatable {
+    /// The effect is compiling before anything is saved.
+    case working(UUID)
+    /// The import failed; nothing was saved. The sheet shows the message.
+    case failed(UUID, String)
+
+    var requestID: UUID {
+        switch self {
+        case .working(let id), .failed(let id, _): return id
+        }
+    }
 }
 
 struct ExternalFileImportRequest: Identifiable {
@@ -145,7 +177,7 @@ class AppModel {
     /// folder-derived categories in the browse UI (see `LibraryIndex`).
     @ObservationIgnored lazy var library = LibraryStore()
     /// Formula handed to the editor window on open (nil = start a new one).
-    /// One-shot payload consumed by Metal DE Studio when its window appears.
+    /// One-shot payload consumed by Metal Studio when its window appears.
     /// Built-in formulas are opened for inspection first; an edit or explicit
     /// compile turns the draft into a custom formula without changing the
     /// rendered fractal merely because the Studio window was opened.
@@ -491,6 +523,9 @@ class AppModel {
     let errorReporter = ErrorReporter()
 
     var pendingExternalImport: ExternalFileImportRequest?
+    /// Compile progress or failure of `pendingExternalImport`, for its sheet.
+    var externalImportStatus: ExternalImportStatus?
+    @ObservationIgnored var externalEffectImportTask: Task<Void, Never>?
     /// Non-nil while an externally opened Threshold file is being read and
     /// decoded. External scenes can be large enough that synchronous parsing
     /// looks like an application hang, so ContentView presents a progress
@@ -896,10 +931,20 @@ class AppModel {
 
         // Restore last scene/session state if available. If it carries an
         // embedded formula, install it so custom scenes survive app relaunch.
-        let restoredPreset = presetManager.restoreLastState(to: renderSettings)
+        var restoredPreset = presetManager.restoreLastState(to: renderSettings)
         if let formula = restoredPreset?.embeddedFormula {
             if formula.effectKind == .spaceWarp {
                 installSpaceWarp(formula)
+            } else if renderSettings.fractalType == .custom, let reason = Self.validationFailure(of: formula) {
+                // The session is already applied, so a formula this build
+                // refuses (a retired scene function) would leave a custom
+                // scene with no shader. Start from the default scene instead.
+                let fallback = PresetManager.mandelboxDefaultPreset()
+                fallback.apply(to: renderSettings, scope: .session)
+                restoredPreset = fallback
+                errorReporter.report(.preset(.importFailed(
+                    String(localized: "Your last scene could not be reopened: \(reason)")
+                )))
             } else {
                 installEmbeddedFormulaIfNeeded(formula)
             }
@@ -1141,7 +1186,7 @@ class AppModel {
     /// controls inside the inspector dismiss it through this seam.
     var dismissAnimationEditorHandler: (() -> Void)?
 
-    /// Native presentation edge for Metal DE Studio. On iPad this is owned by
+    /// Native presentation edge for Metal Studio. On iPad this is owned by
     /// the renderer root so the underlying controls can be removed first.
     var openFormulaEditorHandler: (() -> Void)?
 
@@ -1284,16 +1329,23 @@ class AppModel {
     /// Nudge `spaceWarpStrength` up so the loaded warp is visible.
     @MainActor
     func installSpaceWarp(_ warp: EmbeddedFormula) {
-        Task { @MainActor in
-            let result = await installEmbeddedFormulaIfNeededAndWait(warp)
-            guard result != .failed else { return }
-            renderSettings.withSceneReplacement {
-                if renderSettings.fractalType == .custom { renderSettings.fractalType = .mandelbox }
-                if renderSettings.spaceWarpStrength <= 0 { renderSettings.spaceWarpStrength = 0.6 }
-                renderSettings.selectFormulaShader(warp)
-            }
-            controlStateStore.loadFromSettings()
+        Task { @MainActor in _ = await applySpaceWarp(warp) }
+    }
+
+    /// `installSpaceWarp`, awaited: false when the warp failed to validate or
+    /// compile (already reported) or was superseded, and nothing changed.
+    @MainActor
+    @discardableResult
+    func applySpaceWarp(_ warp: EmbeddedFormula) async -> Bool {
+        let result = await installEmbeddedFormulaIfNeededAndWait(warp)
+        guard result != .failed, !Task.isCancelled else { return false }
+        renderSettings.withSceneReplacement {
+            if renderSettings.fractalType == .custom { renderSettings.fractalType = .mandelbox }
+            if renderSettings.spaceWarpStrength <= 0 { renderSettings.spaceWarpStrength = 0.6 }
+            renderSettings.selectFormulaShader(warp)
         }
+        controlStateStore.loadFromSettings()
+        return true
     }
 
     /// Toggle scene playback without opening a separate player window.
@@ -1516,6 +1568,10 @@ class AppModel {
                 .joined(separator: "+")
             gestureStatus = "Ready (\(hands) tracked)"
         }
+    }
+
+    private static func validationFailure(of formula: EmbeddedFormula) -> String? {
+        do { try formula.validate(); return nil } catch { return error.localizedDescription }
     }
 
     /// Switch to a built-in fractal through one canonical side-effect path.

@@ -51,9 +51,22 @@ extension ContentView {
         cache.display.lightingMode == .simple ? .staticLight : cache.display.lightingMode
     }
 
-    private var surfaceEffectsContent: some View {
+    /// The two effects written in Metal that compile into the scene shader:
+    /// the surface effect colours each hit, the custom atmosphere colours the
+    /// air along each ray. They sit together because they are made, imported
+    /// and compiled the same way.
+    private var sceneShadersContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             SurfaceEffectsControls(appModel: appModel)
+            AtmosphereEffectControls(appModel: appModel)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .moduleCard(.blue)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var lightAnimationContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label("Light Animation", systemImage: "lightbulb")
@@ -102,7 +115,7 @@ extension ContentView {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - Effects page (Surface + Atmosphere + Color Cycling)
+    // MARK: - Effects page (Shaders + Lighting + Atmosphere + Color Cycling)
 
     /// One page for everything that colours and lights the hit surface, the
     /// air around it and the scene's colours. Colour cycling has no page of
@@ -112,8 +125,10 @@ extension ContentView {
         VStack(alignment: .leading, spacing: 12) {
             dynamicPresetDisclosure
             colorCycleBanner
-            effectsSectionHeader("Surface")
-            surfaceEffectsContent
+            effectsSectionHeader("Shaders")
+            sceneShadersContent
+            effectsSectionHeader("Lighting")
+            lightAnimationContent
             effectsSectionHeader("Atmosphere")
             atmosphereContent
             effectsSectionHeader("Scene Color")
@@ -239,8 +254,6 @@ extension ContentView {
                     enabled: cacheBinding(\.lighting.bloomEffect.enabled), showToggle: true,
                     musicTargetID: ParameterTargetID.Effect.bloom, pairedColor: cacheBinding(\.lighting.bloomEffect.color))
             } popover: { modulatorControls(.bloom) }
-            Divider().padding(.vertical, 4)
-            AtmosphereEffectControls(appModel: appModel)
         }
         .moduleCard(.orange)
     }

@@ -32,7 +32,7 @@ struct FormulaEditorWindowView: View {
         ZStack(alignment: .bottomTrailing) {
             NavigationStack {
                 editorBody
-                    .navigationTitle(model?.studioTitle ?? String(localized: "Metal DE Studio"))
+                    .navigationTitle(model?.studioTitle ?? FormulaEditorModel.studioName)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -144,7 +144,7 @@ struct FormulaEditorWindowView: View {
             perform: {}
         )
         .accessibilityLabel("Preview fractal rendering")
-        .accessibilityHint("Touch and hold to hide Metal DE Studio; release to return")
+        .accessibilityHint("Touch and hold to hide Metal Studio; release to return")
     }
     #endif
 
@@ -246,13 +246,6 @@ private struct FormulaEditorContent: View {
                     }
                     .help("New primitive: one solid that Transformations build on")
                     .accessibilityLabel("New primitive")
-                    Button {
-                        model.startNewSceneFunctionDraft()
-                    } label: {
-                        Image(systemName: "square.grid.3x3")
-                    }
-                    .help("New scene function, drawn by the tiled raymarcher")
-                    .accessibilityLabel("New scene function")
                 }
             }
             List(appModel.formulaLibrary.entries.filter { $0.formula.effectKind == model.effectKind }) { entry in
@@ -327,10 +320,18 @@ private struct FormulaEditorContent: View {
                         .frame(width: 260, height: 380)
                 }
 
-                Label(model.studioTitle, systemImage: "hammer.fill")
+                Label(FormulaEditorModel.studioName, systemImage: "hammer.fill")
                     .font(.headline)
                     .foregroundStyle(.cyan)
-                    .help(model.effectKind == .surface ? "Write a Metal surface effect" : "Write a Metal distance estimator")
+
+                // What is being written, with the kind's own explanation.
+                Label(model.studioSubtitle, systemImage: model.effectKind.icon)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color.cyan.opacity(0.14)))
+                    .help([model.effectKind.guide.summary, model.effectKind.guide.runs,
+                           model.effectKind.guide.capacity].joined(separator: " "))
 
                 Text("macOS")
                     .font(.caption2.weight(.semibold))

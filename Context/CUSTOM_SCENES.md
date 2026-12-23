@@ -6,11 +6,47 @@ shader, you can embed a small Metal source body in the scene itself. The app
 validates it, compiles it into the existing renderer at runtime, and keeps all
 the normal scene controls around it.
 
-This guide is for a `kind: "fractal"` payload: a custom distance estimator.
-`kind: "spaceWarp"` uses the same container but is a different extension point;
-it changes the space feeding a built-in DE rather than defining the DE itself.
-Older payloads may omit `kind`; Threshold treats those as fractal DEs for
-backward compatibility.
+## The five kinds of `.threshfx`
+
+A `.threshfx` file carries Metal you wrote. Its `kind` decides which function
+it must define, when the renderer calls it, and where it lands in the app.
+The app states the same facts in the import sheet and in Metal Studio; they
+come from `EffectKind.guide` in `Threshold/Formulas/EffectKindGuide.swift`.
+
+| Kind | Function to write | It receives | When it runs | Where it appears | How many |
+| --- | --- | --- | --- | --- | --- |
+| `fractal` | `DE_<Name>` and `DE_<Name>_Dist` | A point, `FormulaParams`, a rotation, iteration counts | Every step of every ray | **Shape › Formula**; an imported file is also saved as a scene in **Explore › Custom Scenes** | One. It is the scene's shape and shares one slot with a space warp |
+| `spaceWarp` | `customSpaceWarp` and `customSpaceWarpDEScale` | A point, a strength and three numbers | Every step of every ray, before the fractal | No controls of its own; it stays with the scene, whichever built-in formula is picked, until a custom fractal or another scene replaces it | One. It shares the fractal's slot and replaces a custom fractal; the built-in Transform stack is bypassed while it is active |
+| `surface` | `Surface_<Name>` | `SurfaceInput`, `FormulaParams` | Once per pixel that hits the fractal | **Style › Effects › Shaders › Surface Effects** | One. A new one replaces the current surface and keeps the atmosphere |
+| `atmosphere` | `Atmosphere_<Name>` | `AtmosphereInput`, `FormulaParams` | Once per pixel, hit or miss, after fog and glow | **Style › Effects › Shaders › Custom Atmosphere** | One. A new one replaces the current atmosphere and keeps the surface |
+| `filter` | `Filter_<Name>` | `FilterInput`, `FormulaParams` | Once per pixel of the finished image, after upscaling | **Style › Post Processing**, as a layer | Up to 6 layers (`PostFilterLayer.maximumCount`); a new one is added and replaces nothing |
+
+The first four compile into the one scene shader, so changing their source
+rebuilds it (seconds, or tens of seconds the first time a fractal is used).
+A filter compiles into its own small library and never rebuilds the scene.
+Every kind except a space warp has sixteen parameter slots declared with
+`// @param`; a space warp receives only a strength and three numbers.
+Changing a value never recompiles anything.
+
+**Importing.** Opening a `.threshfx` from outside the library shows a sheet
+before anything is saved or compiled. It names the kind, repeats the row
+above, and says what the import changes right now ("Replaces the current
+surface effect “Matte”", "Adds layer 3 of 6", "Post Processing is full").
+Surface effects, atmospheres and filters are compiled first and written to
+the library only if they build. A fractal file opens as a scene built around
+it, with Preview. A space warp is applied to the scene and saved with it; it
+is not written to the effects library.
+
+**Editing.** The editor is **Metal Studio** for every kind except a space
+warp (macOS and iOS). Metal Studio cannot open a space warp yet: change its
+`.threshfx` file and import it again. The app calls the `fractal` kind a
+**Fractal Formula**.
+Surface Effects, Custom Atmosphere and Post Processing offer the same four
+actions: New, Edit in Metal Studio, Import .threshfx and Export .threshfx.
+
+Most of this guide is about a `kind: "fractal"` payload: a custom distance
+estimator. Older version-1 payloads may omit `kind`; Threshold treats those
+as fractal DEs for backward compatibility.
 
 For a visual introduction to domain transformations, open the
 [Space Transformations Explorer](../SpaceTransformationsExplorer.html) in a browser.
@@ -52,9 +88,10 @@ it in Threshold to render and edit it.
 
 1. Build and run Threshold.
 2. Custom scenes are available immediately; no beta or opt-in setting is required.
-3. Open or import
-   [`SampleSphereFold.threshfx`](../Threshold/Examples/Formulas/SampleSphereFold.threshfx).
-   It is the most approachable standalone example.
+3. Open or import a standalone effect from
+   [`Threshold/Examples/Formulas`](../Threshold/Examples/Formulas):
+   `AccidentalSphereProjection.threshfx` (a fractal) or
+   `Simple Surface.threshfx` (a surface effect).
 4. Then open a fully authored scene:
 
    - [`Accidental Sphere Projection.thresh`](../Threshold/Examples/Scenes/Accidental%20Sphere%20Projection.thresh)
@@ -62,8 +99,8 @@ it in Threshold to render and edit it.
    - [`Polychora 24-Cell.thresh`](<../Threshold/Examples/Custom%20Scene%20Example/Polychora%2024-Cell.thresh>)
      — a richer 4D, stereographic-projection DE.
 
-On macOS or iPadOS, open **Shape → Fractal Formula → Metal DE Studio** to create
-a formula or edit the active one. The editor parses parameter
+On macOS or iOS, open **Shape › Formula** and use its hammer button to open
+**Metal Studio**, to create a formula or edit the active one. The editor parses parameter
 comments immediately and compiles on a short debounce; if a new compile fails,
 the last good shader remains rendered.
 
@@ -86,14 +123,15 @@ for the reader to infer:
 ```
 
 - `entry` is the function's whole name: `DE_<stem>` for a fractal (its lean
-  twin `DE_<stem>_Dist` is implied), `sceneDE` for a scene function,
+  twin `DE_<stem>_Dist` is implied),
   `Surface_<stem>` for a surface, `Filter_<stem>` for a filter, `Atmosphere_<stem>` for an atmosphere, `customSpaceWarp` for a space warp (whose
   stem, part of the effect's identity, is stored as `stem`).
 - Parameters are written once. A source that declares them with `// @param`
   lines has no `params` array; a source without those lines keeps the array.
-- `abi` is the entry points' signature (1, 2, or 3 for a scene function) and
-  sits beside `dependencies`, `polarRotation`, `marchProfile`,
-  `geometryBindings` and `sceneFunction`. `implicitHelpers: true` marks a
+- `abi` is the entry points' signature (1 or 2) and
+  sits beside `dependencies`, `polarRotation`, `marchProfile` and
+  `geometryBindings`. An `abi` of 3 (the removed scene-function contract,
+  entry `sceneDE`) is refused on open. `implicitHelpers: true` marks a
   formula written before dependencies were declared; it still sees every
   bundled helper.
 
@@ -177,7 +215,7 @@ Do not redeclare them. Formula parameters read from `fp.params[0]` through
 The `// @param` comments are the live editor's source-of-truth for control
 declarations. They are ordinary Metal comments, so they are safe to keep in the
 source. When hand-authoring a `.threshfx`, keep the JSON `params` array aligned
-with those comments; saving through Metal DE Studio writes the matching metadata
+with those comments; saving through Metal Studio writes the matching metadata
 for you.
 
 ## Contract and limits
@@ -380,10 +418,10 @@ in [`Context/SCENE_ACTIVATION_BENCHMARK.md`](SCENE_ACTIVATION_BENCHMARK.md).
 
 ## Surface effects (`kind: "surface"`)
 
-Open **Look → Surface Effects** to choose Standard or the bundled Simple effect,
-import a `.threshfx`, or open **Surface Effect Studio** with New/Edit on macOS
-and iOS. Save in the Studio to add the effect to the reusable library. Prepare
-an export and use Share to write a standalone `.threshfx`.
+Open **Style › Effects › Shaders › Surface Effects** to choose Standard or the
+bundled Simple effect. Its "…" menu has New Surface Effect and Edit in Metal
+Studio (macOS and iOS), Import .threshfx and Export .threshfx. Save in Metal
+Studio to add the effect to the reusable library.
 
 Surface effects have their own sixteen parameter slots. They coexist with a
 custom fractal or space warp without changing its equation or parameters.
@@ -405,13 +443,22 @@ Package it using the existing `.threshfx` container, with `kind: "surface"`,
 `functionStem: "Matte"`, the source above in `metalSource`, and matching `params`
 metadata. No distance-estimator functions are required.
 
-`SurfaceInput` supplies model-space `position`, `normal`, `viewDirection`, the
-mapped `baseColor`, `lighting` (`PrecomputedLighting`), `time`, and
-`useSceneColors`. With **Use Scene Colors** enabled, `baseColor` comes from the
-scene's palette and Mapping Mode. When disabled, `baseColor` is zero and the
-shader should supply its own palette. The return value replaces surface shading;
-fog, glow, grading, and other downstream processing still apply. The custom path
-does not run the standard renderer's shadow or ambient-occlusion marches.
+`SurfaceInput` (declared in `Rendering/Shaders/Rendering/SimpleLighting.h`)
+supplies model-space `position`, `normal`, `viewDirection`, the mapped
+`baseColor`, `lighting` (`PrecomputedLighting`), `time`, and `useSceneColors`;
+the spotlight as `spotDirection` and `spotAttenuation`; `spotShadow`,
+`sunShadow` and `sunDirection`; and the orbit at the hit as `trap`,
+`orbitPoint` and the scene's `colorMix`. With **Use Scene Colors** enabled,
+`baseColor` comes from the scene's palette and Mapping Mode. When disabled,
+`baseColor` is zero and the shader should supply its own palette. The return
+value replaces surface shading; fog, glow, grading, and other downstream
+processing still apply.
+
+Shadows are opt-in. A source line `// @shadows` makes the renderer march the
+same spot and sun shadows standard shading uses and pass them in `spotShadow`
+and `sunShadow` (1 = lit); `// @sun x y z` sets the sun those shadows face.
+Without `// @shadows` both stay 1 and no shadow march runs. The custom path
+never runs the standard ambient-occlusion march.
 
 [`Simple Surface.threshfx`](<../Threshold/Examples/Formulas/Simple Surface.threshfx>)
 preserves the original Simple equation: its height palette, fixed directional
@@ -429,10 +476,12 @@ shader. A failed compile keeps the previous working effect and scene visible.
 
 A filter is a Post Processing layer written in Metal. It runs on the finished
 image in display pixels, after upscaling, reading the result of the layer
-above it. Add one from **Look → Post Processing → Add Layer → Written in
-Metal**: the bundled Posterize, Chromatic Aberration and Film Grain, the
-filters in your library, **Import .threshfx…**, or **New Filter…**, which
-opens Filter Studio on macOS and iOS.
+above it. Add one from **Style › Post Processing › Add Layer › Written in
+Metal**: the bundled Posterize, Chromatic Aberration, Film Grain, Kaleidoscope
+and God Rays, the filters in your library, **New Filter…** (which opens Metal
+Studio on macOS and iOS), or **Import .threshfx…**. Each custom layer's card
+has **Edit in Metal Studio…** and **Export .threshfx…**. The stack holds up to
+six layers.
 
 ```metal
 // @param 0 "Levels" default=5 min=2 max=16 step=1
@@ -445,6 +494,12 @@ float3 Filter_Posterize(FilterInput input, FormulaParams fp) {
 `FilterInput` supplies this pixel's `color`, its `position` in display
 pixels, the image's `resolution`, `time` in seconds, and `read(offset)` and
 `luma(offset)` for the pixel `offset` pixels away (clamped to the image).
+It also carries `light`, the scene light projected onto the image (`xy` in
+pixels, `z` its visibility), and `sky(offset)`, 1 where the pixel `offset`
+away is a ray miss. Those two are how the bundled God Rays works as a filter:
+it smears the sky's brightness towards the light's position on screen. They
+are filled in only where the renderer has a depth image; on Vision Pro
+`light` is zero and `sky` returns 0.
 The layer's Amount blends the result over the input. Each filter compiles
 into its own small library (CustomFilterPipelines), so it never recompiles
 the scene; until it is ready, or if it fails to compile, the layer passes the
@@ -453,8 +508,10 @@ image through. Scenes store the filter's definition and values in the layer.
 ## Atmospheres (`kind: "atmosphere"`)
 
 An atmosphere runs once per pixel after fog and glow, knowing the ray: pick
-one under **Effects › Atmosphere › Custom Atmosphere** (bundled Height Fog and
-Depth Tint, your library, or **New Atmosphere…** for Atmosphere Studio).
+one under **Style › Effects › Shaders › Custom Atmosphere** (the bundled
+atmospheres or your library). Its "…" menu has **New Atmosphere…** and **Edit
+in Metal Studio…** (macOS and iOS), **Import .threshfx…** and **Export
+.threshfx…**.
 
 ```metal
 // @param 0 "Density" default=0.5 min=0 max=2 step=0.01
@@ -472,4 +529,4 @@ evaluations over its step budget (0...1, high where rays crept along or
 grazed a surface). It compiles into the scene's shader beside the
 surface effect (`SurfaceEffectConfig.atmosphere`), with its own sixteen
 parameter slots (`Uniforms.atmosphereEffect`); parameter edits need no
-recompile. Scene functions drawn by the tiled raymarcher don't run it.
+recompile.

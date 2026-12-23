@@ -354,36 +354,6 @@ enum FormulaPragmaParser {
         }
     }
 
-    // MARK: - Scene functions (shader contract 3)
-
-    /// A scene-function draft defines one fixed entry point, so its stem is
-    /// that name as soon as the source defines it.
-    static func deriveSceneFunctionStem(from source: String) -> FormulaStemDerivation {
-        let nonCode = #"//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*""#
-        let code = source.replacingOccurrences(of: nonCode, with: " ", options: .regularExpression)
-        let pattern = #"\bfloat\s+"# + EmbeddedFormula.sceneFunctionName + #"\s*\([^;{}]*\)\s*\{"#
-        guard code.range(of: pattern, options: .regularExpression) != nil else { return .missing }
-        return .derived(EmbeddedFormula.sceneFunctionName)
-    }
-
-    /// Reads the optional `// @bounds <radius>` and `// @stepScale <fraction>`
-    /// lines of a scene function. A missing or unusable value keeps `fallback`'s.
-    static func sceneFunctionOptions(in source: String,
-                                     fallback: FormulaSceneFunctionOptions) -> FormulaSceneFunctionOptions {
-        func value(_ name: String) -> Float? {
-            let pattern = #"(?m)^[ \t]*//[ \t]*@"# + name + #"[ \t]+([-+0-9.eE]+)[ \t]*$"#
-            guard let regex = try? NSRegularExpression(pattern: pattern),
-                  let match = regex.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
-                  let range = Range(match.range(at: 1), in: source),
-                  let parsed = Float(source[range]), parsed.isFinite else { return nil }
-            return parsed
-        }
-        var options = fallback
-        if let bounds = value("bounds"), bounds > 0 { options.boundsRadius = bounds }
-        if let stepScale = value("stepScale"), stepScale > 0, stepScale <= 1 { options.stepScale = stepScale }
-        return options
-    }
-
     // MARK: - Serialization
 
     /// Render a params array back into pragma lines — used to seed the editor

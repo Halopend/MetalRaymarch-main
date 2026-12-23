@@ -46,7 +46,6 @@ struct EmbedFreshnessTests {
         ("theliPseudoKleinianH",  EmbeddedMetalSources.theliPseudoKleinianH,  "Threshold/Formulas/TheliPseudoKleinian/TheliPseudoKleinian.h"),
         ("kleinianH",             EmbeddedMetalSources.kleinianH,             "Threshold/Formulas/Kleinian/Kleinian.h"),
         ("shadersMetal",          EmbeddedMetalSources.shadersMetal,          "Threshold/Rendering/Shaders.metal"),
-        ("tiledRaymarcherH",      EmbeddedMetalSources.tiledRaymarcherH,      "Threshold/Rendering/Shaders/Tiled/TiledRaymarcher.h"),
     ]
 
     /// Match the generator's assembly expansion while retaining formula/ABI includes.

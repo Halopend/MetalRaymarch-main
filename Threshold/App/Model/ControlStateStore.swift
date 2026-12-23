@@ -64,7 +64,7 @@ final class ControlStateStore {
     private(set) var activeCustomFormulaHash: String?
     private var customFormulaIsPrimitive = false
 
-    /// The active custom formula is a primitive written in Metal DE Studio.
+    /// The active custom formula is a primitive written in Metal Studio.
     var activeFormulaIsUserPrimitive: Bool {
         fractalType == .custom && customFormulaIsPrimitive
     }
