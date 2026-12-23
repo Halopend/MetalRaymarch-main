@@ -8,8 +8,12 @@
 // pass their own miss-depth convention into the shared fragment body.
 //
 // === COMPILER OPTIMIZATION HINTS ===
-// Force aggressive inlining for hot path functions
-#define FORCE_INLINE __attribute__((always_inline))
+// Force aggressive inlining for hot path functions. `inline` matters as much
+// as the attribute: it gives the helper internal linkage, so once every call
+// is inlined the standalone copy is dropped. Without it Metal keeps all ~270
+// helpers as external functions and optimizes each one a second time, which
+// was a third of the runtime compile of a custom-formula shader.
+#define FORCE_INLINE inline __attribute__((always_inline))
 // Hint that a branch is likely/unlikely (helps branch predictor)
 #define LIKELY(x)   __builtin_expect(!!(x), 1)
 #define UNLIKELY(x) __builtin_expect(!!(x), 0)

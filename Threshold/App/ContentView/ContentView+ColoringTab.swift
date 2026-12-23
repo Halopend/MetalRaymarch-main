@@ -448,7 +448,7 @@ extension ContentView {
             }
             Section("Written in Metal") {
                 ForEach(availableCustomFilters, id: \.id) { effect in
-                    Button(effect.name) { addFilterLayer(.custom(CustomFilterSettings(effect: effect))) }
+                    Button(effect.name.localizedDisplay) { addFilterLayer(.custom(CustomFilterSettings(effect: effect))) }
                 }
                 // Import here; New is the button beside this menu; Edit and
                 // Export are on each layer's card, since they act on its filter.

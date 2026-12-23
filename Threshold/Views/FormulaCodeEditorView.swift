@@ -452,10 +452,10 @@ private struct FormulaEditorContent: View {
 
     private var diagnostics: [DiagnosticRow] {
         model.pragmaDiagnostics.map {
-            DiagnosticRow(line: $0.line, severity: $0.severity == .error ? "error" : "warning",
+            DiagnosticRow(line: $0.line, severity: $0.severity == .error ? String(localized: "error") : String(localized: "warning"),
                           message: $0.message, isError: $0.severity == .error)
         } + model.compileDiagnostics.map {
-            DiagnosticRow(line: $0.userLine, severity: $0.severity.rawValue,
+            DiagnosticRow(line: $0.userLine, severity: $0.severity.rawValue.localizedDisplay,
                           message: $0.message, isError: $0.severity == .error)
         }
     }
@@ -592,7 +592,7 @@ private struct FormulaEditorContent: View {
     private func metalDifferenceRow(_ left: String, _ right: String, _ leftDetail: String, _ rightDetail: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(left)
+                Text(left.localizedDisplay)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Text(leftDetail)
@@ -603,7 +603,7 @@ private struct FormulaEditorContent: View {
                 .foregroundStyle(.tertiary)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 2) {
-                Text(right)
+                Text(right.localizedDisplay)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.cyan)
                 Text(rightDetail)

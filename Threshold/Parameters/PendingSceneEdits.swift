@@ -294,7 +294,8 @@ final class PendingSceneEdits {
         }
     }
 
-    /// "keyLightIntensity" reads as "Key Light Intensity".
+    /// "keyLightIntensity" reads as "Key Light Intensity", or its translation
+    /// when the catalog has one.
     private nonisolated static func humanized(_ key: String) -> String {
         guard key.first?.isLetter == true, !key.contains(" ") else { return key }
         var words: [String] = []
@@ -311,7 +312,7 @@ final class PendingSceneEdits {
             }
         }
         if !word.isEmpty { words.append(word) }
-        return words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+        return words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ").localizedDisplay
     }
 
     // MARK: Temporary backup

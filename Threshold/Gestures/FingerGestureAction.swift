@@ -311,14 +311,14 @@ enum GestureActionBinding: Codable, Hashable, Sendable {
             // Universal core params (no formulaIndex) read the same on every
             // fractal — show the plain title, never a "OtherFractal: …" prefix.
             if descriptor.formulaIndex == nil || descriptor.fractalType == currentType {
-                return descriptor.display.title
+                return descriptor.display.title.localizedDisplay
             }
-            return "\(descriptor.fractalType.displayName): \(descriptor.display.title)"
+            return "\(descriptor.fractalType.displayName): \(descriptor.display.title.localizedDisplay)"
         case .parameterTriplet(let triplet):
             if triplet.fractalType == currentType {
-                return triplet.display.title
+                return triplet.display.title.localizedDisplay
             }
-            return "\(triplet.fractalType.displayName): \(triplet.display.title)"
+            return "\(triplet.fractalType.displayName): \(triplet.display.title.localizedDisplay)"
         }
     }
 }

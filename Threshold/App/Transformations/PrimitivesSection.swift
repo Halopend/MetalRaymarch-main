@@ -205,7 +205,7 @@ struct PrimitivesSection: View {
                                     )
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .accessibilityLabel("Apply \(recipe.name) to \(primitive.name)")
+                                .accessibilityLabel("Apply \(recipe.name.localizedDisplay) to \(primitive.name.localizedDisplay)")
                             }
                             Text(recipe.blurb.localizedDisplay)
                                 .font(.caption2)
@@ -249,9 +249,9 @@ struct PrimitivesSection: View {
     }
 
     private func primitiveCard(_ primitive: FractalPrimitiveKind) -> some View {
-        seedCard(icon: primitive.icon, name: primitive.name, summary: primitive.summary,
+        seedCard(icon: primitive.icon, name: primitive.name.localizedDisplay, summary: primitive.summary,
                  isSelected: selectedPrimitive == primitive,
-                 accessibilityName: String(localized: "Primitive: \(primitive.name)")) {
+                 accessibilityName: String(localized: "Primitive: \(primitive.name.localizedDisplay)")) {
             cache.pushConstructionPrimitive(primitive)
         }
     }
@@ -340,7 +340,7 @@ struct PrimitivesSection: View {
     private func dimensionsEditor(for primitive: FractalPrimitiveKind) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Label("\(primitive.name) Dimensions", systemImage: "ruler")
+                Label("\(primitive.name.localizedDisplay) Dimensions", systemImage: "ruler")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 Button {
@@ -351,7 +351,7 @@ struct PrimitivesSection: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help("Reset \(primitive.name.lowercased()) dimensions")
+                .help("Reset \(primitive.name.localizedDisplay.lowercased()) dimensions")
             }
 
             ForEach(primitive.dimensions) { dimension in
@@ -505,7 +505,7 @@ struct PrimitivesSection: View {
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
             TextField(
-                label,
+                label.localizedDisplay,
                 value: value,
                 format: .number.precision(.fractionLength(0...6))
             )

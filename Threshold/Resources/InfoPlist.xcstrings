@@ -51,7 +51,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Threshold utilise Apple Music pour vous permettre de parcourir votre bibliothèque, de choisir des chansons et des listes de lecture, et d’animer les visuels réactifs au son."
           }
         }
@@ -69,7 +69,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Threshold écoute le son joué sur ce Mac pour que les visuels y réagissent. Rien n’est enregistré ni conservé."
           }
         }
@@ -87,7 +87,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Le suivi des mains sert à interagir avec certains paramètres."
           }
         }
@@ -105,7 +105,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Threshold analyse le son capté par le microphone pour créer des visualisations fractales réactives à la musique, en temps réel."
           }
         }
@@ -123,7 +123,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Cette app utilise la détection de l’environnement pour suivre les gestes des mains qui contrôlent la visualisation fractale."
           }
         }

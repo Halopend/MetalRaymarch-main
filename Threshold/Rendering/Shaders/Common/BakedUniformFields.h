@@ -773,7 +773,7 @@ FORCE_INLINE float3 bakedUniform_spaceWarpAxis(float3 value) {
     return value;
 }
 
-FORCE_INLINE SpaceWarpOp bakedWarpOp(constant SpaceWarpOp* table, int index) {
+inline SpaceWarpOp bakedWarpOp(constant SpaceWarpOp* table, int index) {
     SpaceWarpOp value = table[index];
     if (!(is_function_constant_defined(FC_UNIFORM_WORD_244) ||
         is_function_constant_defined(FC_UNIFORM_WORD_245) ||
@@ -1320,7 +1320,7 @@ FORCE_INLINE float4x4 bakedUniform_modelToBoundSpaceMatrix(float4x4 value) {
     return value;
 }
 
-FORCE_INLINE ScenePrimitiveGPU bakedScenePrimitive(constant ScenePrimitiveGPU* table, int index) {
+inline ScenePrimitiveGPU bakedScenePrimitive(constant ScenePrimitiveGPU* table, int index) {
     ScenePrimitiveGPU value = table[index];
     if (!(is_function_constant_defined(FC_UNIFORM_WORD_580) ||
         is_function_constant_defined(FC_UNIFORM_WORD_581) ||

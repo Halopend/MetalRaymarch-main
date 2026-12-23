@@ -49,6 +49,18 @@ NAMED_TABLES = [
     ("App/Catalog/FractalTypeDescriptor.swift", DISPLAY_NAME),
     ("App/Catalog/FractalTypeDescriptor.swift", SUMMARY),
 ]
+# Bundled effects and primitives: names, descriptions and parameter names, plus
+# the onboarding rows, which look their text up from a String.
+DESCRIPTION = re.compile(r'\b(?:formulaDescription:|description =)\s*"((?:[^"\\]|\\.)+)"')
+PARAMETER = re.compile(r'FormulaParamDescriptor\(index: \d+, name:\s*"((?:[^"\\]|\\.)+)"')
+EFFECT_NAME = re.compile(r'\bid:[^\n]*, name:\s*"((?:[^"\\]|\\.)+)"')
+DETAIL = re.compile(r'\bdetail:\s*"((?:[^"\\]|\\.)+)"')
+NAMED_TABLES += [
+    ("Formulas/EmbeddedFormula.swift", DESCRIPTION),
+    ("App/Onboarding/FirstLaunchWindowView.swift", DETAIL),
+] + [(path, pattern)
+     for path in ("Parameters/SurfaceEffectConfig.swift", "Rendering/CustomFilterPipelines.swift")
+     for pattern in (DESCRIPTION, PARAMETER, EFFECT_NAME)]
 RAW_VALUE_TITLES = [
     "App/Navigation/NavigationDestinations.swift",
     "Views/FractalGridView.swift",

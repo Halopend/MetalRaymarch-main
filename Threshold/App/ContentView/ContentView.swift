@@ -1018,7 +1018,7 @@ struct ContentView: View {
 
                 Spacer(minLength: 8)
 
-                compactUtilityButton("Find", systemImage: AppIcons.magnifyingglass) {
+                compactUtilityButton(String(localized: "Find"), systemImage: AppIcons.magnifyingglass) {
                     presentControlFinder()
                 }
             }

@@ -543,7 +543,7 @@ struct ConvolutionEffect: LightingEffect {
 
     private static func parse(_ text: String, size: Int, symmetric: Bool) -> ParsedKernel {
         guard supportedKernelSizes.contains(size) else {
-            return ParsedKernel(error: "Choose an odd kernel size from 1×1 to \(maxKernelDimension)×\(maxKernelDimension).")
+            return ParsedKernel(error: String(localized: "Choose an odd kernel size from 1×1 to \(maxKernelDimension)×\(maxKernelDimension)."))
         }
 
         let tokens = text.split { character in
@@ -1623,7 +1623,7 @@ struct PostFilterLayer: Codable, Equatable, Sendable, Identifiable {
             return effect.mode == .differenceOfGaussians
                 ? String(localized: "Difference of Gaussians")
                 : String(localized: "Convolution")
-        case .custom(let settings): return settings.effect.name
+        case .custom(let settings): return settings.effect.name.localizedDisplay
         }
     }
 

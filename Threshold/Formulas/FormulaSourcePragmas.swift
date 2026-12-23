@@ -92,13 +92,13 @@ enum FormulaPragmaParser {
                 if params[descriptor.index] != nil {
                     diagnostics.append(.init(
                         line: lineNumber, severity: .error,
-                        message: "Duplicate @param index \(descriptor.index); this line is ignored."))
+                        message: String(localized: "Duplicate @param index \(descriptor.index); this line is ignored.")))
                     continue
                 }
                 if descriptor.default < descriptor.min || descriptor.default > descriptor.max {
                     diagnostics.append(.init(
                         line: lineNumber, severity: .warning,
-                        message: "default=\(format(descriptor.default)) is outside min…max; clamped."))
+                        message: String(localized: "default=\(format(descriptor.default)) is outside min…max; clamped.")))
                     descriptor = FormulaParamDescriptor(
                         index: descriptor.index, name: descriptor.name,
                         default: Swift.min(Swift.max(descriptor.default, descriptor.min), descriptor.max),
@@ -165,7 +165,7 @@ enum FormulaPragmaParser {
             scanner = scanner.dropFirst()
         }
         guard let index = Int(indexText) else {
-            return .failure(#"Expected a parameter index after @param, e.g. // @param 0 "Name" default=1 min=0 max=2"#)
+            return .failure(String(localized: "Expected a parameter index after @param, e.g. // @param 0 \"Name\" default=1 min=0 max=2"))
         }
         guard index >= 0, index <= maxParamIndex else {
             return .failure(String(localized: "Parameter index \(index) is out of range 0…\(maxParamIndex)."))
@@ -226,7 +226,7 @@ enum FormulaPragmaParser {
                     warnings.append(String(localized: "Trailing text ignored: “\(trailing)”"))
                     break
                 }
-                return .failure("Unexpected text “\(scanner.prefix(12))…” — expected key=value pairs or the bool/hidden flags.")
+                return .failure(String(localized: "Unexpected text “\(String(scanner.prefix(12)))…” — expected key=value pairs or the bool/hidden flags."))
             }
             var token = ""
             while let ch = scanner.first, ch.isLetter || ch.isNumber || ch == "_" {
@@ -243,7 +243,7 @@ enum FormulaPragmaParser {
                 switch token {
                 case "default", "min", "max", "step":
                     guard let value = Float(valueText), value.isFinite else {
-                        return .failure("\(token)=\(valueText) is not a finite number.")
+                        return .failure(String(localized: "\(token)=\(valueText) is not a finite number."))
                     }
                     switch token {
                     case "default": defaultValue = value
@@ -285,11 +285,11 @@ enum FormulaPragmaParser {
             }
         }
 
-        guard let defaultValue else { return .failure("Missing default=<value>.") }
-        guard let minValue else { return .failure("Missing min=<value>.") }
-        guard let maxValue else { return .failure("Missing max=<value>.") }
+        guard let defaultValue else { return .failure(String(localized: "Missing default=<value>.")) }
+        guard let minValue else { return .failure(String(localized: "Missing min=<value>.")) }
+        guard let maxValue else { return .failure(String(localized: "Missing max=<value>.")) }
         guard minValue < maxValue else {
-            return .failure("min must be strictly less than max (got min=\(format(minValue)) max=\(format(maxValue))).")
+            return .failure(String(localized: "min must be strictly less than max (got min=\(format(minValue)) max=\(format(maxValue)))."))
         }
         if let stepValue, stepValue <= 0 {
             return .failure(String(localized: "step must be positive."))

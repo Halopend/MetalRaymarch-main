@@ -61,7 +61,7 @@ struct TransformLibraryView: View {
             set: { if !$0 { pendingDeletion = nil } }
         ), presenting: pendingDeletion) { group in
             Button("Delete", role: .destructive) {
-                if !library.delete(group.id) { error = "Couldn’t delete this group." }
+                if !library.delete(group.id) { error = String(localized: "Couldn’t delete this group.") }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in

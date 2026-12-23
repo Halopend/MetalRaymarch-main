@@ -177,7 +177,7 @@ extension ContentView {
             for descriptor in section.descriptors where seen.insert(descriptor.controlID.rawValue).inserted {
                 items.append(QuickToggleCandidate(
                     id: descriptor.controlID.rawValue,
-                    name: descriptor.name,
+                    name: descriptor.name.localizedDisplay,
                     icon: descriptor.icon
                 ))
             }
@@ -285,7 +285,7 @@ extension ContentView {
             Image(systemName: descriptor.icon)
                 .font(.title3)
                 .symbolRenderingMode(.hierarchical)
-            Text(descriptor.name)
+            Text(descriptor.name.localizedDisplay)
                 .font(.caption)
                 .fontWeight(.medium)
                 .multilineTextAlignment(.center)
@@ -323,11 +323,11 @@ extension ContentView {
         }
         .disabled(!available)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(descriptor.name)
+        .accessibilityLabel(descriptor.name.localizedDisplay)
         .accessibilityValue(on ? "On" : "Off")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { access.writeToggle(!on, to: descriptor.controlID) }
-        .help(home != nil ? String(localized: "\(descriptor.name) — long-press to open its controls") : descriptor.name)
+        .help(home != nil ? String(localized: "\(descriptor.name.localizedDisplay) — long-press to open its controls") : descriptor.name.localizedDisplay)
 
         if let home {
             return AnyView(tile.accessibilityAction(named: Text("Open controls")) {

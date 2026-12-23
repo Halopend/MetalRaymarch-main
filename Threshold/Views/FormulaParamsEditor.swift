@@ -664,7 +664,7 @@ private struct TripletRow: View {
                     .foregroundStyle(.purple)
                     .frame(width: 16)
 
-                Text(displayTitle ?? triplet.display.title)
+                Text((displayTitle ?? triplet.display.title).localizedDisplay)
                     .font(.subheadline)
                     .lineLimit(1)
 

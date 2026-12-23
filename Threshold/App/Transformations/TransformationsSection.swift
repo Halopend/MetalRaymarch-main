@@ -466,7 +466,7 @@ struct TransformationsSection: View {
 
     private func addPicker(title: String = "Add") -> some View {
         Button { transformSheet = TransformSheet(draft: nil) } label: {
-            Label(title, systemImage: "plus.circle.fill")
+            Label(title.localizedDisplay, systemImage: "plus.circle.fill")
                 .font(.caption.weight(.semibold))
         }
         .buttonStyle(.borderless)

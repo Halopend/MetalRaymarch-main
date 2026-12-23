@@ -98,7 +98,8 @@
             "value" : "%1$@  %2$@"
           }
         }
-      }
+      },
+      "shouldTranslate" : false
     },
     "%@  %@  ·  %lld vertices" : {
       "localizations" : {
@@ -124,7 +125,8 @@
             "value" : "%1$@ · %2$@"
           }
         }
-      }
+      },
+      "shouldTranslate" : false
     },
     "%@ · %lld symmetries" : {
       "localizations" : {
@@ -665,7 +667,14 @@
       }
     },
     "3D · %@" : {
-
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3D · %@"
+          }
+        }
+      }
     },
     "5-cell" : {
       "comment" : "The regular simplex in four dimensions.",
@@ -716,7 +725,8 @@
             "value" : "90° + %1$@° + %2$@°"
           }
         }
-      }
+      },
+      "shouldTranslate" : false
     },
     "120-cell" : {
       "localizations" : {

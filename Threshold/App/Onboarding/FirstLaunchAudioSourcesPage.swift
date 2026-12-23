@@ -363,7 +363,8 @@ struct OnboardingAudioSource: Identifiable {
 // MARK: - Tile
 
 /// The big tappable icon for one source, with its name and status underneath.
-private struct OnboardingAudioSourceTile: View {
+/// Shared with the Mac's Input › Sources page so both look and act the same.
+struct OnboardingAudioSourceTile: View {
     let source: OnboardingAudioSource
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

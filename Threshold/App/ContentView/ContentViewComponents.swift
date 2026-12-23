@@ -568,7 +568,7 @@ struct PerformanceMetricsView: View {
                         color: .blue)
                 #if os(visionOS)
                 StatBox(label: "Foveation",
-                        value: m.foveationEnabled ? "On" : "Off",
+                        value: m.foveationEnabled ? String(localized: "On") : String(localized: "Off"),
                         color: m.foveationEnabled ? .green : .gray)
                 #else
                 // Only Vision Pro foveates; elsewhere the slot shows the

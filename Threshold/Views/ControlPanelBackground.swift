@@ -169,7 +169,7 @@ struct ControlPanelBackgroundSection: View {
             Text(ColorHex.string(from: background.rgb))
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)
-            PopoverColorPicker(title: "Panel background color",
+            PopoverColorPicker(title: String(localized: "Panel background color"),
                                color: Binding(get: { background.rgb }, set: { background.rgb = $0 }),
                                swatchSize: CGSize(width: 48, height: 32),
                                // Only Glass can be see-through; Custom is solid.

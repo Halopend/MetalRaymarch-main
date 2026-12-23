@@ -37,7 +37,7 @@ struct AtmosphereEffectControls: View {
                 HStack(spacing: 6) {
                     chip(String(localized: "None"), icon: "circle.slash", selected: current == nil) { select(nil) }
                     ForEach(available, id: \.id) { effect in
-                        chip(effect.name, icon: "cloud.fog", selected: current?.id == effect.id) { select(effect) }
+                        chip(effect.name.localizedDisplay, icon: "cloud.fog", selected: current?.id == effect.id) { select(effect) }
                     }
                 }
                 .padding(.vertical, 1)

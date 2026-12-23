@@ -25,7 +25,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Accentuer les battements dans ${applicationName}"
           }
         }
@@ -55,7 +55,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Piste suivante dans ${applicationName}"
           }
         }
@@ -95,7 +95,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Mettre l’animation en pause dans ${applicationName}"
           }
         }
@@ -126,7 +126,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Lire ou mettre en pause la musique dans ${applicationName}"
           }
         }
@@ -146,7 +146,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Lancer l’animation dans ${applicationName}"
           }
         }
@@ -165,7 +165,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Piste précédente dans ${applicationName}"
           }
         }
@@ -185,7 +185,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Régler la sensibilité audio de ${applicationName} à ${level}"
           }
         }
@@ -246,7 +246,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Passer ${applicationName} à ${fractal}"
           }
         }
@@ -277,7 +277,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Basculer la réactivité au son dans ${applicationName}"
           }
         }
@@ -317,7 +317,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Voir ${applicationName} d’en haut"
           }
         }

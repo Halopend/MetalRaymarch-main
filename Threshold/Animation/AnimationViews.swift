@@ -1607,7 +1607,7 @@ struct KeyframeEditorView: View {
                         if hasMusicOverrides {
                             summarySection("Music Reactive") {
                                 if let musicConfig = keyframe.musicReactiveConfig {
-                                    summaryRow("Enabled", text: musicConfig.fractalAudioReactiveEnabled ? "On" : "Off")
+                                    summaryRow("Enabled", text: musicConfig.fractalAudioReactiveEnabled ? String(localized: "On") : String(localized: "Off"))
                                     summaryRow("Amount", value: musicConfig.fractalAudioAmount)
                                     summaryRow("Drop", value: musicConfig.fractalBeatPunch)
                                     summaryRow("Mappings", text: "\(musicConfig.musicReactiveMappings.count)")

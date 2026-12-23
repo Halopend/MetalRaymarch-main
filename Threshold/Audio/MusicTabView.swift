@@ -320,9 +320,6 @@ struct MusicTabContent: View {
     }
 
     private var macAudioInputHero: some View {
-        let microphone = descriptor(for: .microphone)
-        let microphoneIsStarting = audioHub.isStarting(.microphone)
-        let microphoneCanStart = audioHub.canStart(.microphone)
         let isLive = audioHub.sourceDescriptors.contains { $0.kind == .capture && $0.isActive }
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
@@ -349,47 +346,102 @@ struct MusicTabContent: View {
                 }
             }
 
-            HStack(spacing: 8) {
-                Button(microphone?.isActive == true ? "Stop Input" : (microphoneIsStarting ? "Starting…" : "Start Input")) {
-                    toggleAudioSource(.microphone, preset: .electronic)
+            // Every capture source the hub offers (microphone, system audio),
+            // as the same large tappable icons the first-launch window uses.
+            // Only listing the microphone here left system audio unreachable.
+            let tiles = macAudioSourceTiles
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(tiles) { tile in
+                    OnboardingAudioSourceTile(source: tile)
+                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(microphone?.isActive != true && !microphoneCanStart)
+            }
+            .frame(maxWidth: .infinity)
+            .task { await audioHub.refreshAvailability() }
 
-                Button("Reactivity") {
-                    effectiveTabSelection.wrappedValue = .reactive
+            ForEach(tiles.filter { $0.state.message != nil }) { tile in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: tile.state.isWarning ? "exclamationmark.triangle.fill" : tile.icon)
+                        .font(.caption)
+                        .foregroundStyle(tile.state.isWarning ? Color.orange : tile.tint)
+                        .frame(width: 16)
+                        .accessibilityHidden(true)
+                    Text(tile.state.message ?? "")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .buttonStyle(.bordered)
             }
 
             Toggle("Start microphone at launch", isOn: $microphoneStartsAtLaunch)
                 .font(.caption)
                 .help("Automatically start microphone input when Threshold opens.")
-
-            if let microphone, case .failed(let message) = microphone.availability {
-                Text(message)
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
+            if descriptor(for: .systemOutput)?.isActive == true || systemAudioStartsAtLaunch {
+                Toggle("Start system audio at launch", isOn: $systemAudioStartsAtLaunch)
+                    .font(.caption)
+                    .help("Automatically start listening to system audio when Threshold opens.")
             }
 
-            if let microphone, case .unavailable(let message) = microphone.availability {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(message)
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button("Open Settings") {
-                        audioHub.openSettings(for: .microphone)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
+            Button("Reactivity") {
+                effectiveTabSelection.wrappedValue = .reactive
             }
-
+            .buttonStyle(.bordered)
+            .controlSize(.small)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.blue.opacity(0.08)))
+    }
+
+    /// One tile per capture source that can be offered. Tapping starts or
+    /// stops it; a source macOS has refused opens System Settings instead.
+    private var macAudioSourceTiles: [OnboardingAudioSource] {
+        audioHub.sourceDescriptors
+            .filter { $0.kind == .capture && !$0.availability.isPolicyBlocked }
+            .map { source in
+                let isSystem = source.id == .systemOutput
+                return OnboardingAudioSource(
+                    id: source.id.rawValue,
+                    icon: isSystem ? "speaker.wave.2.fill" : "mic.fill",
+                    tint: isSystem ? .indigo : .cyan,
+                    title: source.displayName,
+                    detail: isSystem
+                        ? String(localized: "Whatever is playing on this Mac, in any app or browser.")
+                        : String(localized: "Music in the room, an instrument, or an audio interface."),
+                    state: macAudioSourceState(source),
+                    activate: { toggleAudioSource(source.id, preset: .electronic) },
+                    deactivate: {
+                        if isSystem { systemAudioStartsAtLaunch = false }
+                        toggleAudioSource(source.id, preset: .electronic)
+                    },
+                    openSettings: { audioHub.openSettings(for: source.id) }
+                )
+            }
+    }
+
+    private func macAudioSourceState(_ source: AudioSourceDescriptor) -> OnboardingAudioSourceState {
+        if audioHub.isStarting(source.id) { return .working }
+        if source.isActive {
+            // Running is not the same as working: wait for real sound before
+            // claiming to listen.
+            if let note = audioHub.statusNote(for: source.id) {
+                return .on(String(localized: "On"), message: note, isWarning: true)
+            }
+            if audioHub.isWaitingForSignal(source.id) {
+                return .on(String(localized: "On"),
+                           message: String(localized: "Waiting for sound. Play something on this Mac to check it is working."))
+            }
+            return .on(String(localized: "Listening"))
+        }
+        switch source.availability {
+        case .unavailable(let message), .policyBlocked(let message):
+            return .blocked(message, canOpenSettings: audioHub.canOpenSettings(for: source.id))
+        case .failed(let message):
+            return .idle(String(localized: "Tap to try again"), message: message)
+        case .permissionRequired(let message):
+            return .idle(String(localized: "Tap to turn on"), message: message)
+        case .available, .active:
+            return .idle(String(localized: "Tap to turn on"))
+        }
     }
     #endif
 
@@ -852,7 +904,7 @@ struct MusicTabContent: View {
             HStack(spacing: 8) {
                 Image(systemName: systemImage)
                     .font(.caption.weight(.semibold))
-                Text(title)
+                Text(title.localizedDisplay)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -1024,7 +1076,7 @@ struct MusicTabContent: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(context.displayName)
                     .font(.subheadline)
-                Text(context.availability.detail ?? "Transport and now-playing context; not a raw audio capture source.")
+                Text(context.availability.detail ?? String(localized: "Transport and now-playing context; not a raw audio capture source."))
                     .font(.caption2)
                     .foregroundStyle(context.availability.detail == nil ? Color.secondary : Color.orange)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1263,7 +1315,8 @@ struct MusicTabContent: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                 Spacer(minLength: 0)
             } else if isEmpty {
-                ContentUnavailableView(emptyTitle, systemImage: emptySystemImage, description: Text(emptyDescription))
+                ContentUnavailableView(emptyTitle.localizedDisplay, systemImage: emptySystemImage,
+                                       description: Text(emptyDescription.localizedDisplay))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView(.vertical, showsIndicators: true) {
@@ -1300,7 +1353,7 @@ struct MusicTabContent: View {
                 Image(systemName: systemImage)
                     .font(.caption)
                     .foregroundStyle(accent)
-                Text(title)
+                Text(title.localizedDisplay)
                     .font(.subheadline.bold())
                 Spacer()
                 if let serviceName = musicService.activeProvider?.displayName {
