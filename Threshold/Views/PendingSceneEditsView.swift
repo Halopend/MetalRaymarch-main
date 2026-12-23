@@ -138,7 +138,14 @@ struct PendingSceneEditsView: View {
     @Environment(AppModel.self) private var appModel
     @Environment(\.dismiss) private var dismiss
 
+    @State private var confirmsDiscardAll = false
+
     private var edits: PendingSceneEdits { appModel.pendingSceneEdits }
+
+    private var discardAllButton: some View {
+        Button("Discard All…", role: .destructive) { confirmsDiscardAll = true }
+            .disabled(edits.isEmpty)
+    }
 
     var body: some View {
         NavigationStack {
@@ -161,6 +168,20 @@ struct PendingSceneEditsView: View {
                     }
                 }
             }
+            #if os(macOS)
+            // The sheet's own title bar insets the title past the rows and
+            // shows no trailing button: draw the header, in line with the rows.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack {
+                    Text("Unsaved Changes").font(.headline)
+                    Spacer()
+                    discardAllButton.buttonStyle(.borderless)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .toolbar(removing: .title)
+            #endif
             .navigationTitle("Unsaved Changes")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -169,6 +190,17 @@ struct PendingSceneEditsView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
+                #if !os(macOS)
+                ToolbarItem(placement: .cancellationAction) { discardAllButton }
+                #endif
+            }
+            .confirmationDialog("Discard all unsaved changes?", isPresented: $confirmsDiscardAll, titleVisibility: .visible) {
+                Button("Discard All", role: .destructive) {
+                    for edit in edits.sorted { appModel.discardSceneEdits(edit.id) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This cannot be undone.")
             }
         }
         #if os(macOS)
