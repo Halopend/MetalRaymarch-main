@@ -1033,16 +1033,6 @@ struct ContentView: View {
                 compactUtilityButton("Find", systemImage: AppIcons.magnifyingglass) {
                     presentControlFinder()
                 }
-                Menu {
-                    sliderRangeMenuItems
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 17, weight: .semibold))
-                        .frame(width: 38, height: 38)
-                        .contentShape(Rectangle())
-                }
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("More actions")
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 4)
@@ -1250,20 +1240,6 @@ struct ContentView: View {
                 Label("Find Controls", systemImage: AppIcons.magnifyingglass)
             }
 
-            Divider()
-
-            ForEach(navigationHierarchy.utilityRoots) { node in
-                Button {
-                    activateNavigationNode(node)
-                } label: {
-                    Label(node.title, systemImage: node.systemImage)
-                }
-            }
-
-            Divider()
-
-            sliderRangeMenuItems
-
             if showsResetControl {
                 Divider()
 
@@ -1272,6 +1248,18 @@ struct ContentView: View {
                 }
 
                 updateResetPointAction
+            }
+
+            Divider()
+
+            // Settings is the last utility, so it is always the bottom item,
+            // right above the More button, whatever else the page adds.
+            ForEach(navigationHierarchy.utilityRoots) { node in
+                Button {
+                    activateNavigationNode(node)
+                } label: {
+                    Label(node.title, systemImage: node.systemImage)
+                }
             }
         } label: {
             VStack(spacing: 2) {
@@ -1285,29 +1273,12 @@ struct ContentView: View {
             .foregroundStyle(isPrimaryWorkspaceSelection ? Color.secondary : Color.accentColor)
             .contentShape(Rectangle())
         }
+        // As written, top to bottom. The default order on iPhone puts the
+        // first item nearest the button instead.
+        .menuOrder(.fixed)
         .buttonStyle(.plain)
         .accessibilityLabel("More studio tabs and actions")
         .accessibilityAddTraits(isPrimaryWorkspaceSelection ? [] : .isSelected)
-    }
-
-    /// Shortcut to the slider range editor, which is otherwise only reachable
-    /// by long-pressing a slider's value readout on touch devices.
-    @ViewBuilder
-    private var sliderRangeMenuItems: some View {
-        let tools = ParameterSliderTools.shared
-        Toggle(isOn: Binding(
-            get: { tools.isEditingRanges },
-            set: { tools.isEditingRanges = $0 }
-        )) {
-            Label("Edit Slider Ranges", systemImage: "slider.horizontal.below.rectangle")
-        }
-        if tools.hasOverrides {
-            Button(role: .destructive) {
-                tools.resetAll()
-            } label: {
-                Label("Reset All Slider Ranges", systemImage: AppIcons.arrowCounterclockwise)
-            }
-        }
     }
 
     private var compactSectionBar: some View {
@@ -1422,16 +1393,6 @@ struct ContentView: View {
                         }
                     }
                 }
-                Menu {
-                    sliderRangeMenuItems
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 17, weight: .semibold))
-                        .frame(width: 38, height: 38)
-                        .contentShape(Rectangle())
-                }
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("More actions")
             }
         }
         .padding(.horizontal, 4)
@@ -2317,19 +2278,6 @@ struct ContentView: View {
                     .opacity(showsResetControl ? 1 : 0)
                     .allowsHitTesting(showsResetControl)
                     .accessibilityHidden(!showsResetControl)
-                #if os(iOS)
-                if !usesPhoneWorkspaceLayout {
-                    Menu {
-                        sliderRangeMenuItems
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .font(.system(size: 17, weight: .semibold))
-                            .frame(minWidth: 36, minHeight: 36)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("More actions")
-                }
-                #endif
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
