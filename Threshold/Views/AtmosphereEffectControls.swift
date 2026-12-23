@@ -22,7 +22,11 @@ struct AtmosphereEffectControls: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("Custom Atmosphere", systemImage: "cloud.fog").font(.headline)
-                Spacer()
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Spacer(minLength: 8)
+                // In the header, so it is in view and the controls below stay put.
+                if isCompiling { compilingIndicator }
                 EffectActionsMenu(appModel: appModel, kind: .atmosphere, current: current, makeDraft: {
                     var draft = BundledAtmosphereEffects.heightFog
                     draft.id = "user.atmosphere.\(UUID().uuidString.lowercased())"
@@ -55,10 +59,24 @@ struct AtmosphereEffectControls: View {
                     .font(.caption2).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if isCompiling { ProgressView("Compiling atmosphere…").font(.caption) }
             if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(.red) }
         }
         .onDisappear { selectionTask?.cancel() }
+    }
+
+    /// The spinner with its text, or the spinner alone where the header is narrow.
+    private var compilingIndicator: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Compiling atmosphere…")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            ProgressView().controlSize(.small)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Compiling atmosphere…")
     }
 
     private func chip(_ name: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
