@@ -207,6 +207,111 @@ struct PendingSceneEditsTests {
         #expect(!PendingSceneEdits.differs(app.snapshotForSceneEdits(source), from: before, includingView: true))
     }
 
+    // MARK: Edit Mode beside background keeping
+
+    /// The same app with the real rule in force: a device that keeps changes
+    /// in the background (the Mac) or one that does not, and no scene in Edit Mode.
+    private func appShowingTweaked(background: Bool) async throws -> (AppModel, FractalPreset) {
+        let (app, source) = try await appShowingTweaked(keepsEdits: false)
+        app.keepsSceneEditsOverride = nil
+        app.keepsSceneEditsInBackground = background
+        app.sceneEditModeID = nil
+        return (app, source)
+    }
+
+    @Test("Background keeping tracks every scene; without it only the scene in Edit Mode is kept")
+    func backgroundKeepingAndEditMode() async throws {
+        let (mac, source) = try await appShowingTweaked(background: true)
+        #expect(mac.keepsSceneEdits(for: source.id))
+        #expect(!mac.isInSceneEditMode(source.id))
+        #expect(!mac.marksSceneAsEdited(source.id))
+        mac.captureCurrentSceneEdits()
+        // Tracked and marked without any mode, and the Edit button is still on offer.
+        #expect(mac.pendingSceneEdits.entry(for: source.id) != nil)
+        #expect(mac.marksSceneAsEdited(source.id))
+        #expect(mac.canBeginSceneEditMode(source.id))
+
+        let (phone, played) = try await appShowingTweaked(background: false)
+        #expect(!phone.keepsSceneEdits(for: played.id))
+        phone.captureCurrentSceneEdits()
+        #expect(phone.pendingSceneEdits.isEmpty)
+        #expect(!phone.marksSceneAsEdited(played.id))
+        // Edits set aside from an earlier session are not marked outside Edit Mode.
+        phone.pendingSceneEdits.record(edit(of: played, colorMix: 0.9))
+        #expect(!phone.marksSceneAsEdited(played.id))
+        phone.sceneEditModeID = played.id
+        #expect(phone.keepsSceneEdits(for: played.id))
+        #expect(phone.marksSceneAsEdited(played.id))
+    }
+
+    @Test("Edit Mode on a scene already tracked in the background carries on from what is in view")
+    func editModeBeginsOverBackgroundEdits() async throws {
+        let (app, source) = try await appShowingTweaked(background: true)
+        let tracked = try #require(app.captureCurrentSceneEdits())
+        app.beginSceneEditMode(source.id)
+
+        #expect(app.isInSceneEditMode(source.id))
+        // Still the same open scene, not reloaded, with the same changes.
+        #expect(app.editingScene?.source.id == source.id)
+        #expect(app.pendingSceneRestore == nil)
+        let kept = try #require(app.pendingSceneEdits.entry(for: source.id))
+        #expect(!PendingSceneEdits.differs(kept.edited, from: tracked, includingView: true))
+        // One scene at a time: no other scene can be put in Edit Mode meanwhile.
+        let other = try #require(app.presetManager.sceneCatalogPresets.first { $0.id != source.id })
+        #expect(!app.canBeginSceneEditMode(other.id))
+    }
+
+    @Test("Edit Mode on an unchanged scene keeps nothing until something changes")
+    func editModeBeginsUnchanged() async throws {
+        let (app, source) = try await appWithLibraryScene(keepsEdits: false)
+        app.keepsSceneEditsOverride = nil
+        app.keepsSceneEditsInBackground = true
+        app.sceneEditModeID = nil
+        app.restoreActiveResetPreset(source)
+        app.editingScene = EditingSceneContext(source: source, baseline: source)
+        app.beginSceneEditMode(source.id)
+        #expect(app.isInSceneEditMode(source.id))
+        #expect(app.marksSceneAsEdited(source.id))
+        #expect(app.pendingSceneEdits.isEmpty)
+        // Saving with nothing changed just ends the edit.
+        app.endSceneEditMode(saving: true)
+        #expect(app.sceneEditModeID == nil)
+    }
+
+    @Test("With background keeping, opening another scene ends Edit Mode and keeps the changes")
+    func leavingEditModeKeepsEditsSilently() async throws {
+        let (app, source) = try await appShowingTweaked(background: true)
+        app.sceneEditsReviewHosts = 1
+        let other = try #require(app.presetManager.sceneCatalogPresets.first { $0.id != source.id })
+        app.beginSceneEditMode(source.id)
+        #expect(app.isInSceneEditMode(source.id))
+
+        // A preview of a file leaves Edit Mode alone.
+        _ = app.prepareSceneOpen(other, options: [.externalPreview])
+        #expect(app.isInSceneEditMode(source.id))
+
+        app.editingScene = EditingSceneContext(source: source, baseline: source)
+        _ = app.prepareSceneOpen(other, options: [])
+        #expect(app.sceneLeavePrompt == nil)
+        #expect(app.sceneEditModeID == nil)
+        #expect(app.pendingSceneEdits.entry(for: source.id) != nil)
+        #expect(app.marksSceneAsEdited(source.id))
+    }
+
+    @Test("Without background keeping, a scene in Edit Mode asks before another is opened")
+    func leavingAsksInEditMode() async throws {
+        let (app, source) = try await appShowingTweaked(background: false)
+        app.sceneEditsReviewHosts = 1
+        let other = try #require(app.presetManager.sceneCatalogPresets.first { $0.id != source.id })
+        app.beginSceneEditMode(source.id)
+        #expect(!app.openLibraryScene(other))
+        #expect(app.sceneLeavePrompt?.id == source.id)
+        #expect(app.sceneLeavePrompt?.destination.id == other.id)
+        #expect(app.editingScene?.source.id == source.id)
+        #expect(app.isInSceneEditMode(source.id))
+        app.sceneLeavePrompt = nil
+    }
+
     private func temporaryBackupURL() -> URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("PendingSceneEditsTests-\(UUID().uuidString)", isDirectory: true)

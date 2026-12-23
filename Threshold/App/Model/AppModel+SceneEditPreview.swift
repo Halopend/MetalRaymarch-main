@@ -1,34 +1,45 @@
 import Foundation
 
-/// Edit Mode decides whether changes to a scene are kept and offered for
-/// saving. On the Mac every scene is always in it. On iPhone, iPad and Vision
-/// Pro, which are mostly for play, one scene at a time is put in Edit Mode
-/// with its Edit button in the scene library: until then a change is
-/// temporary, and the scene opens as saved the next time.
+/// Changes to a scene are kept in one of two ways.
+///
+/// Edit Mode keeps them actively, on every device: one scene at a time is put
+/// in it with its Edit button in the scene library, and shows Save and Discard
+/// while it is there.
+///
+/// The Mac also keeps them in the background: every scene's changes are
+/// tracked without a mode, marked on the scene and counted in the library's
+/// "N edited" chip. Opening another scene there ends Edit Mode and the changes
+/// stay kept; elsewhere it asks whether to save them. iPhone, iPad and Vision Pro, which are mostly for play, do
+/// not: outside Edit Mode a change there is temporary, and the scene opens as
+/// saved the next time.
 enum SceneEditMode {
     static let sceneIDKey = "SceneEdits.editingSceneID"
 
-    /// Whether Edit Mode is something a scene is put in. False where every
-    /// scene is always in it.
+    /// Whether this device keeps changes to scenes that are not in Edit Mode.
+    /// `AppModel.keepsSceneEditsInBackground` starts from it.
     #if os(macOS)
-    static let isPerScene = false
+    static let keepsEditsInBackground = true
     #else
-    static let isPerScene = true
+    static let keepsEditsInBackground = false
     #endif
 
+    /// A test run must not read or replace the scene the app is editing.
+    private static let isStored = !BenchmarkMode.isActive
+        && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+
     static func storedSceneID() -> UUID? {
-        guard isPerScene, !BenchmarkMode.isActive else { return nil }
+        guard isStored else { return nil }
         return UserDefaults.standard.string(forKey: sceneIDKey).flatMap(UUID.init(uuidString:))
     }
 
     static func store(_ id: UUID?) {
-        guard isPerScene, !BenchmarkMode.isActive else { return }
+        guard isStored else { return }
         UserDefaults.standard.set(id?.uuidString, forKey: sceneIDKey)
     }
 }
 
 /// Asked in Edit Mode when another scene is opened while the open one has
-/// unsaved changes.
+/// unsaved changes. Never asked where changes are kept in the background.
 struct SceneLeavePrompt: Identifiable {
     var id: UUID { edit.id }
     let edit: PendingSceneEdit
@@ -49,15 +60,24 @@ extension AppModel {
 
     // MARK: Edit Mode
 
-    /// Whether changes to this scene are kept for it. Outside Edit Mode they
-    /// last only until the scene is opened again.
+    /// Whether changes to this scene are kept for it: it is in Edit Mode, or
+    /// this device keeps changes in the background. Otherwise they last only
+    /// until the scene is opened again.
     func keepsSceneEdits(for id: UUID) -> Bool {
-        keepsSceneEditsOverride ?? (!SceneEditMode.isPerScene || sceneEditModeID == id)
+        keepsSceneEditsOverride ?? (keepsSceneEditsInBackground || sceneEditModeID == id)
     }
 
     /// Whether this scene shows as being edited, with Save and Discard.
     func isInSceneEditMode(_ id: UUID) -> Bool {
-        SceneEditMode.isPerScene && sceneEditModeID == id
+        sceneEditModeID == id
+    }
+
+    /// Whether a scene in the library is marked as having changes. Where
+    /// changes are kept in the background that is every scene with some;
+    /// elsewhere only the scene in Edit Mode can have any worth marking.
+    func marksSceneAsEdited(_ id: UUID) -> Bool {
+        if isInSceneEditMode(id) { return true }
+        return keepsSceneEditsInBackground && pendingSceneEdits.entry(for: id) != nil
     }
 
     /// Whether a library scene can be put in Edit Mode. Reads only observed
@@ -65,17 +85,20 @@ extension AppModel {
     func canBeginSceneEditMode(_ id: UUID) -> Bool {
         // A scene that has since left the library no longer holds the mode.
         let isFree = sceneEditModeID.flatMap(libraryScene) == nil
-        return SceneEditMode.isPerScene && isFree && libraryScene(id) != nil
+        return isFree && libraryScene(id) != nil
     }
 
     /// Puts the open scene in Edit Mode. What has been changed in view since
-    /// it was opened becomes its first edit. A scene with edits kept from an
-    /// earlier session picks those up again instead.
+    /// it was opened becomes its first edit. A scene opened as saved while it
+    /// has edits kept from an earlier session picks those up again instead.
+    /// Where changes are kept in the background the scene already shows its
+    /// edits, so it carries on from what is in view.
     func beginSceneEditMode(_ id: UUID) {
         // Not while the scene is still loading: there is nothing to track yet.
-        guard canBeginSceneEditMode(id), editingScene?.source.id == id else { return }
+        guard canBeginSceneEditMode(id), let context = editingScene, context.source.id == id else { return }
+        let showsKeptEdits = keepsSceneEditsInBackground && !context.setAsideKeptEdits
         sceneEditModeID = id
-        if pendingSceneEdits.entry(for: id) != nil, let library = libraryScene(id) {
+        if !showsKeptEdits, pendingSceneEdits.entry(for: id) != nil, let library = libraryScene(id) {
             // Stop tracking first, so reopening takes nothing from the live view.
             editingScene = nil
             loadStaticScene(library)
@@ -99,10 +122,13 @@ extension AppModel {
 
     /// Opens a scene picked in the scene library. Leaving a scene that is in
     /// Edit Mode with unsaved changes first asks whether to save them; this
-    /// then returns false and the answer opens the scene.
+    /// then returns false and the answer opens the scene. Where changes are
+    /// kept in the background there is nothing to ask: the scene leaves Edit
+    /// Mode and its changes stay kept (`prepareSceneOpen`).
     @discardableResult
     func openLibraryScene(_ preset: FractalPreset) -> Bool {
-        if let openID = editingScene?.source.id, openID != preset.id, isInSceneEditMode(openID) {
+        if !keepsSceneEditsInBackground,
+           let openID = editingScene?.source.id, openID != preset.id, isInSceneEditMode(openID) {
             captureCurrentSceneEdits()
             if sceneEditsReviewHosts > 0, let edit = pendingSceneEdits.entry(for: openID) {
                 sceneLeavePrompt = SceneLeavePrompt(edit: edit, destination: preset)

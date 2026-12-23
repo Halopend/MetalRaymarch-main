@@ -583,30 +583,7 @@ struct ContentView: View {
         // Post Processing › Add Layer › Import .threshfx…: a filter file opens
         // like any other, and a filter lands as a new layer.
         .threshFXImporter(isPresented: $isImportingFilter, appModel: appModel)
-        // Edit Mode on iPhone, iPad and Vision Pro: leaving an edited scene
-        // asks whether to save it (AppModel.openLibraryScene).
-        .alert("Save Changes?", isPresented: Binding(
-            get: { hostsSceneEditsReview && appModel.sceneLeavePrompt != nil },
-            set: { if !$0 { appModel.sceneLeavePrompt = nil } }
-        ), presenting: appModel.sceneLeavePrompt) { prompt in
-            Button("Save") { appModel.leaveEditedScene(prompt.id, saving: true, to: prompt.destination) }
-            Button("Discard", role: .destructive) {
-                appModel.leaveEditedScene(prompt.id, saving: false, to: prompt.destination)
-            }
-            Button("Preview…") {
-                appModel.sceneEditPreview = SceneEditPreviewRequest(id: prompt.id, destination: prompt.destination)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { prompt in
-            Text("“\(prompt.edit.source.name)” has unsaved changes. Save them before opening “\(prompt.destination.name)”?")
-        }
-        .sheet(item: Binding(
-            get: { hostsSceneEditsReview ? appModel.sceneEditPreview : nil },
-            set: { appModel.sceneEditPreview = $0 }
-        )) { request in
-            SceneEditPreviewSheet(request: request)
-                .environment(appModel)
-        }
+        .modifier(SceneEditModePrompts(isHost: hostsSceneEditsReview))
         .onAppear { if hostsSceneEditsReview { appModel.sceneEditsReviewHosts += 1 } }
         .onDisappear { if hostsSceneEditsReview { appModel.sceneEditsReviewHosts -= 1 } }
         .sheet(item: $appModel.pendingExternalImport) { request in
@@ -1950,7 +1927,7 @@ struct ContentView: View {
             countBadge(activeMusicPermutationCount, color: .green)
         case .shape where cache.isSphericalInversionActive:
             dotBadge(color: .indigo)
-        case .explore where SceneEditMode.isPerScene && appModel.sceneEditModeID != nil:
+        case .explore where appModel.sceneEditModeID != nil:
             // A scene is in Edit Mode: its changes are being kept.
             dotBadge(color: .orange)
         default:

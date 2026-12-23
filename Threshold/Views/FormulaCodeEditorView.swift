@@ -515,12 +515,26 @@ private struct FormulaEditorContent: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Parameters", systemImage: "slider.horizontal.3")
                     .font(.headline)
-                Text(model.effectKind == .surface ? "Declared by // @param pragmas. Controls update after a successful compile; values then drive the surface immediately." : "Declared by // @param pragmas; sliders regenerate as you type. Values drive the running shader immediately. Add rangeMin=Name to one param and rangeMax=Name to another to edit them as one min/max range bar.")
+                Text(model.effectKind != .fractal ? "Declared by // @param pragmas. Controls update after a successful compile; values then drive the running effect immediately." : "Declared by // @param pragmas; sliders regenerate as you type. Values drive the running shader immediately. Add rangeMin=Name to one param and rangeMax=Name to another to edit them as one min/max range bar.")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
-                if model.effectKind == .surface {
+                switch model.effectKind {
+                case .surface:
                     SurfaceEffectParameters(appModel: appModel)
-                } else {
+                case .atmosphere:
+                    // Only the scene's atmosphere has sliders; another one
+                    // may be showing until this draft compiles.
+                    if (appModel.controlStateStore.display.surfaceEffect?.atmosphere
+                        ?? appModel.renderSettings.surfaceEffect.atmosphere)?.id == model.formulaID {
+                        AtmosphereEffectParameters(appModel: appModel)
+                    } else {
+                        Text("This atmosphere is not the scene's yet. Its parameters appear once it compiles.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                case .filter:
+                    StudioFilterParameters(appModel: appModel, draft: { model.currentDraft() }, filterID: model.formulaID)
+                case .fractal, .spaceWarp:
                     FormulaParamsEditor(cache: appModel.controlStateStore)
                 }
             }

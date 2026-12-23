@@ -578,9 +578,12 @@ class AppModel {
     @ObservationIgnored var editingScene: EditingSceneContext?
     /// Tests set this to stand in for a scene being in Edit Mode or not.
     @ObservationIgnored var keepsSceneEditsOverride: Bool?
-    /// The scene being edited on iPhone, iPad and Vision Pro, remembered
-    /// across launches. Its changes are kept until saved or discarded; every
-    /// other scene opens as saved. Not used on the Mac, which always keeps.
+    /// Whether changes to scenes outside Edit Mode are kept too, as the Mac
+    /// does. Tests set it to stand in for either kind of device.
+    @ObservationIgnored var keepsSceneEditsInBackground = SceneEditMode.keepsEditsInBackground
+    /// The scene in Edit Mode, remembered across launches. Its changes are
+    /// kept until saved or discarded. Every other scene opens as saved, unless
+    /// changes are kept in the background.
     var sceneEditModeID: UUID? = SceneEditMode.storedSceneID() {
         didSet { SceneEditMode.store(sceneEditModeID) }
     }
@@ -598,7 +601,7 @@ class AppModel {
     var isSceneEditsReviewPresented = false
     /// How many mounted views can present that list.
     @ObservationIgnored var sceneEditsReviewHosts = 0
-    /// Edit Mode on iPhone, iPad and Vision Pro: leaving an edited scene asks
+    /// Edit Mode: leaving an edited scene asks
     /// to save it. Set while that question is showing (AppModel+SceneEditPreview.swift).
     var sceneLeavePrompt: SceneLeavePrompt?
     /// The scene edits shown side by side with their saved state, outside the review list.

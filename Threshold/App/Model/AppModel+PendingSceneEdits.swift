@@ -24,9 +24,10 @@ struct PendingSceneRestore {
 /// Pending scene edits: kept in memory while the app runs, backed up now and
 /// then in case it ends unexpectedly, and offered for saving or discarding.
 ///
-/// Edits are only kept for a scene in Edit Mode (on the Mac, every scene).
-/// Outside it a change to a scene is temporary: opening the scene again, or
-/// relaunching, shows it as saved.
+/// Edits are kept for the scene in Edit Mode and, on the Mac, for every other
+/// scene in the background (see `SceneEditMode`). Otherwise a change to a
+/// scene is temporary: opening the scene again, or relaunching, shows it as
+/// saved.
 extension AppModel {
 
     /// How often the open scene is checked for edits and the backup refreshed.
@@ -95,6 +96,12 @@ extension AppModel {
     /// has some, otherwise the scene itself.
     func prepareSceneOpen(_ preset: FractalPreset, options: StaticSceneLoadOptions) -> FractalPreset {
         leaveCurrentScene()
+        // Where changes are kept in the background, moving to another scene
+        // ends Edit Mode quietly: the changes just captured stay kept.
+        if keepsSceneEditsInBackground, let editing = sceneEditModeID, editing != preset.id,
+           !options.contains(.externalPreview) {
+            sceneEditModeID = nil
+        }
         sceneOpeningSource = preset
         pendingSceneRestore = nil
         if BenchmarkMode.isActive || options.contains(.externalPreview) { return preset }
@@ -293,6 +300,8 @@ extension AppModel {
         }, save: { saveSceneEdits($0) })
         switch result {
         case .quit(let baseline):
+            // Edit Mode ends with the changes, as Save and Discard end it.
+            if let id = sceneEditModeID, pendingSceneEdits.entry(for: id) == nil { sceneEditModeID = nil }
             if let baseline {
                 // Inactive/background notifications may checkpoint again after
                 // this reply. Never restore a discarded draft on next launch.

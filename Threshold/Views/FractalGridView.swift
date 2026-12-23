@@ -412,9 +412,7 @@ struct FractalGridView: View {
                         revealURL: storedFileURLs[preset.id],
                         tagTarget: presetManager == nil ? nil : .staticPreset(preset.id),
                         tagChoices: tagChoices,
-                        hasPendingEdits: SceneEditMode.isPerScene
-                            ? appModel.isInSceneEditMode(preset.id)
-                            : appModel.pendingSceneEdits.entry(for: preset.id) != nil
+                        hasPendingEdits: appModel.marksSceneAsEdited(preset.id)
                     ) {
                         onLoadStaticScene?(preset)
                     }
@@ -1237,8 +1235,8 @@ struct FractalGridView: View {
 
     /// Title and current scene on the leading side; tags and the edit controls
     /// in the trailing corner, so the header costs the scene list little
-    /// height. The Mac has no Edit button (its scenes are always in Edit
-    /// Mode); it shows the "N edited" chip there instead.
+    /// height. The Mac, which keeps changes to every scene, also shows the
+    /// "N edited" chip there.
     private func browserHeader(pass: LibraryPass, title: String, systemImage: String, current: String, accentColor: Color,
                                showsPendingEdits: Bool = false,
                                openStaticSceneID: UUID? = nil) -> some View {

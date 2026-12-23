@@ -850,6 +850,7 @@ private struct ThresholdMacRootView: View {
             PendingSceneEditsView()
                 .environment(appModel)
         }
+        .modifier(SceneEditModePrompts())
         .onAppear { appModel.sceneEditsReviewHosts += 1 }
         .onDisappear { appModel.sceneEditsReviewHosts -= 1 }
         .sheet(isPresented: $showStorageChoice) {

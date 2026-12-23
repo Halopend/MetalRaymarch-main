@@ -310,15 +310,16 @@ struct PendingEditsDot: View {
     }
 }
 
-/// Shown in the scene library header only while scenes have unsaved edits.
-/// Sized like the header's Current pill so the two sit on one line.
+/// Shown in the scene library header while scenes have unsaved edits, where
+/// changes are kept in the background (the Mac). It stays beside the Edit Mode
+/// controls. Sized like the header's Current pill so the two sit on one line.
 struct PendingSceneEditsChip: View {
     @Environment(AppModel.self) private var appModel
 
     var body: some View {
         let count = appModel.pendingSceneEdits.count
-        // Where one scene at a time is edited, `SceneEditModeControls` stands in.
-        if count > 0, !SceneEditMode.isPerScene {
+        // Elsewhere only the scene in Edit Mode has edits: its controls say so.
+        if count > 0, appModel.keepsSceneEditsInBackground {
             Button {
                 appModel.captureCurrentSceneEdits()
                 appModel.isSceneEditsReviewPresented = true
@@ -340,19 +341,16 @@ struct PendingSceneEditsChip: View {
     }
 }
 
-/// Edit Mode for the open scene on iPhone, iPad and Vision Pro, in the scene
-/// library header. Offers Edit on the open scene; while it is being edited,
-/// shows that with Save and Discard. If the scene being edited is not the
-/// open one, offers the way back to it. Empty on the Mac.
+/// Edit Mode for the open scene, in the scene library header. Offers Edit on
+/// the open scene; while it is being edited, shows that with Save and Discard.
+/// If the scene being edited is not the open one, offers the way back to it.
 struct SceneEditModeControls: View {
     @Environment(AppModel.self) private var appModel
     /// The library scene in view, if it is one.
     let openSceneID: UUID?
 
     var body: some View {
-        if !SceneEditMode.isPerScene {
-            EmptyView()
-        } else if let editingID = appModel.sceneEditModeID,
+        if let editingID = appModel.sceneEditModeID,
                   let scene = appModel.libraryScene(editingID) {
             if editingID == openSceneID {
                 editingBar(scene)
@@ -575,6 +573,41 @@ struct SceneEditPreviewView: View {
             }
         }
         return sections
+    }
+}
+
+/// What Edit Mode asks and shows over the app: the question on leaving an
+/// edited scene (`AppModel.openLibraryScene`), and the preview of a scene's
+/// changes. Mounted where the unsaved changes sheet is.
+struct SceneEditModePrompts: ViewModifier {
+    @Environment(AppModel.self) private var appModel
+    /// False for a view that leaves these to another host.
+    var isHost = true
+
+    func body(content: Content) -> some View {
+        content
+            .alert("Save Changes?", isPresented: Binding(
+                get: { isHost && appModel.sceneLeavePrompt != nil },
+                set: { if !$0 { appModel.sceneLeavePrompt = nil } }
+            ), presenting: appModel.sceneLeavePrompt) { prompt in
+                Button("Save") { appModel.leaveEditedScene(prompt.id, saving: true, to: prompt.destination) }
+                Button("Discard", role: .destructive) {
+                    appModel.leaveEditedScene(prompt.id, saving: false, to: prompt.destination)
+                }
+                Button("Preview…") {
+                    appModel.sceneEditPreview = SceneEditPreviewRequest(id: prompt.id, destination: prompt.destination)
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { prompt in
+                Text("“\(prompt.edit.source.name)” has unsaved changes. Save them before opening “\(prompt.destination.name)”?")
+            }
+            .sheet(item: Binding(
+                get: { isHost ? appModel.sceneEditPreview : nil },
+                set: { appModel.sceneEditPreview = $0 }
+            )) { request in
+                SceneEditPreviewSheet(request: request)
+                    .environment(appModel)
+            }
     }
 }
 

@@ -400,6 +400,19 @@ extension ContentView {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
+                // Writing a new filter sits beside Add Layer, not inside it.
+                #if os(macOS) || os(iOS)
+                Button(EffectActionLabel.new(.filter), systemImage: "hammer") {
+                    var draft = BundledFilterEffects.posterize
+                    draft.id = "user.filter.\(UUID().uuidString.lowercased())"
+                    draft.name = String(localized: "New Filter")
+                    addFilterLayer(.custom(CustomFilterSettings(effect: draft)))
+                    openFilterStudio(draft)
+                }
+                .controlSize(.small)
+                .disabled(layers.count >= PostFilterLayer.maximumCount)
+                .help("Write a new filter in Metal Studio and add it as a layer")
+                #endif
                 addFilterLayerMenu
                     .disabled(layers.count >= PostFilterLayer.maximumCount)
             }
@@ -437,17 +450,8 @@ extension ContentView {
                 ForEach(availableCustomFilters, id: \.id) { effect in
                     Button(effect.name) { addFilterLayer(.custom(CustomFilterSettings(effect: effect))) }
                 }
-                // New and Import here; Edit and Export are on each layer's
-                // card, since they act on that layer's filter.
-                #if os(macOS) || os(iOS)
-                Button(EffectActionLabel.new(.filter), systemImage: "plus") {
-                    var draft = BundledFilterEffects.posterize
-                    draft.id = "user.filter.\(UUID().uuidString.lowercased())"
-                    draft.name = String(localized: "New Filter")
-                    addFilterLayer(.custom(CustomFilterSettings(effect: draft)))
-                    openFilterStudio(draft)
-                }
-                #endif
+                // Import here; New is the button beside this menu; Edit and
+                // Export are on each layer's card, since they act on its filter.
                 Button(EffectActionLabel.importFile, systemImage: "square.and.arrow.down") { isImportingFilter = true }
             }
         } label: {
@@ -702,36 +706,7 @@ extension ContentView {
                 .font(.caption2).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        EffectSliderRow(
-            icon: "circle.lefthalf.filled", label: "Amount",
-            value: Binding(get: { filterLayerIndex(id).flatMap { cache.lighting.filterLayers[$0].custom?.amount } ?? 0 },
-                           set: { value in stageCustomFilter(id) { $0.amount = value } }),
-            range: 0...1, enabled: .constant(true),
-            onChanged: { cache.commitFilterLayers() },
-            showToggle: false, allowsRangeOverride: false
-        )
-        ForEach(settings.effect.params.filter { $0.isHidden != true }) { parameter in
-            if parameter.isBool == true {
-                Toggle(parameter.name.localizedDisplay, isOn: Binding(
-                    get: { (filterLayerIndex(id).flatMap { cache.lighting.filterLayers[$0].custom?.value(at: parameter.index) } ?? 0) >= 0.5 },
-                    set: { on in
-                        stageCustomFilter(id) { $0.setValue(on ? 1 : 0, at: parameter.index) }
-                        cache.commitFilterLayers()
-                    }))
-                    .font(.subheadline)
-            } else if parameter.min < parameter.max {
-                EffectSliderRow(
-                    icon: "slider.horizontal.3", label: parameter.name.localizedDisplay,
-                    value: Binding(
-                        get: { filterLayerIndex(id).flatMap { cache.lighting.filterLayers[$0].custom?.value(at: parameter.index) } ?? parameter.default },
-                        set: { value in stageCustomFilter(id) { $0.setValue(value, at: parameter.index) } }),
-                    range: parameter.min...parameter.max, enabled: .constant(true),
-                    onChanged: { cache.commitFilterLayers() },
-                    showToggle: false, allowsRangeOverride: false,
-                    step: parameter.step >= 1 && parameter.step.rounded() == parameter.step ? parameter.step : nil
-                )
-            }
-        }
+        CustomFilterParameters(cache: cache, layerID: id)
         if settings.effect.id == LightingConfig.kaleidoscopeEffectID {
             Button("Reset Centre", systemImage: "scope") {
                 stageCustomFilter(id) { $0.resetValues(at: LightingConfig.kaleidoscopeCentreIndices) }

@@ -49,21 +49,7 @@ struct AtmosphereEffectControls: View {
                         .font(.caption2).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                ForEach(current.params.filter { $0.isHidden != true && $0.min < $0.max }) { parameter in
-                    EffectSliderRow(
-                        icon: "slider.horizontal.3", label: parameter.name.localizedDisplay,
-                        value: Binding(get: { config.atmosphereValue(at: parameter.index) },
-                                       set: { value in update { $0.setAtmosphereValue(value, at: parameter.index) } }),
-                        range: parameter.min...parameter.max, enabled: .constant(true),
-                        onChanged: {
-                            // Re-anchor music on a routed parameter, as other sliders do.
-                            if current.id == BundledAtmosphereEffects.iterationGlowID, parameter.index == 0 {
-                                appModel.controlStateStore.pushEffectParam(ParameterTargetID.Effect.iterationGlowIntensity,
-                                                                           value: config.atmosphereValue(at: 0))
-                            }
-                        }, showToggle: false, allowsRangeOverride: false,
-                        step: parameter.step >= 1 && parameter.step.rounded() == parameter.step ? parameter.step : nil)
-                }
+                AtmosphereEffectParameters(appModel: appModel)
             } else {
                 Text("Runs after fog and glow, with each ray's direction and distance. Write your own in Metal Studio.")
                     .font(.caption2).foregroundStyle(.secondary)
@@ -104,13 +90,5 @@ struct AtmosphereEffectControls: View {
             default: errorMessage = String(localized: "Open the renderer to apply this atmosphere.")
             }
         }
-    }
-
-    /// Parameter edits are uniforms: no recompile.
-    private func update(_ change: (inout SurfaceEffectConfig) -> Void) {
-        var next = config
-        change(&next)
-        appModel.renderSettings.surfaceEffect = next
-        appModel.controlStateStore.display.surfaceEffect = next
     }
 }

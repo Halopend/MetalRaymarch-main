@@ -111,18 +111,30 @@ struct EffectActionsMenu: View {
     // No article before the kind ("an Atmosphere"), and Vision Pro has no editor.
     private var menuHelp: String {
         #if os(macOS) || os(iOS)
-        String(localized: "\(kind.displayName): create, edit, import or export")
+        String(localized: "\(kind.displayName): edit, import or export")
         #else
         String(localized: "\(kind.displayName): import or export")
         #endif
     }
 
     var body: some View {
-        Menu {
+        HStack(spacing: 6) {
+            // New stays in view, as the Add card does for fractal formulas.
             #if os(macOS) || os(iOS)
-            Button(EffectActionLabel.new(kind), systemImage: "plus") {
+            Button(EffectActionLabel.new(kind), systemImage: "hammer") {
                 openMetalStudio(editing: makeDraft(), appModel: appModel, openWindow: openWindow)
             }
+            .labelStyle(.iconOnly)
+            .controlSize(.small)
+            .help(String(localized: "Write a new \(kind.displayName) in Metal Studio"))
+            #endif
+            actionsMenu
+        }
+    }
+
+    private var actionsMenu: some View {
+        Menu {
+            #if os(macOS) || os(iOS)
             if let current {
                 Button(EffectActionLabel.edit, systemImage: "pencil") {
                     openMetalStudio(editing: current, appModel: appModel, openWindow: openWindow)
