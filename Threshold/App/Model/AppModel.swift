@@ -541,6 +541,14 @@ class AppModel {
     let pendingSceneEdits = PendingSceneEdits()
     /// The library scene on screen whose edits are tracked; nil when none is.
     @ObservationIgnored var editingScene: EditingSceneContext?
+    /// Tests set this to stand in for a scene being in Edit Mode or not.
+    @ObservationIgnored var keepsSceneEditsOverride: Bool?
+    /// The scene being edited on iPhone, iPad and Vision Pro, remembered
+    /// across launches. Its changes are kept until saved or discarded; every
+    /// other scene opens as saved. Not used on the Mac, which always keeps.
+    var sceneEditModeID: UUID? = SceneEditMode.storedSceneID() {
+        didSet { SceneEditMode.store(sceneEditModeID) }
+    }
     /// The saved version of an open scene explicitly discarded during quit.
     @ObservationIgnored var discardedSceneAtQuit: FractalPreset?
     /// The scene `loadStaticScene` is reopening with its kept edits.

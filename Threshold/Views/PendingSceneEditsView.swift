@@ -314,12 +314,11 @@ struct PendingEditsDot: View {
 /// Sized like the header's Current pill so the two sit on one line.
 struct PendingSceneEditsChip: View {
     @Environment(AppModel.self) private var appModel
-    @AppStorage(SceneEditMode.defaultsKey) private var editMode = false
 
     var body: some View {
         let count = appModel.pendingSceneEdits.count
-        // Changes are always kept; outside Edit Mode they are not offered for saving.
-        if count > 0, editMode || !SceneEditMode.isSetting {
+        // Where one scene at a time is edited, `SceneEditModeControls` stands in.
+        if count > 0, !SceneEditMode.isPerScene {
             Button {
                 appModel.captureCurrentSceneEdits()
                 appModel.isSceneEditsReviewPresented = true
@@ -338,6 +337,108 @@ struct PendingSceneEditsChip: View {
             .help("Scenes with unsaved changes")
             .accessibilityLabel(Text("\(count) scenes with unsaved changes"))
         }
+    }
+}
+
+/// Edit Mode for the open scene on iPhone, iPad and Vision Pro, in the scene
+/// library header. Offers Edit on the open scene; while it is being edited,
+/// shows that with Save and Discard. If the scene being edited is not the
+/// open one, offers the way back to it. Empty on the Mac.
+struct SceneEditModeControls: View {
+    @Environment(AppModel.self) private var appModel
+    /// The library scene in view, if it is one.
+    let openSceneID: UUID?
+
+    var body: some View {
+        if !SceneEditMode.isPerScene {
+            EmptyView()
+        } else if let editingID = appModel.sceneEditModeID,
+                  let scene = appModel.libraryScene(editingID) {
+            if editingID == openSceneID {
+                editingBar(scene)
+            } else {
+                Button {
+                    appModel.loadStaticScene(scene)
+                } label: {
+                    HStack(spacing: 5) {
+                        PendingEditsDot()
+                        Text("Editing “\(scene.name)”")
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .modifier(SceneEditCapsule(tint: .orange))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text("Opens the scene you are editing"))
+            }
+        } else if let openSceneID, appModel.canBeginSceneEditMode(openSceneID) {
+            Button {
+                appModel.beginSceneEditMode(openSceneID)
+            } label: {
+                Label("Edit", systemImage: "pencil")
+                    .modifier(SceneEditCapsule(tint: .secondary))
+                    .fixedSize()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Edit this scene"))
+            .accessibilityHint(Text("Keeps your changes to this scene until you save or discard them"))
+        }
+    }
+
+    private func editingBar(_ scene: FractalPreset) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                appModel.captureCurrentSceneEdits()
+                if appModel.pendingSceneEdits.entry(for: scene.id) != nil {
+                    appModel.sceneEditPreview = SceneEditPreviewRequest(id: scene.id, destination: nil)
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    PendingEditsDot()
+                    Text("Editing")
+                }
+                .modifier(SceneEditCapsule(tint: .orange))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Editing \(scene.name)"))
+            .accessibilityHint(Text("Shows what you have changed"))
+
+            Button(role: .destructive) {
+                appModel.endSceneEditMode(saving: false)
+            } label: {
+                Text("Discard").modifier(SceneEditCapsule(tint: .red))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Discard changes to \(scene.name)"))
+
+            Button {
+                appModel.endSceneEditMode(saving: true)
+            } label: {
+                Text("Save").modifier(SceneEditCapsule(tint: .blue, filled: true))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Save \(scene.name)"))
+        }
+        // The title beside it gives way first, never the button names.
+        .fixedSize()
+    }
+}
+
+/// The pill shape shared by the Edit Mode controls, sized like the header's
+/// Current pill but tall enough to tap.
+private struct SceneEditCapsule: ViewModifier {
+    let tint: Color
+    var filled = false
+
+    func body(content: Content) -> some View {
+        content
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(filled ? Color.white : tint)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
+            .background(Capsule().fill(filled ? tint : tint.opacity(0.15)))
+            .contentShape(Capsule())
     }
 }
 

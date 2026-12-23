@@ -72,7 +72,6 @@ struct ContentView: View {
     /// Width of the Quality page, for its one- or two-column layout.
     @State var qualityPageWidth: CGFloat = 0
     @AppStorage("RadialMenu.enabled") var radialMenuEnabled = false
-    @AppStorage(SceneEditMode.defaultsKey) var sceneEditMode = false
     @AppStorage(SceneListDensity.defaultsKey) var sceneListDensity = SceneListDensity.platformDefault
     @AppStorage("ContentView.showPerformanceInMenu") var showPerformanceInMenu: Bool = false
     @AppStorage("ContentView.showFPSInHUD") var showFPSInHUD: Bool = false
@@ -1919,6 +1918,9 @@ struct ContentView: View {
             countBadge(activeMusicPermutationCount, color: .green)
         case .shape where cache.isSphericalInversionActive:
             dotBadge(color: .indigo)
+        case .explore where SceneEditMode.isPerScene && appModel.sceneEditModeID != nil:
+            // A scene is in Edit Mode: its changes are being kept.
+            dotBadge(color: .orange)
         default:
             EmptyView()
         }

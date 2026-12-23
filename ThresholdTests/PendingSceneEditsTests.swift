@@ -76,6 +76,7 @@ struct PendingSceneEditsTests {
     @Test("Saving current tweaks clears an older pending capture and resets the baseline")
     func saveCurrentTweaks() throws {
         let app = AppModel()
+        Self.apps.append(app)
         let source = scene()
         app.editingScene = EditingSceneContext(source: source, baseline: source)
         let saved = app.snapshotForSceneEdits(source).carryingMetadata(from: source)
@@ -89,6 +90,121 @@ struct PendingSceneEditsTests {
         var later = saved
         later.sceneState?.color.colorMix = otherMix
         #expect(PendingSceneEdits.differs(later, from: baseline))
+    }
+
+    /// Tearing an AppModel down while its launch work is still running can
+    /// crash the test host, so the ones made here live as long as it does.
+    private static var apps: [AppModel] = []
+
+    /// An app standing in for Edit Mode on or off, with a scene from its
+    /// library as that scene reads in the live view.
+    private func appWithLibraryScene(keepsEdits: Bool) async throws -> (AppModel, FractalPreset) {
+        let app = AppModel()
+        Self.apps.append(app)
+        // Nothing here may reach the backup file of the Mac running the tests.
+        app.pendingSceneEditsBackupTask?.cancel()
+        app.keepsSceneEditsOverride = keepsEdits
+        for _ in 0..<200 where app.presetManager.sceneCatalogPresets.isEmpty {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let library = try #require(app.presetManager.sceneCatalogPresets.first)
+        return (app, app.snapshotForSceneEdits(library))
+    }
+
+    /// The same, showing the scene with one colour setting changed.
+    private func appShowingTweaked(keepsEdits: Bool) async throws -> (AppModel, FractalPreset) {
+        let (app, source) = try await appWithLibraryScene(keepsEdits: keepsEdits)
+        app.restoreActiveResetPreset(source)
+        app.editingScene = EditingSceneContext(source: source, baseline: source)
+        app.renderSettings.withPersistenceSuppressed {
+            app.renderSettings.colorMix = source.sceneState?.color.colorMix == 0.25 ? 0.75 : 0.25
+        }
+        return (app, source)
+    }
+
+    @Test("Outside Edit Mode a changed scene keeps nothing and opens as saved")
+    func tweaksAreTemporaryOutsideEditMode() async throws {
+        let (app, source) = try await appShowingTweaked(keepsEdits: false)
+        let current = try #require(app.captureCurrentSceneEdits())
+        #expect(PendingSceneEdits.differs(current, from: source))
+        #expect(app.pendingSceneEdits.isEmpty)
+
+        // Picking the scene again, or another one, loads the library copy.
+        let reopened = app.prepareSceneOpen(source, options: [])
+        #expect(!PendingSceneEdits.differs(reopened, from: source, includingView: true))
+        #expect(app.pendingSceneRestore == nil)
+        #expect(app.pendingSceneEdits.isEmpty)
+    }
+
+    @Test("In Edit Mode a changed scene is kept and reopens as it was left")
+    func tweaksAreKeptInEditMode() async throws {
+        let (app, source) = try await appShowingTweaked(keepsEdits: true)
+        let current = try #require(app.captureCurrentSceneEdits())
+        #expect(app.pendingSceneEdits.entry(for: source.id) != nil)
+
+        let reopened = app.prepareSceneOpen(source, options: [])
+        #expect(!PendingSceneEdits.differs(reopened, from: current))
+        #expect(app.pendingSceneRestore?.source.id == source.id)
+    }
+
+    @Test("Outside Edit Mode, edits kept earlier are neither shown nor dropped")
+    func earlierEditsSurviveOutsideEditMode() async throws {
+        let (app, source) = try await appWithLibraryScene(keepsEdits: false)
+        let otherMix: Float = source.sceneState?.color.colorMix == 0.25 ? 0.75 : 0.25
+        let kept = edit(of: source, colorMix: otherMix)
+        app.pendingSceneEdits.record(kept)
+
+        // The scene opens as saved, and tracks from there.
+        let opened = app.prepareSceneOpen(source, options: [])
+        #expect(!PendingSceneEdits.differs(opened, from: source, includingView: true))
+        app.restoreActiveResetPreset(source)
+        app.finishSceneOpen(source, options: [])
+        #expect(app.editingScene?.setAsideKeptEdits == true)
+        app.captureCurrentSceneEdits()
+        app.leaveCurrentScene()
+        #expect(try !PendingSceneEdits.differs(#require(app.pendingSceneEdits.entry(for: source.id)).edited,
+                                               from: kept.edited, includingView: true))
+
+        // Turning Edit Mode on with the scene unchanged still keeps them.
+        app.editingScene = EditingSceneContext(source: source, baseline: source, setAsideKeptEdits: true)
+        app.keepsSceneEditsOverride = true
+        app.captureCurrentSceneEdits()
+        #expect(try !PendingSceneEdits.differs(#require(app.pendingSceneEdits.entry(for: source.id)).edited,
+                                               from: kept.edited, includingView: true))
+        let reopened = app.prepareSceneOpen(source, options: [])
+        #expect(!PendingSceneEdits.differs(reopened, from: kept.edited))
+    }
+
+    @Test("Relaunching outside Edit Mode puts a changed scene back; in Edit Mode it stays as left")
+    func relaunchRevertsOutsideEditMode() async throws {
+        // The last session's state is in view and the reset target is the scene as saved.
+        let (app, source) = try await appShowingTweaked(keepsEdits: false)
+        app.editingScene = nil
+        #expect(PendingSceneEdits.differs(app.snapshotForSceneEdits(source), from: source))
+        app.resumeSceneTrackingAtLaunch()
+        #expect(!PendingSceneEdits.differs(app.snapshotForSceneEdits(source), from: source))
+        #expect(app.editingScene?.source.id == source.id)
+        #expect(app.pendingSceneEdits.isEmpty)
+
+        let (editing, edited) = try await appShowingTweaked(keepsEdits: true)
+        editing.editingScene = nil
+        editing.resumeSceneTrackingAtLaunch()
+        #expect(PendingSceneEdits.differs(editing.snapshotForSceneEdits(edited), from: edited))
+    }
+
+    @Test("Relaunching outside Edit Mode keeps where the camera was left in an unchanged scene")
+    func relaunchKeepsCameraOutsideEditMode() async throws {
+        let (app, source) = try await appWithLibraryScene(keepsEdits: false)
+        app.restoreActiveResetPreset(source)
+        let moved = SIMD3<Float>(0.4, -0.2, -3)
+        app.renderSettings.withPersistenceSuppressed {
+            app.renderSettings.position = moved
+            app.renderSettings.targetPosition = moved
+        }
+        let before = app.snapshotForSceneEdits(source)
+        #expect(PendingSceneEdits.differs(before, from: source, includingView: true))
+        app.resumeSceneTrackingAtLaunch()
+        #expect(!PendingSceneEdits.differs(app.snapshotForSceneEdits(source), from: before, includingView: true))
     }
 
     private func temporaryBackupURL() -> URL {

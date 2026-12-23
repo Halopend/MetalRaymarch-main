@@ -9,6 +9,10 @@ struct EditingSceneContext {
     var source: FractalPreset
     /// What counts as unedited: the scene as loaded, or a reset point set since.
     var baseline: FractalPreset
+    /// Set when the scene was opened in its saved form while edits kept from
+    /// an earlier session exist for it. Those stay as they are until the
+    /// scene is edited again in Edit Mode.
+    var setAsideKeptEdits = false
 }
 
 /// A scene being reopened with its kept edits. `applyLoadedScene` consumes it.
@@ -19,6 +23,10 @@ struct PendingSceneRestore {
 
 /// Pending scene edits: kept in memory while the app runs, backed up now and
 /// then in case it ends unexpectedly, and offered for saving or discarding.
+///
+/// Edits are only kept for a scene in Edit Mode (on the Mac, every scene).
+/// Outside it a change to a scene is temporary: opening the scene again, or
+/// relaunching, shows it as saved.
 extension AppModel {
 
     /// How often the open scene is checked for edits and the backup refreshed.
@@ -52,6 +60,8 @@ extension AppModel {
             return pendingSceneEdits.entry(for: context.source.id)?.edited
         }
         let current = snapshotForSceneEdits(context.source)
+        // Outside Edit Mode nothing is kept. Edits kept earlier stay untouched.
+        guard keepsSceneEdits(for: context.source.id) else { return current }
         if PendingSceneEdits.differs(current, from: context.baseline) {
             if pendingSceneEdits.entry(for: context.source.id) == nil {
                 // Names the parts that changed, to trace a scene that is
@@ -65,7 +75,8 @@ extension AppModel {
                 edited: current,
                 updatedAt: Date()
             ))
-        } else {
+            editingScene?.setAsideKeptEdits = false
+        } else if !context.setAsideKeptEdits {
             pendingSceneEdits.discard(context.source.id)
         }
         return current
@@ -92,7 +103,9 @@ extension AppModel {
             pendingSceneEdits.discard(preset.id)
             return preset
         }
-        guard let edit = pendingSceneEdits.entry(for: preset.id) else { return preset }
+        // Outside Edit Mode a scene always opens as saved.
+        guard keepsSceneEdits(for: preset.id),
+              let edit = pendingSceneEdits.entry(for: preset.id) else { return preset }
         pendingSceneRestore = PendingSceneRestore(source: preset, baseline: edit.baseline)
         return edit.edited.carryingMetadata(from: preset)
     }
@@ -117,7 +130,9 @@ extension AppModel {
             pendingSceneRestore = nil
         } else {
             let source = sceneOpeningSource?.id == loaded.id ? sceneOpeningSource ?? loaded : loaded
-            editingScene = EditingSceneContext(source: source, baseline: activeResetPreset ?? loaded)
+            editingScene = EditingSceneContext(
+                source: source, baseline: activeResetPreset ?? loaded,
+                setAsideKeptEdits: pendingSceneEdits.entry(for: loaded.id) != nil)
         }
         sceneOpeningSource = nil
     }
@@ -131,13 +146,19 @@ extension AppModel {
         // Save shows what it writes: the edits, not the saved state being compared.
         if editingScene?.source.id == id { showSceneEdits(changed: true, for: id) }
         if editingScene?.source.id == id { captureCurrentSceneEdits() }
-        guard let edit = pendingSceneEdits.entry(for: id) else { return true }
+        guard let edit = pendingSceneEdits.entry(for: id) else {
+            // Nothing was changed: the edit just ends.
+            if sceneEditModeID == id { sceneEditModeID = nil }
+            return true
+        }
         let library = libraryScene(id) ?? edit.source
         // On a device with its own view, the edited camera updates that view.
         let saved = library.storing(edit.edited, from: .current)
         switch presetManager.updatePreset(saved) {
         case .saved, .queuedForStorage:
             pendingSceneEdits.discard(id)
+            // Saving ends the edit; the scene is then as saved again.
+            if sceneEditModeID == id { sceneEditModeID = nil }
             if editingScene?.source.id == id {
                 // The saved state is now what Reset returns to.
                 editingScene = EditingSceneContext(source: saved, baseline: edit.edited)
@@ -157,6 +178,7 @@ extension AppModel {
         if isOpen { isShowingSceneEditOriginal = false }
         pendingSceneEdits.discard(id)
         pendingSceneEdits.backupIfNeeded()
+        if sceneEditModeID == id { sceneEditModeID = nil }
         guard isOpen else { return }
         // Stop tracking first, so reopening keeps nothing from the live view.
         editingScene = nil
@@ -193,18 +215,7 @@ extension AppModel {
     func startPendingSceneEdits() {
         if BenchmarkMode.isActive { return }
         pendingSceneEdits.restoreBackup()
-        // The relaunched session shows the scene as it was left. Its edits are
-        // measured against the backup's baseline when there is one, otherwise
-        // against the reset target saved with the session.
-        if let reset = activeResetPreset, reset.name != "__typeDefault__" {
-            if let edit = pendingSceneEdits.entry(for: reset.id) {
-                editingScene = EditingSceneContext(source: libraryScene(reset.id) ?? edit.source,
-                                                   baseline: edit.baseline)
-                restoreActiveResetPreset(edit.baseline)
-            } else {
-                editingScene = EditingSceneContext(source: libraryScene(reset.id) ?? reset, baseline: reset)
-            }
-        }
+        resumeSceneTrackingAtLaunch()
         pendingSceneEditsObserver = NotificationCenter.default.addObserver(
             forName: PresetManager.presetDidUpdateNotification, object: nil, queue: .main
         ) { [weak self] note in
@@ -219,6 +230,36 @@ extension AppModel {
                 self.pendingSceneEdits.backupIfNeeded()
             }
         }
+    }
+
+    /// Resumes tracking the scene the last session was showing. In Edit Mode
+    /// the scene is shown as it was left, and its edits are measured against
+    /// the backup's baseline when there is one, otherwise against the reset
+    /// target saved with the session. Outside Edit Mode a scene that was left
+    /// changed goes back to its saved state; edits kept for it stay kept.
+    func resumeSceneTrackingAtLaunch() {
+        guard let reset = activeResetPreset, reset.name != "__typeDefault__" else { return }
+        let edit = pendingSceneEdits.entry(for: reset.id)
+        let baseline = edit?.baseline ?? reset
+        let source = libraryScene(reset.id) ?? edit?.source ?? reset
+        if keepsSceneEdits(for: reset.id) {
+            editingScene = EditingSceneContext(source: source, baseline: baseline)
+            if edit != nil { restoreActiveResetPreset(baseline) }
+            return
+        }
+        // Moving around a scene is not a change, so the view is kept unless
+        // the scene itself is being put back.
+        if PendingSceneEdits.differs(snapshotForSceneEdits(reset), from: baseline) {
+            renderSettings.withSceneTransaction {
+                baseline.apply(to: renderSettings, scope: .session)
+                parameterPipeline.resetForSceneLoad()
+            }
+            syncGestureProcessor()
+            controlStateStore.loadFromSettings()
+        }
+        restoreActiveResetPreset(baseline)
+        editingScene = EditingSceneContext(source: source, baseline: baseline,
+                                           setAsideKeptEdits: edit != nil)
     }
 
     /// With the app going to the background or quitting.

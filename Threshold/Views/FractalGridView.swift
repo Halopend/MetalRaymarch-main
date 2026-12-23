@@ -104,8 +104,6 @@ struct FractalGridView: View {
     /// in-content folder menu would only repeat it.
     var showsLibraryScopeMenu = true
     @AppStorage(SceneTagging.customTagsDefaultsKey) private var customTagsRaw = ""
-    /// Outside Edit Mode (iPhone, iPad, Vision Pro) edited scenes are not marked.
-    @AppStorage(SceneEditMode.defaultsKey) private var sceneEditMode = false
     /// Tags pinned to the library sidebar instead of the tag strip.
     @AppStorage(SceneTagging.sidebarTagsDefaultsKey) private var sidebarTagsRaw = ""
     /// Observed so deleting a built-in tag re-renders the strip.
@@ -373,7 +371,11 @@ struct FractalGridView: View {
                     staticScenePresets: presets
                 ),
                 accentColor: .teal,
-                showsPendingEdits: true
+                showsPendingEdits: true,
+                openStaticSceneID: {
+                    if case .staticPreset(let id) = activeSelection { return id }
+                    return nil
+                }()
             )
 
             sceneCollectionLayout {
@@ -410,8 +412,9 @@ struct FractalGridView: View {
                         revealURL: storedFileURLs[preset.id],
                         tagTarget: presetManager == nil ? nil : .staticPreset(preset.id),
                         tagChoices: tagChoices,
-                        hasPendingEdits: (sceneEditMode || !SceneEditMode.isSetting)
-                            && appModel.pendingSceneEdits.entry(for: preset.id) != nil
+                        hasPendingEdits: SceneEditMode.isPerScene
+                            ? appModel.isInSceneEditMode(preset.id)
+                            : appModel.pendingSceneEdits.entry(for: preset.id) != nil
                     ) {
                         onLoadStaticScene?(preset)
                     }
@@ -1232,10 +1235,13 @@ struct FractalGridView: View {
         return origin + " · " + detail
     }
 
-    /// Title and current scene on the leading side, tags in the trailing corner,
-    /// so the header costs the scene list little height.
+    /// Title and current scene on the leading side; tags and the edit controls
+    /// in the trailing corner, so the header costs the scene list little
+    /// height. The Mac has no Edit button (its scenes are always in Edit
+    /// Mode); it shows the "N edited" chip there instead.
     private func browserHeader(pass: LibraryPass, title: String, systemImage: String, current: String, accentColor: Color,
-                               showsPendingEdits: Bool = false) -> some View {
+                               showsPendingEdits: Bool = false,
+                               openStaticSceneID: UUID? = nil) -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 // The icon goes before the title is cut short.
@@ -1253,6 +1259,7 @@ struct FractalGridView: View {
 
             if showsPendingEdits { PendingSceneEditsChip().fixedSize() }
             tagButton(pass)
+            if showsPendingEdits { SceneEditModeControls(openSceneID: openStaticSceneID) }
         }
     }
 
