@@ -31,6 +31,32 @@ extension SceneDeviceClass {
 }
 
 extension AppModel {
+    /// Square the view to the shape's nearest axis and put its origin dead
+    /// ahead, keeping depth and zoom.
+    func centerView() {
+        controlStateStore.liveWorldRotation = renderSettings.centerView()
+    }
+
+    /// Saves `preset` with its camera squared to the nearest axis and centred.
+    /// If the scene is open, the live view and its reset point follow, so the
+    /// change does not count as an edit.
+    func snapSceneCameraToAxis(_ preset: FractalPreset) {
+        let saved = (libraryScene(preset.id) ?? preset).snappingCameraToAxis()
+        if case .failed(let detail) = presetManager.updatePreset(saved) {
+            errorReporter.report(.preset(.saveFailed(String(localized: "Could not save \(preset.name): \(detail)"))))
+            return
+        }
+        guard editingScene?.source.id == preset.id, !renderSettings.isAnimationPlaying else { return }
+        centerView()
+        editingScene?.source = saved
+        if let baseline = editingScene?.baseline {
+            editingScene?.baseline = baseline.snappingCameraToAxis()
+        }
+        if let reset = activeResetPreset, reset.id == preset.id {
+            restoreActiveResetPreset(reset.snappingCameraToAxis())
+        }
+    }
+
     /// The live view of `preset` as this device shows it, or nil when that
     /// scene is not the one on screen (or an animation owns the view).
     func liveDeviceFraming(for preset: FractalPreset, includingQuality: Bool) -> SceneDeviceFraming? {

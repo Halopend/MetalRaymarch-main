@@ -409,6 +409,7 @@ struct FractalGridView: View {
                             let cleanCopy = shared
                             shareScene { PresetManager.exportPresetFile(cleanCopy) }
                         },
+                        onSnapCamera: presetManager == nil ? nil : { appModel.snapSceneCameraToAxis(preset) },
                         revealURL: storedFileURLs[preset.id],
                         tagTarget: presetManager == nil ? nil : .staticPreset(preset.id),
                         tagChoices: tagChoices,
@@ -1262,7 +1263,7 @@ struct FractalGridView: View {
     }
 
     @ViewBuilder
-    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, onShare: (() -> Void)? = nil, revealURL: URL? = nil, tagTarget: SceneTagTarget? = nil, tagChoices: [String] = [], hasPendingEdits: Bool = false, action: @escaping () -> Void) -> some View {
+    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, onShare: (() -> Void)? = nil, onSnapCamera: (() -> Void)? = nil, revealURL: URL? = nil, tagTarget: SceneTagTarget? = nil, tagChoices: [String] = [], hasPendingEdits: Bool = false, action: @escaping () -> Void) -> some View {
         let card = Button(action: action) {
             Group {
                 if usesCompactCards {
@@ -1370,6 +1371,9 @@ struct FractalGridView: View {
                 .contextMenu {
                     if let onEdit {
                         Button("Edit Scene…", systemImage: "slider.horizontal.3", action: onEdit)
+                    }
+                    if let onSnapCamera {
+                        Button("Snap Camera to Nearest Axis", systemImage: "scope", action: onSnapCamera)
                     }
                     if let tagTarget {
                         sceneTagsMenu(tags: tags, choices: tagChoices, target: tagTarget)

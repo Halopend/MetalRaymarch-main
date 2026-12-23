@@ -1448,7 +1448,7 @@ class AppModel {
             }
         case .toggleAnimationPlayback:
             toggleAnimationPlayback()
-        case .toggleRadialMenu, .dismissRadialMenu, .resetViewport,
+        case .toggleRadialMenu, .dismissRadialMenu, .resetViewport, .centerViewport,
              .selectRoute:
             revealMenuWindowForSpatialNavigation()
         case nil:
@@ -1553,6 +1553,8 @@ class AppModel {
                 openAnimationEditorHandler?()
             case .resetViewport:
                 viewportCommandHandler?(.resetViewport)
+            case .centerViewport:
+                centerView()
             }
         }
 

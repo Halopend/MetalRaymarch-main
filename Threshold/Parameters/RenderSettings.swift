@@ -523,6 +523,8 @@ final class RenderSettings: @unchecked Sendable {
         var showMusicShortcuts = false
         var leftHandedMode = UserDefaults.standard.bool(forKey: "leftHandedMode")
         var viewportTiltControlEnabled = UserDefaults.standard.bool(forKey: "macTiltControlEnabled")
+        // On unless turned off: scrolling a looping scene should never run out.
+        var scrollRepeatZoomEnabled = UserDefaults.standard.object(forKey: "View.scrollRepeatZoom") as? Bool ?? true
     }
     private var device = DevicePreferences()
 
@@ -2011,6 +2013,31 @@ final class RenderSettings: @unchecked Sendable {
     /// Device-local: stored as a bare UserDefaults key and deliberately omitted from
     /// the domain save/restore + iCloud sync, since the tilt sensor only exists on
     /// Intel MacBooks and the setting is meaningless to sync to other devices.
+    /// Scroll and pinch travel through the leading repeat's loop instead of
+    /// moving the camera, which stops at its zoom limits.
+    var scrollRepeatZoomEnabled: Bool {
+        get { withLock { device.scrollRepeatZoomEnabled } }
+        set {
+            withLock { device.scrollRepeatZoomEnabled = newValue }
+            UserDefaults.standard.set(newValue, forKey: "View.scrollRepeatZoom")
+        }
+    }
+
+    /// Advances the leading repeat by `logStep` (natural log of the zoom
+    /// factor, positive inward). Returns false when the scene has no leading
+    /// repeat to travel through, so the caller zooms the camera instead.
+    func scrollRepeatZoom(logStep: Float) -> Bool {
+        withLock {
+            guard device.scrollRepeatZoomEnabled, !playback.isAnimationPlaying, logStep.isFinite,
+                  let slot = repeatZoomSlot else { return false }
+            let stack = packedSpaceWarpStackLocked()
+            guard _spaceWarpPacker.packedSlotMap[slot]?.index == 0, stack.ops.0.p1 > 0 else { return false }
+            let phase = dynamics.repeatZoomPhase + Double(logStep) / Double(stack.ops.0.p1)
+            dynamics.repeatZoomPhase = phase - floor(phase)
+            return true
+        }
+    }
+
     var viewportTiltControlEnabled: Bool {
         get { withLock { device.viewportTiltControlEnabled } }
         set {
@@ -2895,7 +2922,9 @@ final class RenderSettings: @unchecked Sendable {
                     animatedFormulaCount: playback.isAnimationPlaying ? playback.animatedFormulaCount : 0,
                     keyframeChannels: playback.isAnimationPlaying ? playback.shaderKeyframeChannels : [],
                     packedWarpSlots: _spaceWarpPacker.packedSlotMap,
-                    animatedRepeatSlot: authored.motion.infiniteZoomEnabled ? repeatZoomSlot : nil,
+                    // A scrolled loop moves its contents just as the automatic one does.
+                    animatedRepeatSlot: authored.motion.infiniteZoomEnabled || dynamics.repeatZoomPhase != 0
+                        ? repeatZoomSlot : nil,
                     animatesGlow: (playback.isAnimationPlaying && playback.sceneDrivesGlow)
                         || authored.lighting.modulators.active(for: .glow) != nil,
                     animatesBloom: (playback.isAnimationPlaying && playback.sceneDrivesBloom)
@@ -4254,6 +4283,38 @@ final class RenderSettings: @unchecked Sendable {
             playback.manualRotationOffset = identity
             playback.animationBaseDetailScale = 1.0
             playback.manualOffsetDetailScale = 0.0
+        }
+    }
+
+    /// Put the eye exactly on one of the shape's own axes: square the rotation
+    /// to the nearest axis-aligned orientation and slide the shape sideways
+    /// until its origin is dead ahead. Depth and zoom stay as they are, so a
+    /// view from inside the shape stays inside it.
+    @discardableResult
+    func centerView() -> simd_quatf {
+        withLock {
+            dynamics.sceneTransitionActive = false
+            // The renderer adds the rail translation after the authored
+            // position, so the eye the shape is centred on excludes it.
+            let eye = _orbitCameraPosition - linearRailPositionLocked(from: .zero)
+            let rotation = SceneDeviceFraming.nearestAxisAlignedRotation(authored.geometry.worldRotation)
+            var position = authored.geometry.position
+            position.x = eye.x
+            position.y = eye.y
+
+            authored.geometry.position = position
+            dynamics.targetPosition = position
+            dynamics.velocityPosition = .zero
+            authored.geometry.worldRotation = rotation
+            dynamics.targetWorldRotation = rotation
+            if playback.isAnimationPlaying {
+                // The next batch rebuilds the pose from the keyframe base plus
+                // these offsets.
+                playback.viewTravel = position - playback.animationBasePosition
+                playback.manualOffsetPosition = .zero
+                playback.manualRotationOffset = (rotation * playback.animationBaseWorldRotation.inverse).normalized
+            }
+            return rotation
         }
     }
 

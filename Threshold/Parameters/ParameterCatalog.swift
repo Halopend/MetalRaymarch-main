@@ -1121,6 +1121,11 @@ enum ParameterCatalog {
             requiredPlatformCapabilities: [], command: .resetViewport
         ),
         ActionDescriptor(
+            controlID: ControlID("action.viewport.center"), name: "Centre View", icon: "scope",
+            placement: .presented(route: .shape(.space), section: "Viewport", order: 1, presentations: [.fullControls, .radial2D, .spatialRadial]),
+            requiredPlatformCapabilities: [], command: .centerViewport
+        ),
+        ActionDescriptor(
             controlID: ControlID("action.animation.editor"), name: "Animation Editor", icon: AppIcons.pencilAndListClipboard,
             placement: .presented(route: .animationLibrary, section: "Animation", order: 0, presentations: [.fullControls, .radial2D, .spatialRadial, .controlFinder]),
             requiredPlatformCapabilities: [], command: .openAnimationEditor

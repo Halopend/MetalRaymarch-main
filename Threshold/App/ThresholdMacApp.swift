@@ -1035,7 +1035,7 @@ private struct ThresholdMacRootView: View {
                     appModel.animationManager?.currentScene = appModel.animationManager?.scenes.first
                 }
                 openWindow(id: AppModel.animationEditorWindowID)
-            case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport,
+            case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport, .centerViewport,
                  .toggleAnimationPlayback, .selectRoute: break
             }
         }
@@ -1235,6 +1235,9 @@ private struct ThresholdMacRootView: View {
             openWindow(id: AppModel.animationEditorWindowID)
         case .resetViewport:
             appModel.viewportCommandHandler?(.resetViewport)
+            hideRadialTabs(animated: true)
+        case .centerViewport:
+            appModel.centerView()
             hideRadialTabs(animated: true)
         case .toggleAnimationPlayback:
             appModel.toggleAnimationPlayback()

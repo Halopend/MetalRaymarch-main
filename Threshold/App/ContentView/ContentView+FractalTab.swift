@@ -615,6 +615,19 @@ extension ContentView {
             ViewMovementPad()
             VStack(spacing: 10) {
                 ViewRotationSphere()
+                HStack {
+                    Toggle("Snap Rotation", isOn: $rotationSnaps)
+                    Spacer()
+                    Picker("Snap increment", selection: $rotationSnapDegrees) {
+                        ForEach([15, 30, 45, 60, 90], id: \.self) { Text("\($0)°").tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .disabled(!rotationSnaps)
+                    .help("Rotation turns in steps of this angle.")
+                }
+                .font(.caption)
+                .controlSize(.small)
                 Divider()
                 HStack {
                     Label("Zoom", systemImage: AppIcons.magnifyingglass).font(.caption)
@@ -640,6 +653,15 @@ extension ContentView {
                         .foregroundStyle(.secondary)
                     #endif
                     Spacer()
+                    Button {
+                        appModel.centerView()
+                    } label: {
+                        Label("Centre View", systemImage: "scope")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Squares the view to the shape's nearest axis and centres it, keeping depth and zoom.")
                     Button {
                         appModel.renderSettings.resetDetailTransform()
                         cache.liveWorldRotation = appModel.renderSettings.worldRotation

@@ -66,7 +66,7 @@ private func configureViewport(_ view: MTKView, appModel: AppModel,
         switch command {
         case .resetViewport: inputController?.requestReset()
         case .toggleRadialMenu, .dismissRadialMenu, .openAnimationEditor,
-             .toggleAnimationPlayback, .selectRoute: break
+             .centerViewport, .toggleAnimationPlayback, .selectRoute: break
         }
     }
 }
@@ -2668,7 +2668,7 @@ final class ViewportRenderer {
     private func applyViewportInput(appModel: AppModel, settings: RenderSettings, deltaTime: TimeInterval) {
         applyTiltControl(settings: settings, deltaTime: deltaTime)
 
-        let input = inputController.consumeFrame()
+        var input = inputController.consumeFrame()
 
         if input.shouldResetView {
             resetViewport(settings: settings)
@@ -2714,8 +2714,13 @@ final class ViewportRenderer {
         }
 
         if input.zoomDelta != 0 {
-            let zoomFactor = exp(-input.zoomDelta * Self.scrollZoomSpeed * gestureSensitivity)
-            targetDetailScale = min(Self.maxDetailScale, max(Self.minDetailScale, targetDetailScale * zoomFactor))
+            let logStep = -input.zoomDelta * Self.scrollZoomSpeed * gestureSensitivity
+            if settings.scrollRepeatZoom(logStep: logStep) {
+                // The loop took the zoom: the camera stays where it is.
+                input.zoomDelta = 0
+            } else {
+                targetDetailScale = min(Self.maxDetailScale, max(Self.minDetailScale, targetDetailScale * exp(logStep)))
+            }
         }
 
         let translationScale = ViewMovement.translationScale(detailScale: targetDetailScale)

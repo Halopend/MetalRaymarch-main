@@ -160,6 +160,7 @@ enum AppCommand: Hashable, Sendable {
     case toggleRadialMenu
     case dismissRadialMenu
     case resetViewport
+    case centerViewport
     case toggleAnimationPlayback
     case selectRoute(AppRoute)
 }
@@ -177,6 +178,7 @@ enum AppNavigationTarget: Hashable, Sendable {
         case .command(.toggleRadialMenu): return "command.toggle-radial-menu"
         case .command(.dismissRadialMenu): return "command.dismiss-radial-menu"
         case .command(.resetViewport): return "command.reset-viewport"
+        case .command(.centerViewport): return "command.center-viewport"
         case .command(.toggleAnimationPlayback): return "command.toggle-animation-playback"
         case .command(.selectRoute(let route)): return "command.select-route.\(route.stableID)"
         }

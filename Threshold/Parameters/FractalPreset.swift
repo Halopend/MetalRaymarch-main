@@ -1359,7 +1359,57 @@ private struct LossyDeviceFraming: Decodable {
     }
 }
 
+extension SceneDeviceFraming {
+    /// Nearest of the 24 axis-aligned orientations, or `rotation` itself when
+    /// it sits too evenly between them to pick one.
+    static func nearestAxisAlignedRotation(_ rotation: simd_quatf) -> simd_quatf {
+        let source = simd_float3x3(rotation.normalized)
+        var snapped = simd_float3x3(0)
+        var freeColumns = [0, 1, 2], freeRows = [0, 1, 2]
+        while !freeColumns.isEmpty {
+            var best = (column: freeColumns[0], row: freeRows[0])
+            for column in freeColumns {
+                for row in freeRows where abs(source[column][row]) > abs(source[best.column][best.row]) {
+                    best = (column, row)
+                }
+            }
+            snapped[best.column][best.row] = source[best.column][best.row] < 0 ? -1 : 1
+            freeColumns.removeAll { $0 == best.column }
+            freeRows.removeAll { $0 == best.row }
+        }
+        guard simd_determinant(snapped) > 0 else { return rotation }
+        let result = simd_quatf(snapped)
+        // Same hemisphere as the input, so a slerp between them is the short way.
+        return simd_dot(result.vector, rotation.vector) < 0 ? simd_quatf(vector: -result.vector) : result
+    }
+
+    /// This view squared to the shape's nearest axis. With `centring`, the
+    /// shape's origin also moves onto the view axis of the fixed camera;
+    /// depth and zoom are kept.
+    func snappedToAxis(centring: Bool) -> SceneDeviceFraming {
+        var snapped = self
+        snapped.rotation = Self.nearestAxisAlignedRotation(worldRotation).vector
+        if centring {
+            snapped.position.x = 0
+            snapped.position.y = 0
+        }
+        return snapped
+    }
+}
+
 extension FractalPreset {
+    /// The scene with its camera, and each device's own view, squared to the
+    /// shape's nearest axis and centred. A Vision Pro view is only squared:
+    /// there the eye is the viewer's head, not a fixed camera.
+    func snappingCameraToAxis() -> FractalPreset {
+        var preset = self
+        preset.applyFraming(ownFraming(includingQuality: false).snappedToAxis(centring: true))
+        for device in framedDeviceClasses {
+            preset.setFraming(framing(for: device)?.snappedToAxis(centring: device != .visionPro), for: device)
+        }
+        return preset
+    }
+
     func framing(for device: SceneDeviceClass) -> SceneDeviceFraming? {
         deviceFraming?[device.rawValue]
     }

@@ -34556,6 +34556,97 @@
           }
         }
       }
+    },
+    "Centre View" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Centrer la vue"
+          }
+        }
+      }
+    },
+    "Squares the view to the shape's nearest axis and centres it, keeping depth and zoom." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aligne la vue sur l’axe le plus proche de la forme et la centre, sans changer la profondeur ni le zoom."
+          }
+        }
+      }
+    },
+    "Snap Camera to Nearest Axis" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aligner la caméra sur l’axe le plus proche"
+          }
+        }
+      }
+    },
+    "Snap Rotation" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aimanter la rotation"
+          }
+        }
+      }
+    },
+    "Snap increment" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas d’aimantation"
+          }
+        }
+      }
+    },
+    "Rotation turns in steps of this angle." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La rotation avance par pas de cet angle."
+          }
+        }
+      }
+    },
+    "Attach to scroll" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lier au défilement"
+          }
+        }
+      }
+    },
+    "Attach to pinch" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lier au pincement"
+          }
+        }
+      }
+    },
+    "Scrolling or pinching travels through the repeat without end, instead of moving the camera to its zoom limit." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le défilement ou le pincement traverse la répétition sans fin, au lieu d’amener la caméra à sa limite de zoom."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

@@ -14,6 +14,7 @@ extension ContentView {
 struct InfiniteZoomControls: View {
     let cache: ControlStateStore
     let openRepeat: (UUID) -> Void
+    @AppStorage("View.scrollRepeatZoom") private var scrollsLoop = true
 
     var body: some View {
         let scene = cache.zoomControls
@@ -56,6 +57,16 @@ struct InfiniteZoomControls: View {
                     }
                 }
                 .font(.caption)
+                Toggle(isOn: Binding(get: { scrollsLoop },
+                                     set: { scrollsLoop = $0; cache.renderSettings?.scrollRepeatZoomEnabled = $0 })) {
+                    #if os(macOS)
+                    Text("Attach to scroll")
+                    #else
+                    Text("Attach to pinch")
+                    #endif
+                }
+                .font(.caption)
+                .help("Scrolling or pinching travels through the repeat without end, instead of moving the camera to its zoom limit.")
             } else {
                 Label("Infinite Zoom", systemImage: "infinity").font(.headline)
                 if !scene.playing {

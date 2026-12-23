@@ -76,6 +76,8 @@ struct ContentView: View {
     /// Width of the Quality page, for its one- or two-column layout.
     @State var qualityPageWidth: CGFloat = 0
     @AppStorage("RadialMenu.enabled") var radialMenuEnabled = false
+    @AppStorage("View.rotationSnapEnabled") var rotationSnaps = false
+    @AppStorage("View.rotationSnapDegrees") var rotationSnapDegrees = 15
     @AppStorage(SceneListDensity.defaultsKey) var sceneListDensity = SceneListDensity.platformDefault
     @AppStorage("ContentView.showPerformanceInMenu") var showPerformanceInMenu: Bool = false
     @AppStorage("ContentView.showFPSInHUD") var showFPSInHUD: Bool = false
@@ -2132,7 +2134,7 @@ struct ContentView: View {
         switch appModel.navigationStore.activate(node.target) {
         case .openAnimationEditor:
             openAnimationEditor()
-        case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport,
+        case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport, .centerViewport,
              .toggleAnimationPlayback, .selectRoute: break
         }
     }
@@ -2199,7 +2201,7 @@ struct ContentView: View {
         withMotionSensitiveAnimation(.easeInOut(duration: 0.2)) {
             switch destination.activate(in: appModel.navigationStore) {
             case .openAnimationEditor: openAnimationEditor()
-            case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport,
+            case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport, .centerViewport,
                  .toggleAnimationPlayback, .selectRoute: break
             }
         }
