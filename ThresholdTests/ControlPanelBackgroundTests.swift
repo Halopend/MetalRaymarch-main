@@ -23,6 +23,15 @@ struct ControlPanelBackgroundTests {
         #expect(ControlPanelBackground.scheme(for: SIMD3(repeating: 0.65)) == .light)
     }
 
+    @Test("Transparency is the inverse of the stored strength")
+    func transparencyInvertsStrength() {
+        var strength = 0.25
+        let transparency = ControlPanelBackground.transparency(of: Binding(get: { strength }, set: { strength = $0 }))
+        #expect(transparency.wrappedValue == 0.75)
+        transparency.wrappedValue = 0
+        #expect(strength == 1)
+    }
+
     @Test("Panel background searches lead to Display settings")
     func findPanelBackground() {
         for query in ["panel background", "background color", "background colour"] {

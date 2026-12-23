@@ -17,6 +17,8 @@ struct PopoverColorPicker: View {
     let title: String
     @Binding var color: SIMD3<Float>
     var swatchSize = CGSize(width: 28, height: 18)
+    /// Adds a Transparency slider (0 is the full color) under the hue strip.
+    var transparency: Binding<Double>? = nil
     var onChanged: () -> Void = {}
 
     @Environment(\.menuAdjustmentActions) private var menuActions
@@ -41,7 +43,7 @@ struct PopoverColorPicker: View {
         .accessibilityLabel(title)
         .accessibilityValue(ColorHex.string(from: color))
         .popover(isPresented: $isPresented) {
-            ColorPickerPanel(title: title, color: $color, onChanged: onChanged)
+            ColorPickerPanel(title: title, color: $color, transparency: transparency, onChanged: onChanged)
                 .presentationCompactAdaptation(.popover)
         }
         .onChange(of: isPresented) { _, presented in setHolding(presented) }
@@ -62,6 +64,7 @@ struct PopoverColorPicker: View {
 private struct ColorPickerPanel: View {
     let title: String
     @Binding var color: SIMD3<Float>
+    let transparency: Binding<Double>?
     let onChanged: () -> Void
 
     /// Hue, saturation, and brightness are kept here rather than derived from
@@ -81,9 +84,11 @@ private struct ColorPickerPanel: View {
         SIMD3(0.69, 0.32, 0.87)
     ]
 
-    init(title: String, color: Binding<SIMD3<Float>>, onChanged: @escaping () -> Void) {
+    init(title: String, color: Binding<SIMD3<Float>>, transparency: Binding<Double>?,
+         onChanged: @escaping () -> Void) {
         self.title = title
         self._color = color
+        self.transparency = transparency
         self.onChanged = onChanged
         self._hsv = State(initialValue: HSV(rgb: color.wrappedValue))
         let hex = ColorHex.string(from: color.wrappedValue)
@@ -103,6 +108,8 @@ private struct ColorPickerPanel: View {
 
             HueStrip(hue: $hsv.h, onEdit: commitHSV)
                 .frame(height: 16)
+
+            if let transparency { transparencySlider(transparency) }
 
             HStack(spacing: 8) {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -147,6 +154,22 @@ private struct ColorPickerPanel: View {
         }
         .padding(12)
         .frame(width: 232)
+    }
+
+    private func transparencySlider(_ value: Binding<Double>) -> some View {
+        let percent = Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
+        return VStack(spacing: 2) {
+            HStack {
+                Text("Transparency")
+                Spacer(minLength: 4)
+                percent.monospacedDigit().foregroundStyle(.secondary)
+            }
+            .font(.caption)
+            .accessibilityHidden(true)
+            Slider(value: value, in: 0...1)
+                .accessibilityLabel(Text("Transparency"))
+                .accessibilityValue(percent)
+        }
     }
 
     private func commitHSV() {

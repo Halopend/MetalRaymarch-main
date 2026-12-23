@@ -268,7 +268,7 @@ struct ControlFinderDestination: Identifiable {
         settingsDestination(
             .display,
             description: String(localized: "Choose the panel background, control alignment, text size, and touch feedback."),
-            keywords: ["appearance", "panel background", "background color", "background colour", "theme", "handedness", "control alignment", "left", "right", "side", "text size", "touch indicators", "launcher", "custom scenes"]
+            keywords: ["appearance", "panel background", "background color", "background colour", "theme", "handedness", "control alignment", "left", "right", "side", "text size", "touch indicators", "launcher", "custom scenes", "panel transparency"]
         ),
         settingsDestination(
             .sharing,

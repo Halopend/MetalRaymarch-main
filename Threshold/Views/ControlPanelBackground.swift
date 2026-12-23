@@ -6,7 +6,7 @@ struct ControlPanelBackground: DynamicProperty {
     enum Mode: String {
         /// Follow the system appearance.
         case system
-        /// A colour fill, optionally see-through.
+        /// A solid colour fill.
         case custom
         /// Liquid Glass, optionally tinted. Not on visionOS, whose windows
         /// are glass already.
@@ -16,12 +16,13 @@ struct ControlPanelBackground: DynamicProperty {
     @AppStorage("ControlPanel.backgroundMode") private var storedMode: Mode = .system
     private static let defaultRGB = SIMD3<Float>(36, 40, 48) / 255
     @AppStorage("ControlPanel.backgroundHex") private var hex = ColorHex.string(from: defaultRGB)
-    /// Alpha of the Custom fill: 1 is solid; lower lets the fractal show through.
-    @AppStorage("ControlPanel.backgroundOpacity") var opacity: Double = 1
     /// How strongly the colour tints Glass: 0 is clear glass.
     @AppStorage("ControlPanel.glassTint") var glassTint: Double = 0.25
 
-    static let opacityRange: ClosedRange<Double> = 0.15...1
+    /// Settings shows the glass colour as transparency: 0% is the full colour.
+    static func transparency(of strength: Binding<Double>) -> Binding<Double> {
+        Binding(get: { 1 - strength.wrappedValue }, set: { strength.wrappedValue = 1 - $0 })
+    }
     static var supportsGlass: Bool {
         #if os(visionOS)
         false
@@ -44,9 +45,9 @@ struct ControlPanelBackground: DynamicProperty {
         nonmutating set { hex = ColorHex.string(from: newValue) }
     }
 
-    /// The Custom fill, alpha included; nil in the other modes.
+    /// The Custom fill; nil in the other modes.
     var customColor: Color? {
-        mode == .custom ? Color(rgb: rgb).opacity(min(max(opacity, Self.opacityRange.lowerBound), 1)) : nil
+        mode == .custom ? Color(rgb: rgb) : nil
     }
 
     /// True when the app paints the panel itself (Custom or Glass) instead of
@@ -68,7 +69,7 @@ struct ControlPanelBackground: DynamicProperty {
     var forcedScheme: SwiftUI.ColorScheme? {
         switch mode {
         case .system: return nil
-        case .custom: return opacity >= 0.5 ? Self.scheme(for: rgb) : nil
+        case .custom: return Self.scheme(for: rgb)
         case .glass: return glassTint >= 0.5 ? Self.scheme(for: rgb) : nil
         }
     }
@@ -149,14 +150,11 @@ struct ControlPanelBackgroundSection: View {
             case .system:
                 note("Controls and settings follow your system appearance.")
             case .custom:
-                colorRow(title: "Background color")
-                percentRow(title: "Opacity", value: background.$opacity,
-                           range: ControlPanelBackground.opacityRange)
-                note("Lower the opacity to see the fractal through the panel.")
+                colorRow
+                note("A solid color behind the controls and settings.")
             case .glass:
-                colorRow(title: "Tint color")
-                percentRow(title: "Tint", value: background.$glassTint, range: 0...1)
-                note("Liquid Glass blurs and refracts what is behind the panel. At 0% tint the glass is clear.")
+                colorRow
+                note("Liquid Glass blurs and refracts what is behind the panel. At 100% transparency the glass is clear.")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -164,38 +162,25 @@ struct ControlPanelBackgroundSection: View {
         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func colorRow(title: LocalizedStringKey) -> some View {
+    private var colorRow: some View {
         HStack(spacing: 10) {
-            Text(title)
+            Text("Color")
             Spacer(minLength: 4)
             Text(ColorHex.string(from: background.rgb))
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)
             PopoverColorPicker(title: "Panel background color",
                                color: Binding(get: { background.rgb }, set: { background.rgb = $0 }),
-                               swatchSize: CGSize(width: 48, height: 32))
+                               swatchSize: CGSize(width: 48, height: 32),
+                               // Only Glass can be see-through; Custom is solid.
+                               transparency: background.mode == .glass
+                                   ? ControlPanelBackground.transparency(of: background.$glassTint) : nil)
                 .overlay {
                     Image(systemName: "paintbrush.fill")
                         .foregroundStyle(.primary)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
-        }
-        .font(.callout)
-    }
-
-    private func percentRow(title: LocalizedStringKey, value: Binding<Double>,
-                            range: ClosedRange<Double>) -> some View {
-        HStack(spacing: 10) {
-            Text(title)
-                .frame(width: 64, alignment: .leading)
-            Slider(value: value, in: range)
-                .accessibilityLabel(Text(title))
-                .accessibilityValue(Text(value.wrappedValue, format: .percent.precision(.fractionLength(0))))
-            Text(value.wrappedValue, format: .percent.precision(.fractionLength(0)))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(width: 40, alignment: .trailing)
         }
         .font(.callout)
     }
