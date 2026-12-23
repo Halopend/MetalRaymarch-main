@@ -82,7 +82,7 @@ struct SurfaceEffectsControls: View {
             switch kind {
             case .standard: String(localized: "Standard")
             case .simple: String(localized: "Simple")
-            case .library(let effect): effect.name
+            case .library(let effect): effect.name.localizedDisplay
             }
         }
         var icon: String {

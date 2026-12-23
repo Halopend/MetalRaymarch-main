@@ -53,6 +53,7 @@ NAMED_TABLES = [
 # the onboarding rows, which look their text up from a String.
 DESCRIPTION = re.compile(r'\b(?:formulaDescription:|description =)\s*"((?:[^"\\]|\\.)+)"')
 PARAMETER = re.compile(r'FormulaParamDescriptor\(index: \d+, name:\s*"((?:[^"\\]|\\.)+)"')
+PRAGMA = re.compile(r'^\s*// @param \d+ "([^"]+)"', re.M)
 EFFECT_NAME = re.compile(r'\bid:[^\n]*, name:\s*"((?:[^"\\]|\\.)+)"')
 DETAIL = re.compile(r'\bdetail:\s*"((?:[^"\\]|\\.)+)"')
 NAMED_TABLES += [
@@ -60,7 +61,7 @@ NAMED_TABLES += [
     ("App/Onboarding/FirstLaunchWindowView.swift", DETAIL),
 ] + [(path, pattern)
      for path in ("Parameters/SurfaceEffectConfig.swift", "Rendering/CustomFilterPipelines.swift")
-     for pattern in (DESCRIPTION, PARAMETER, EFFECT_NAME)]
+     for pattern in (DESCRIPTION, PARAMETER, PRAGMA, EFFECT_NAME)]
 RAW_VALUE_TITLES = [
     "App/Navigation/NavigationDestinations.swift",
     "Views/FractalGridView.swift",
