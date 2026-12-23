@@ -30,9 +30,13 @@ struct ContentView: View {
     /// panel lives in a separate window, so moving the pointer into it ended
     /// the panel's hover, hid the panel, and took the sheet down with it.
     let hostsSceneEditsReview: Bool
+    /// The detached Mac controls window puts the workspace tabs in its title
+    /// bar, beside the stoplights, and drops the card around the controls.
+    let dockInTitleBar: Bool
 
     init(showsOuterNavigation: Bool = true, handlesStorageChoice: Bool = true,
-         hostsSceneEditsReview: Bool = true) {
+         hostsSceneEditsReview: Bool = true, dockInTitleBar: Bool = false) {
+        self.dockInTitleBar = dockInTitleBar
         self.showsOuterNavigation = showsOuterNavigation
         self.handlesStorageChoice = handlesStorageChoice
         self.hostsSceneEditsReview = hostsSceneEditsReview
@@ -676,7 +680,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private var menuSurfaceBackground: some View {
-        if usesSliderFocusPresentation || panelBackground.replacesSystemSurface {
+        if usesSliderFocusPresentation || panelBackground.replacesSystemSurface || dockInTitleBar {
             // The host panel (or visionOS glass) owns the continuous background,
             // so slider focus can fade the entire surface together.
             Color.clear
@@ -695,7 +699,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private var menuSurfaceBorder: some View {
-        if !usesCompactWorkspaceLayout && !usesSliderFocusPresentation {
+        if !usesCompactWorkspaceLayout && !usesSliderFocusPresentation && !dockInTitleBar {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(menuSurfaceStroke, lineWidth: 1)
         }
@@ -933,12 +937,15 @@ struct ContentView: View {
         // below an otherwise full-height controls column.
         .padding(.vertical, usesCompactWorkspaceLayout ? 0 : 10)
         .frame(minWidth: immersiveLayoutMinimumWidth, minHeight: immersiveLayoutMinimumHeight)
+        #if os(macOS)
+        .toolbar { if dockInTitleBar && showsOuterNavigation { titleBarDock } }
+        #endif
     }
 
     private var regularWorkspaceLayout: some View {
         VStack(spacing: 10) {
 #if os(macOS) || os(iOS)
-            if showsOuterNavigation {
+            if showsOuterNavigation && !dockInTitleBar {
                 HStack(spacing: 0) {
                     topDockOrnament
                     Spacer(minLength: 0)
@@ -1446,24 +1453,46 @@ struct ContentView: View {
     /// which is about the renderer rather than the scene, sits apart on the
     /// right beside Find.
     private var macTopDockBar: some View {
-        let roots = navigationHierarchy.workspaceRoots
-        let isQuality: (NavigationHierarchy.Node) -> Bool = { node in
+        HStack(spacing: 8) {
+            workspaceTrack
+            Spacer(minLength: 10)
+            trailingDockButtons
+                .padding(.trailing, 6)
+        }
+    }
+
+    /// The same two halves as window toolbar items, so AppKit lines them up
+    /// with the stoplights and keeps them clickable.
+    @ToolbarContentBuilder
+    private var titleBarDock: some ToolbarContent {
+        ToolbarItem(placement: .navigation) { workspaceTrack }
+            .sharedBackgroundVisibility(.hidden)
+        ToolbarSpacer(.flexible)
+        ToolbarItem(placement: .primaryAction) { trailingDockButtons }
+            .sharedBackgroundVisibility(.hidden)
+    }
+
+    private var isQualityNode: (NavigationHierarchy.Node) -> Bool {
+        { node in
             if case .workspace(.quality) = node.target { return true }
             return false
         }
-        return HStack(spacing: 8) {
-            HStack(spacing: 2) {
-                ForEach(roots.filter { !isQuality($0) }) { node in
-                    workspaceSegment(node)
-                }
+    }
+
+    private var workspaceTrack: some View {
+        HStack(spacing: 2) {
+            ForEach(navigationHierarchy.workspaceRoots.filter { !isQualityNode($0) }) { node in
+                workspaceSegment(node)
             }
-            .padding(3)
-            .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.secondary.opacity(0.12)))
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
+            .fill(Color.secondary.opacity(0.12)))
+    }
 
-            Spacer(minLength: 10)
-
-            ForEach(roots.filter(isQuality)) { node in
+    private var trailingDockButtons: some View {
+        HStack(spacing: 8) {
+            ForEach(navigationHierarchy.workspaceRoots.filter(isQualityNode)) { node in
                 qualityDockButton(node)
             }
 
@@ -1477,7 +1506,6 @@ struct ContentView: View {
             .foregroundStyle(.secondary)
             .help("Find any control or setting (⌘K)")
             .accessibilityLabel("Find controls")
-            .padding(.trailing, 6)
         }
     }
 
