@@ -43,7 +43,7 @@ FORCE_INLINE float DE_Octahedron(float3 pos, FormulaParams fp, float3x3 rot,
 
         z = fma(z, scale, negOffsetScaled);
         if (hasRotation) { z = rot * z; }
-        dr = fma(dr, scale, 1.0f);
+        dr = fma(dr, abs(scale), 1.0f);
 
         float r2 = dot(z, z);
         UpdateTrapMinR2(trap, trapIter, trapPos, r2, i, colorIterations, z);
@@ -80,7 +80,7 @@ FORCE_INLINE float DE_Octahedron_Dist(float3 pos, FormulaParams fp, float3x3 rot
 
         z = fma(z, scale, negOffsetScaled);
         if (hasRotation) { z = rot * z; }
-        dr = fma(dr, scale, 1.0f);
+        dr = fma(dr, abs(scale), 1.0f);
     }
 
     return (fast::length(z) - 1.0f) / dr;

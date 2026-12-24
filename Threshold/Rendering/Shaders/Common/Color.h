@@ -519,11 +519,11 @@ FORCE_INLINE float foldSeamDistance(float3 pos, int fractalType, FractalParams p
             float scale = deScale * z.w;
             float3 box = abs(abs(z.xyz) - L);
             seam = min(seam, min(box.x, min(box.y, box.z)) / scale);
-            z.xyz = fma(clamp(z.xyz, -L, L), float3(2.0f), -z.xyz);
+            z.xyz = fma(min(max(z.xyz, -L), L), float3(2.0f), -z.xyz);
             float r2 = dot(z.xyz, z.xyz);
             float r = sqrt(r2);
             seam = min(seam, min(abs(r - minRadius), abs(r - 1.0f)) / scale);
-            z *= clamp(1.0f / max(r2, context.sphereRadiusSq), 1.0f, invSphereRadiusSq);
+            z *= min(max(1.0f / max(r2, context.sphereRadiusSq), 1.0f), invSphereRadiusSq);
             z = fma(z, context.scale, z0);
         }
     }

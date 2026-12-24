@@ -36,13 +36,15 @@
 // Author: Tom Lowe
 // Found: https://sites.google.com/site/mandelbox/what-is-a-mandelbox
 
+// The folds below spell clamp as min(max(x, lo), hi): a Sphere Radius above 1 or a
+// negative Folding Limit reverses the limits, and Metal leaves clamp undefined there.
 // Basic Map iteration (no tracking) - used by Map()
 // The sphere-fold factor t is folded into the scale before the fma; scale.xyz is
 // uniform (RenderPrecompute), so (t * scale.xw).xxxy is t * scale.
 #define MAP_ITERATION_BASIC(p, p0, foldingLimit, params, invSphereRadiusSq) \
-    p.xyz = fma(clamp(p.xyz, -foldingLimit, foldingLimit), float3(2.0), -p.xyz); \
+    p.xyz = fma(min(max(p.xyz, -foldingLimit), foldingLimit), float3(2.0), -p.xyz); \
     { float r2 = dot(p.xyz, p.xyz); \
-      float t = clamp(1.0f / max(r2, params.sphereRadiusSq), 1.0f, invSphereRadiusSq); \
+      float t = min(max(1.0f / max(r2, params.sphereRadiusSq), 1.0f), invSphereRadiusSq); \
       float2 ts = t * params.scale.xw; \
       p = fma(p, ts.xxxy, p0); }
 
@@ -50,9 +52,9 @@
 // Numerically stable for coarse marching and shadow rays where
 // the hit threshold is >0.02 (well within half's ~3 decimal digits)
 #define MAP_ITERATION_HALF(p, p0, foldingLimit, scale, sphereRadiusSq, invSphereRadiusSq) \
-    p.xyz = fma(clamp(p.xyz, -foldingLimit, foldingLimit), half3(2.0h), -p.xyz); \
+    p.xyz = fma(min(max(p.xyz, -foldingLimit), foldingLimit), half3(2.0h), -p.xyz); \
     { half r2 = dot(p.xyz, p.xyz); \
-      half t = clamp(1.0h / max(r2, sphereRadiusSq), 1.0h, invSphereRadiusSq); \
+      half t = min(max(1.0h / max(r2, sphereRadiusSq), 1.0h), invSphereRadiusSq); \
       p *= t; } \
     p = fma(p, scale, p0)
 
@@ -64,17 +66,17 @@
 // is hoisted OUTSIDE the loop by the caller — the no-projection path is byte-for
 // -byte identical to before (zero cost when the option is off).
 #define MAP_ITERATION_PROJ(p, p0, foldingLimit, params, invSphereRadiusSq, projBlend, projRadius) \
-    p.xyz = fma(clamp(p.xyz, -foldingLimit, foldingLimit), float3(2.0), -p.xyz); \
+    p.xyz = fma(min(max(p.xyz, -foldingLimit), foldingLimit), float3(2.0), -p.xyz); \
     { float r2 = dot(p.xyz, p.xyz); \
-      float t = clamp(1.0f / max(r2, params.sphereRadiusSq), 1.0f, invSphereRadiusSq); \
+      float t = min(max(1.0f / max(r2, params.sphereRadiusSq), 1.0f), invSphereRadiusSq); \
       p *= t; } \
     p.xyz = mix(p.xyz, mapProjectToSphere(p.xyz, projRadius), projBlend); \
     p = fma(p, params.scale, p0)
 
 #define MAP_ITERATION_HALF_PROJ(p, p0, foldingLimit, scale, sphereRadiusSq, invSphereRadiusSq, projBlend, projRadius) \
-    p.xyz = fma(clamp(p.xyz, -foldingLimit, foldingLimit), half3(2.0h), -p.xyz); \
+    p.xyz = fma(min(max(p.xyz, -foldingLimit), foldingLimit), half3(2.0h), -p.xyz); \
     { half r2 = dot(p.xyz, p.xyz); \
-      half t = clamp(1.0h / max(r2, sphereRadiusSq), 1.0h, invSphereRadiusSq); \
+      half t = min(max(1.0h / max(r2, sphereRadiusSq), 1.0h), invSphereRadiusSq); \
       p *= t; } \
     p.xyz = mix(p.xyz, half3(mapProjectToSphere(float3(p.xyz), projRadius)), half(projBlend)); \
     p = fma(p, scale, p0)

@@ -151,7 +151,7 @@ FORCE_INLINE float DE_Mandelbulb(float3 pos, FormulaParams fp, float3x3 rot,
     float jCheck = length(J[0]) + length(J[1]) + length(J[2]);
     orbit.hasJacobian = jCheck > 0.0f && jCheck < 1e30f;
 
-    // dBias acts as a DE multiplier: <1 = finer surface detail, >1 = coarser/faster.
+    // dBias acts as a DE multiplier: <1 = shorter, safer steps, >1 = longer steps that can skip detail.
     // The additive bias in the loop is fixed at 1.0 for numerical stability;
     // dBias scales the final result for user-controllable resolution.
     float r = fast::sqrt(r2);

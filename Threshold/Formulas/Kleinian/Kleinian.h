@@ -16,7 +16,7 @@
 //
 //  Optimizations:
 //    • float4 packing: p.xyz = position, p.w = accumulated scale
-//    • fma box fold: fma(clamp(...), 2.0, -p.xyz)
+//    • fma box fold: fma(min(max(...)), 2.0, -p.xyz)
 //    • Merged orbit / non-orbit loops with uniform branch
 //
 //  Requires: FractalFormulaCommon.h
@@ -70,8 +70,10 @@ FORCE_INLINE float DE_Kleinian(float3 pos, FormulaParams fp, float3x3 rot,
         for (; i < iterations; ++i) {
             q.xyz = rot * q.xyz;
 
-            // Box fold: 2 * clamp(p, mins, maxs) - p
-            q.xyz = fma(clamp(q.xyz, mins, maxs), float3(2.0f), -q.xyz);
+            // Box fold: 2 * clamp(p, mins, maxs) - p, written as min(max())
+            // because scenes reverse the limits on purpose and Metal leaves
+            // clamp undefined there.
+            q.xyz = fma(min(max(q.xyz, mins), maxs), float3(2.0f), -q.xyz);
 
             // Sphere fold
             float r2 = dot(q.xyz, q.xyz);
@@ -94,7 +96,7 @@ FORCE_INLINE float DE_Kleinian(float3 pos, FormulaParams fp, float3x3 rot,
         }
     } else {
         for (; i < iterations; ++i) {
-            q.xyz = fma(clamp(q.xyz, mins, maxs), float3(2.0f), -q.xyz);
+            q.xyz = fma(min(max(q.xyz, mins), maxs), float3(2.0f), -q.xyz);
 
             float r2 = dot(q.xyz, q.xyz);
             if (guardFolds) {
@@ -161,7 +163,7 @@ FORCE_INLINE float DE_Kleinian_Dist(float3 pos, FormulaParams fp, float3x3 rot, 
     if (hasRotation) {
         for (int i = 0; i < iterations; ++i) {
             q.xyz = rot * q.xyz;
-            q.xyz = fma(clamp(q.xyz, mins, maxs), float3(2.0f), -q.xyz);
+            q.xyz = fma(min(max(q.xyz, mins), maxs), float3(2.0f), -q.xyz);
             float r2 = dot(q.xyz, q.xyz);
             if (guardFolds) {
                 nearestFold2 = min(nearestFold2, (r2 * invW) * invW);
@@ -172,7 +174,7 @@ FORCE_INLINE float DE_Kleinian_Dist(float3 pos, FormulaParams fp, float3x3 rot, 
         }
     } else {
         for (int i = 0; i < iterations; ++i) {
-            q.xyz = fma(clamp(q.xyz, mins, maxs), float3(2.0f), -q.xyz);
+            q.xyz = fma(min(max(q.xyz, mins), maxs), float3(2.0f), -q.xyz);
             float r2 = dot(q.xyz, q.xyz);
             if (guardFolds) {
                 nearestFold2 = min(nearestFold2, (r2 * invW) * invW);

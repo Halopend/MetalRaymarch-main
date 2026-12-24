@@ -101,6 +101,7 @@ FORCE_INLINE float MandelboxOrbit(float3 pos, FormulaEvaluationContext params,
     // Analytic Jacobian for zero-cost normals
     float3x3 J = float3x3(1.0f);
 
+    // min(max()) rather than clamp: see ShaderConfig.h on reversed limits.
     const int loopCount = iterations;
     // Limit trap sampling independently of the geometry/Jacobian evaluation.
     const int trapIterations = clamp(colorIterations, 0, loopCount);
@@ -116,10 +117,10 @@ FORCE_INLINE float MandelboxOrbit(float3 pos, FormulaEvaluationContext params,
         float projBlend = params.sphereProjBlend;
         float projRadius = params.sphereProjRadius;
         for (int i = 0; i < loopCount; i++) {
-            p.xyz = fma(clamp(p.xyz, -foldingLimit, foldingLimit), float3(2.0), -p.xyz);
+            p.xyz = fma(min(max(p.xyz, -foldingLimit), foldingLimit), float3(2.0), -p.xyz);
             float r2 = dot(p.xyz, p.xyz);
             if (i < trapIterations && r2 < trap) { trap = r2; trapIter = i; trapPos = p.xyz; }
-            float t = clamp(1.0f / max(r2, params.sphereRadiusSq), 1.0f, invSphereRadiusSq);
+            float t = min(max(1.0f / max(r2, params.sphereRadiusSq), 1.0f), invSphereRadiusSq);
             p *= t;
             p.xyz = mix(p.xyz, mapProjectToSphere(p.xyz, projRadius), projBlend);
             p = fma(p, params.scale, p0);
@@ -128,7 +129,7 @@ FORCE_INLINE float MandelboxOrbit(float3 pos, FormulaEvaluationContext params,
         for (int i = 0; i < loopCount; i++) {
             // --- Box fold with Jacobian ---
             float3 pOld = p.xyz;
-            p.xyz = fma(clamp(p.xyz, -foldingLimit, foldingLimit), float3(2.0), -p.xyz);
+            p.xyz = fma(min(max(p.xyz, -foldingLimit), foldingLimit), float3(2.0), -p.xyz);
 
             float3 boxDiag = select(float3(-1.0f), float3(1.0f),
                                    abs(pOld.xyz) < float3(foldingLimit));
@@ -140,7 +141,7 @@ FORCE_INLINE float MandelboxOrbit(float3 pos, FormulaEvaluationContext params,
             float r2 = dot(p.xyz, p.xyz);
             if (i < trapIterations && r2 < trap) { trap = r2; trapIter = i; trapPos = p.xyz; }
 
-            float t = clamp(1.0f / max(r2, params.sphereRadiusSq), 1.0f, invSphereRadiusSq);
+            float t = min(max(1.0f / max(r2, params.sphereRadiusSq), 1.0f), invSphereRadiusSq);
 
             J *= t;
 
