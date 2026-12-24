@@ -119,20 +119,36 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
     case mapping = "Mapping"
     case grading = "Grading"
     case motion = "Cycling"
-    /// Legacy decode-only values. Surface Effects and Color Cycling were merged
-    /// into the Effects page (raw value "Atmosphere", kept for stored
-    /// navigation state); NavigationStore redirects both to it.
-    case colorCycling = "Color Cycling"
+    // The pages under Effects. Raw values are stored navigation state, so
+    // they keep their original names.
+    /// Surface effects and custom atmospheres: the shaders written in Metal.
     case surface = "Surface Effects"
-    /// The Effects page: surface, atmosphere and colour cycling together.
+    /// The scene's spotlight and sun.
+    case lights = "Lights"
+    /// Fog, glow and bloom.
     case atmosphere = "Atmosphere"
+    case colorCycling = "Color Cycling"
     case transition = "Transition"
     /// Legacy decode-only value. NavigationStore redirects it to Input.
     case reactive = "Reactive"
 
     static let allCases: [VisualizationsRailSection] = [
-        .color, .lighting, .mapping, .atmosphere, .grading, .motion, .transition,
+        .color, .lighting, .mapping, .surface, .lights, .atmosphere, .colorCycling,
+        .grading, .motion, .transition,
     ]
+
+    /// The pages under Style › Effects, in display order.
+    static let effectsPages: [VisualizationsRailSection] = [
+        .surface, .lights, .atmosphere, .colorCycling,
+    ]
+
+    static var effectsTitle: String { String(localized: "Effects") }
+
+    /// The section this page sits under when it is a sub-page.
+    var parentTitle: String? {
+        if Self.effectsPages.contains(self) { return Self.effectsTitle }
+        return self == .lighting ? Self.color.title : nil
+    }
 
     /// A safe destination when opening the top-level Look workspace. Older
     /// installs can still have the removed `reactive` section in AppStorage;
@@ -152,8 +168,8 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
             return String(localized: "Audio Reactive")
         case .motion:
             return String(localized: "Motion")
-        case .atmosphere:
-            return String(localized: "Effects")
+        case .surface:
+            return String(localized: "Shaders")
         default:
             return rawValue.localizedDisplay
         }
@@ -167,8 +183,9 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
         case .mapping: return "target"
         case .grading: return "camera.filters"
         case .motion: return "sparkles"
-        case .surface: return "lightbulb.2"
-        case .atmosphere: return "wand.and.stars"
+        case .surface: return "circle.lefthalf.filled"
+        case .lights: return "lightbulb"
+        case .atmosphere: return "cloud.fog.fill"
         case .transition: return "timer"
         case .reactive: return "waveform.path.ecg"
         }

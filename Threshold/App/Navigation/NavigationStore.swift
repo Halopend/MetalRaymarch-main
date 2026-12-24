@@ -118,6 +118,12 @@ enum AppRoute: Codable, Hashable, Sendable {
         }
     }
 
+    /// The section above this page in the menu, when there is one.
+    var parentTitle: String? {
+        if case .look(let section) = self { return section.parentTitle }
+        return nil
+    }
+
     var systemImage: String {
         switch self {
         case .explore(let section): return section.icon
@@ -148,8 +154,6 @@ enum AppRoute: Codable, Hashable, Sendable {
         case "shape.Parameters": return .shape(.parameters)
         case "shape.Performance": return .shape(.performance)
         case "look.Reactive": return .look(.reactive)
-        case "look.Surface Effects": return .look(.surface)
-        case "look.Color Cycling": return .look(.colorCycling)
         default: return nil
         }
     }
@@ -443,9 +447,6 @@ final class NavigationStore {
             return .quality(.tuning)
         case .look(.reactive):
             return .input(.reactive)
-        // Surface Effects and Color Cycling are sections of the Effects page.
-        case .look(.surface), .look(.colorCycling):
-            return .look(.atmosphere)
         case .input(let section):
             let canonical = section.canonical
             if [.songs, .playlists, .albums].contains(canonical),

@@ -197,11 +197,25 @@ struct ControlFinderDestination: Identifiable {
             keywords: ["motion", "auto rotation", "orbit", "linear rail", "polar rotation"]
         ),
         destination(
+            VisualizationsRailSection.surface,
+            description: String(localized: "Choose the shader that colors the surface and the one that colors the air."),
+            keywords: ["effects", "surface", "surface effects", "custom atmosphere", "simple", "visualizer", "threshfx", "shader", "metal"]
+        ),
+        destination(
+            VisualizationsRailSection.lights,
+            description: String(localized: "Animate the spotlight and place the sun."),
+            keywords: ["effects", "light animation", "spotlight", "sun", "warmth", "scene lights"]
+        ),
+        destination(
             VisualizationsRailSection.atmosphere,
-            description: String(localized: "Surface shaders, light animation, glow, bloom and fog, and colour cycling."),
-            keywords: ["effects", "surface", "lighting", "simple", "visualizer", "threshfx", "shader", "light animation",
-                       "static effects", "glow", "bloom", "fog", "atmosphere",
-                       "dynamic color", "cycling", "color cycling", "hue rotation", "pulse", "gradient cycle", "color shift"]
+            description: String(localized: "Add fog, glow and bloom, each with its own tint and wave."),
+            keywords: ["effects", "static effects", "glow", "bloom", "fog", "wave", "dynamic presets"]
+        ),
+        destination(
+            VisualizationsRailSection.colorCycling,
+            description: String(localized: "Animate the gradient, the hue and the brightness of the whole scene."),
+            keywords: ["effects", "dynamic color", "cycling", "hue rotation", "pulse", "gradient cycle", "color shift",
+                       "cycle speed", "dynamic presets"]
         ),
         destination(
             VisualizationsRailSection.transition,
@@ -338,14 +352,17 @@ struct ControlFinderDestination: Identifiable {
             metadata = (descriptor.name, descriptor.icon, .command(descriptor.command))
         }
 
+        // A section named like its page would only repeat it in the path.
+        let sectionTitle = section.localizedDisplay == route.title ? nil : section
         return ControlFinderDestination(
             id: "control.\(semantic.id.rawValue)",
             title: metadata.name,
             category: category(for: route),
-            pathComponents: [route.workspaceRoot?.displayName ?? String(localized: "Workflow"), route.title, section],
+            pathComponents: [route.workspaceRoot?.displayName ?? String(localized: "Workflow"),
+                             route.parentTitle, route.title, sectionTitle].compactMap { $0 },
             description: String(localized: "Open the full controls for \(metadata.name)."),
             icon: metadata.icon,
-            searchKeywords: [section, route.title, semantic.id.rawValue],
+            searchKeywords: [section, route.parentTitle, route.title, semantic.id.rawValue].compactMap { $0 },
             requiredCapabilities: semantic.requiredPlatformCapabilities,
             target: metadata.target
         )
@@ -473,7 +490,7 @@ struct ControlFinderDestination: Identifiable {
         ControlFinderDestination(
             title: section.title,
             category: .look,
-            pathComponents: [(AppRoute.look(section).workspaceRoot ?? .look).displayName, section.title],
+            pathComponents: [(AppRoute.look(section).workspaceRoot ?? .look).displayName, section.parentTitle, section.title].compactMap { $0 },
             description: description,
             icon: section.icon,
             searchKeywords: keywords,

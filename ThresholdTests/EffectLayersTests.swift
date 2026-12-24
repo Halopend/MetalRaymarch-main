@@ -138,10 +138,11 @@ struct EffectLayersTests {
         #expect(lighting.modulators.active(for: .glow)?.speed == EffectModulator.speedRange.upperBound)
     }
 
-    @Test func mergedPagesRedirectToEffects() {
-        #expect(!VisualizationsRailSection.allCases.contains(.surface))
-        #expect(!VisualizationsRailSection.allCases.contains(.colorCycling))
-        #expect(VisualizationsRailSection.atmosphere.title == String(localized: "Effects"))
+    @Test func effectsPagesKeepTheirStoredNames() {
+        #expect(VisualizationsRailSection.effectsPages.allSatisfy {
+            VisualizationsRailSection.allCases.contains($0) && $0.parentTitle == VisualizationsRailSection.effectsTitle
+        })
+        #expect(AppRoute.route(withStableID: "look.Atmosphere") == .look(.atmosphere))
         #expect(AppRoute.route(withStableID: "look.Surface Effects") == .look(.surface))
         #expect(AppRoute.route(withStableID: "look.Color Cycling") == .look(.colorCycling))
     }

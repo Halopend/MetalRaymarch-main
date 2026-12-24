@@ -18,8 +18,17 @@ extension ContentView {
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 12) {
                     switch currentRoute {
-                    case .look(.atmosphere), .look(.surface), .look(.colorCycling):
-                        effectsPageContent
+                    case .look(.surface):
+                        sceneShadersContent
+                    case .look(.lights):
+                        lightAnimationContent
+                    case .look(.atmosphere):
+                        dynamicPresetDisclosure
+                        atmosphereContent
+                    case .look(.colorCycling):
+                        dynamicPresetDisclosure
+                        colorCycleBanner
+                        sceneColorCycleContent
                     case .look(.motion):
                         // A zoom that runs by itself is motion, so it sits
                         // here with rotation and the rail, not on View.
@@ -135,7 +144,7 @@ extension ContentView {
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if appModel.renderSettings.surfaceEffect.effect?.sourceHash == BundledSurfaceEffects.simple.sourceHash {
-                    Text("Simple uses a fixed light. Choose Standard above to see moving and audio-reactive lights.")
+                    Text("Simple uses a fixed light. Choose Standard on the Shaders page to see moving and audio-reactive lights.")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -146,35 +155,7 @@ extension ContentView {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - Effects page (Shaders + Lighting + Atmosphere + Color Cycling)
-
-    /// One page for everything that colours and lights the hit surface, the
-    /// air around it and the scene's colours. Colour cycling has no page of
-    /// its own: each value that can cycle carries a cycle button whose popover
-    /// holds that cycle's controls.
-    private var effectsPageContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            dynamicPresetDisclosure
-            colorCycleBanner
-            effectsSectionHeader("Shaders")
-            sceneShadersContent
-            effectsSectionHeader("Lighting")
-            lightAnimationContent
-            effectsSectionHeader("Atmosphere")
-            atmosphereContent
-            effectsSectionHeader("Scene Color")
-            sceneColorCycleContent
-        }
-    }
-
-    private func effectsSectionHeader(_ title: LocalizedStringKey) -> some View {
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .textCase(.uppercase)
-            .foregroundStyle(.secondary)
-            .padding(.top, 6)
-            .accessibilityAddTraits(.isHeader)
-    }
+    // MARK: - Color cycling
 
     private struct ActiveColorCycle: Identifiable {
         let id: String
@@ -231,7 +212,7 @@ extension ContentView {
             CatalogSliderRow(spec: ControlCatalog.lightVariationRate, cache: cache,
                              label: "Cycle Speed", icon: "tortoise.fill",
                              valueFormat: { "\(Int(($0 * 100).rounded()))%" })
-            Text("Tap a cycle button to animate that value. Cycle Speed scales every colour cycle together; 0% holds the colours steady.")
+            Text("Tap a cycle button to animate that value. Fog, Glow and Bloom have theirs on the Atmosphere page. Cycle Speed scales every colour cycle together; 0% holds the colours steady.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -527,6 +508,8 @@ extension ContentView {
         .moduleCard(.indigo)
     }
 
+    /// Presets set fog, glow and bloom together with the colour cycles, so
+    /// both of those pages offer them.
     private var dynamicPresetDisclosure: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Dynamic Presets", systemImage: AppIcons.sparkles)

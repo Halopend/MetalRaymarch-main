@@ -1055,7 +1055,7 @@ struct ContentView: View {
                                     title: node.title,
                                     systemImage: node.systemImage,
                                     isSelected: isNavigationNodeSelected(node),
-                                    isActive: cache.showsActivityDot(for: node.target)
+                                    isActive: cache.showsActivityDot(for: node)
                                 ) { activateNavigationNode(node) }
                             }
                         }
@@ -1070,7 +1070,7 @@ struct ContentView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(activeWorkspaceNavigationNodes) { node in
-                    let isActive = cache.showsActivityDot(for: node.target)
+                    let isActive = cache.showsActivityDot(for: node)
                     Button {
                         withMotionSensitiveAnimation(.easeInOut(duration: 0.16)) {
                             activateNavigationNode(node)
@@ -1225,7 +1225,7 @@ struct ContentView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .navigationActivityBadge(for: node.target)
+            .navigationActivityBadge(for: node)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
     }
@@ -1292,7 +1292,7 @@ struct ContentView: View {
                                 title: node.title,
                                 systemImage: node.systemImage,
                                 isSelected: isNavigationNodeSelected(node),
-                                isActive: cache.showsActivityDot(for: node.target),
+                                isActive: cache.showsActivityDot(for: node),
                                 fillsGridCell: true
                             ) { activateNavigationNode(node) }
                         }
@@ -1310,7 +1310,7 @@ struct ContentView: View {
                                     title: node.title,
                                     systemImage: node.systemImage,
                                     isSelected: isNavigationNodeSelected(node),
-                                    isActive: cache.showsActivityDot(for: node.target)
+                                    isActive: cache.showsActivityDot(for: node)
                                 ) { activateNavigationNode(node) }
                             }
                         }
@@ -1325,7 +1325,7 @@ struct ContentView: View {
                                     title: node.title,
                                     systemImage: node.systemImage,
                                     isSelected: isNavigationNodeSelected(node),
-                                    isActive: cache.showsActivityDot(for: node.target)
+                                    isActive: cache.showsActivityDot(for: node)
                                 ) { activateNavigationNode(node) }
                             }
                         }
@@ -1520,7 +1520,7 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(isActive ? .primary : .secondary)
-            .navigationActivityBadge(for: node.target)
+            .navigationActivityBadge(for: node)
             .accessibilityAddTraits(isActive ? .isSelected : [])
         }
     }
@@ -1560,7 +1560,7 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(isActive ? .primary : .secondary)
-            .navigationActivityBadge(for: node.target)
+            .navigationActivityBadge(for: node)
             .accessibilityAddTraits(isActive ? .isSelected : [])
         }
     }
@@ -1652,7 +1652,7 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(isActive ? .primary : .secondary)
-            .navigationActivityBadge(for: node.target)
+            .navigationActivityBadge(for: node)
             .accessibilityAddTraits(isActive ? .isSelected : [])
         }
     }
@@ -1964,6 +1964,8 @@ struct ContentView: View {
                 isSelected: !node.isBranch && isNavigationNodeSelected(node),
                 pinControl: node.isBranch ? nil : pinnedRailControl(for: node.target),
                 disclosure: node.isBranch ? isOpen : nil,
+                // Once open, the sub-pages show their own dots.
+                isActive: !isOpen && cache.showsActivityDot(for: node),
                 // Nested rows are narrower; the indent rule stands in for the icon.
                 showsIcon: depth == 0
             ) {
@@ -1988,9 +1990,8 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func railButton(title: String, systemImage: String, isSelected: Bool, emphasis: Color? = nil, pinControl: AppRoute? = nil, disclosure: Bool? = nil, showsIcon: Bool = true, action: @escaping () -> Void) -> some View {
+    private func railButton(title: String, systemImage: String, isSelected: Bool, emphasis: Color? = nil, pinControl: AppRoute? = nil, disclosure: Bool? = nil, isActive: Bool = false, showsIcon: Bool = true, action: @escaping () -> Void) -> some View {
         let isPinned = pinControl.map { pinnedRailControls.contains($0) } ?? false
-        let isActive = cache.showsActivityDot(for: pinControl.map(AppNavigationTarget.route))
 
         HStack(spacing: 2) {
             Button(action: action) {
@@ -2247,7 +2248,7 @@ struct ContentView: View {
                 animateTabContent
             case .look(.color), .look(.lighting), .look(.mapping), .look(.grading):
                 coloringTabContent
-            case .look(.motion), .look(.colorCycling), .look(.surface), .look(.atmosphere):
+            case .look(.motion), .look(.surface), .look(.lights), .look(.atmosphere), .look(.colorCycling):
                 effectsTabContent
             case .input, .look(.reactive):
                 MusicTabContent(cache: cache,

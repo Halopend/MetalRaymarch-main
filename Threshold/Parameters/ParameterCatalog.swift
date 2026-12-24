@@ -280,7 +280,7 @@ enum ParameterCatalog {
 
         routedDescriptor(
             ControlCatalog.hueSpeed,
-            placement: .presented(route: .look(.atmosphere), section: "Color Motion", order: 0, presentations: .all),
+            placement: .presented(route: .look(.colorCycling), section: "Color Motion", order: 0, presentations: .all),
             gesture: GestureFacet(isMappable: false, tripletGroupKey: nil),
             ui: UIBinding.cached({ \.lighting.hueRotationEffect.speed },
                 commit: { $0.commitHueRotationEffect() })),
@@ -621,13 +621,13 @@ enum ParameterCatalog {
         ),
         staticDescriptor(
             ControlCatalog.gradientCycleSpeed,
-            route: .look(.atmosphere), section: "Lighting & Color", order: 0,
+            route: .look(.colorCycling), section: "Lighting & Color", order: 0,
             ui: { \.lighting.gradientCycleEffect.speed }, settings: \.gradientCycleEffect.speed,
             commit: { $0.commitGradientCycleEffect() }
         ),
         staticDescriptor(
             ControlCatalog.hueRotationIntensity,
-            route: .look(.atmosphere), section: "Lighting & Color", order: 1,
+            route: .look(.colorCycling), section: "Lighting & Color", order: 1,
             ui: { \.lighting.hueRotationEffect.intensity }, settings: \.hueRotationEffect.intensity,
             commit: { $0.commitHueRotationEffect() }
         ),
@@ -646,19 +646,19 @@ enum ParameterCatalog {
         ),
         staticDescriptor(
             ControlCatalog.lightVariationRate,
-            route: .look(.atmosphere), section: "Lighting & Color", order: 2,
+            route: .look(.colorCycling), section: "Lighting & Color", order: 2,
             ui: { \.lighting.lightVariationRate }, settings: \.lightVariationRate,
             commit: { $0.commitLightVariationRate() }
         ),
         staticDescriptor(
             ControlCatalog.pulseSpeed,
-            route: .look(.atmosphere), section: "Pulse", order: 0,
+            route: .look(.colorCycling), section: "Pulse", order: 0,
             ui: { \.lighting.pulseEffect.speed }, settings: \.pulseEffect.speed,
             commit: { $0.commitPulseEffect() }
         ),
         staticDescriptor(
             ControlCatalog.pulseAmount,
-            route: .look(.atmosphere), section: "Pulse", order: 1,
+            route: .look(.colorCycling), section: "Pulse", order: 1,
             ui: { \.lighting.pulseEffect.amount }, settings: \.pulseEffect.amount,
             commit: { $0.commitPulseEffect() }
         ),
@@ -804,12 +804,12 @@ enum ParameterCatalog {
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeAutoInterval,
-            route: .look(.atmosphere), section: "Automatic Color", order: 0,
+            route: .look(.colorCycling), section: "Automatic Color", order: 0,
             ui: { \.color.colorSchemeAutoInterval }, settings: \.colorSchemeAutoInterval
         ),
         staticDescriptor(
             ControlCatalog.colorSchemeTransitionDuration,
-            route: .look(.atmosphere), section: "Automatic Color", order: 1,
+            route: .look(.colorCycling), section: "Automatic Color", order: 1,
             ui: { \.color.colorSchemeTransitionDuration }, settings: \.colorSchemeTransitionDuration
         ),
         staticDescriptor(
@@ -1013,21 +1013,21 @@ enum ParameterCatalog {
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.effect.hueRotation"), name: "Hue Rotation", icon: "paintpalette",
-            placement: .presented(route: .look(.atmosphere), section: "Lighting & Color", order: 3, presentations: [.fullControls, .quickToggles, .radial2D]),
+            placement: .presented(route: .look(.colorCycling), section: "Lighting & Color", order: 3, presentations: [.fullControls, .quickToggles, .radial2D]),
             requiredPlatformCapabilities: [],
             read: { $0.lighting.hueRotationEffect.enabled },
             write: { cache, value in cache.lighting.hueRotationEffect.enabled = value; cache.commitHueRotationEffect() }
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.effect.pulse"), name: "Pulse", icon: "waveform.path.ecg",
-            placement: .presented(route: .look(.atmosphere), section: "Lighting & Color", order: 4, presentations: [.fullControls, .quickToggles, .radial2D]),
+            placement: .presented(route: .look(.colorCycling), section: "Lighting & Color", order: 4, presentations: [.fullControls, .quickToggles, .radial2D]),
             requiredPlatformCapabilities: [],
             read: { $0.lighting.pulseEffect.enabled },
             write: { cache, value in cache.lighting.pulseEffect.enabled = value; cache.commitPulseEffect() }
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.effect.gradientCycle"), name: "Gradient Cycle", icon: "circle.hexagongrid",
-            placement: .presented(route: .look(.atmosphere), section: "Lighting & Color", order: 5, presentations: [.fullControls, .quickToggles, .radial2D]),
+            placement: .presented(route: .look(.colorCycling), section: "Lighting & Color", order: 5, presentations: [.fullControls, .quickToggles, .radial2D]),
             requiredPlatformCapabilities: [],
             read: { $0.lighting.gradientCycleEffect.enabled },
             write: { cache, value in cache.lighting.gradientCycleEffect.enabled = value; cache.commitGradientCycleEffect() }
