@@ -24,7 +24,7 @@ import Foundation
 @testable import Threshold
 
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .usesSharedStore)
 struct ICloudStoreDeletionTests {
 
     @Test("Preset scans and deletion accept mixed-case canonical and legacy extensions")

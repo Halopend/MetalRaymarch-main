@@ -85,13 +85,14 @@ final class StorageLocation {
         self.mode = raw.flatMap(StorageMode.init(rawValue:)) ?? .local
         ensureLayout(at: localRoot)
         ensureBackupsRoot()
-        if mode == .iCloud { resolveICloud() }
+        if mode == .iCloud, Self.testHostRoot == nil { resolveICloud() }
     }
 
     // MARK: - Roots
 
     /// Local (sandboxed) store root: Documents/Threshold/.
     var localRoot: URL {
+        if let testHostRoot = Self.testHostRoot { return testHostRoot }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return docs.appendingPathComponent("Threshold", isDirectory: true)
     }
@@ -101,6 +102,19 @@ final class StorageLocation {
     /// it regardless of mode so tests can exercise the real folder-mirroring against
     /// a temp directory instead of the app sandbox. Never compiled into Release.
     var testRootOverride: URL?
+
+    /// Store root of a process that hosts tests. An unsigned test host sees the
+    /// same Documents and Application Support folders as the person's own
+    /// library, so it gets a temporary folder and never opens theirs.
+    nonisolated static let testHostRoot: URL? = {
+        let process = ProcessInfo.processInfo
+        guard process.environment["XCTestConfigurationFilePath"] != nil
+                || process.environment["THRESHOLD_HEADLESS_TEST_HOST"] == "1" else { return nil }
+        return FileManager.default.temporaryDirectory
+            .appendingPathComponent("ThresholdTestHost-\(process.processIdentifier)", isDirectory: true)
+    }()
+    #else
+    nonisolated static let testHostRoot: URL? = nil
     #endif
 
     /// The active store root for the current mode. `nil` when iCloud is chosen but
@@ -110,6 +124,7 @@ final class StorageLocation {
         #if DEBUG || THRESHOLD_TESTING
         if let testRootOverride { return testRootOverride }
         #endif
+        if let testHostRoot = Self.testHostRoot { return testHostRoot }
         switch mode {
         case .local:  return localRoot
         case .iCloud: return iCloudRoot
@@ -118,6 +133,9 @@ final class StorageLocation {
 
     /// Always-local Backups root (never synced). A safety net independent of mode.
     var backupsRoot: URL {
+        if let testHostRoot = Self.testHostRoot {
+            return testHostRoot.appendingPathComponent("Backups", isDirectory: true)
+        }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return docs.appendingPathComponent("Backups", isDirectory: true)
     }

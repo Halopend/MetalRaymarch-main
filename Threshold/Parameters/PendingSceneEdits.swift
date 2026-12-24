@@ -323,8 +323,9 @@ final class PendingSceneEdits {
     }
 
     nonisolated static func defaultBackupURL() -> URL? {
-        guard let support = FileManager.default.urls(for: .applicationSupportDirectory,
-                                                     in: .userDomainMask).first else { return nil }
+        guard let support = StorageLocation.testHostRoot
+                ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        else { return nil }
         return support.appendingPathComponent("PendingSceneEdits", isDirectory: true)
             .appendingPathComponent("backup.json")
     }

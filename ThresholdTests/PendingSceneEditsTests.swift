@@ -3,7 +3,7 @@ import simd
 import Testing
 @testable import Threshold
 
-@Suite("Pending scene edits: what counts as an edit, what Save keeps, and the temporary backup")
+@Suite("Pending scene edits: what counts as an edit, what Save keeps, and the temporary backup", .usesSharedStore)
 @MainActor
 struct PendingSceneEditsTests {
 
@@ -77,6 +77,7 @@ struct PendingSceneEditsTests {
     func saveCurrentTweaks() throws {
         let app = AppModel()
         Self.apps.append(app)
+        app.pendingSceneEditsBackupTask?.cancel()
         let source = scene()
         app.editingScene = EditingSceneContext(source: source, baseline: source)
         let saved = app.snapshotForSceneEdits(source).carryingMetadata(from: source)
@@ -101,7 +102,7 @@ struct PendingSceneEditsTests {
     private func appWithLibraryScene(keepsEdits: Bool) async throws -> (AppModel, FractalPreset) {
         let app = AppModel()
         Self.apps.append(app)
-        // Nothing here may reach the backup file of the Mac running the tests.
+        // Nothing here may reach the backup the next app in this suite reads.
         app.pendingSceneEditsBackupTask?.cancel()
         app.keepsSceneEditsOverride = keepsEdits
         for _ in 0..<200 where app.presetManager.sceneCatalogPresets.isEmpty {
@@ -452,7 +453,7 @@ struct PendingSceneEditsTests {
         edited.sceneState?.geometry.position = SIMD3<Float>(9, 9, 9)
         let changes = PendingSceneEdits.changedSettings(edited, from: baseline)
         #expect(changes.count == 2, "\(changes)")
-        let mix = changes.first { $0.name == "Color Mix" }
+        let mix = changes.first { $0.name == String(localized: "Color Mix") }
         #expect(mix?.section == String(localized: "Color"), "\(changes)")
         #expect(mix?.original == "0.5")
         #expect(mix?.changed == "0.75")

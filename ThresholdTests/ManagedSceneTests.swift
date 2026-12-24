@@ -8,7 +8,7 @@ import Testing
 /// These tests hold the rules for which a save writes, for what opens when a
 /// reference cannot be found, and for the scenes and formula files that ship.
 @MainActor
-@Suite("Managed scenes store references", .serialized)
+@Suite("Managed scenes store references", .serialized, .usesSharedStore)
 struct ManagedSceneTests {
     private static let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Threshold/Examples")
