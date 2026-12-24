@@ -210,7 +210,7 @@ struct HierarchyRail: View {
 /// The floating surface a rail node pops out into. The content decides how to
 /// present the node's own children (its next hierarchy level) and controls.
 struct HierarchyPopout<Content: View>: View {
-    private var placement = HandedControlPlacement()
+    var placement = HandedControlPlacement()
     /// The open nodes, top level first; the last one is the destination.
     let path: [NavigationHierarchy.Node]
     let onClose: () -> Void

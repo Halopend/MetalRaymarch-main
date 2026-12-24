@@ -658,7 +658,7 @@ private struct ThresholdiOSRootView: View {
 private struct ThresholdiOSControlsPresentation: ViewModifier {
     @Environment(AppModel.self) private var appModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var placement = HandedControlPlacement()
+    var placement = HandedControlPlacement()
     private var controlInset: CGFloat {
         placement.isLeading ? safeAreaInsets.leading : safeAreaInsets.trailing
     }
