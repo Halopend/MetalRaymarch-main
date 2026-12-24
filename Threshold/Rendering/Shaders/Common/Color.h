@@ -576,10 +576,18 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
         // the middle of that level's share of the gradient. Level / count would
         // put the parent on the gradient's very first color, often black.
         PrimitiveRepeatSample copy = primitiveRepeatDistance(w.point,
-            bakedPrimitiveRepeat(params.sceneFields->primitiveRepeats, 0), fp, iterations);
+            params.sceneFields->primitiveRepeats, fp, iterations);
         raw = copy.distance;
         orbit.trapIteration = copy.level == kPrimitiveRepeatOutlineLevel ? copy.level : 2 * copy.level + 1;
         orbit.iterationsUsed = 2 * copy.levels;
+        if (copy.level != kPrimitiveRepeatOutlineLevel && copy.colour >= 0.0f) {
+            // A level with its own color: the same ratio, as a fraction of a
+            // fixed count. It stops one step short of 1, which the mapping
+            // would wrap to the gradient's start.
+            orbit.iterationsUsed = kPrimitiveRepeatColourSteps;
+            orbit.trapIteration = min(int(round(copy.colour * float(kPrimitiveRepeatColourSteps))),
+                                      kPrimitiveRepeatColourSteps - 1);
+        }
     }
     float d = warpedDistance(raw, w);
     float transformScale = w.deScale + max(raw, 0.0f) * w.curve;   // raw ÷ d, exactly

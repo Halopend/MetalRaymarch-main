@@ -6,7 +6,7 @@ import Synchronization
 /// Compilation holds at most one pending PSO and one completed specialization.
 final class BlitParameterSpecializer: @unchecked Sendable {
     static let wordCount = MemoryLayout<ViewportBlitParams>.stride / 4
-    private static let constantBase = 768  // Matches Post/MetalFXResolve.h.
+    private static let constantBase = 4096  // Matches Post/MetalFXResolve.h.
 
     enum Pass: String {
         case mono = "macBlitFragment"

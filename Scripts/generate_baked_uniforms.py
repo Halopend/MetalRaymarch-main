@@ -75,7 +75,13 @@ def generate():
             if field.name == "sceneFields":
                 members = {child.name: child for child in field.children}
                 lines += value_reader(members["primitiveRepeatCount"], "bakedPrimitiveRepeatCount")
-                lines += record_reader(members["primitiveRepeats"], "bakedPrimitiveRepeat")
+                # The shader walks the one repeat a level at a time, so each
+                # level record is read by its literal index and never the
+                # whole block.
+                (first_repeat,) = members["primitiveRepeats"].children
+                header, levels = first_repeat.children
+                lines += value_reader(header, "bakedPrimitiveRepeatHeader")
+                lines += record_reader(levels, "bakedPrimitiveRepeatLevel")
         else:
             lines += value_reader(field, "bakedUniform_" + field.name)
             if field.name == "colorScheme":

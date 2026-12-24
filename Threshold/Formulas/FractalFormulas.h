@@ -48,6 +48,10 @@ namespace BundledFormulas {
 // ============================================================================
 // DISPATCH — distance only
 // ============================================================================
+// A square pyramid is the intersection of five half-spaces, so its field is
+// the largest of their plane distances: never beyond the true distance
+// outside, the true distance inside, and zero exactly on the surface.
+// (Context/GENERATION_CORE_DERIVATIONS.md, section 3.2.)
 FORCE_INLINE float DE_ConstructionPyramid_Dist(float3 p, float height,
                                                 float baseHalfWidth) {
     float baseScale = 2.0f * max(baseHalfWidth, 0.001f);
@@ -56,20 +60,10 @@ FORCE_INLINE float DE_ConstructionPyramid_Dist(float3 p, float height,
     // The canonical pyramid has its base at y=0 and apex at y=h. Shift it so
     // the selected primitive remains centered like every other solid here.
     x.y += 0.5f * h;
-    x.xz = abs(x.xz);
-    if (x.z > x.x) { float swapValue = x.x; x.x = x.z; x.z = swapValue; }
-    x.xz -= float2(0.5f);
-
-    float m2 = h * h + 0.25f;
-    float3 q = float3(x.z, h * x.y - 0.5f * x.x, h * x.x + 0.5f * x.y);
-    float s = max(-q.x, 0.0f);
-    float t = clamp((q.y - 0.5f * x.z) / (m2 + 0.25f), 0.0f, 1.0f);
-    float a = m2 * (q.x + s) * (q.x + s) + q.y * q.y;
-    float b = m2 * (q.x + 0.5f * t) * (q.x + 0.5f * t)
-            + (q.y - m2 * t) * (q.y - m2 * t);
-    float d2 = min(q.y, -q.x * m2 - q.y * 0.5f) > 0.0f ? 0.0f : min(a, b);
-    float d = sqrt((d2 + q.z * q.z) / m2) * sign(max(q.z, -x.y));
-    return d * baseScale;
+    // The four side planes differ only in which horizontal coordinate they use.
+    float m = max(abs(x.x), abs(x.z));
+    float side = (h * (m - 0.5f) + 0.5f * x.y) / sqrt(h * h + 0.25f);
+    return max(side, -x.y) * baseScale;
 }
 
 // These three plane-based distances deliberately match safetyBubbleDistance()

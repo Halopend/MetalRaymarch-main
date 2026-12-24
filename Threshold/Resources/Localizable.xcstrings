@@ -37232,6 +37232,306 @@
           }
         }
       }
+    },
+    "Each level" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque niveau"
+          }
+        }
+      }
+    },
+    "Level %lld" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niveau %lld"
+          }
+        }
+      }
+    },
+    "Has its own settings" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A ses propres réglages"
+          }
+        }
+      }
+    },
+    "Closed" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermé"
+          }
+        }
+      }
+    },
+    "Draw" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dessiner"
+          }
+        }
+      }
+    },
+    "Skip" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sauter"
+          }
+        }
+      }
+    },
+    "Hide keeps this level's places, so later levels still grow on them. Skip leaves the level out." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer conserve les emplacements de ce niveau : les niveaux suivants y poussent encore. Sauter retire le niveau."
+          }
+        }
+      }
+    },
+    "Subtract" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soustraire"
+          }
+        }
+      }
+    },
+    "Intersect" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intersection"
+          }
+        }
+      }
+    },
+    "Polytope" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polytope"
+          }
+        }
+      }
+    },
+    "Same as the recipe" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comme la recette"
+          }
+        }
+      }
+    },
+    "Same as the primitive" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comme la primitive"
+          }
+        }
+      }
+    },
+    "Corners" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sommets"
+          }
+        }
+      }
+    },
+    "Edges" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arêtes"
+          }
+        }
+      }
+    },
+    "Use the Recipe's Settings" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utiliser les réglages de la recette"
+          }
+        }
+      }
+    },
+    "Exact distance" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distance exacte"
+          }
+        }
+      }
+    },
+    "Safe distance" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distance sûre"
+          }
+        }
+      }
+    },
+    "The renderer knows the true distance to every copy, so this draws at full speed." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le moteur de rendu connaît la distance réelle de chaque copie : le dessin se fait à pleine vitesse."
+          }
+        }
+      }
+    },
+    "A level is turned or tilted." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un niveau est tourné ou incliné."
+          }
+        }
+      }
+    },
+    "Levels use different polytopes." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les niveaux utilisent des polytopes différents."
+          }
+        }
+      }
+    },
+    "A shape does not match the polytope's mirrors where it sits." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une forme ne correspond pas aux miroirs du polytope à son emplacement."
+          }
+        }
+      }
+    },
+    "A shape's own distance is an estimate." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La distance propre d’une forme est une estimation."
+          }
+        }
+      }
+    },
+    "Joins are blended." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les jonctions sont fondues."
+          }
+        }
+      }
+    },
+    "A level subtracts or intersects." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un niveau soustrait ou fait une intersection."
+          }
+        }
+      }
+    },
+    "The primitive is rotated." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La primitive est tournée."
+          }
+        }
+      }
+    },
+    "Carved Cube" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cube évidé"
+          }
+        }
+      }
+    },
+    "Only the Tips" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seulement les pointes"
+          }
+        }
+      }
+    },
+    "Mixed Symmetry" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Symétrie mixte"
+          }
+        }
+      }
+    },
+    "The renderer uses a careful estimate here, so it can take more steps to draw." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le moteur de rendu utilise ici une estimation prudente : le dessin peut demander plus d’étapes."
+          }
+        }
+      }
+    },
+    "Copies reach past their own part of the polytope, so they are cut where they meet." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Des copies dépassent leur propre partie du polytope : elles sont coupées là où elles se rencontrent."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

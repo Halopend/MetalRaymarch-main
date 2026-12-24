@@ -1057,7 +1057,11 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
     static let historicalBundledSourceHashes: [FractalPrimitiveKind: Set<String>] = [
         // Box before the roundness clamp gained its `size` upper bound
         // (`max(fp.params[1], 0.0f)` → `min(max(fp.params[1], 0.0f), size)`).
-        .box: ["ed1daccfbc870c8fa6915210fae8614eabd012624e2059651bc0350022105b8e"]
+        .box: ["ed1daccfbc870c8fa6915210fae8614eabd012624e2059651bc0350022105b8e"],
+        // Pyramid before its field became the largest of its five plane
+        // distances: the earlier one changed sign at the base without
+        // passing through zero.
+        .pyramid: ["40d5e3f2823cd203c4704418ad963acb67544815686a672a31b073d2dbeb6333"]
     ]
 
     static var analyticCases: [Self] {
@@ -1487,19 +1491,9 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
                 float h = max(fp.params[0], 0.001f) / baseScale;
                 float3 x = p / baseScale;
                 x.y += 0.5f * h;
-                x.xz = abs(x.xz);
-                if (x.z > x.x) { float swapValue = x.x; x.x = x.z; x.z = swapValue; }
-                x.xz -= float2(0.5f);
-                float m2 = h * h + 0.25f;
-                float3 q = float3(x.z, h * x.y - 0.5f * x.x, h * x.x + 0.5f * x.y);
-                float s = max(-q.x, 0.0f);
-                float t = clamp((q.y - 0.5f * x.z) / (m2 + 0.25f), 0.0f, 1.0f);
-                float a = m2 * (q.x + s) * (q.x + s) + q.y * q.y;
-                float b = m2 * (q.x + 0.5f * t) * (q.x + 0.5f * t)
-                        + (q.y - m2 * t) * (q.y - m2 * t);
-                float d2 = min(q.y, -q.x * m2 - q.y * 0.5f) > 0.0f ? 0.0f : min(a, b);
-                float d = sqrt((d2 + q.z * q.z) / m2) * sign(max(q.z, -x.y));
-                return d * baseScale;
+                float m = max(abs(x.x), abs(x.z));
+                float side = (h * (m - 0.5f) + 0.5f * x.y) / sqrt(h * h + 0.25f);
+                return max(side, -x.y) * baseScale;
             }
             """
         case .tetrahedron:

@@ -115,6 +115,35 @@ struct EmbeddedFormulaCompileTests {
         return stale
     }
 
+    /// The pyramid payload as generated before its field became the largest of
+    /// its five plane distances. Only the helper's last lines differ.
+    private static var stalePyramidPayload: EmbeddedFormula {
+        var stale = FractalPrimitiveKind.pyramid.formula
+        stale.metalSource = stale.metalSource.replacingOccurrences(
+            of: """
+                float m = max(abs(x.x), abs(x.z));
+                float side = (h * (m - 0.5f) + 0.5f * x.y) / sqrt(h * h + 0.25f);
+                return max(side, -x.y) * baseScale;
+            """,
+            with: """
+                x.xz = abs(x.xz);
+                if (x.z > x.x) { float swapValue = x.x; x.x = x.z; x.z = swapValue; }
+                x.xz -= float2(0.5f);
+                float m2 = h * h + 0.25f;
+                float3 q = float3(x.z, h * x.y - 0.5f * x.x, h * x.x + 0.5f * x.y);
+                float s = max(-q.x, 0.0f);
+                float t = clamp((q.y - 0.5f * x.z) / (m2 + 0.25f), 0.0f, 1.0f);
+                float a = m2 * (q.x + s) * (q.x + s) + q.y * q.y;
+                float b = m2 * (q.x + 0.5f * t) * (q.x + 0.5f * t)
+                        + (q.y - m2 * t) * (q.y - m2 * t);
+                float d2 = min(q.y, -q.x * m2 - q.y * 0.5f) > 0.0f ? 0.0f : min(a, b);
+                float d = sqrt((d2 + q.z * q.z) / m2) * sign(max(q.z, -x.y));
+                return d * baseScale;
+            """
+        )
+        return stale
+    }
+
     @Test("Payloads embedded by earlier builds keep their trusted primitive identity")
     func staleBundledPayloadStillTrusted() {
         let stale = Self.staleBoxPayload
@@ -125,6 +154,12 @@ struct EmbeddedFormulaCompileTests {
             == "ed1daccfbc870c8fa6915210fae8614eabd012624e2059651bc0350022105b8e")
         #expect(stale.sourceHash != FractalPrimitiveKind.box.formula.sourceHash)
         #expect(stale.bundledConstructionPrimitiveKind == .box)
+
+        let pyramid = Self.stalePyramidPayload
+        #expect(pyramid.sourceHash
+            == "40d5e3f2823cd203c4704418ad963acb67544815686a672a31b073d2dbeb6333")
+        #expect(pyramid.sourceHash != FractalPrimitiveKind.pyramid.formula.sourceHash)
+        #expect(pyramid.bundledConstructionPrimitiveKind == .pyramid)
     }
 
     @Test("Bundled payload edits must extend the historical trust ledger")
@@ -145,7 +180,7 @@ struct EmbeddedFormulaCompileTests {
             .cylinder: "e18d980a6c2d2aba4f1ddabdc607a3b870d548519ad46c80a1f65e2dc283c89e",
             .cone: "b909ef549c1545c5180b4e17587531cbc84a628559ed8505be2b2fcac41f8e0d",
             .hexagonalPrism: "ecdeeaa2d3e2b461ee68a2ea344d048ca22b49d679138d043348486e0e7be0f3",
-            .pyramid: "40d5e3f2823cd203c4704418ad963acb67544815686a672a31b073d2dbeb6333",
+            .pyramid: "44e294cdc8613e8f88a336b2d61669459524ca329904269ac7e7f616ea468010",
             .tetrahedron: "449b3aa1f96afbfb741786fe664332294dedce3ef1be419fe17bf3ff8380cfd1",
             .icosahedron: "6d717a8406d75a0fd33f8be082277495f3e93cb513aa591f5ddb886464777b53",
             .dodecahedron: "2bc3fdfe56f45c357ddaad9890c245c696882eee2f441bda7c8d9e6d89149325",

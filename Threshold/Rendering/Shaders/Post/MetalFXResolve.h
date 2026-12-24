@@ -148,11 +148,15 @@ struct MacBlitParams {
 
 // Post-process constants are separate from the raymarch Uniforms ABI. The
 // indices mirror the float slots of ViewportBlitParams, including its padding.
+// They start above the last Uniforms word, whose constants start at 128
+// (FC_BASE in Scripts/shader_parameter_layout.py).
+static_assert(128 + sizeof(Uniforms) / 4 <= 4096,
+              "Uniforms word constants reach the post-process constants: move both bases apart");
 #define POST_SCALARS(M) M(edgeRadius, 0) M(edgeStrength, 1) M(edgeThreshold, 2) M(edgeSoftness, 3) \
                         M(convolutionEnabled, 4) M(convolutionBlend, 5) M(convolutionSize, 6) M(edgeSmoothing, 7) M(edgeAA, 33)
 #define POST_WEIGHTS(M) M(0) M(1) M(2) M(3) M(4) M(5) M(6) M(7) M(8) M(9) M(10) M(11) M(12) \
                         M(13) M(14) M(15) M(16) M(17) M(18) M(19) M(20) M(21) M(22) M(23) M(24)
-#define POST_DECLARE(name, slot) constant uint post_##name [[function_constant(768 + slot)]];
+#define POST_DECLARE(name, slot) constant uint post_##name [[function_constant(4096 + slot)]];
 POST_SCALARS(POST_DECLARE)
 #define POST_WEIGHT(i) POST_DECLARE(weight##i, 8 + i)
 POST_WEIGHTS(POST_WEIGHT)

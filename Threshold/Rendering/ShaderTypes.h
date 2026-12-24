@@ -382,19 +382,41 @@ typedef struct
 
 // === PRIMITIVE REPEATS ===
 // Self-similar copies of the base construction primitive on a polytope's
-// corners, edges or faces. PrimitiveRepeat.gpuRecord works the recipe out on
-// the CPU; primitiveRepeatDistance in FractalCommon.h draws the first record.
+// corners, edges or faces, one record per level. PrimitiveRepeat.gpuRecord
+// works the recipe out on the CPU; primitiveRepeatDistance in FractalCommon.h
+// walks the levels of the first record. The math is derived in
+// Context/GENERATION_CORE_DERIVATIONS.md.
 #define kMaxPrimitiveRepeats 1
+#define kMaxRepeatLevels 8
+// PrimitiveRepeatLevelGPU.mirror2.w, as a whole number.
+#define kRepeatLevelDrawn 1
+#define kRepeatLevelSubtract 2
+#define kRepeatLevelIntersect 4
+// Levels 1 to 8 in the order they are walked; a skipped level has no record.
 typedef struct
 {
-    vector_float4 mirror0;  // xyz = mirror normal, w = copy size / parent size
-    vector_float4 mirror1;  // xyz = mirror normal, w = levels (may be fractional)
-    vector_float4 mirror2;  // xyz = mirror normal, w = first level drawn
-    vector_float4 centre;   // xyz = copy centre, w = blend width per unit of scale
-    vector_float4 step0;    // xyz = column 0 of turn / size, w = reach of all levels
-    vector_float4 step1;    // xyz = column 1, w = fold passes
-    vector_float4 step2;    // xyz = column 2, w = polytope outline radius (0 = hidden)
-} Primitive3DRepeatGPU;
+    vector_float4 mirror0;  // xyz = mirror normal, w = copy size / size of the level it grows on
+    vector_float4 mirror1;  // xyz = mirror normal, w = fold passes
+    vector_float4 mirror2;  // xyz = mirror normal, w = kRepeatLevel* flags
+    vector_float4 centre;   // xyz = copy centre, w = blend width per unit of this level's scale
+    vector_float4 step0;    // xyz = column 0 of turn / size, w = reach of this level and all after it
+    vector_float4 step1;    // xyz = column 1, w = shape selector (negative = the scene's primitive)
+    vector_float4 step2;    // xyz = column 2, w = place on the gradient (negative = by level)
+    // x, y = the shape's params[1], params[2]; z = widest blend still to come,
+    // per unit of the scale before this level; w = 0 when a later level may
+    // change the result from any distance, else the least share of the way to
+    // the reach ball that a shape still to come measures.
+    vector_float4 extra;
+} PrimitiveRepeatLevelGPU;
+
+typedef struct
+{
+    // x = walked levels (may be fractional: the last one is part grown),
+    // y = 1 when the parent is drawn, z = polytope outline radius (0 = hidden),
+    // w = the parent's place on the gradient (negative = by level)
+    vector_float4 header;
+    PrimitiveRepeatLevelGPU levels[kMaxRepeatLevels];
+} PrimitiveRepeatGPU;
 
 // The scene-object block: analytic objects use dimensionsKind directly.
 typedef struct
@@ -403,7 +425,7 @@ typedef struct
     int scenePrimitiveCount;
     int primitiveRepeatCount;
     int _pad0; int _pad1;
-    Primitive3DRepeatGPU primitiveRepeats[kMaxPrimitiveRepeats];
+    PrimitiveRepeatGPU primitiveRepeats[kMaxPrimitiveRepeats];
 } SceneFieldParams;
 
 // Hand Attraction + forearm capsules, grouped so the block lives ONCE in the
@@ -708,7 +730,9 @@ static inline float3 foveatedUpscaleDecodeColor(float3 stored, uint encoding)
 // 2026-11-27: -32 B — the never-shown spring blob overlay's fields removed.
 // 2026-12-19: +192 B — custom atmosphere effect parameter bank and mode.
 // 2026-12-19: +32 B — glowing fold seams (colour, intensity, sharpness, depth).
-static_assert(sizeof(Uniforms) <= 2560,
+// 2026-12-24: +928 B — the primitive repeat holds a record for each of its
+// eight levels (mirrors, placement, shape, operator, colour), 2448 → 3376.
+static_assert(sizeof(Uniforms) <= 3392,
               "Uniforms grew — bump this bound consciously (TECH_DEBT.md #8d)");
 static_assert(sizeof(FormulaParams) <= 176,
               "FormulaParams grew — bump this bound consciously (TECH_DEBT.md #8d)");

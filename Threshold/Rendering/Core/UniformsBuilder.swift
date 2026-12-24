@@ -87,7 +87,7 @@ struct UniformsPlatformInputs {
     var showsRepeatOutline = false
 }
 
-func packedSceneFields(primitives: [ScenePrimitive], repeatRecord: Primitive3DRepeatGPU? = nil) -> SceneFieldParams {
+func packedSceneFields(primitives: [ScenePrimitive], repeatRecord: PrimitiveRepeatGPU? = nil) -> SceneFieldParams {
     var result = SceneFieldParams()
     if let repeatRecord {
         result.primitiveRepeats = repeatRecord
