@@ -319,35 +319,6 @@ enum TransformationAccessPolicy {
         )
     }
 
-    /// Pack recipes are all-or-nothing in Education: every constituent operator
-    /// must already have been mapped. Returning the missing kinds lets a future
-    /// pack browser guide the learner without revealing recipe internals early.
-    static func missingKinds(for recipe: WarpRecipe,
-                             mode: TransformationExperienceMode,
-                             mappedIDs: Set<Int32>) -> [SpaceWarpKind] {
-        recipe.requiredKinds.filter {
-            !canAdd($0, mode: mode, mappedIDs: mappedIDs)
-        }
-    }
-
-    static func canApply(_ recipe: WarpRecipe,
-                         mode: TransformationExperienceMode,
-                         mappedIDs: Set<Int32>) -> Bool {
-        recipe.instantiate {
-            canAdd($0, mode: mode, mappedIDs: mappedIDs)
-        } != nil
-    }
-
-    /// The construction boundary itself is checked; callers never need to invoke
-    /// a recipe builder first and remember to authorize its declared metadata.
-    static func instantiate(_ recipe: WarpRecipe,
-                            mode: TransformationExperienceMode,
-                            mappedIDs: Set<Int32>) -> [SpaceWarpOpValue]? {
-        recipe.instantiate {
-            canAdd($0, mode: mode, mappedIDs: mappedIDs)
-        }
-    }
-
     static func eligibleKinds<S: Sequence>(from candidates: S,
                                             mode: TransformationExperienceMode,
                                             mappedIDs: Set<Int32>) -> Set<SpaceWarpKind>

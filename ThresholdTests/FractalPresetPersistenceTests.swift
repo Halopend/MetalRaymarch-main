@@ -595,33 +595,8 @@ struct FractalPresetPersistenceTests {
         #expect(SpaceWarpKind.mandelboxStep.descriptor.gpuApplyFn == "warpMandelboxStep")
     }
 
-    @Test("Pack recipes have stable identity, declared requirements, and fresh ops")
-    func warpRecipePackSeam() {
-        let recipes = WarpCatalog.recipes
-        #expect(recipes.map(\.id.rawValue) == [
-            "core.icosahedral-bloom",
-            "core.menger-blocks",
-            "core.kaleido-tunnel",
-            "core.nested-spheres",
-            "core.sierpinski-web",
-        ])
-        #expect(Set(recipes.map(\.id)).count == recipes.count)
-        #expect(recipes.map(\.requiredKinds) == [
-            [.icosahedralCut, .sphereFold, .scaleRepeat],
-            [.mengerFold, .scale, .offsetFold],
-            [.tiling, .kaleidoscope, .twist],
-            [.inversion, .shells, .mirror],
-            [.planeFold, .scale],
-        ])
-
-        for recipe in recipes {
-            let first = recipe.instantiate(ifAllowed: { _ in true })!
-            let second = recipe.instantiate(ifAllowed: { _ in true })!
-            #expect(Set(first.map(\.kind)) == Set(recipe.requiredKinds))
-            #expect(Set(recipe.requiredKinds).count == recipe.requiredKinds.count)
-            #expect(Set(first.map(\.id)).isDisjoint(with: Set(second.map(\.id))))
-        }
-
+    @Test("Random stacks use only eligible kinds")
+    func randomStackRespectsEligibility() {
         #expect(WarpCatalog.randomStack(from: []).map(\.isEmpty) == nil)
         for _ in 0..<20 {
             let stack = WarpCatalog.randomStack(from: [.twist])

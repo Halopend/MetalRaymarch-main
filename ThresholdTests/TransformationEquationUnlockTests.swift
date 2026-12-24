@@ -306,38 +306,6 @@ struct TransformationEquationUnlockTests {
             of: .twist,
             in: [unknown, SpaceWarpOpValue(kind: .twist)]
         ))
-        let recipe = WarpCatalog.recipes[0]
-        let partiallyMapped = Set(recipe.requiredKinds.dropLast().map(\.rawValue))
-        #expect(TransformationAccessPolicy.missingKinds(
-            for: recipe,
-            mode: .education,
-            mappedIDs: partiallyMapped
-        ) == [recipe.requiredKinds.last!])
-        #expect(!TransformationAccessPolicy.canApply(
-            recipe,
-            mode: .education,
-            mappedIDs: partiallyMapped
-        ))
-        #expect(TransformationAccessPolicy.instantiate(
-            recipe,
-            mode: .education,
-            mappedIDs: partiallyMapped
-        ) == nil)
-        #expect(TransformationAccessPolicy.canApply(
-            recipe,
-            mode: .education,
-            mappedIDs: Set(recipe.requiredKinds.map(\.rawValue))
-        ))
-        #expect(TransformationAccessPolicy.canApply(
-            recipe,
-            mode: .justUse,
-            mappedIDs: []
-        ))
-        #expect(TransformationAccessPolicy.instantiate(
-            recipe,
-            mode: .justUse,
-            mappedIDs: []
-        )?.count == recipe.instantiate(ifAllowed: { _ in true })?.count)
         #expect(TransformationAccessPolicy.eligibleKinds(
             from: WarpCatalog.randomPalette,
             mode: .education,

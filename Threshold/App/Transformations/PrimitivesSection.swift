@@ -9,31 +9,6 @@
 
 import SwiftUI
 
-/// The Apply action checks authoritative state again: a scene load or another
-/// editor can change the seed/stack after SwiftUI produced a suggestion card.
-enum PrimitiveTransformSuggestions {
-    @MainActor
-    @discardableResult
-    static func apply(_ recipe: WarpRecipe, to cache: ControlStateStore,
-                      expectedSeed: FractalPrimitiveKind, variation: UInt64,
-                      eligibleKinds: Set<SpaceWarpKind>) -> Bool {
-        guard let settings = cache.renderSettings,
-              settings.fractalType == .constructionPrimitive,
-              settings.spaceWarpStack.isEmpty,
-              FractalPrimitiveKind(rawSelector: FormulaCatalog.getParam(
-                settings.formulaParams, index: 0
-              )) == expectedSeed,
-              let ops = recipe.suggestedStack(
-                for: expectedSeed,
-                size: FormulaCatalog.getParam(settings.formulaParams, index: 1),
-                secondarySize: FormulaCatalog.getParam(settings.formulaParams, index: 2),
-                variation: variation, eligibleKinds: eligibleKinds
-              ) else { return false }
-        cache.replaceSpaceWarpStack(ops)
-        return cache.spaceWarpStack.map(\.id) == ops.map(\.id)
-    }
-}
-
 struct PrimitivesSection: View {
     let cache: ControlStateStore
     /// Source of the primitives written in Metal Studio.
@@ -42,13 +17,7 @@ struct PrimitivesSection: View {
     var onNewPrimitive: (() -> Void)? = nil
     /// Opens the Studio on an existing primitive.
     var onEditPrimitive: ((EmbeddedFormula) -> Void)? = nil
-    @State private var recipeVariations: [WarpRecipeID: UInt64] = [:]
     @State private var showsShapeNames = false
-
-    private var hasEmptyTransformStack: Bool {
-        _ = cache.spaceWarpStructureRevision
-        return cache.spaceWarpStack.isEmpty
-    }
 
     private var selectedPrimitive: FractalPrimitiveKind? { cache.selectedPrimitive }
 
@@ -142,9 +111,6 @@ struct PrimitivesSection: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else if let selectedPrimitive {
                 dimensionsEditor(for: selectedPrimitive)
-                if selectedPrimitive != .mandelboxSeed, hasEmptyTransformStack {
-                    suggestedTransforms(for: selectedPrimitive)
-                }
             } else {
                 HStack(alignment: .top, spacing: 9) {
                     Image(systemName: "cursorarrow.click.2")
@@ -166,86 +132,6 @@ struct PrimitivesSection: View {
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.blue.opacity(0.06)))
-    }
-
-    @ViewBuilder
-    private func suggestedTransforms(for primitive: FractalPrimitiveKind) -> some View {
-        // The Transformations editor currently uses the direct-edit policy.
-        let eligibleKinds = TransformationAccessPolicy.eligibleKinds(
-            from: SpaceWarpKind.allCases, mode: .justUse, mappedIDs: []
-        )
-        let size = FormulaCatalog.getParam(cache.formulaParams, index: 1)
-        let secondarySize = FormulaCatalog.getParam(cache.formulaParams, index: 2)
-        let recipes = WarpCatalog.suggestedRecipes(
-            for: primitive, size: size, secondarySize: secondarySize, eligibleKinds: eligibleKinds
-        )
-        if !recipes.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("Suggested transforms", systemImage: "sparkles")
-                    .font(.subheadline.weight(.semibold))
-                ForEach(recipes) { recipe in
-                    let variation = recipeVariations[recipe.id, default: 0]
-                    if let ops = recipe.suggestedStack(
-                        for: primitive, size: size, secondarySize: secondarySize, variation: variation,
-                        eligibleKinds: eligibleKinds
-                    ) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 8) {
-                                Label(recipe.name.localizedDisplay, systemImage: recipe.icon)
-                                    .font(.caption.weight(.semibold))
-                                Spacer(minLength: 4)
-                                Button("Vary") {
-                                    recipeVariations[recipe.id] = variation &+ 1
-                                }
-                                .help("Try nearby settings while keeping the same transformation sequence")
-                                Button("Apply") {
-                                    PrimitiveTransformSuggestions.apply(
-                                        recipe, to: cache, expectedSeed: primitive,
-                                        variation: variation, eligibleKinds: eligibleKinds
-                                    )
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .accessibilityLabel("Apply \(recipe.name.localizedDisplay) to \(primitive.name.localizedDisplay)")
-                            }
-                            Text(recipe.blurb.localizedDisplay)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text(variationSummary(for: recipe, ops: ops))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                            let variant = variation == 0 ? Text("Curated") : Text("Variation \(variation.formatted())")
-                            let steps = WarpRecipe.operationCount(ops)
-                            HStack {
-                                variant
-                                Text("·")
-                                if steps == 1 {
-                                    Text("1 step")
-                                } else {
-                                    Text("\(steps) steps")
-                                }
-                            }
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                        }
-                        .controlSize(.small)
-                        .padding(8)
-                        .background(Color.accentColor.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-                    }
-                }
-            }
-        }
-    }
-
-    private func variationSummary(for recipe: WarpRecipe, ops: [SpaceWarpOpValue]) -> String {
-        recipe.parameterRanges.compactMap { parameter in
-            guard ops.indices.contains(parameter.operationIndex) else { return nil }
-            let op = ops[parameter.operationIndex]
-            let value = op[parameter.field]
-            let label = parameter.field == .strength
-                ? op.kind.displayName : op.kind.musicFieldLabel(parameter.field)
-            return "\(label) \(value.formatted(.number.precision(.fractionLength(2))))"
-        }.joined(separator: " · ")
     }
 
     private func primitiveCard(_ primitive: FractalPrimitiveKind) -> some View {
