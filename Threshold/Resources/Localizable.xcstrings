@@ -36880,6 +36880,358 @@
           }
         }
       }
+    },
+    "Steps marked with a lightbulb could simplify at another value" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les étapes marquées d’une ampoule pourraient se simplifier à une autre valeur"
+          }
+        }
+      }
+    },
+    "%lld steps could simplify at another value" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld étapes pourraient se simplifier à une autre valeur"
+          }
+        }
+      }
+    },
+    "Repeat This Primitive" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Répéter cette primitive"
+          }
+        }
+      }
+    },
+    "Bulb Seed cannot repeat. It needs Mandelbulb Steps to give a true distance." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le germe de bulbe ne peut pas être répété. Il a besoin d’étapes Mandelbulb pour donner une vraie distance."
+          }
+        }
+      }
+    },
+    "This shape cannot repeat, because it goes on without end." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette forme ne peut pas être répétée, car elle est sans fin."
+          }
+        }
+      }
+    },
+    "Grow smaller copies on the shape, then smaller copies on those." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fait pousser de plus petites copies sur la forme, puis de plus petites encore sur celles-ci."
+          }
+        }
+      }
+    },
+    "%@ shapes" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ formes"
+          }
+        }
+      }
+    },
+    "On this polytope" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur ce polytope"
+          }
+        }
+      }
+    },
+    "At its" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À ses"
+          }
+        }
+      }
+    },
+    "Sides" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Côtés"
+          }
+        }
+      }
+    },
+    "Gap" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écart"
+          }
+        }
+      }
+    },
+    "Touch" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contact"
+          }
+        }
+      }
+    },
+    "Turn" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rotation"
+          }
+        }
+      }
+    },
+    "Show From" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher dès"
+          }
+        }
+      }
+    },
+    "Parent" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parent"
+          }
+        }
+      }
+    },
+    "Blend Joins" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fondre les joints"
+          }
+        }
+      }
+    },
+    "More (%lld in use)" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus (%lld en usage)"
+          }
+        }
+      }
+    },
+    "More options" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus d’options"
+          }
+        }
+      }
+    },
+    "Show Polytope" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher le polytope"
+          }
+        }
+      }
+    },
+    "Draw the polytope and the places copies go. This guide is not saved with the scene." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dessine le polytope et les endroits où vont les copies. Ce repère n’est pas enregistré avec la scène."
+          }
+        }
+      }
+    },
+    "Color by Level" : {
+      "localizations" : {
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colour by Level"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couleur par niveau"
+          }
+        }
+      }
+    },
+    "Color each round of copies differently. This sets the scene's color mapping to Iterations." : {
+      "localizations" : {
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colour each round of copies differently. This sets the scene's colour mapping to Iterations."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Donne une couleur différente à chaque série de copies. L’attribution des couleurs de la scène passe à Itérations."
+          }
+        }
+      }
+    },
+    "Preset: %@" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Préréglage : %@"
+          }
+        }
+      }
+    },
+    "Start from a ready-made repeat. A preset can also change the primitive." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part d’une répétition toute prête. Un préréglage peut aussi changer la primitive."
+          }
+        }
+      }
+    },
+    "Starburst" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Éclat d’étoile"
+          }
+        }
+      }
+    },
+    "Icosahedral Bloom" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Floraison icosaédrique"
+          }
+        }
+      }
+    },
+    "Sierpinski" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sierpinski"
+          }
+        }
+      }
+    },
+    "Ring of Rings" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anneau d’anneaux"
+          }
+        }
+      }
+    },
+    "Twisted Coral" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corail torsadé"
+          }
+        }
+      }
+    },
+    "Corner Blocks" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocs aux sommets"
+          }
+        }
+      }
+    },
+    "Polygon" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polygone"
+          }
+        }
+      }
+    },
+    "%lld corners" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sommets"
+          }
+        }
+      }
+    },
+    "%lld edges" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld arêtes"
+          }
+        }
+      }
+    },
+    "%lld faces" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld faces"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

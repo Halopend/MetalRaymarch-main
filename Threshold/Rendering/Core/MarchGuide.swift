@@ -529,6 +529,8 @@ final class MarchGuide {
                 || (a.boundSpaceSize == b.boundSpaceSize && a.modelToBoundSpaceMatrix == b.modelToBoundSpaceMatrix))
             && sameBytes(a.sceneFields.scenePrimitives, b.sceneFields.scenePrimitives)
             && a.sceneFields.scenePrimitiveCount == b.sceneFields.scenePrimitiveCount
+            && a.sceneFields.primitiveRepeatCount == b.sceneFields.primitiveRepeatCount
+            && sameBytes(a.sceneFields.primitiveRepeats, b.sceneFields.primitiveRepeats)
             && a.boundingShapeCenter == b.boundingShapeCenter
     }
 

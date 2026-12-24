@@ -191,6 +191,8 @@ struct RenderCheck {
             let ops: [SpaceWarpOpValue]
             var size: Float? = nil
             var expectVisible = false
+            var repeating: PrimitiveRepeat? = nil
+            var scale: Float? = nil
         }
         let twist = warpOp(.twist, strength: 0.65, axis: SIMD3<Float>(0.3, 1, -0.2))
         let bend = warpOp(.bend, strength: 0.3, axis: SIMD3<Float>(0, 1, 0))
@@ -236,11 +238,28 @@ struct RenderCheck {
                     ops: [warpOp(.tiling, strength: 1, p1: 3),
                           warpOp(.kaleidoscope, strength: 1, p1: 6),
                           warpOp(.twist, strength: 0.4, axis: SIMD3<Float>(0, 1, 0))], expectVisible: true),
+            // The presets of the Repeat This Primitive panel, drawn whole.
+            Fixture(name: "repeat-starburst", seed: .sphere, ops: [], expectVisible: true,
+                    repeating: PrimitiveRepeat(), scale: 0.36),
+            Fixture(name: "repeat-icosahedral-bloom", seed: .sphere, ops: [], expectVisible: true,
+                    repeating: PrimitiveRepeat(polytope: .icosahedron, position: .corners, size: 0.3, levels: 4), scale: 0.45),
+            Fixture(name: "repeat-sierpinski", seed: .octahedron, ops: [], expectVisible: true,
+                    repeating: PrimitiveRepeat(polytope: .tetrahedron, position: .corners, size: 0.5, gap: -0.42,
+                                               levels: 6, showFrom: 6), scale: 1.1),
+            Fixture(name: "repeat-ring-of-rings", seed: .sphere, ops: [], expectVisible: true,
+                    repeating: PrimitiveRepeat(polytope: .polygon, position: .corners, size: 0.33), scale: 0.42),
+            Fixture(name: "repeat-twisted-coral", seed: .sphere, ops: [], expectVisible: true,
+                    repeating: PrimitiveRepeat(size: 0.55, gap: -0.15, turn: 35, tilt: 28, levels: 6, blend: 0.18), scale: 0.36),
+            Fixture(name: "repeat-corner-blocks", seed: .box, ops: [], expectVisible: true,
+                    repeating: PrimitiveRepeat(position: .corners), scale: 0.26),
+            Fixture(name: "repeat-under-twist", seed: .box, ops: [twist], expectVisible: true,
+                    repeating: PrimitiveRepeat(size: 0.5, levels: 3), scale: 0.3),
         ]
         // Reuse settings and the renderer across all cases: changing seed, stack
         // count/types, parameters and repeat metadata must update uniforms live.
         let settings = RenderSettings()
         FractalPreset(name: "Synthetic seed transforms").apply(to: settings, scope: .session)
+        let plainMapping = settings.colorMappingMode
         settings.withPersistenceSuppressed {
             settings.fractalType = .constructionPrimitive
             settings.position = .zero
@@ -270,7 +289,9 @@ struct RenderCheck {
                 if let size = fixture.size { parameters.params.1 = size }
                 settings.formulaParams = parameters
                 settings.spaceWarpStack = fixture.ops
-                settings.scale = fixture.seed == .mandelboxSeed ? 0.4 : 0.75
+                settings.primitiveRepeats = fixture.repeating.map { [$0] } ?? []
+                settings.colorMappingMode = fixture.repeating == nil ? plainMapping : .iterations
+                settings.scale = fixture.scale ?? (fixture.seed == .mandelboxSeed ? 0.4 : 0.75)
             }
             guard let cg = renderer.render(snapshot: settings.snapshot(),
                                            pixelSize: CGSize(width: 512, height: 512)) else {

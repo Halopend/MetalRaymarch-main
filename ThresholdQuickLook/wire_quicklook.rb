@@ -49,6 +49,7 @@ SHARED_SOURCES = [
   "Threshold/Parameters/Config/ColorConfig.swift",
   "Threshold/Parameters/Config/DisplayConfig.swift",
   "Threshold/Parameters/Config/GeometryConfig.swift",
+  "Threshold/Parameters/Config/PrimitiveRepeat.swift",
   "Threshold/Parameters/Config/GestureConfig.swift",
   "Threshold/Parameters/Config/GestureDefaults.swift",
   "Threshold/Parameters/Config/LightingConfig.swift",

@@ -63,6 +63,7 @@
 		741A24A6222F4DE84FC4340B /* QualityConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB9355103B22F7838F0D27C4 /* QualityConfig.swift */; };
 		798DF1CA7BFD0325738EF04F /* ThresholdPreviewRender.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABC56D69621A6FD46E6C8123 /* ThresholdPreviewRender.swift */; };
 		7F879C27C7EA06C8218D36C1 /* DisplayConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E6BB73C659675040DDD03FF /* DisplayConfig.swift */; };
+		807B85D74EC04A53AB27BE87 /* PrimitiveRepeat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 178A54B2457D08F026C2BA67 /* PrimitiveRepeat.swift */; };
 		84EA36A7D0C29B1E9558C14B /* SpaceWarpStackModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61E1C28E8C49176CDEFA9E88 /* SpaceWarpStackModel.swift */; };
 		85771017268A6A165DAFEBF0 /* RenderSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F342DFA88CFE8037D5D593 /* RenderSettings.swift */; };
 		860846B5E4E9C07801C319D1 /* PerFractalGestureStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9C5FA648249DB0F2D05AE9A /* PerFractalGestureStore.swift */; };
@@ -105,6 +106,7 @@
 		B42B9A0364377B46F0BB7B3E /* EmbeddedFormula.swift in Sources */ = {isa = PBXBuildFile; fileRef = E545B25635280FB3482A5087 /* EmbeddedFormula.swift */; };
 		B42E5DA7510913C32DE5B60D /* ModuleRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DFB9F76D11369DA124B7F51 /* ModuleRegistry.swift */; };
 		B4F4EADC681E7E67059E3048 /* HeadlessRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B23058DDF8CF172DE8816027 /* HeadlessRenderer.swift */; };
+		BBAF1EEBFEB336773F2353F1 /* PrimitiveRepeat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23060F1ABF50869F4BD0B8AF /* PrimitiveRepeat.swift */; };
 		BD93ED7484FEA6BA327131D5 /* CustomShaderCompiler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A82142CE4925B851185586A /* CustomShaderCompiler.swift */; };
 		C1F735C7CF3E52333F476B7B /* GradientColorSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C4C2711EDD0ADF31E98102F /* GradientColorSystem.swift */; };
 		C4807A89ECEEE04A95C69465 /* SettingsPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 702BDF3FED9D3E9316D3A869 /* SettingsPersistence.swift */; };
@@ -205,9 +207,11 @@
 		11AA65335B2C07FEACA59B69 /* ThresholdQLPreview.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ThresholdQLPreview.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		13E0E291C71A2ACF08D9B125 /* MenuToggleGestureMode.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MenuToggleGestureMode.swift; path = Threshold/Gestures/MenuToggleGestureMode.swift; sourceTree = SOURCE_ROOT; };
 		1686699D40B605C263B9BFF5 /* FormulaSourcePragmas.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FormulaSourcePragmas.swift; path = Threshold/Formulas/FormulaSourcePragmas.swift; sourceTree = SOURCE_ROOT; };
+		178A54B2457D08F026C2BA67 /* PrimitiveRepeat.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PrimitiveRepeat.swift; path = Threshold/Parameters/Config/PrimitiveRepeat.swift; sourceTree = SOURCE_ROOT; };
 		1D7A3D65630F4A3C1CADC20B /* ParameterTargetID.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ParameterTargetID.swift; path = Threshold/Parameters/ParameterTargetID.swift; sourceTree = SOURCE_ROOT; };
 		2120938DEF53F1E5EBDA1AEA /* RenderSettingsSnapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RenderSettingsSnapshot.swift; path = Threshold/Parameters/RenderSettingsSnapshot.swift; sourceTree = SOURCE_ROOT; };
 		22E4217B4E069F4F0C4D8506 /* EffectLinking.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EffectLinking.swift; path = Threshold/Formulas/EffectLinking.swift; sourceTree = SOURCE_ROOT; };
+		23060F1ABF50869F4BD0B8AF /* PrimitiveRepeat.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PrimitiveRepeat.swift; path = Threshold/Parameters/Config/PrimitiveRepeat.swift; sourceTree = SOURCE_ROOT; };
 		267AB8DEF708B1DC20911B9C /* EmbeddedMetalSources.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EmbeddedMetalSources.swift; sourceTree = DERIVED_FILE_DIR; };
 		284A485E1E44D58398AE47F1 /* BundledFilterEffects.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = BundledFilterEffects.swift; path = Threshold/Formulas/BundledFilterEffects.swift; sourceTree = SOURCE_ROOT; };
 		295ADE13C93EDE0A55548BE7 /* ConfigField.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ConfigField.swift; path = Threshold/Parameters/Config/ConfigField.swift; sourceTree = SOURCE_ROOT; };
@@ -481,6 +485,7 @@
 				CC2F260C2CC12A247CE2D6A2 /* DisplayConfig.swift */,
 				51146AEA695F456C8EF12895 /* SurfaceEffectConfig.swift */,
 				33032499041741A6DAF070F8 /* GeometryConfig.swift */,
+				178A54B2457D08F026C2BA67 /* PrimitiveRepeat.swift */,
 				9B0A7A32EE19CCC9BA56E223 /* GestureConfig.swift */,
 				A6098FB1FAC140F981B15B41 /* GestureDefaults.swift */,
 				73C3366DC9A7B03E01CA6145 /* LightingConfig.swift */,
@@ -548,6 +553,7 @@
 				0E6BB73C659675040DDD03FF /* DisplayConfig.swift */,
 				0E1B24C603E642FBBB76E299 /* SurfaceEffectConfig.swift */,
 				FD5243FEDAC8E703AEED4600 /* GeometryConfig.swift */,
+				23060F1ABF50869F4BD0B8AF /* PrimitiveRepeat.swift */,
 				C5033E2BFD21479F5C5DD621 /* GestureConfig.swift */,
 				BF71849134C54AACB11F7F79 /* GestureDefaults.swift */,
 				664CC38F2A65BD00F58BA4C8 /* LightingConfig.swift */,
@@ -1050,6 +1056,7 @@
 				7F879C27C7EA06C8218D36C1 /* DisplayConfig.swift in Sources */,
 				AA305DC5C3E94676B7CC90F9 /* SurfaceEffectConfig.swift in Sources */,
 				30DE456B4145A819D936F2B1 /* GeometryConfig.swift in Sources */,
+				BBAF1EEBFEB336773F2353F1 /* PrimitiveRepeat.swift in Sources */,
 				65FBF0B95462B50150340873 /* GestureConfig.swift in Sources */,
 				AC4F16D232DF53817715103D /* GestureDefaults.swift in Sources */,
 				67745A78B0C969E9AA4B50F7 /* LightingConfig.swift in Sources */,
@@ -1139,6 +1146,7 @@
 				19B79F332D334628ECF85242 /* DisplayConfig.swift in Sources */,
 				CBF78D04C03C4253B533DC22 /* SurfaceEffectConfig.swift in Sources */,
 				11261C08D81602E020D17A9E /* GeometryConfig.swift in Sources */,
+				807B85D74EC04A53AB27BE87 /* PrimitiveRepeat.swift in Sources */,
 				251F5AFB0627D464E989C1C3 /* GestureConfig.swift in Sources */,
 				F03C71847F6FC9D5E0872985 /* GestureDefaults.swift in Sources */,
 				89B3E53FBF716B791C03B7A8 /* LightingConfig.swift in Sources */,

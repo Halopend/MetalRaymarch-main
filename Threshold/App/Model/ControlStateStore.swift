@@ -94,6 +94,7 @@ final class ControlStateStore {
     var targetSphereRadius: Float = 0.5
     var formulaParams: FormulaParams = FractalModelType.mandelbox.defaultFormulaParams()
     var scenePrimitives: [ScenePrimitive] = []
+    var primitiveRepeats: [PrimitiveRepeat] = []
     /// Main-actor mirror of the composable Transform stack. The values themselves
     /// are deliberately ignored by Observation: a slider sample must not invalidate
     /// the complete Transformations screen (lesson guide, every card, and every
@@ -317,6 +318,9 @@ final class ControlStateStore {
         if scenePrimitives != geo.scenePrimitives {
             scenePrimitives = geo.scenePrimitives
         }
+        if primitiveRepeats != geo.primitiveRepeats {
+            primitiveRepeats = geo.primitiveRepeats
+        }
         let newSpaceWarpStack = settings.spaceWarpStack
         if spaceWarpStack != newSpaceWarpStack {
             let structureChanged = !Self.hasSameSpaceWarpStructure(
@@ -501,6 +505,18 @@ final class ControlStateStore {
         settings?.scenePrimitives = scenePrimitives
     }
 
+    /// The repeat the panel edits. Switching it off keeps its recipe.
+    var primitiveRepeat: PrimitiveRepeat? { primitiveRepeats.first }
+
+    /// Edits the repeat, adding the default one first if the scene has none.
+    func updatePrimitiveRepeat(_ mutate: (inout PrimitiveRepeat) -> Void) {
+        var edited = primitiveRepeats.first ?? PrimitiveRepeat()
+        mutate(&edited)
+        edited = edited.sanitized
+        if primitiveRepeats.isEmpty { primitiveRepeats = [edited] } else { primitiveRepeats[0] = edited }
+        settings?.primitiveRepeats = primitiveRepeats
+    }
+
     var hasTransformsToRemove: Bool { !spaceWarpStack.isEmpty }
 
     /// Empties the Transform stack, with the music mappings that drove it.
@@ -631,13 +647,18 @@ final class ControlStateStore {
 
     /// Select a trusted analytic primitive from the bundled Metal library while
     /// retaining its EmbeddedFormula payload for scene attribution/portability.
+    ///
+    /// The repeat stays while seeds are switched, even where the type's stored
+    /// defaults replace the geometry. `recipe` sets a new one with the seed.
     @MainActor
-    func pushConstructionPrimitive(_ primitive: FractalPrimitiveKind) {
+    func pushConstructionPrimitive(_ primitive: FractalPrimitiveKind, repeating recipe: PrimitiveRepeat? = nil) {
         let authoredParams = primitive.bundledFormulaParams
+        let repeats = recipe.map { [$0] } ?? primitiveRepeats
 
         guard let appModel = _appModel else {
             settings?.fractalType = .constructionPrimitive
             settings?.formulaParams = authoredParams
+            settings?.primitiveRepeats = repeats
             loadFromSettings()
             return
         }
@@ -650,6 +671,7 @@ final class ControlStateStore {
             parameterPipeline?.clearFormulaStacks()
             appModel.applyFractalDefaults()
             settings?.formulaParams = authoredParams
+            settings?.primitiveRepeats = repeats
             let result = await appModel.installEmbeddedFormulaIfNeededAndWait(primitive.formula)
             guard result == .ready else { return }
             loadFromSettings()

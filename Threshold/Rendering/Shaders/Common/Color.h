@@ -570,6 +570,17 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
     float raw = FractalDE_WithOrbit(w.point, type, fp,
         is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations,
         colorIterations, orbit, formulaContext(params));
+    const bool repeated = primitiveRepeatActive(type, params);
+    if (repeated) {
+        // The level a copy belongs to is what the Iterations mapping reads, as
+        // the middle of that level's share of the gradient. Level / count would
+        // put the parent on the gradient's very first color, often black.
+        PrimitiveRepeatSample copy = primitiveRepeatDistance(w.point,
+            bakedPrimitiveRepeat(params.sceneFields->primitiveRepeats, 0), fp, iterations);
+        raw = copy.distance;
+        orbit.trapIteration = copy.level == kPrimitiveRepeatOutlineLevel ? copy.level : 2 * copy.level + 1;
+        orbit.iterationsUsed = 2 * copy.levels;
+    }
     float d = warpedDistance(raw, w);
     float transformScale = w.deScale + max(raw, 0.0f) * w.curve;   // raw ÷ d, exactly
 
@@ -594,7 +605,7 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
         && params.spaceWarpCount <= 0 && !worldFieldsMayAlterDistance(pos, params)
         && !(FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f);
 
-    if (isAnalyticPrimitiveType(type) && params.spaceWarpCount > 0) {
+    if (isAnalyticPrimitiveType(type) && params.spaceWarpCount > 0 && !repeated) {
         // Same input the stack saw in applySpaceTransforms above.
         float3 stackInput = pos;
         if (FC_SPHERE_PROJECTION_ON) {
@@ -731,14 +742,15 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         // Folds can change the stretch at every probe. At a finite ray hit,
         // differentiating the raw primitive instead of its scaled distance
         // can even reverse the normal. Use each probe's own stretch.
+        const bool repeated = primitiveRepeatActive(type, params);
         const bool warpedPrimitive = isAnalyticPrimitiveType(type)
-            && (params.spaceWarpCount > 0 || params.spaceWarpStrength > 0.0f || blend > 0.0f);
+            && (params.spaceWarpCount > 0 || params.spaceWarpStrength > 0.0f || blend > 0.0f || repeated);
         // Use the same surface gradient for the native sponge and a folded seed.
         const bool menger = type == FractalTypeMenger;
         const bool useSurfaceGradient = menger || warpedPrimitive;
         // A fixed angular probe can resolve folds much smaller than a pixel.
         // Span most of one output pixel to keep lighting stable in motion.
-        if (menger || (warpedPrimitive && params.spaceWarpCount > 0))
+        if (menger || (warpedPrimitive && (params.spaceWarpCount > 0 || repeated)))
             e = max(e, 0.85f * pixelFootprintPerDist * distance);
         if (worldFieldsActive || useSurfaceGradient) {
             // Environment, hand, and safety fields are composed outside the raw

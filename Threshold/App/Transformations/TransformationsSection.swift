@@ -298,6 +298,7 @@ struct TransformationsSection: View {
                     Label("Stack", systemImage: "square.stack.3d.up")
                         .font(.caption.weight(.semibold))
                     LiveStackWork(cache: cache)
+                    PotentialBadge(cache: cache)
                     Spacer()
                     Text("Select a grid to preview")
                         .font(.caption)
@@ -2302,23 +2303,48 @@ private struct CombineEdge: ViewModifier {
         let _ = cache.spaceWarpPreviewRevision
         let mark = SpaceWarpStackSimplifier.review(cache.spaceWarpStack, pinned: Self.pins(cache))[id]
         let color = mark.map { Self.color($0.kind) } ?? Self.color
+        // A step with a hint and no simplification of its own gets a dotted edge.
+        let hinted = mark == nil
+            && SpaceWarpStackSimplifier.potentials(cache.spaceWarpStack, pinned: Self.pins(cache))[id] != nil
         content
             .background(RoundedRectangle(cornerRadius: 8)
                 .fill(color.opacity(mark?.selected == true ? 0.12 : 0)))
             .overlay(alignment: .leading) {
-                if let mark {
+                if mark != nil || hinted {
                     GeometryReader { proxy in
                         Path { path in
                             path.move(to: CGPoint(x: 1.5, y: 6))
                             path.addLine(to: CGPoint(x: 1.5, y: proxy.size.height - 6))
                         }
-                        .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round,
-                                                          dash: mark.selected ? [] : [4, 5]))
+                        .stroke(color.opacity(hinted ? 0.6 : 1),
+                                style: StrokeStyle(lineWidth: 3, lineCap: .round,
+                                                   dash: hinted ? [1, 6] : (mark?.selected == true ? [] : [4, 5])))
                     }
                     .frame(width: 3)
                     .accessibilityHidden(true)
                 }
             }
+    }
+}
+
+/// In the Stack header: how many steps carry a hint. A hint is easy to miss
+/// on a card further down a long stack.
+private struct PotentialBadge: View {
+    let cache: ControlStateStore
+
+    var body: some View {
+        let _ = cache.spaceWarpPreviewRevision
+        let count = SpaceWarpStackSimplifier.potentials(cache.spaceWarpStack, pinned: CombineEdge.pins(cache)).count
+        if count > 0 {
+            Label("\(count)", systemImage: "lightbulb.fill")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(CombineEdge.color)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(CombineEdge.color.opacity(0.15)))
+                .help("Steps marked with a lightbulb could simplify at another value")
+                .accessibilityLabel("\(count) steps could simplify at another value")
+        }
     }
 }
 

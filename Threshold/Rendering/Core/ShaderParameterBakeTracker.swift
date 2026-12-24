@@ -279,6 +279,8 @@ private extension ShaderParameterDrivers {
         let params = MemoryLayout<Uniforms>.offset(of: \.formulaParams)! / 4
         func formulaSlot(_ index: Int?) {
             if let index, (0..<16).contains(index) { excluded.insert(params + index) }
+            // A repeat's placement is worked out from the primitive's dimensions.
+            if index != nil, fractalType == .constructionPrimitive { exclude(\.sceneFields.primitiveRepeats) }
         }
         func geometry(_ action: FingerGestureAction) {
             formulaSlot(geometryBindings?.index(for: action))

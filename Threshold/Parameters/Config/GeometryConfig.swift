@@ -126,6 +126,9 @@ struct GeometryConfig: Codable, Sendable {
     var position: SIMD3<Float> = .zero
     var scale: Float = 1.0
     var scenePrimitives: [ScenePrimitive] = []
+    /// Self-similar repeats of the base primitive. Kept, but not drawn, while
+    /// another fractal is selected.
+    var primitiveRepeats: [PrimitiveRepeat] = []
 
     // Detail transform (two-point grab)
     var worldRotation: simd_quatf = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
@@ -140,7 +143,7 @@ struct GeometryConfig: Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case fractalType, formulaParamValues
         case minDistance, fractalScale, foldingLimit, sphereRadius
-        case position, scale, scenePrimitives
+        case position, scale, scenePrimitives, primitiveRepeats
         case worldRotationX, worldRotationY, worldRotationZ, worldRotationW
         case detailScale
     }
@@ -161,6 +164,7 @@ struct GeometryConfig: Codable, Sendable {
         try c.encode(position, forKey: .position)
         try c.encode(scale, forKey: .scale)
         try c.encode(scenePrimitives, forKey: .scenePrimitives)
+        if !primitiveRepeats.isEmpty { try c.encode(primitiveRepeats, forKey: .primitiveRepeats) }
 
         try c.encode(worldRotation.imag.x, forKey: .worldRotationX)
         try c.encode(worldRotation.imag.y, forKey: .worldRotationY)
@@ -203,6 +207,11 @@ struct GeometryConfig: Codable, Sendable {
                 .compactMap(\.value)
                 .prefix(ScenePrimitive.maximumCount)
         )
+        primitiveRepeats = Array(
+            (try c.decodeIfPresent([LossyPrimitiveRepeat].self, forKey: .primitiveRepeats) ?? [])
+                .compactMap(\.value)
+                .prefix(PrimitiveRepeat.maximumCount)
+        )
 
         let rx = try c.decodeIfPresent(Float.self, forKey: .worldRotationX) ?? 0
         let ry = try c.decodeIfPresent(Float.self, forKey: .worldRotationY) ?? 0
@@ -228,6 +237,7 @@ extension GeometryConfig: Equatable {
               lhs.position == rhs.position,
               lhs.scale == rhs.scale,
               lhs.scenePrimitives == rhs.scenePrimitives,
+              lhs.primitiveRepeats == rhs.primitiveRepeats,
               lhs.detailScale == rhs.detailScale
         else { return false }
 

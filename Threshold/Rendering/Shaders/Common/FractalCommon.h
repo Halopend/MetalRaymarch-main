@@ -665,8 +665,11 @@ FORCE_INLINE float3 warpTranslate(float3 p, SpaceWarpOp op) {   // 21
 // only needs the divisor: step = d / deScale. A Möbius step stretches more the
 // closer a point is to the one it sends to infinity, so its safe step depends
 // on the distance d itself: step = d / (deScale + d · curve). See warpMobius
-// and warpedDistance. It is zero for every other step.
+// and warpedDistance. Sphere Inversion carries one too. It is zero for every
+// other step.
 struct SpaceTransform { float3 point; float deScale; float curve = 0.0f; };
+// The steps that carry a curve term: Sphere Inversion (5) and Möbius (30).
+#define WARP_HAS_CURVE (WARP_HAS(5) || WARP_HAS(30))
 
 FORCE_INLINE SpaceTransform warpVortex(float3 p, SpaceWarpOp op, float deScale) { // 22
     float t = length(p) / op.p1;
@@ -923,7 +926,7 @@ FORCE_INLINE SpaceTransform warpMobius(float3 p, float deScale, float curve, Spa
 // step for a distance d is d / (λ + d/r): the curve term is 1/r, scaled by Step
 // Safety. It composes as in warpMobius.
 // Limit Stretch keeps Sphere Inversion's clamp on the factor (0.05…20) and
-// carries no curve term, so a converted Sphere Inversion steps as it did.
+// its curve term, so a converted Sphere Inversion steps as it did.
 FORCE_INLINE SpaceTransform warpMobiusGeneral(float3 p, float deScale, float curve,
                                               SpaceWarpOp a, SpaceWarpOp b) {
     float3 x = p - float3(a.axisX, a.axisY, a.axisZ);
@@ -934,6 +937,9 @@ FORCE_INLINE SpaceTransform warpMobiusGeneral(float3 p, float deScale, float cur
         float r2 = dot(x, x);
         if ((a.groupControl & kSpaceWarpMobiusLimit) != 0) {
             g = clamp(radius2 / max(r2, 1e-6f), 0.05f, 20.0f);   // as warpInversion
+            // And its curve term (see transformRadialWarpOp), not scaled by
+            // Step Safety: a converted Sphere Inversion steps as it did.
+            if (g < 20.0f) bend = rsqrt(max(r2, 1e-6f));
         } else {
             // Points at the centre go far away, in a fixed direction when r = 0.
             float floor2 = max(1e-8f * radius2, 1e-12f);
@@ -1053,6 +1059,35 @@ FORCE_INLINE float warpOpDEUpdate(float3 p, float currentDE, float originDE, Spa
 }
 
 // Explicit kind allows known group sequences to bypass runtime dispatch entirely.
+// ── Safe step through Sphere Inversion ──────────────────────────────────────
+// The step is T(p) = c + rel·B with rel = p − c, r = |rel|,
+//   B = (1 − t) + t·f(r),  f(r) = clamp(R²/r², 0.05, 20).
+// Dividing the distance by B alone is not safe: B is the stretch AT p, and it
+// grows toward the centre, so a step that moves inward lands where space is
+// stretched more. The exact rule is  step = d / (B + d/r):  a curve term 1/r.
+//
+// Proof. Write G(p) = c + rel·f(r), so T = (1 − t)·Id + t·G, and take any q
+// with |p − q| ≤ ρ < r. Put g(r) = r·f(r), the radius G sends radius r to.
+// With θ the angle between the two points as seen from c,
+//   |G(p) − G(q)|² = (g(r_p) − g(r_q))² + 2·g(r_p)·g(r_q)·(1 − cos θ),
+//   |p − q|²       = (r_p − r_q)²       + 2·r_p·r_q·(1 − cos θ),
+// so the ratio is at most the larger of the radial slope |Δg|/|Δr| and the
+// angular factor √(f(r_p)·f(r_q)). Two facts about f bound both:
+//   (i)  f is non-increasing;
+//   (ii) r²·f(r) = clamp(R², 0.05·r², 20·r²) is non-decreasing,
+//        so f(r′) ≤ f(r)·r²/r′² for r′ ≤ r.
+// Angular: r_q ≥ r − ρ, so f(r_q) ≤ f(r − ρ) ≤ f(r)·r²/(r − ρ)² by (i), (ii),
+// and √(f(r)·f(r_q)) ≤ f(r)·r/(r − ρ).
+// Radial: |g′| = f in every zone, so |Δg| ≤ ∫ f. Inward (r_q < r), (ii) gives
+// ∫ f ≤ f(r)·r²·(1/r_q − 1/r) = f(r)·(r/r_q)·|Δr| ≤ f(r)·r/(r − ρ)·|Δr|.
+// Outward, f ≤ f(r) by (i).
+// Hence |G(p) − G(q)| ≤ ρ·f(r)·r/(r − ρ), and
+//   |T(p) − T(q)| ≤ ρ·[(1 − t) + t·f(r)·r/(r − ρ)] ≤ ρ·B·r/(r − ρ).
+// Setting ρ = d/(B + d/r) makes the right side exactly d. ∎
+// It holds in all three zones of the clamp. In the inner zone f(r) = 20 is
+// the largest f anywhere, so |G(p) − G(q)| ≤ 20·ρ outright and no curve term
+// is needed there; it is added only where the factor is below 20.
+// Through a chain it composes as in warpMobius: C′ = C + S/r, S′ = S·B.
 FORCE_INLINE SpaceTransform transformRadialWarpOp(SpaceTransform input,
                                                   SpaceWarpOp op, int kind) {
     float3 p = input.point;
@@ -1083,8 +1118,10 @@ FORCE_INLINE SpaceTransform transformRadialWarpOp(SpaceTransform input,
     // one scalar blend scales the point and is the DE divisor.
     float blend = mix(1.0f, factor, t);
     r.point = kind == 4 ? p * blend : kept + rel * blend;
-    if (op.strength > 0.0f)
+    if (op.strength > 0.0f) {
+        if (kind == 5 && factor < 20.0f) r.curve = input.curve + input.deScale * rsqrt(max(radius2, 1e-6f));
         r.deScale *= max(blend, 1e-3f);
+    }
     return r;
 }
 
@@ -1218,7 +1255,7 @@ FORCE_INLINE SpaceTransform transformWarpOpCore(SpaceTransform input,
 FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input, float3 origin, float originDE,
                                             SpaceWarpOp op, SpaceWarpOp tail) {
     SpaceTransform r = transformWarpOpCore(input, origin, originDE, op, tail);
-    if (WARP_HAS(30) && warpOpType(op) != 30) r.curve = input.curve;
+    if (WARP_HAS_CURVE && warpOpType(op) != 30 && warpOpType(op) != 5) r.curve = input.curve;
     return r;
 }
 FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
@@ -1239,7 +1276,7 @@ FORCE_INLINE SpaceWarpOp warpOpTail(constant SpaceWarpOp* ops, int slot, int n, 
 
 // The safe step for a distance `d` measured after the transforms in `w`.
 FORCE_INLINE float warpedDistance(float d, SpaceTransform w) {
-    return WARP_HAS(30) ? d / (w.deScale + max(d, 0.0f) * w.curve) : d / w.deScale;
+    return WARP_HAS_CURVE ? d / (w.deScale + max(d, 0.0f) * w.curve) : d / w.deScale;
 }
 
 // The deconstructed Mandelbox is the overwhelmingly common repeated group. Keep
@@ -1845,6 +1882,101 @@ FORCE_INLINE float applyScenePrimitives(float d, float3 pos, FractalParams param
     return min(d, scenePrimitivesDistance(pos, params));
 }
 
+// === PRIMITIVE REPEAT ===
+// Smaller copies of the base primitive on a polytope's corners, edges or faces,
+// then smaller copies on those. Reflecting a point into the first chamber of the
+// polytope's mirrors brings the nearest site to `centre`, so a level costs one
+// fold and one primitive whatever the number of copies.
+//
+// Safe to march: a reflection keeps lengths, so the fold is 1-Lipschitz, and
+// `(p - centre) / size` followed by `* scale` cancels. Each level is therefore a
+// distance that never exceeds the way to its own surface, and min and the
+// polynomial blend keep that.
+constant int kPrimitiveRepeatOutlineLevel = -1;
+
+struct PrimitiveRepeatSample {
+    float distance;
+    float3 point;  // position in the nearest copy's own space
+    int level;     // 0 = parent, kPrimitiveRepeatOutlineLevel = the polytope outline
+    int levels;    // levels in the recipe, parent included
+};
+
+FORCE_INLINE bool primitiveRepeatActive(int type, FractalParams params) {
+    return type == FractalTypeConstructionPrimitive && params.sceneFields != nullptr
+        && bakedPrimitiveRepeatCount(params.sceneFields->primitiveRepeatCount) > 0;
+}
+
+FORCE_INLINE float3 primitiveRepeatFold(float3 p, Primitive3DRepeatGPU r) {
+    const int passes = int(r.step1.w);
+    for (int i = 0; i < passes; ++i) {
+        p -= 2.0f * min(dot(p, r.mirror0.xyz), 0.0f) * r.mirror0.xyz;
+        p -= 2.0f * min(dot(p, r.mirror1.xyz), 0.0f) * r.mirror1.xyz;
+        p -= 2.0f * min(dot(p, r.mirror2.xyz), 0.0f) * r.mirror2.xyz;
+    }
+    return p;
+}
+
+// Every edge folds onto the half edge from one corner to one edge middle, so
+// the whole wireframe is one segment, and every site is one ball.
+FORCE_INLINE float primitiveRepeatOutlineDistance(float3 p, Primitive3DRepeatGPU r) {
+    const float radius = r.step2.w;
+    float3 corner = normalize(cross(r.mirror1.xyz, r.mirror2.xyz));
+    corner *= sign(dot(corner, r.mirror0.xyz));
+    float3 middle = normalize(cross(r.mirror2.xyz, r.mirror0.xyz));
+    middle *= dot(middle, corner);
+    float3 q = primitiveRepeatFold(p, r);
+    float3 edge = middle - corner;
+    float3 along = q - corner * radius;
+    float t = saturate(dot(along, edge) / (dot(edge, edge) * radius));
+    float line = length(along - edge * (t * radius)) - 0.002f * radius;
+    return min(line, length(q - r.centre.xyz) - 0.015f * radius);
+}
+
+FORCE_INLINE PrimitiveRepeatSample primitiveRepeatDistance(float3 p, Primitive3DRepeatGPU r,
+                                                           FormulaParams fp, int iterations) {
+    const float size = r.mirror0.w;
+    const float levels = r.mirror1.w;
+    const int first = int(r.mirror2.w);
+    const int last = min(int(ceil(levels)), 8);
+    const float3x3 step = float3x3(r.step0.xyz, r.step1.xyz, r.step2.xyz);
+
+    PrimitiveRepeatSample best = { kRayMissThreshold * 4.0f, p, first, last + 1 };
+    float3 q = p;
+    float scale = 1.0f;
+    for (int level = 0; level <= last; ++level) {
+        const float band = r.centre.w * scale;
+        if (level > 0) {
+            // Everything still to come lies inside a ball of radius `reach`.
+            // When that ball is farther than what was found, it cannot matter.
+            if ((length(q) - r.step0.w) * scale >= best.distance + band) break;
+            q = step * (primitiveRepeatFold(q, r) - r.centre.xyz);
+            scale *= size;
+        }
+        // The newest level grows in while Levels is between whole numbers.
+        const float grown = saturate(levels - float(level) + 1.0f);
+        if (level < first || grown <= 0.0f) continue;
+        float d = DE_ConstructionPrimitive_Dist(q / grown, fp, fp.rotMatrix1, iterations) * grown * scale;
+        const float width = r.centre.w * scale;
+        float blended = min(best.distance, d);
+        if (width > 0.0f) {
+            float h = max(width - abs(best.distance - d), 0.0f) / width;
+            blended -= h * h * width * 0.25f;
+        }
+        if (d < best.distance) { best.point = q; best.level = level; }
+        best.distance = blended;
+    }
+
+    if (r.step2.w > 0.0f) {
+        float outline = primitiveRepeatOutlineDistance(p, r);
+        if (outline < best.distance) {
+            best.distance = outline;
+            best.point = p;
+            best.level = kPrimitiveRepeatOutlineLevel;
+        }
+    }
+    return best;
+}
+
 // === SAFETY BUBBLE CSG APPLICATION ===
 // Applies safety bubble as CSG subtraction with optional smooth fade.
 // Hard mode:  d = max(d, -bubbleDist)  — sharp edge at bubble boundary
@@ -2249,6 +2381,16 @@ FORCE_INLINE float MapContinuous(float3 pos, FractalParams params, float fractio
 // native per-fold projection inside Map(); the custom space warp is universal.
 // (SpaceTransform is declared above, near the warp-stack functions.)
 
+// The base field at a point the space transforms have already moved.
+FORCE_INLINE float baseFormulaDistance(float3 point, FractalParams params, int type,
+                                       FormulaParams fp, int iterations) {
+    if (primitiveRepeatActive(type, params)) {
+        return primitiveRepeatDistance(point, bakedPrimitiveRepeat(params.sceneFields->primitiveRepeats, 0),
+                                       fp, iterations).distance;
+    }
+    return FractalDE_Dispatch(point, type, fp, iterations, formulaContext(params));
+}
+
 // Fused sphere projection: the domain map and its DE divisor shared ALL their math
 // (length, clamp, the scale s) — compute s once and return both, instead of the
 // two-call applySphereProjectionDomain()+sphereProjectionDEScale().
@@ -2318,7 +2460,7 @@ FORCE_INLINE float MapUnified(float3 pos, FractalParams params,
         return applyHandAttraction(d, pos, params);
     }
     int loopCount = is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations;
-    float d = warpedDistance(FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)), w);
+    float d = warpedDistance(baseFormulaDistance(w.point, params, type, fp, loopCount), w);
     d = applyWorldFields(d, pos, params, applyBubble);
     return applyHandAttraction(d, pos, params);
 }
@@ -2333,7 +2475,7 @@ FORCE_INLINE float MapDistOnlyUnified(float3 pos, FractalParams params,
         return applyHandAttraction(d, pos, params);
     }
     int loopCount = is_function_constant_defined(FC_SHADOW_ITERATIONS) ? FC_SHADOW_ITERATIONS : iterations;
-    float d = warpedDistance(FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)), w);
+    float d = warpedDistance(baseFormulaDistance(w.point, params, type, fp, loopCount), w);
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
 }
@@ -2363,7 +2505,7 @@ FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params,
     int loopCount = max(isMB
                         ? int(ceil(fractionalIterations))
                         : int(fractionalIterations), 1);
-    float d = warpedDistance(FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)), w);
+    float d = warpedDistance(baseFormulaDistance(w.point, params, type, fp, loopCount), w);
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
 }

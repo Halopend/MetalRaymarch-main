@@ -371,6 +371,22 @@ final class MarchHeatmapSwitch {
 }
 
 
+/// Show Polytope, the guide lines of the primitive repeat being edited. Never
+/// saved, and drawn only while the repeat's panel is on screen, so a scene is
+/// not left with an outline nobody can switch off. The render thread reads the
+/// plain `isEnabled` mirror.
+@Observable
+final class PrimitiveRepeatOutlineSwitch {
+    @MainActor static let shared = PrimitiveRepeatOutlineSwitch()
+
+    /// Render-thread mirror; written only from the main thread.
+    nonisolated(unsafe) private(set) static var isEnabled = false
+
+    var wanted = false { didSet { Self.isEnabled = wanted && isPanelVisible } }
+    var isPanelVisible = false { didSet { Self.isEnabled = wanted && isPanelVisible } }
+}
+
+
 /// Mac/iOS anti-aliasing: one choice of method, which also picks the
 /// scaler for Render Scales below 100%. Off and Edge AA upscale each
 /// frame on its own (MetalFX Spatial); Edge AA first smooths the

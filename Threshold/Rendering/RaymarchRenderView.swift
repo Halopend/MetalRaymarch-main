@@ -2990,7 +2990,8 @@ final class ViewportRenderer {
             boundingShapeCenter: settings.boundingShapeCenterModel(modelMatrix: modelMatrix),
             boundToSpaceMode: settings.resolvedBoundToSpaceMode,
             boundSpaceSize: settings.boundSpaceSize,
-            boundAmbientStrength: settings.boundAmbientStrength)
+            boundAmbientStrength: settings.boundAmbientStrength,
+            showsRepeatOutline: PrimitiveRepeatOutlineSwitch.isEnabled)
 
         return assembleUniforms(settings: settings,
                                 effectiveScale: effectiveScale,

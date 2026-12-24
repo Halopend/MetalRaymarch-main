@@ -58,7 +58,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         &uniforms.handField);
 
     const bool warpedPrimitive = isAnalyticPrimitiveType(fractalType)
-        && fractalParams.spaceWarpCount > 0;
+        && (fractalParams.spaceWarpCount > 0 || primitiveRepeatActive(fractalType, fractalParams));
     half3 col = half3(0.0h);
     float2 ret;
     OrbitCache hitCache = makeEmptyOrbitCache();
@@ -260,6 +260,11 @@ inline FragmentOutput fragmentMain(ColorInOut in,
                 float glow = exp(-seams.sharpness * seam / max(hitDist, 1e-6f));
                 col += half3(seams.color * (seams.intensity * glow));
             }
+        }
+        // Show Polytope: the guide lines keep one color under any lighting.
+        if (primitiveRepeatActive(fractalType, fractalParams)
+            && hitCache.trapIteration == kPrimitiveRepeatOutlineLevel) {
+            col = half3(1.0h, 0.72h, 0.2h) * half(0.55f + 0.45f * abs(dot(nor, marchDir)));
         }
         // Depth already written at start of this block via clipPos
         }

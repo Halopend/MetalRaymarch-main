@@ -82,10 +82,17 @@ struct UniformsPlatformInputs {
     var boundToSpaceMode: Int32
     var boundSpaceSize: SIMD3<Float>
     var boundAmbientStrength: Float
+
+    /// Show Polytope: an editing guide, so only the live viewports set it.
+    var showsRepeatOutline = false
 }
 
-func packedSceneFields(primitives: [ScenePrimitive]) -> SceneFieldParams {
+func packedSceneFields(primitives: [ScenePrimitive], repeatRecord: Primitive3DRepeatGPU? = nil) -> SceneFieldParams {
     var result = SceneFieldParams()
+    if let repeatRecord {
+        result.primitiveRepeats = repeatRecord
+        result.primitiveRepeatCount = 1
+    }
 
     let active = Array(primitives.prefix(Int(kMaxScenePrimitives)))
     withUnsafeMutablePointer(to: &result.scenePrimitives) { tuplePointer in
@@ -234,7 +241,12 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
                     boundSpaceSize: platform.boundSpaceSize,
                     boundAmbientStrength: platform.boundAmbientStrength,
                     modelToBoundSpaceMatrix: platform.boundSpaceWorldToLocalMatrix * platform.modelToWorldMatrix,
-                    sceneFields: packedSceneFields(primitives: settings.scenePrimitives),
+                    sceneFields: packedSceneFields(
+                        primitives: settings.scenePrimitives,
+                        repeatRecord: settings.fractalType == .constructionPrimitive
+                            ? settings.primitiveRepeats.first?.gpuRecord(
+                                for: settings.formulaParams, showOutline: platform.showsRepeatOutline)
+                            : nil),
                     boundingShapeCenter: platform.boundingShapeCenter,
                     atmosphereEffect: settings.surfaceEffect.atmosphereUniforms,
                     foldSeams: settings.foldSeams.uniforms,

@@ -1102,6 +1102,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
             // an older scene cannot inherit objects, motion or warps from the scene
             // immediately before it.
             settings.scenePrimitives = []
+            settings.primitiveRepeats = []
             settings.spaceWarpStrength = 0.0
             settings.spaceWarpOrigin = .zero
             settings.spaceWarpAxis = SIMD3<Float>(0, 1, 0)

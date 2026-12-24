@@ -65,10 +65,10 @@ static_assert(__builtin_offsetof(Uniforms, boundSpaceSize) == 1712, "Regenerate 
 static_assert(__builtin_offsetof(Uniforms, boundAmbientStrength) == 1728, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(Uniforms, modelToBoundSpaceMatrix) == 1744, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(Uniforms, sceneFields) == 1808, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, boundingShapeCenter) == 2080, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, atmosphereEffect) == 2096, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, foldSeams) == 2288, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(Uniforms, marchHeatmapEnabled) == 2320, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, boundingShapeCenter) == 2192, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, atmosphereEffect) == 2208, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, foldSeams) == 2400, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, marchHeatmapEnabled) == 2432, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, enabled) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, radius) == 4, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, strength) == 8, "Regenerate baked Uniforms layout");
@@ -176,8 +176,19 @@ static_assert(__builtin_offsetof(ColorSchemeParams, glowColorRGB10) == 312, "Reg
 static_assert(__builtin_offsetof(ColorSchemeParams, bloomColorRGB10) == 316, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(SceneFieldParams, scenePrimitives) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(SceneFieldParams, scenePrimitiveCount) == 256, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SceneFieldParams, primitiveRepeatCount) == 260, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SceneFieldParams, _pad0) == 264, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SceneFieldParams, _pad1) == 268, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SceneFieldParams, primitiveRepeats) == 272, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(ScenePrimitiveGPU, positionScale) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(ScenePrimitiveGPU, dimensionsKind) == 16, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Primitive3DRepeatGPU, mirror0) == 0, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Primitive3DRepeatGPU, mirror1) == 16, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Primitive3DRepeatGPU, mirror2) == 32, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Primitive3DRepeatGPU, centre) == 48, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Primitive3DRepeatGPU, step0) == 64, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Primitive3DRepeatGPU, step1) == 80, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Primitive3DRepeatGPU, step2) == 96, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(AtmosphereEffectUniforms, parameters) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(AtmosphereEffectUniforms, mode) == 176, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(AtmosphereEffectUniforms, fullSteps) == 180, "Regenerate baked Uniforms layout");
@@ -560,53 +571,82 @@ constant uint FC_UNIFORM_WORD_641 [[function_constant(641)]]; // sceneFields.sce
 constant uint FC_UNIFORM_WORD_642 [[function_constant(642)]]; // sceneFields.scenePrimitives[7].dimensionsKind.z
 constant uint FC_UNIFORM_WORD_643 [[function_constant(643)]]; // sceneFields.scenePrimitives[7].dimensionsKind.w
 constant uint FC_UNIFORM_WORD_644 [[function_constant(644)]]; // sceneFields.scenePrimitiveCount
-constant uint FC_UNIFORM_WORD_648 [[function_constant(648)]]; // boundingShapeCenter.x
-constant uint FC_UNIFORM_WORD_649 [[function_constant(649)]]; // boundingShapeCenter.y
-constant uint FC_UNIFORM_WORD_650 [[function_constant(650)]]; // boundingShapeCenter.z
-constant uint FC_UNIFORM_WORD_652 [[function_constant(652)]]; // atmosphereEffect.parameters.params[0]
-constant uint FC_UNIFORM_WORD_653 [[function_constant(653)]]; // atmosphereEffect.parameters.params[1]
-constant uint FC_UNIFORM_WORD_654 [[function_constant(654)]]; // atmosphereEffect.parameters.params[2]
-constant uint FC_UNIFORM_WORD_655 [[function_constant(655)]]; // atmosphereEffect.parameters.params[3]
-constant uint FC_UNIFORM_WORD_656 [[function_constant(656)]]; // atmosphereEffect.parameters.params[4]
-constant uint FC_UNIFORM_WORD_657 [[function_constant(657)]]; // atmosphereEffect.parameters.params[5]
-constant uint FC_UNIFORM_WORD_658 [[function_constant(658)]]; // atmosphereEffect.parameters.params[6]
-constant uint FC_UNIFORM_WORD_659 [[function_constant(659)]]; // atmosphereEffect.parameters.params[7]
-constant uint FC_UNIFORM_WORD_660 [[function_constant(660)]]; // atmosphereEffect.parameters.params[8]
-constant uint FC_UNIFORM_WORD_661 [[function_constant(661)]]; // atmosphereEffect.parameters.params[9]
-constant uint FC_UNIFORM_WORD_662 [[function_constant(662)]]; // atmosphereEffect.parameters.params[10]
-constant uint FC_UNIFORM_WORD_663 [[function_constant(663)]]; // atmosphereEffect.parameters.params[11]
-constant uint FC_UNIFORM_WORD_664 [[function_constant(664)]]; // atmosphereEffect.parameters.params[12]
-constant uint FC_UNIFORM_WORD_665 [[function_constant(665)]]; // atmosphereEffect.parameters.params[13]
-constant uint FC_UNIFORM_WORD_666 [[function_constant(666)]]; // atmosphereEffect.parameters.params[14]
-constant uint FC_UNIFORM_WORD_667 [[function_constant(667)]]; // atmosphereEffect.parameters.params[15]
-constant uint FC_UNIFORM_WORD_668 [[function_constant(668)]]; // atmosphereEffect.parameters.rotMatrix1[0].x
-constant uint FC_UNIFORM_WORD_669 [[function_constant(669)]]; // atmosphereEffect.parameters.rotMatrix1[0].y
-constant uint FC_UNIFORM_WORD_670 [[function_constant(670)]]; // atmosphereEffect.parameters.rotMatrix1[0].z
-constant uint FC_UNIFORM_WORD_672 [[function_constant(672)]]; // atmosphereEffect.parameters.rotMatrix1[1].x
-constant uint FC_UNIFORM_WORD_673 [[function_constant(673)]]; // atmosphereEffect.parameters.rotMatrix1[1].y
-constant uint FC_UNIFORM_WORD_674 [[function_constant(674)]]; // atmosphereEffect.parameters.rotMatrix1[1].z
-constant uint FC_UNIFORM_WORD_676 [[function_constant(676)]]; // atmosphereEffect.parameters.rotMatrix1[2].x
-constant uint FC_UNIFORM_WORD_677 [[function_constant(677)]]; // atmosphereEffect.parameters.rotMatrix1[2].y
-constant uint FC_UNIFORM_WORD_678 [[function_constant(678)]]; // atmosphereEffect.parameters.rotMatrix1[2].z
-constant uint FC_UNIFORM_WORD_680 [[function_constant(680)]]; // atmosphereEffect.parameters.rotMatrix2[0].x
-constant uint FC_UNIFORM_WORD_681 [[function_constant(681)]]; // atmosphereEffect.parameters.rotMatrix2[0].y
-constant uint FC_UNIFORM_WORD_682 [[function_constant(682)]]; // atmosphereEffect.parameters.rotMatrix2[0].z
-constant uint FC_UNIFORM_WORD_684 [[function_constant(684)]]; // atmosphereEffect.parameters.rotMatrix2[1].x
-constant uint FC_UNIFORM_WORD_685 [[function_constant(685)]]; // atmosphereEffect.parameters.rotMatrix2[1].y
-constant uint FC_UNIFORM_WORD_686 [[function_constant(686)]]; // atmosphereEffect.parameters.rotMatrix2[1].z
-constant uint FC_UNIFORM_WORD_688 [[function_constant(688)]]; // atmosphereEffect.parameters.rotMatrix2[2].x
-constant uint FC_UNIFORM_WORD_689 [[function_constant(689)]]; // atmosphereEffect.parameters.rotMatrix2[2].y
-constant uint FC_UNIFORM_WORD_690 [[function_constant(690)]]; // atmosphereEffect.parameters.rotMatrix2[2].z
-constant uint FC_UNIFORM_WORD_692 [[function_constant(692)]]; // atmosphereEffect.parameters.rotationFlags
-constant uint FC_UNIFORM_WORD_696 [[function_constant(696)]]; // atmosphereEffect.mode
-constant uint FC_UNIFORM_WORD_697 [[function_constant(697)]]; // atmosphereEffect.fullSteps
-constant uint FC_UNIFORM_WORD_698 [[function_constant(698)]]; // atmosphereEffect.readsSteps
-constant uint FC_UNIFORM_WORD_700 [[function_constant(700)]]; // foldSeams.color.x
-constant uint FC_UNIFORM_WORD_701 [[function_constant(701)]]; // foldSeams.color.y
-constant uint FC_UNIFORM_WORD_702 [[function_constant(702)]]; // foldSeams.color.z
-constant uint FC_UNIFORM_WORD_704 [[function_constant(704)]]; // foldSeams.intensity
-constant uint FC_UNIFORM_WORD_705 [[function_constant(705)]]; // foldSeams.sharpness
-constant uint FC_UNIFORM_WORD_706 [[function_constant(706)]]; // foldSeams.depth
+constant uint FC_UNIFORM_WORD_645 [[function_constant(645)]]; // sceneFields.primitiveRepeatCount
+constant uint FC_UNIFORM_WORD_648 [[function_constant(648)]]; // sceneFields.primitiveRepeats[0].mirror0.x
+constant uint FC_UNIFORM_WORD_649 [[function_constant(649)]]; // sceneFields.primitiveRepeats[0].mirror0.y
+constant uint FC_UNIFORM_WORD_650 [[function_constant(650)]]; // sceneFields.primitiveRepeats[0].mirror0.z
+constant uint FC_UNIFORM_WORD_651 [[function_constant(651)]]; // sceneFields.primitiveRepeats[0].mirror0.w
+constant uint FC_UNIFORM_WORD_652 [[function_constant(652)]]; // sceneFields.primitiveRepeats[0].mirror1.x
+constant uint FC_UNIFORM_WORD_653 [[function_constant(653)]]; // sceneFields.primitiveRepeats[0].mirror1.y
+constant uint FC_UNIFORM_WORD_654 [[function_constant(654)]]; // sceneFields.primitiveRepeats[0].mirror1.z
+constant uint FC_UNIFORM_WORD_655 [[function_constant(655)]]; // sceneFields.primitiveRepeats[0].mirror1.w
+constant uint FC_UNIFORM_WORD_656 [[function_constant(656)]]; // sceneFields.primitiveRepeats[0].mirror2.x
+constant uint FC_UNIFORM_WORD_657 [[function_constant(657)]]; // sceneFields.primitiveRepeats[0].mirror2.y
+constant uint FC_UNIFORM_WORD_658 [[function_constant(658)]]; // sceneFields.primitiveRepeats[0].mirror2.z
+constant uint FC_UNIFORM_WORD_659 [[function_constant(659)]]; // sceneFields.primitiveRepeats[0].mirror2.w
+constant uint FC_UNIFORM_WORD_660 [[function_constant(660)]]; // sceneFields.primitiveRepeats[0].centre.x
+constant uint FC_UNIFORM_WORD_661 [[function_constant(661)]]; // sceneFields.primitiveRepeats[0].centre.y
+constant uint FC_UNIFORM_WORD_662 [[function_constant(662)]]; // sceneFields.primitiveRepeats[0].centre.z
+constant uint FC_UNIFORM_WORD_663 [[function_constant(663)]]; // sceneFields.primitiveRepeats[0].centre.w
+constant uint FC_UNIFORM_WORD_664 [[function_constant(664)]]; // sceneFields.primitiveRepeats[0].step0.x
+constant uint FC_UNIFORM_WORD_665 [[function_constant(665)]]; // sceneFields.primitiveRepeats[0].step0.y
+constant uint FC_UNIFORM_WORD_666 [[function_constant(666)]]; // sceneFields.primitiveRepeats[0].step0.z
+constant uint FC_UNIFORM_WORD_667 [[function_constant(667)]]; // sceneFields.primitiveRepeats[0].step0.w
+constant uint FC_UNIFORM_WORD_668 [[function_constant(668)]]; // sceneFields.primitiveRepeats[0].step1.x
+constant uint FC_UNIFORM_WORD_669 [[function_constant(669)]]; // sceneFields.primitiveRepeats[0].step1.y
+constant uint FC_UNIFORM_WORD_670 [[function_constant(670)]]; // sceneFields.primitiveRepeats[0].step1.z
+constant uint FC_UNIFORM_WORD_671 [[function_constant(671)]]; // sceneFields.primitiveRepeats[0].step1.w
+constant uint FC_UNIFORM_WORD_672 [[function_constant(672)]]; // sceneFields.primitiveRepeats[0].step2.x
+constant uint FC_UNIFORM_WORD_673 [[function_constant(673)]]; // sceneFields.primitiveRepeats[0].step2.y
+constant uint FC_UNIFORM_WORD_674 [[function_constant(674)]]; // sceneFields.primitiveRepeats[0].step2.z
+constant uint FC_UNIFORM_WORD_675 [[function_constant(675)]]; // sceneFields.primitiveRepeats[0].step2.w
+constant uint FC_UNIFORM_WORD_676 [[function_constant(676)]]; // boundingShapeCenter.x
+constant uint FC_UNIFORM_WORD_677 [[function_constant(677)]]; // boundingShapeCenter.y
+constant uint FC_UNIFORM_WORD_678 [[function_constant(678)]]; // boundingShapeCenter.z
+constant uint FC_UNIFORM_WORD_680 [[function_constant(680)]]; // atmosphereEffect.parameters.params[0]
+constant uint FC_UNIFORM_WORD_681 [[function_constant(681)]]; // atmosphereEffect.parameters.params[1]
+constant uint FC_UNIFORM_WORD_682 [[function_constant(682)]]; // atmosphereEffect.parameters.params[2]
+constant uint FC_UNIFORM_WORD_683 [[function_constant(683)]]; // atmosphereEffect.parameters.params[3]
+constant uint FC_UNIFORM_WORD_684 [[function_constant(684)]]; // atmosphereEffect.parameters.params[4]
+constant uint FC_UNIFORM_WORD_685 [[function_constant(685)]]; // atmosphereEffect.parameters.params[5]
+constant uint FC_UNIFORM_WORD_686 [[function_constant(686)]]; // atmosphereEffect.parameters.params[6]
+constant uint FC_UNIFORM_WORD_687 [[function_constant(687)]]; // atmosphereEffect.parameters.params[7]
+constant uint FC_UNIFORM_WORD_688 [[function_constant(688)]]; // atmosphereEffect.parameters.params[8]
+constant uint FC_UNIFORM_WORD_689 [[function_constant(689)]]; // atmosphereEffect.parameters.params[9]
+constant uint FC_UNIFORM_WORD_690 [[function_constant(690)]]; // atmosphereEffect.parameters.params[10]
+constant uint FC_UNIFORM_WORD_691 [[function_constant(691)]]; // atmosphereEffect.parameters.params[11]
+constant uint FC_UNIFORM_WORD_692 [[function_constant(692)]]; // atmosphereEffect.parameters.params[12]
+constant uint FC_UNIFORM_WORD_693 [[function_constant(693)]]; // atmosphereEffect.parameters.params[13]
+constant uint FC_UNIFORM_WORD_694 [[function_constant(694)]]; // atmosphereEffect.parameters.params[14]
+constant uint FC_UNIFORM_WORD_695 [[function_constant(695)]]; // atmosphereEffect.parameters.params[15]
+constant uint FC_UNIFORM_WORD_696 [[function_constant(696)]]; // atmosphereEffect.parameters.rotMatrix1[0].x
+constant uint FC_UNIFORM_WORD_697 [[function_constant(697)]]; // atmosphereEffect.parameters.rotMatrix1[0].y
+constant uint FC_UNIFORM_WORD_698 [[function_constant(698)]]; // atmosphereEffect.parameters.rotMatrix1[0].z
+constant uint FC_UNIFORM_WORD_700 [[function_constant(700)]]; // atmosphereEffect.parameters.rotMatrix1[1].x
+constant uint FC_UNIFORM_WORD_701 [[function_constant(701)]]; // atmosphereEffect.parameters.rotMatrix1[1].y
+constant uint FC_UNIFORM_WORD_702 [[function_constant(702)]]; // atmosphereEffect.parameters.rotMatrix1[1].z
+constant uint FC_UNIFORM_WORD_704 [[function_constant(704)]]; // atmosphereEffect.parameters.rotMatrix1[2].x
+constant uint FC_UNIFORM_WORD_705 [[function_constant(705)]]; // atmosphereEffect.parameters.rotMatrix1[2].y
+constant uint FC_UNIFORM_WORD_706 [[function_constant(706)]]; // atmosphereEffect.parameters.rotMatrix1[2].z
+constant uint FC_UNIFORM_WORD_708 [[function_constant(708)]]; // atmosphereEffect.parameters.rotMatrix2[0].x
+constant uint FC_UNIFORM_WORD_709 [[function_constant(709)]]; // atmosphereEffect.parameters.rotMatrix2[0].y
+constant uint FC_UNIFORM_WORD_710 [[function_constant(710)]]; // atmosphereEffect.parameters.rotMatrix2[0].z
+constant uint FC_UNIFORM_WORD_712 [[function_constant(712)]]; // atmosphereEffect.parameters.rotMatrix2[1].x
+constant uint FC_UNIFORM_WORD_713 [[function_constant(713)]]; // atmosphereEffect.parameters.rotMatrix2[1].y
+constant uint FC_UNIFORM_WORD_714 [[function_constant(714)]]; // atmosphereEffect.parameters.rotMatrix2[1].z
+constant uint FC_UNIFORM_WORD_716 [[function_constant(716)]]; // atmosphereEffect.parameters.rotMatrix2[2].x
+constant uint FC_UNIFORM_WORD_717 [[function_constant(717)]]; // atmosphereEffect.parameters.rotMatrix2[2].y
+constant uint FC_UNIFORM_WORD_718 [[function_constant(718)]]; // atmosphereEffect.parameters.rotMatrix2[2].z
+constant uint FC_UNIFORM_WORD_720 [[function_constant(720)]]; // atmosphereEffect.parameters.rotationFlags
+constant uint FC_UNIFORM_WORD_724 [[function_constant(724)]]; // atmosphereEffect.mode
+constant uint FC_UNIFORM_WORD_725 [[function_constant(725)]]; // atmosphereEffect.fullSteps
+constant uint FC_UNIFORM_WORD_726 [[function_constant(726)]]; // atmosphereEffect.readsSteps
+constant uint FC_UNIFORM_WORD_728 [[function_constant(728)]]; // foldSeams.color.x
+constant uint FC_UNIFORM_WORD_729 [[function_constant(729)]]; // foldSeams.color.y
+constant uint FC_UNIFORM_WORD_730 [[function_constant(730)]]; // foldSeams.color.z
+constant uint FC_UNIFORM_WORD_732 [[function_constant(732)]]; // foldSeams.intensity
+constant uint FC_UNIFORM_WORD_733 [[function_constant(733)]]; // foldSeams.sharpness
+constant uint FC_UNIFORM_WORD_734 [[function_constant(734)]]; // foldSeams.depth
 
 #define BAKE_WORD(value, type, index) if (is_function_constant_defined(FC_UNIFORM_WORD_##index)) value = as_type<type>(FC_UNIFORM_WORD_##index)
 
@@ -1490,62 +1530,132 @@ FORCE_INLINE int bakedPrimitiveCount(int value) {
     return value;
 }
 
+FORCE_INLINE int bakedPrimitiveRepeatCount(int value) {
+    BAKE_WORD(value, int, 645);
+    return value;
+}
+
+inline Primitive3DRepeatGPU bakedPrimitiveRepeat(constant Primitive3DRepeatGPU* table, int index) {
+    Primitive3DRepeatGPU value = table[index];
+    if (!(is_function_constant_defined(FC_UNIFORM_WORD_648) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_649) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_650) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_651) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_652) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_653) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_654) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_655) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_656) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_657) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_658) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_659) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_660) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_661) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_662) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_663) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_664) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_665) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_666) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_667) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_668) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_669) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_670) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_671) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_672) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_673) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_674) ||
+        is_function_constant_defined(FC_UNIFORM_WORD_675))) return value;
+    switch (index) {
+        case 0:
+            BAKE_WORD(value.mirror0.x, float, 648);
+            BAKE_WORD(value.mirror0.y, float, 649);
+            BAKE_WORD(value.mirror0.z, float, 650);
+            BAKE_WORD(value.mirror0.w, float, 651);
+            BAKE_WORD(value.mirror1.x, float, 652);
+            BAKE_WORD(value.mirror1.y, float, 653);
+            BAKE_WORD(value.mirror1.z, float, 654);
+            BAKE_WORD(value.mirror1.w, float, 655);
+            BAKE_WORD(value.mirror2.x, float, 656);
+            BAKE_WORD(value.mirror2.y, float, 657);
+            BAKE_WORD(value.mirror2.z, float, 658);
+            BAKE_WORD(value.mirror2.w, float, 659);
+            BAKE_WORD(value.centre.x, float, 660);
+            BAKE_WORD(value.centre.y, float, 661);
+            BAKE_WORD(value.centre.z, float, 662);
+            BAKE_WORD(value.centre.w, float, 663);
+            BAKE_WORD(value.step0.x, float, 664);
+            BAKE_WORD(value.step0.y, float, 665);
+            BAKE_WORD(value.step0.z, float, 666);
+            BAKE_WORD(value.step0.w, float, 667);
+            BAKE_WORD(value.step1.x, float, 668);
+            BAKE_WORD(value.step1.y, float, 669);
+            BAKE_WORD(value.step1.z, float, 670);
+            BAKE_WORD(value.step1.w, float, 671);
+            BAKE_WORD(value.step2.x, float, 672);
+            BAKE_WORD(value.step2.y, float, 673);
+            BAKE_WORD(value.step2.z, float, 674);
+            BAKE_WORD(value.step2.w, float, 675);
+            break;
+    }
+    return value;
+}
+
 FORCE_INLINE float3 bakedUniform_boundingShapeCenter(float3 value) {
-    BAKE_WORD(value.x, float, 648);
-    BAKE_WORD(value.y, float, 649);
-    BAKE_WORD(value.z, float, 650);
+    BAKE_WORD(value.x, float, 676);
+    BAKE_WORD(value.y, float, 677);
+    BAKE_WORD(value.z, float, 678);
     return value;
 }
 
 FORCE_INLINE AtmosphereEffectUniforms bakedUniform_atmosphereEffect(AtmosphereEffectUniforms value) {
-    BAKE_WORD(value.parameters.params[0], float, 652);
-    BAKE_WORD(value.parameters.params[1], float, 653);
-    BAKE_WORD(value.parameters.params[2], float, 654);
-    BAKE_WORD(value.parameters.params[3], float, 655);
-    BAKE_WORD(value.parameters.params[4], float, 656);
-    BAKE_WORD(value.parameters.params[5], float, 657);
-    BAKE_WORD(value.parameters.params[6], float, 658);
-    BAKE_WORD(value.parameters.params[7], float, 659);
-    BAKE_WORD(value.parameters.params[8], float, 660);
-    BAKE_WORD(value.parameters.params[9], float, 661);
-    BAKE_WORD(value.parameters.params[10], float, 662);
-    BAKE_WORD(value.parameters.params[11], float, 663);
-    BAKE_WORD(value.parameters.params[12], float, 664);
-    BAKE_WORD(value.parameters.params[13], float, 665);
-    BAKE_WORD(value.parameters.params[14], float, 666);
-    BAKE_WORD(value.parameters.params[15], float, 667);
-    BAKE_WORD(value.parameters.rotMatrix1[0].x, float, 668);
-    BAKE_WORD(value.parameters.rotMatrix1[0].y, float, 669);
-    BAKE_WORD(value.parameters.rotMatrix1[0].z, float, 670);
-    BAKE_WORD(value.parameters.rotMatrix1[1].x, float, 672);
-    BAKE_WORD(value.parameters.rotMatrix1[1].y, float, 673);
-    BAKE_WORD(value.parameters.rotMatrix1[1].z, float, 674);
-    BAKE_WORD(value.parameters.rotMatrix1[2].x, float, 676);
-    BAKE_WORD(value.parameters.rotMatrix1[2].y, float, 677);
-    BAKE_WORD(value.parameters.rotMatrix1[2].z, float, 678);
-    BAKE_WORD(value.parameters.rotMatrix2[0].x, float, 680);
-    BAKE_WORD(value.parameters.rotMatrix2[0].y, float, 681);
-    BAKE_WORD(value.parameters.rotMatrix2[0].z, float, 682);
-    BAKE_WORD(value.parameters.rotMatrix2[1].x, float, 684);
-    BAKE_WORD(value.parameters.rotMatrix2[1].y, float, 685);
-    BAKE_WORD(value.parameters.rotMatrix2[1].z, float, 686);
-    BAKE_WORD(value.parameters.rotMatrix2[2].x, float, 688);
-    BAKE_WORD(value.parameters.rotMatrix2[2].y, float, 689);
-    BAKE_WORD(value.parameters.rotMatrix2[2].z, float, 690);
-    BAKE_WORD(value.parameters.rotationFlags, uint, 692);
-    BAKE_WORD(value.mode, int, 696);
-    BAKE_WORD(value.fullSteps, int, 697);
-    BAKE_WORD(value.readsSteps, int, 698);
+    BAKE_WORD(value.parameters.params[0], float, 680);
+    BAKE_WORD(value.parameters.params[1], float, 681);
+    BAKE_WORD(value.parameters.params[2], float, 682);
+    BAKE_WORD(value.parameters.params[3], float, 683);
+    BAKE_WORD(value.parameters.params[4], float, 684);
+    BAKE_WORD(value.parameters.params[5], float, 685);
+    BAKE_WORD(value.parameters.params[6], float, 686);
+    BAKE_WORD(value.parameters.params[7], float, 687);
+    BAKE_WORD(value.parameters.params[8], float, 688);
+    BAKE_WORD(value.parameters.params[9], float, 689);
+    BAKE_WORD(value.parameters.params[10], float, 690);
+    BAKE_WORD(value.parameters.params[11], float, 691);
+    BAKE_WORD(value.parameters.params[12], float, 692);
+    BAKE_WORD(value.parameters.params[13], float, 693);
+    BAKE_WORD(value.parameters.params[14], float, 694);
+    BAKE_WORD(value.parameters.params[15], float, 695);
+    BAKE_WORD(value.parameters.rotMatrix1[0].x, float, 696);
+    BAKE_WORD(value.parameters.rotMatrix1[0].y, float, 697);
+    BAKE_WORD(value.parameters.rotMatrix1[0].z, float, 698);
+    BAKE_WORD(value.parameters.rotMatrix1[1].x, float, 700);
+    BAKE_WORD(value.parameters.rotMatrix1[1].y, float, 701);
+    BAKE_WORD(value.parameters.rotMatrix1[1].z, float, 702);
+    BAKE_WORD(value.parameters.rotMatrix1[2].x, float, 704);
+    BAKE_WORD(value.parameters.rotMatrix1[2].y, float, 705);
+    BAKE_WORD(value.parameters.rotMatrix1[2].z, float, 706);
+    BAKE_WORD(value.parameters.rotMatrix2[0].x, float, 708);
+    BAKE_WORD(value.parameters.rotMatrix2[0].y, float, 709);
+    BAKE_WORD(value.parameters.rotMatrix2[0].z, float, 710);
+    BAKE_WORD(value.parameters.rotMatrix2[1].x, float, 712);
+    BAKE_WORD(value.parameters.rotMatrix2[1].y, float, 713);
+    BAKE_WORD(value.parameters.rotMatrix2[1].z, float, 714);
+    BAKE_WORD(value.parameters.rotMatrix2[2].x, float, 716);
+    BAKE_WORD(value.parameters.rotMatrix2[2].y, float, 717);
+    BAKE_WORD(value.parameters.rotMatrix2[2].z, float, 718);
+    BAKE_WORD(value.parameters.rotationFlags, uint, 720);
+    BAKE_WORD(value.mode, int, 724);
+    BAKE_WORD(value.fullSteps, int, 725);
+    BAKE_WORD(value.readsSteps, int, 726);
     return value;
 }
 
 FORCE_INLINE FoldSeamUniforms bakedUniform_foldSeams(FoldSeamUniforms value) {
-    BAKE_WORD(value.color.x, float, 700);
-    BAKE_WORD(value.color.y, float, 701);
-    BAKE_WORD(value.color.z, float, 702);
-    BAKE_WORD(value.intensity, float, 704);
-    BAKE_WORD(value.sharpness, float, 705);
-    BAKE_WORD(value.depth, int, 706);
+    BAKE_WORD(value.color.x, float, 728);
+    BAKE_WORD(value.color.y, float, 729);
+    BAKE_WORD(value.color.z, float, 730);
+    BAKE_WORD(value.intensity, float, 732);
+    BAKE_WORD(value.sharpness, float, 733);
+    BAKE_WORD(value.depth, int, 734);
     return value;
 }
 

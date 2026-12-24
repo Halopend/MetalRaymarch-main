@@ -117,6 +117,7 @@ struct PrimitivesSection: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else if let selectedPrimitive {
                 dimensionsEditor(for: selectedPrimitive)
+                PrimitiveRepeatPanel(cache: cache, primitive: selectedPrimitive)
             } else {
                 HStack(alignment: .top, spacing: 9) {
                     Image(systemName: "cursorarrow.click.2")

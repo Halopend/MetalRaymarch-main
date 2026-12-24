@@ -380,11 +380,30 @@ typedef struct
     vector_float4 dimensionsKind; // xyz = kind-specific dimensions, w = stable selector
 } ScenePrimitiveGPU;
 
+// === PRIMITIVE REPEATS ===
+// Self-similar copies of the base construction primitive on a polytope's
+// corners, edges or faces. PrimitiveRepeat.gpuRecord works the recipe out on
+// the CPU; primitiveRepeatDistance in FractalCommon.h draws the first record.
+#define kMaxPrimitiveRepeats 1
+typedef struct
+{
+    vector_float4 mirror0;  // xyz = mirror normal, w = copy size / parent size
+    vector_float4 mirror1;  // xyz = mirror normal, w = levels (may be fractional)
+    vector_float4 mirror2;  // xyz = mirror normal, w = first level drawn
+    vector_float4 centre;   // xyz = copy centre, w = blend width per unit of scale
+    vector_float4 step0;    // xyz = column 0 of turn / size, w = reach of all levels
+    vector_float4 step1;    // xyz = column 1, w = fold passes
+    vector_float4 step2;    // xyz = column 2, w = polytope outline radius (0 = hidden)
+} Primitive3DRepeatGPU;
+
 // The scene-object block: analytic objects use dimensionsKind directly.
 typedef struct
 {
     ScenePrimitiveGPU scenePrimitives[kMaxScenePrimitives];
     int scenePrimitiveCount;
+    int primitiveRepeatCount;
+    int _pad0; int _pad1;
+    Primitive3DRepeatGPU primitiveRepeats[kMaxPrimitiveRepeats];
 } SceneFieldParams;
 
 // Hand Attraction + forearm capsules, grouped so the block lives ONCE in the

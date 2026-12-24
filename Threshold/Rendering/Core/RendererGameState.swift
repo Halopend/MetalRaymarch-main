@@ -390,7 +390,8 @@ extension Renderer {
                 boundingShapeCenter: settingsSnapshot.boundingShapeCenterModel(modelMatrix: modelMatrix),
                 boundToSpaceMode: settingsSnapshot.resolvedBoundToSpaceMode,
                 boundSpaceSize: resolvedRoomBounds.sizeWorld,
-                boundAmbientStrength: settingsSnapshot.boundAmbientStrength)
+                boundAmbientStrength: settingsSnapshot.boundAmbientStrength,
+                showsRepeatOutline: PrimitiveRepeatOutlineSwitch.isEnabled)
 
             return assembleUniforms(settings: settingsSnapshot,
                                     effectiveScale: effectiveScale,

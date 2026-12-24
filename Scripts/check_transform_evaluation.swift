@@ -38,7 +38,7 @@ constant uint FC_UNIFORM_WORD_251 [[function_constant(251)]];
 constant uint FC_UNIFORM_WORD_308 [[function_constant(308)]];
 """ + "\n" + config[maskStart..<maskEnd]
 let opEnd = header.range(of: "} SpaceWarpOp;")!.upperBound
-let opStart = header[..<opEnd].range(of: "typedef struct", options: .backwards)!.lowerBound
+let definitionsStart = header.range(of: "#define kMaxSpaceWarpOps ")!.lowerBound
 let start = shader.range(of: "FORCE_INLINE float3 warpAxisNorm")!.lowerBound
 let end = shader.range(of: "// The deconstructed Mandelbox")!.lowerBound
 let builtInCount = 31
@@ -48,7 +48,7 @@ let source = """
 using namespace metal;
 #define FORCE_INLINE inline __attribute__((always_inline))
 \(warpMaskConfig)
-\(header[opStart..<opEnd])
+\(header[definitionsStart..<opEnd])
 \(shader[start..<end])
 kernel void check(device float4* errors [[buffer(0)]], uint id [[thread_position_in_grid]]) {
     SpaceWarpOp op = {};
@@ -207,7 +207,6 @@ print("Passed legacy/custom combined hook dispatch and zero-strength bypass")
 // catches stale stack specializations after live count/type/order/slider edits.
 // The oracle deliberately never calls transformWarpOp, stack wrappers, or the
 // recognized-group helpers: it replays the legacy point and derivative pair.
-let definitionsStart = header.range(of: "#define kMaxSpaceWarpOps ")!.lowerBound
 let runtimeSource = """
 #include <metal_stdlib>
 using namespace metal;
@@ -237,8 +236,13 @@ SpaceTransform legacyStack(float3 point, constant SpaceWarpOp* ops, int count) {
         for (int pass = 0; pass < passes; ++pass) {
             for (int child = 0; child < length; ++child) {
                 SpaceWarpOp op = ops[i + child];
-                float divisor = warpOpDEUpdate(result.point, result.deScale, originDE, op);
-                result.point = applyWarpOp(result.point, origin, op);
+                // A step can span two slots. The oracle still visits every slot:
+                // a tail met on its own must do nothing.
+                bool wide = (op.groupControl & kSpaceWarpWideHead) != 0 && i + child + 1 < end
+                    && (!grouped || child + 1 < length);
+                SpaceWarpOp tail = wide ? ops[i + child + 1] : op;
+                float divisor = warpOpDEUpdate(result.point, result.deScale, originDE, op, tail);
+                result.point = applyWarpOp(result.point, origin, op, tail);
                 result.deScale = divisor;
             }
             if (grouped && (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0) {
@@ -377,8 +381,17 @@ func makeOp(_ type: Int32, _ strength: Float = 0.7) -> WarpUniform {
 }
 func group(_ input: [WarpUniform], passes: Int, feedback: Bool = false, length: Int? = nil) -> [WarpUniform] {
     var ops = input
-    ops[0].groupControl = Int32((length ?? ops.count) | (passes << 8) | (feedback ? 1 << 16 : 0))
+    ops[0].groupControl = (ops[0].groupControl & ~0x1ffff) | Int32((length ?? ops.count) | (passes << 8) | (feedback ? 1 << 16 : 0))
     return ops
+}
+/// A general Möbius step: a head and a tail slot (see SpaceWarpOp in ShaderTypes.h).
+func makeWide(invert: Bool, limit: Bool) -> [WarpUniform] {
+    let head = WarpUniform(type: 30, strength: invert ? -1.44 : -1, p1: 1, p2: 0.6,
+                           axisX: 0.3, axisY: -0.2, axisZ: 0.1,
+                           groupControl: (1 << 17) | (invert ? 1 << 19 : 0) | (limit ? 1 << 20 : 0))
+    let tail = WarpUniform(type: 30, strength: 0.3, p1: -0.4, p2: 0.5,
+                           axisX: 0.2, axisY: 0.1, axisZ: -0.3, groupControl: 1 << 18)
+    return [head, tail]
 }
 struct StackCase {
     var name: String
@@ -480,6 +493,17 @@ for passes in [1, 4, 16] {
 }
 stackCases.append(StackCase("group truncated by live count", group(mandelbox, passes: 8, feedback: true), count: 2))
 stackCases.append(StackCase("group malformed length clamped", group(mixed, passes: 2, feedback: true, length: 255)))
+for (name, wide) in [("turn", makeWide(invert: false, limit: false)), ("limited inversion", makeWide(invert: true, limit: true)),
+                     ("inversion", makeWide(invert: true, limit: false))] {
+    stackCases.append(StackCase("two-slot \(name)", wide))
+    stackCases.append(StackCase("two-slot \(name) in the last slots", Array(mixed.prefix(6)) + wide))
+    stackCases.append(StackCase("two-slot \(name) before a step", wide + [makeOp(20)]))
+    stackCases.append(StackCase("two-slot \(name) leading a group", group(wide + [makeOp(20)], passes: 2)))
+    stackCases.append(StackCase("two-slot \(name) ending a group", group([makeOp(20)] + wide, passes: 2)))
+    // A head cut off from its tail, and a tail alone, leave the point where it was.
+    stackCases.append(StackCase("two-slot \(name) without its tail", wide, count: 1, exact: true))
+    stackCases.append(StackCase("two-slot \(name), tail alone", [wide[1]], exact: true))
+}
 stackCases.append(StackCase("reenabled original group", group(mandelbox, passes: 8, feedback: true)))
 let stackSampleCount = 4096
 let stackOutput = device.makeBuffer(length: stackSampleCount * 2 * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared)!

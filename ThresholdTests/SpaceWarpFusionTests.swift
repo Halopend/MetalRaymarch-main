@@ -576,8 +576,8 @@ struct GeneralMobiusTests {
                 worst = max(worst, simd_length(V(SIMD3(got.x, got.y, got.z)) - images[a]) / size)
                 walks = max(walks, simd_length(V(SIMD3(split.x, split.y, split.z)) - V(SIMD3(got.x, got.y, got.z))) / size)
                 walks = max(walks, abs(Double(split.w) - scale) / scale)
-                // Limit Stretch and Step Safety 0 carry no curve term, by design.
-                guard index != 2, index != 6 else { #expect(curve == 0); continue }
+                // Step Safety 0 carries no curve term, by design.
+                guard index != 6 else { #expect(curve == 0); continue }
                 for b in points.indices where b != a && simd_length(images[b]) < 500 {
                     let distance = simd_length(images[a] - images[b])
                     let step = distance / (scale + distance * curve)
@@ -586,7 +586,7 @@ struct GeneralMobiusTests {
             }
             #expect(worst < 1e-4, "stack \(index): point differs by \(worst)")
             #expect(walks < 1e-5, "stack \(index): the three stack walks disagree by \(walks)")
-            if index != 2, index != 6 {
+            if index != 6 {
                 #expect(tightest > 0.999, "stack \(index): a step overshoots, ratio \(tightest)")
             }
             print("general möbius stack \(index): point error \(worst), tightest step ratio \(tightest)")
@@ -1187,5 +1187,102 @@ struct PotentialHintTests {
         var kept = scale(0.49)
         kept.keepsSeparate = true
         #expect(SpaceWarpStackSimplifier.potentials([scale(2), kept, warpOp(.mirror)]).isEmpty)
+    }
+}
+
+@Suite("Sphere Inversion step safety")
+struct InversionStepSafetyTests {
+    private typealias V = SIMD3<Double>
+
+    /// For every pair of samples (ray position a, nearest surface b), the step
+    /// the march takes from a for that distance must not pass b. `curve` off
+    /// is the rule before the fix: distance ÷ stretch at a.
+    @Test("The march never steps past a surface through a Sphere Inversion")
+    func safety() async throws {
+        func inversion(_ strength: Float, _ centre: SIMD3<Float> = .zero, radius: Float = 1) -> SpaceWarpOpValue {
+            warpOp(.inversion, strength: strength, p1: radius, axis: centre)
+        }
+        let stacks: [(name: String, ops: [SpaceWarpOpValue])] = [
+            ("full strength", [inversion(1)]),
+            ("strength 0.7", [inversion(0.7)]),
+            ("strength 0.3", [inversion(0.3)]),
+            ("off centre, radius 1.6", [inversion(1, SIMD3(0.4, -0.2, 0.3), radius: 1.6)]),
+            ("after Scale 2", [warpOp(.scale, strength: 2), inversion(1, SIMD3(0.5, 0, 0))]),
+            ("group of two passes", warpGroup([inversion(1, SIMD3(0.3, 0, 0)), warpOp(.rotate, strength: 40, axis: SIMD3(0, 1, 0))], iterations: 2)),
+            ("combined into one step", SpaceWarpStackSimplifier.fusingSimilarityRuns(
+                [warpOp(.scale, strength: 2), inversion(1, SIMD3(0.5, 0, 0)), warpOp(.rotate, strength: 30, axis: SIMD3(0, 0, 1))])
+                .filter(\.isEnabled)),
+            ("the same steps, authored", [warpOp(.scale, strength: 2), inversion(1, SIMD3(0.5, 0, 0)),
+                                          warpOp(.rotate, strength: 30, axis: SIMD3(0, 0, 1))]),
+        ]
+        // Shells from inside the inner clamp (0.22 R) to beyond the outer one (4.5 R).
+        var points: [SIMD3<Float>] = []
+        for i in 0..<220 {
+            let height = 1 - 2 * (Double(i) + 0.5) / 220, angle = Double(i) * 2.399963
+            let across = sqrt(1 - height * height)
+            let radius = [0.05, 0.12, 0.2, 0.25, 0.4, 0.7, 1, 1.6, 2.5, 4, 5, 8][i % 12]
+            points.append(SIMD3<Float>(V(across * cos(angle), height, across * sin(angle)) * radius))
+        }
+        let packed = stacks.map { cSpaceWarpStack(from: $0.ops) }
+        let source = try CustomShaderCompiler.synthesizeSource(fractal: nil, spaceWarp: nil, profile: .fragment) + """
+        \n kernel void probeInversion(constant SpaceWarpStack* stacks [[buffer(0)]],
+                                    constant float3* points [[buffer(1)]], device float4* result [[buffer(2)]],
+                                    uint id [[thread_position_in_grid]]) {
+            FractalParams params = {};
+            params.spaceWarpOps = stacks[id / \(points.count)u].ops;
+            params.spaceWarpCount = stacks[id / \(points.count)u].count;
+            SpaceTransform r = applySpaceWarpTransform(points[id % \(points.count)u], params);
+            result[2 * id] = float4(r.point, r.deScale);
+            result[2 * id + 1] = float4(r.curve, warpedDistance(1.0f, r), 0.0f, 0.0f);
+        }
+        """
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let library = try await device.makeLibrary(source: source, options: nil)
+        let function = try await library.makeFunction(name: "probeInversion", constantValues: MTLFunctionConstantValues())
+        let pipeline = try await device.makeComputePipelineState(function: function)
+        let count = packed.count * points.count
+        let output = try #require(device.makeBuffer(length: 2 * count * MemoryLayout<SIMD4<Float>>.stride,
+                                                    options: .storageModeShared))
+        let queue = try #require(device.makeCommandQueue())
+        let command = try #require(queue.makeCommandBuffer())
+        let encoder = try #require(command.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBytes(packed, length: packed.count * MemoryLayout<SpaceWarpStack>.stride, index: 0)
+        encoder.setBytes(points, length: points.count * MemoryLayout<SIMD3<Float>>.stride, index: 1)
+        encoder.setBuffer(output, offset: 0, index: 2)
+        encoder.dispatchThreads(.init(width: count, height: 1, depth: 1),
+                                threadsPerThreadgroup: .init(width: pipeline.threadExecutionWidth, height: 1, depth: 1))
+        encoder.endEncoding()
+        command.commit()
+        await command.completed()
+        try #require(command.status == .completed)
+        let results = output.contents().bindMemory(to: SIMD4<Float>.self, capacity: 2 * count)
+        for (index, item) in stacks.enumerated() {
+            var worst = 0.0, withoutCurve = 0.0
+            for a in points.indices {
+                let ra = results[2 * (index * points.count + a)], extra = results[2 * (index * points.count + a) + 1]
+                let image = V(Double(ra.x), Double(ra.y), Double(ra.z)), scale = Double(ra.w), curve = Double(extra.x)
+                // The march divides by exactly these two terms.
+                #expect(abs(Double(extra.y) - 1 / (scale + curve)) <= 1e-5 / (scale + curve))
+                for b in points.indices where b != a {
+                    let rb = results[2 * (index * points.count + b)]
+                    let distance = simd_length(image - V(Double(rb.x), Double(rb.y), Double(rb.z)))
+                    let gap = simd_length(V(points[a]) - V(points[b]))
+                    worst = max(worst, distance / (scale + distance * curve) / gap)
+                    withoutCurve = max(withoutCurve, distance / scale / gap)
+                }
+            }
+            print("inversion \(item.name): largest step ÷ gap \(worst) (stretch only: \(withoutCurve))")
+            #expect(worst < 1.001, "\(item.name): the march steps \(worst) times the gap to the surface")
+            // The old rule did overstep; without that this test would prove nothing.
+            #expect(withoutCurve > 1.5, "\(item.name)")
+        }
+        // Combined and authored step alike: same stretch and same curve term.
+        for a in points.indices {
+            let combined = (results[2 * (6 * points.count + a)].w, results[2 * (6 * points.count + a) + 1].x)
+            let authored = (results[2 * (7 * points.count + a)].w, results[2 * (7 * points.count + a) + 1].x)
+            #expect(abs(combined.0 - authored.0) <= 2e-5 * authored.0)
+            #expect(abs(combined.1 - authored.1) <= 2e-5 * max(authored.1, 1e-3))
+        }
     }
 }

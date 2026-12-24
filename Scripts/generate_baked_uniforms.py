@@ -72,6 +72,10 @@ def generate():
             records, count = field.children[:2]
             lines += record_reader(records, "bakedWarpOp" if field.name == "spaceWarpStack" else "bakedScenePrimitive")
             lines += value_reader(count, "bakedWarpCount" if field.name == "spaceWarpStack" else "bakedPrimitiveCount")
+            if field.name == "sceneFields":
+                members = {child.name: child for child in field.children}
+                lines += value_reader(members["primitiveRepeatCount"], "bakedPrimitiveRepeatCount")
+                lines += record_reader(members["primitiveRepeats"], "bakedPrimitiveRepeat")
         else:
             lines += value_reader(field, "bakedUniform_" + field.name)
             if field.name == "colorScheme":

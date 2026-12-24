@@ -829,6 +829,16 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
     
+    /// Self-similar repeats of the base primitive, capped to the GPU record count.
+    var primitiveRepeats: [PrimitiveRepeat] {
+        get { withLock { authored.geometry.primitiveRepeats } }
+        set {
+            withLock {
+                authored.geometry.primitiveRepeats = Array(newValue.prefix(PrimitiveRepeat.maximumCount))
+            }
+        }
+    }
+
     // --- Two-point grab world rotation (unit quaternion) ---
     var worldRotation: simd_quatf {
         get { withLock { authored.geometry.worldRotation } }
@@ -4563,6 +4573,7 @@ final class RenderSettings: @unchecked Sendable {
         set {
             var value = newValue
             value.scenePrimitives = Array(value.scenePrimitives.prefix(ScenePrimitive.maximumCount))
+            value.primitiveRepeats = Array(value.primitiveRepeats.prefix(PrimitiveRepeat.maximumCount))
             withLock { authored.geometry = value }
         }
     }
