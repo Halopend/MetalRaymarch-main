@@ -28,6 +28,14 @@ let warpMaskConfig = """
 #define FCIndexWarpTypeMask 0
 // The standalone parity kernels exercise the generic, uniform-driven stack.
 #define bakedWarpOp(table, index) ((table)[(index)])
+#define bakedWarpCount(count) (count)
+// The words the stack walkers test to choose the baked walk (op 0's group
+// word and the op count). Left undefined, the walkers take the dynamic loop;
+// the baked-walk pipeline below defines them so the same states run through
+// the literal-index walk. Only their being defined is read here: the ops and
+// the count still come from the buffers.
+constant uint FC_UNIFORM_WORD_251 [[function_constant(251)]];
+constant uint FC_UNIFORM_WORD_308 [[function_constant(308)]];
 """ + "\n" + config[maskStart..<maskEnd]
 let opEnd = header.range(of: "} SpaceWarpOp;")!.upperBound
 let opStart = header[..<opEnd].range(of: "typedef struct", options: .backwards)!.lowerBound
@@ -310,6 +318,15 @@ if #available(macOS 15.0, *) { parityOptions.mathMode = .safe }
 else { parityOptions.fastMathEnabled = false }
 let runtimeLibrary = try device.makeLibrary(source: runtimeSource, options: parityOptions)
 let runtimePipeline = try warpPipeline(runtimeLibrary, name: "stackCheck")
+// The same kernel with the structure words defined: every stack that goes on
+// past its first entry then runs through the non-inlined literal-index walk
+// (spaceWarpStack...Baked) instead of the dynamic loop.
+let bakedWalkConstants = MTLFunctionConstantValues()
+var bakedWalkWord: UInt32 = 0
+bakedWalkConstants.setConstantValue(&bakedWalkWord, type: .uint, index: 251)
+bakedWalkConstants.setConstantValue(&bakedWalkWord, type: .uint, index: 308)
+let bakedWalkPipeline = try device.makeComputePipelineState(
+    function: try runtimeLibrary.makeFunction(name: "stackCheck", constantValues: bakedWalkConstants))
 
 struct WarpUniform {
     var type: Int32
@@ -461,38 +478,40 @@ let stackOps = device.makeBuffer(length: 8 * MemoryLayout<WarpUniform>.stride, o
 let stackValues = stackOutput.contents().bindMemory(to: SIMD4<Float>.self, capacity: stackSampleCount * 2)
 var stackWorst = SIMD4<Float>(repeating: 0)
 var exactResults = [Int](repeating: 0, count: 4)
+for (walk, stackPipeline) in [("dynamic loop", runtimePipeline), ("baked walk", bakedWalkPipeline)] {
 for test in stackCases {
     let padded = test.ops + Array(repeating: unknownOp, count: 8 - test.ops.count)
     padded.withUnsafeBytes { stackOps.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
     var activeCount = test.count
     let cb = queue.makeCommandBuffer()!
     let enc = cb.makeComputeCommandEncoder()!
-    enc.setComputePipelineState(runtimePipeline)
+    enc.setComputePipelineState(stackPipeline)
     enc.setBuffer(stackOutput, offset: 0, index: 0)
     enc.setBuffer(stackOps, offset: 0, index: 1)
     enc.setBytes(&activeCount, length: MemoryLayout<Int32>.size, index: 2)
     enc.dispatchThreads(MTLSize(width: stackSampleCount, height: 1, depth: 1),
-                        threadsPerThreadgroup: MTLSize(width: runtimePipeline.threadExecutionWidth, height: 1, depth: 1))
+                        threadsPerThreadgroup: MTLSize(width: stackPipeline.threadExecutionWidth, height: 1, depth: 1))
     enc.endEncoding(); cb.commit(); cb.waitUntilCompleted()
-    try require(cb.status == .completed, "Runtime stack GPU execution failed: \(test.name)")
+    try require(cb.status == .completed, "Runtime stack GPU execution failed: \(test.name) [\(walk)]")
     for sample in 0..<stackSampleCount {
         let errors = stackValues[sample * 2]
         let metadata = stackValues[sample * 2 + 1]
-        try require(metadata.y == 1, "Nonfinite runtime stack result: \(test.name), sample \(sample)")
-        try require(metadata.z == 1, "Combined/DE-only divisor must be bitwise equal for normal-cache reuse: \(test.name), sample \(sample)")
+        try require(metadata.y == 1, "Nonfinite runtime stack result: \(test.name) [\(walk)], sample \(sample)")
+        try require(metadata.z == 1, "Combined/DE-only divisor must be bitwise equal for normal-cache reuse: \(test.name) [\(walk)], sample \(sample)")
         for component in 0..<4 {
             try require(errors[component].isFinite && errors[component] < 2e-4,
-                        "Runtime stack mismatch: \(test.name), sample \(sample), component \(component), error \(errors[component])")
+                        "Runtime stack mismatch: \(test.name) [\(walk)], sample \(sample), component \(component), error \(errors[component])")
             stackWorst[component] = max(stackWorst[component], errors[component])
             if Int(metadata.x) & (1 << component) != 0 { exactResults[component] += 1 }
         }
         if test.exact {
-            try require(metadata.x == 15, "Identity/disabled path must be bitwise equal: \(test.name), sample \(sample)")
+            try require(metadata.x == 15, "Identity/disabled path must be bitwise equal: \(test.name) [\(walk)], sample \(sample)")
         }
     }
 }
-let stackTotal = stackCases.count * stackSampleCount
-print("Passed \(stackCases.count) live uniform states × \(stackSampleCount) GPU samples on one runtime pipeline")
+}
+let stackTotal = stackCases.count * stackSampleCount * 2
+print("Passed \(stackCases.count) live uniform states × \(stackSampleCount) GPU samples on the runtime pipeline, with the dynamic loop and with the baked walk")
 print("Runtime max relative errors [combined point, combined DE, point-only, DE-only]: \(stackWorst)")
 print("Combined and DE-only divisors are bitwise equal in every live state")
 print("Bitwise-equal results per output: \(exactResults) / \(stackTotal) (identity/disabled states require equality)")
