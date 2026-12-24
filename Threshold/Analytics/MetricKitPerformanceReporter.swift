@@ -16,7 +16,7 @@ import MetricKit
 
 @MainActor
 @Observable
-final class MetricKitPerformanceReporter: NSObject, MXMetricManagerSubscriber {
+final class MetricKitPerformanceReporter {
     private(set) var payloadCount = 0
     private(set) var diagnosticCount = 0
     private(set) var lastReceivedAt: Date?
@@ -25,27 +25,8 @@ final class MetricKitPerformanceReporter: NSObject, MXMetricManagerSubscriber {
     @ObservationIgnored private var diagnosticPayloadJSON: [Data] = []
     private let retentionLimit = 5
 
-    override init() {
-        super.init()
-        MXMetricManager.shared.add(self)
-    }
-
-    deinit {
-        MXMetricManager.shared.remove(self)
-    }
-
-    nonisolated func didReceive(_ payloads: [MXMetricPayload]) {
-        let payloadJSON = payloads.map { $0.jsonRepresentation() }
-        Task { @MainActor [weak self] in
-            self?.ingestMetrics(payloadJSON)
-        }
-    }
-
-    nonisolated func didReceive(_ payloads: [MXDiagnosticPayload]) {
-        let payloadJSON = payloads.map { $0.jsonRepresentation() }
-        Task { @MainActor [weak self] in
-            self?.ingestDiagnostics(payloadJSON)
-        }
+    init() {
+        MetricKitSubscriber.shared.reporters.add(self)
     }
 
     func snapshot() -> MetricKitReportSnapshot {
@@ -58,7 +39,7 @@ final class MetricKitPerformanceReporter: NSObject, MXMetricManagerSubscriber {
         )
     }
 
-    private func ingestMetrics(_ payloads: [Data]) {
+    fileprivate func ingestMetrics(_ payloads: [Data]) {
         guard !payloads.isEmpty else { return }
         payloadCount += payloads.count
         lastReceivedAt = Date()
@@ -66,12 +47,42 @@ final class MetricKitPerformanceReporter: NSObject, MXMetricManagerSubscriber {
         metricPayloadJSON = Array(metricPayloadJSON.suffix(retentionLimit))
     }
 
-    private func ingestDiagnostics(_ payloads: [Data]) {
+    fileprivate func ingestDiagnostics(_ payloads: [Data]) {
         guard !payloads.isEmpty else { return }
         diagnosticCount += payloads.count
         lastReceivedAt = Date()
         diagnosticPayloadJSON.append(contentsOf: payloads)
         diagnosticPayloadJSON = Array(diagnosticPayloadJSON.suffix(retentionLimit))
+    }
+}
+
+/// The one object MetricKit knows about, which passes payloads to the live
+/// reporters. It is never removed: `MXMetricManager.remove` finishes later on
+/// MetricKit's own queue, so a reporter that removed itself in `deinit` was
+/// already freed by then, and the app crashed.
+@MainActor
+private final class MetricKitSubscriber: NSObject, MXMetricManagerSubscriber {
+    static let shared = MetricKitSubscriber()
+
+    let reporters = NSHashTable<MetricKitPerformanceReporter>.weakObjects()
+
+    override init() {
+        super.init()
+        MXMetricManager.shared.add(self)
+    }
+
+    nonisolated func didReceive(_ payloads: [MXMetricPayload]) {
+        let payloadJSON = payloads.map { $0.jsonRepresentation() }
+        Task { @MainActor in
+            for reporter in self.reporters.allObjects { reporter.ingestMetrics(payloadJSON) }
+        }
+    }
+
+    nonisolated func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        let payloadJSON = payloads.map { $0.jsonRepresentation() }
+        Task { @MainActor in
+            for reporter in self.reporters.allObjects { reporter.ingestDiagnostics(payloadJSON) }
+        }
     }
 }
 #else
