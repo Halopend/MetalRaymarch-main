@@ -17,7 +17,7 @@ Compress scene files in place as standard gzip, preserving filenames and exact
 JSON contents. Gzip files are verified and skipped. Files in the earlier private
 THRSCN01 envelope are rewritten as gzip so outside tools can read them, even when
 that costs a few bytes. Plain JSON files that would grow stay JSON.
-Supported: .thresh, .threshanim (and the legacy .threshscene, .threshmp, .threshanimv)
+Supported: .thresh, .threshx, .threshanim (and the legacy .threshscene, .threshmp, .threshanimv)
   --recursive   Include subfolders (hidden files and symlinks are skipped).
   --dry-run     Report conversions and savings without writing files.
   --help        Show this help.
@@ -57,7 +57,7 @@ private func runSceneCLI() throws -> Int32 {
     } else {
         urls = try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
     }
-    let extensions: Set<String> = ["thresh", "threshscene", "threshmp", "threshanim", "threshanimv"]
+    let extensions: Set<String> = ["thresh", "threshx", "threshscene", "threshmp", "threshanim", "threshanimv"]
     var converted = 0, skipped = 0, failed = traversalErrors.count, savings = 0
     for error in traversalErrors { reportError("ERROR \(error)") }
     for url in urls.filter({ extensions.contains($0.pathExtension.lowercased()) }).sorted(by: { $0.path < $1.path }) {

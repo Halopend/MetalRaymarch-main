@@ -518,6 +518,11 @@ typedef struct
     AtmosphereEffectUniforms atmosphereEffect;
 
     FoldSeamUniforms foldSeams;
+
+    // 1 = diagnostic view: the fragment shader outputs the primary march's
+    // distance-evaluation count as a heatmap instead of the shaded image.
+    // Appended last so no other field's offset or bake word moves.
+    int marchHeatmapEnabled;
 } Uniforms;
 
 typedef struct

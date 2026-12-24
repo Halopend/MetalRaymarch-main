@@ -28,6 +28,7 @@ extension AppModel {
             if renderSettings.lightingMode == .simple { renderSettings.lightingMode = .staticLight }
         }
         controlStateStore.loadFromSettings()
+        refreshMissingContent()
         return .ready
     }
 
@@ -39,7 +40,9 @@ extension AppModel {
         return await selectSurfaceEffect(config)
     }
 
-    func importAtmosphereEffect(_ formula: EmbeddedFormula) {
+    func importAtmosphereEffect(_ imported: EmbeddedFormula) {
+        // As the library files it, so the scene names the library's file.
+        let formula = FormulaLibraryStore.libraryForm(of: imported)
         Task { @MainActor in
             do { _ = try formulaLibrary.save(formula) }
             catch {
@@ -59,17 +62,19 @@ extension AppModel {
     func installSurfaceEffectForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {
         var config = renderSettings.surfaceEffect
         if config.effect?.id != draft.id {
-            // A new surface keeps the scene's custom atmosphere.
-            let (atmosphere, atmosphereValues, fullStepGlow) = (config.atmosphere, config.atmosphereValues, config.fullStepGlow)
+            // A new surface keeps the scene's custom atmosphere, and the
+            // name of one this device is missing.
+            let (atmosphere, atmosphereValues, fullStepGlow) = (config.atmosphereSlot, config.atmosphereValues, config.fullStepGlow)
             config = SurfaceEffectConfig(effect: draft, useSceneColors: draft.id != BundledSurfaceEffects.simple.id)
-            config.atmosphere = atmosphere
+            config.atmosphereSlot = atmosphere
             config.atmosphereValues = atmosphereValues
             config.fullStepGlow = fullStepGlow
         } else { config.effect = draft }
         return await selectSurfaceEffect(config)
     }
 
-    func importSurfaceEffect(_ formula: EmbeddedFormula) {
+    func importSurfaceEffect(_ imported: EmbeddedFormula) {
+        let formula = FormulaLibraryStore.libraryForm(of: imported)
         Task { @MainActor in
             do { _ = try formulaLibrary.save(formula) }
             catch {
@@ -94,7 +99,8 @@ extension AppModel {
 extension AppModel {
     /// Saves a filter `.threshfx` to the library and adds it as the last
     /// Post Processing layer.
-    func importFilterEffect(_ formula: EmbeddedFormula) {
+    func importFilterEffect(_ imported: EmbeddedFormula) {
+        let formula = FormulaLibraryStore.libraryForm(of: imported)
         do { _ = try formulaLibrary.save(formula) }
         catch {
             errorReporter.report(.preset(.importFailed(error.localizedDescription)))
@@ -109,6 +115,205 @@ extension AppModel {
         renderSettings.filterLayers = layers
         controlStateStore.loadFromSettings()
         saveLastState()
+    }
+
+    /// Everything this device manages that a scene can name: what ships with
+    /// the app, then the library. Marked incomplete while the library cannot
+    /// be read in full. Built once per state of the library: views read it
+    /// in their bodies.
+    var effectCatalog: EffectCatalog {
+        let library = formulaLibrary
+        // Read every time, so a view that reads the catalog is redrawn when
+        // the library changes.
+        let entries = library.entries
+        let key = EffectCatalogCache.Key(revision: library.entriesRevision, isComplete: library.isComplete)
+        if let cached = effectCatalogCache, cached.key == key { return cached.catalog }
+        let catalog = EffectCatalog.current(library: entries.map(\.formula), isComplete: key.isComplete)
+        effectCatalogCache = EffectCatalogCache(key: key, catalog: catalog)
+        return catalog
+    }
+
+    /// The catalog for deciding how a scene is stored. A save must not take
+    /// a library formula for unmanaged only because the library has not been
+    /// read yet, so this reads it first (once, on the first save of a launch).
+    var storageEffectCatalog: EffectCatalog {
+        if !formulaLibrary.hasScanned { formulaLibrary.reloadNow() }
+        return effectCatalog
+    }
+
+    /// Whether the user chose to embed the open scene's formula and effects.
+    var openSceneEmbedsEffects: Bool {
+        editingScene?.source.embedsEffects ?? sceneOpeningSource?.embedsEffects ?? false
+    }
+
+    /// Whether the open scene came from a self-contained file, whose copies
+    /// are used as they are.
+    var openSceneIsSelfContained: Bool {
+        editingScene?.source.fileIsSelfContained ?? sceneOpeningSource?.fileIsSelfContained ?? false
+    }
+
+    /// `preset` with everything it uses in full, ready to export, or nil
+    /// after reporting what it names that this device does not have.
+    /// `asShown` is for a scene built from what the view shows now, which is
+    /// exported as it is, a formula edited in Metal Studio included.
+    func sceneReadyForExport(_ preset: FractalPreset, asShown: Bool = false) -> FractalPreset? {
+        do { return try preset.selfContained(in: storageEffectCatalog, asShown: asShown) }
+        catch SceneExportError.missing(let references) {
+            errorReporter.report(.preset(.exportMissingContent(scene: preset.name, missing: references.map(\.name.localizedDisplay))))
+            return nil
+        } catch {
+            errorReporter.report(.preset(.exportFailed(error.localizedDescription)))
+            return nil
+        }
+    }
+
+    /// Exports `preset` as a self-contained `.threshx` off the main actor.
+    /// A scene that names something missing, or a file that cannot be
+    /// written, is reported; `deliver` then does not run.
+    func exportSceneFile(_ preset: FractalPreset, asShown: Bool = false,
+                         then deliver: @escaping @MainActor (URL) -> Void) {
+        guard let ready = sceneReadyForExport(preset, asShown: asShown) else { return }
+        Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try PresetManager.writeExportFile(ready) }
+            }.value
+            switch result {
+            case .success(let url): deliver(url)
+            case .failure(let error):
+                self?.errorReporter.report(.preset(.exportFailed(error.localizedDescription)))
+            }
+        }
+    }
+
+    // MARK: Missing content
+
+    /// What the view shows a stand-in for: each formula or effect the scene
+    /// names that this device does not have, read from the live scene. A
+    /// slot the user has since given something else is no longer in it, and
+    /// neither is anything while an animation plays its own.
+    var liveMissingContent: [FormulaReference] {
+        var found: [FormulaReference] = []
+        func note(_ item: EmbeddedFormula?) {
+            guard let item, item.isUnresolved, let reference = item.reference,
+                  !found.contains(where: { $0.kind == reference.kind && $0.id == reference.id }) else { return }
+            found.append(reference)
+        }
+        if let active = activeEmbeddedFormula,
+           active.effectKind != .fractal || renderSettings.fractalType == .custom { note(active) }
+        let surface = renderSettings.surfaceEffect
+        note(surface.effectSlot)
+        note(surface.atmosphereSlot)
+        renderSettings.filterLayers.forEach { note($0.custom?.effect) }
+        return found
+    }
+
+    /// Records what the scene being opened names that this device lacks, and
+    /// says so once. The scene shows stand-ins meanwhile and keeps its
+    /// references (`FractalPreset.resolved(in:)`).
+    func noteMissingContent(_ missing: [FormulaReference], announce: Bool = true) {
+        let changed = missing != openSceneMissing
+        openSceneMissing = missing
+        guard announce, changed, !missing.isEmpty else { return }
+        errorReporter.report(.preset(.missingContent(missing.map(\.name.localizedDisplay))))
+    }
+
+    /// Brings `openSceneMissing` back in line with the live scene, once the
+    /// scene is in place: call it wherever a formula or effect slot is given
+    /// something else. While a scene is still loading the list is what that
+    /// scene named, and is left alone.
+    /// `force` is for the load itself, once it has put the scene in place.
+    func refreshMissingContent(force: Bool = false) {
+        guard force || staticSceneLoadTask == nil else { return }
+        let live = liveMissingContent
+        if live != openSceneMissing { openSceneMissing = live }
+    }
+
+    /// What a notice lists: the live scene's, so it is right whenever it is
+    /// drawn; while a scene is loading, what that scene named.
+    var missingContentShown: [FormulaReference] {
+        let noted = openSceneMissing
+        return staticSceneLoadTask == nil ? liveMissingContent : noted
+    }
+
+    /// The library changed: if the open scene was waiting for something it
+    /// names, and it is there now, reopen the scene so it takes its place
+    /// everywhere at once (the view, Reset, kept edits).
+    func retryUnresolvedReferences() {
+        refreshMissingContent()
+        guard !openSceneMissing.isEmpty else { return }
+        let catalog = effectCatalog
+        guard openSceneMissing.contains(where: { catalog.managed($0) != nil }),
+              let id = editingScene?.source.id ?? sceneOpeningSource?.id,
+              let library = presetManager.presets.first(where: { $0.id == id }) else { return }
+        loadStaticScene(library)
+    }
+
+    /// A save to the library filed a formula or effect under another id than
+    /// the open scene holds it under (the user's own version of one the app
+    /// ships). The scene's copy takes that id, values in place, so the scene
+    /// names the library's file from here on.
+    func adoptLibraryIdentity(of saved: EmbeddedFormula, replacing oldID: String) {
+        guard saved.id != oldID else { return }
+        switch saved.effectKind {
+        case .fractal, .spaceWarp:
+            guard var active = activeEmbeddedFormula, active.effectKind == saved.effectKind, active.id == oldID,
+                  saved.effectKind == .spaceWarp || renderSettings.fractalType == .custom else { return }
+            active.id = saved.id
+            Task { @MainActor in
+                guard case .ready = await installEmbeddedFormulaForLiveEdit(active) else { return }
+                controlStateStore.loadFromSettings()
+                saveLastState()
+            }
+        case .surface, .atmosphere:
+            var config = renderSettings.surfaceEffect
+            if saved.effectKind == .surface, var effect = config.effect, effect.id == oldID {
+                effect.id = saved.id
+                config.effect = effect
+            } else if saved.effectKind == .atmosphere, var atmosphere = config.atmosphere, atmosphere.id == oldID {
+                atmosphere.id = saved.id
+                config.atmosphere = atmosphere
+            } else { return }
+            Task { @MainActor in
+                guard case .ready = await selectSurfaceEffect(config) else { return }
+                saveLastState()
+            }
+        case .filter:
+            var layers = renderSettings.filterLayers
+            var changed = false
+            for index in layers.indices {
+                guard var settings = layers[index].custom, settings.effect.id == oldID else { continue }
+                settings.effect.id = saved.id
+                layers[index].filter = .custom(settings)
+                changed = true
+            }
+            guard changed else { return }
+            renderSettings.filterLayers = layers
+            controlStateStore.loadFromSettings()
+            saveLastState()
+        }
+    }
+
+    /// Swaps the catalog's version of `effect` into the open scene wherever it
+    /// is used, keeping values by control name. For a scene that embeds its
+    /// effects, which never takes a new version on its own.
+    @discardableResult
+    func useLatestVersion(of effect: EmbeddedFormula) async -> LiveEditCompileOutcome {
+        guard let latest = effectCatalog.newerVersion(of: effect) else { return .ready }
+        let only = EffectCatalog([latest])
+        var config = renderSettings.surfaceEffect
+        if config.link(to: only) {
+            let outcome = await selectSurfaceEffect(config)
+            guard case .ready = outcome else { return outcome }
+        }
+        var layers = renderSettings.filterLayers
+        if layers.link(to: only) {
+            let outcome = await compileFilterEffect(latest)
+            guard case .ready = outcome else { return outcome }
+            renderSettings.filterLayers = layers
+            controlStateStore.loadFromSettings()
+        }
+        saveLastState()
+        return .ready
     }
 
     /// Validates and compiles a filter without touching the scene or the
@@ -152,4 +357,14 @@ extension AppModel {
 private enum SurfaceEffectError: LocalizedError {
     case wrongKind
     var errorDescription: String? { String(localized: "Expected a surface effect.") }
+}
+
+/// The catalog built for one state of the library.
+struct EffectCatalogCache {
+    struct Key: Equatable {
+        var revision: Int
+        var isComplete: Bool
+    }
+    var key: Key
+    var catalog: EffectCatalog
 }

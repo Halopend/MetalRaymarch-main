@@ -172,7 +172,16 @@ class AppModel {
     static let formulaEditorWindowID = "FormulaEditorWindow"
 
     /// User-authored `.threshfx` files in the store's Formulas/ folder.
-    @ObservationIgnored lazy var formulaLibrary = FormulaLibraryStore()
+    @ObservationIgnored lazy var formulaLibrary: FormulaLibraryStore = {
+        let store = FormulaLibraryStore()
+        store.onEntriesChanged = { [weak self] in self?.retryUnresolvedReferences() }
+        return store
+    }()
+    /// What the open scene names that this device does not have: formulas or
+    /// effects a managed scene references and neither the app nor the library
+    /// holds. Empty for a scene that opened whole.
+    var openSceneMissing: [FormulaReference] = []
+    @ObservationIgnored var effectCatalogCache: EffectCatalogCache?
     /// Filesystem-derived folder/category snapshot of the active store. Drives
     /// folder-derived categories in the browse UI (see `LibraryIndex`).
     @ObservationIgnored lazy var library = LibraryStore()
@@ -679,7 +688,7 @@ class AppModel {
                     // and we can apply the preset.
                     if let queued = queuedPreset,
                        pendingPresetForActivation?.id == queued.id,
-                       queued.embeddedFormula?.shortHash == formula?.shortHash {
+                       queued.embeddedFormula?.shortIdentityHash == formula?.shortIdentityHash {
                         let navigationRequest = pendingPresetSceneNavigationRequest
                         pendingPresetForActivation = nil
                         pendingPresetSceneNavigationRequest = nil
@@ -928,6 +937,7 @@ class AppModel {
         refreshMenuInteractionState()
         
         // Add built-in presets if this is first launch
+        presetManager.storageCatalog = { [weak self] in self?.storageEffectCatalog ?? .shipped }
         presetManager.addBuiltInPresetsIfNeeded()
         
         // Device/user preferences are the base layer. Restore them BEFORE the
@@ -939,7 +949,24 @@ class AppModel {
 
         // Restore last scene/session state if available. If it carries an
         // embedded formula, install it so custom scenes survive app relaunch.
-        var restoredPreset = presetManager.restoreLastState(to: renderSettings)
+        // A linked scene left open follows its effects across launches too,
+        // as when it is opened: an app update can bring a newer built-in.
+        // The library is not read yet, so only what ships with the app
+        // applies here. The session snapshot carries its formula and effects
+        // in full, so there is normally nothing left to resolve; anything it
+        // names that is missing gets a stand-in, and the library is read so
+        // the scene can take it up once found.
+        let launchCatalog = EffectCatalog.shipped
+        var missingAtLaunch: [FormulaReference] = []
+        var restoredPreset = presetManager.restoreLastState(to: renderSettings) {
+            let resolution = $0.resolved(in: launchCatalog)
+            missingAtLaunch = resolution.missing
+            return resolution.scene
+        }
+        if !missingAtLaunch.isEmpty {
+            openSceneMissing = missingAtLaunch
+            _ = formulaLibrary
+        }
         if let formula = restoredPreset?.embeddedFormula {
             if formula.effectKind == .spaceWarp {
                 installSpaceWarp(formula)
@@ -962,9 +989,9 @@ class AppModel {
         // other scene-only lane) as edited. Prefer the target saved with the
         // session; if it belongs to a different formula, or none was saved,
         // reset returns to the session as restored.
-        if let savedTarget = presetManager.restoreLastResetTarget(),
+        if let savedTarget = (presetManager.restoreLastResetTarget().map { $0.resolved(in: launchCatalog).scene }),
            savedTarget.fractalType == renderSettings.fractalType,
-           savedTarget.embeddedFormula?.shortHash == restoredPreset?.embeddedFormula?.shortHash {
+           savedTarget.embeddedFormula?.shortIdentityHash == restoredPreset?.embeddedFormula?.shortIdentityHash {
             activeResetPreset = savedTarget
         } else {
             activeResetPreset = FractalPreset.fromSettings(
@@ -1042,12 +1069,17 @@ class AppModel {
         } else {
             // Resume a tracked scene from the same snapshot used for edits.
             // Saving an eased or music-driven frame would create an edit at relaunch.
-            if let current = checkpointPendingSceneEdits() {
-                presetManager.saveLastState(current)
-            } else {
-                presetManager.saveLastState(from: renderSettings, embeddedFormula: activeEmbeddedFormula)
-            }
-            presetManager.saveLastResetTarget(activeResetPreset)
+            // The snapshot has no file name to say whether the scene embeds
+            // its effects, so it carries that itself for the next launch.
+            var snapshot = checkpointPendingSceneEdits()
+                ?? FractalPreset.fromSettings(renderSettings, name: "__lastState__", embeddedFormula: activeEmbeddedFormula)
+            snapshot.embedsEffects = openSceneEmbedsEffects
+            snapshot.fileIsSelfContained = openSceneIsSelfContained
+            presetManager.saveLastState(snapshot)
+            var target = activeResetPreset
+            target?.embedsEffects = openSceneEmbedsEffects
+            target?.fileIsSelfContained = openSceneIsSelfContained
+            presetManager.saveLastResetTarget(target)
         }
         // Scene/session state is already checkpointed above. Flush only
         // user-originated debounced writes; a blanket save of the live renderer
@@ -1072,6 +1104,8 @@ class AppModel {
         // Snapshot the CURRENT store's data + take a safety backup before re-pointing.
         let oldPresets = presetManager.presets
         let oldScenes = animationManager?.userScenes ?? []
+        // Scenes name their formulas by id, so the library goes with them.
+        let oldFormulas = formulaLibrary.entries.map(\.formula)
         presetManager.backupCurrentPresetsNow()
         animationManager?.backupCurrentScenesNow()
 
@@ -1084,6 +1118,9 @@ class AppModel {
             guard let self else { return }
             await self.presetManager.loadPresetsNow()
             await self.animationManager?.reloadUserScenesFromStoreNow()
+            // Before any scene is written: a reference must find its formula
+            // in the store it lands in.
+            self.formulaLibrary.adopt(oldFormulas)
 
             let mergedPresets = BackupMerge.newestWins(
                 local: oldPresets, cloud: self.presetManager.presets, timestamp: { $0.updatedAt })
@@ -1135,6 +1172,7 @@ class AppModel {
     /// Re-mirror both stores from disk (used on app foreground so a file deleted or
     /// added in the store folder while the app was backgrounded reflects on return).
     func reloadStoresFromDisk() {
+        formulaLibrary.reload()
         presetManager.loadPresets()
         animationManager?.reloadUserScenesFromStore()
     }
@@ -1605,6 +1643,7 @@ class AppModel {
         }
         rememberActiveResetPresetFromCurrent()
         controlStateStore.loadFromSettings()
+        refreshMissingContent()
     }
 
     func rememberActiveResetPreset(_ preset: FractalPreset) {

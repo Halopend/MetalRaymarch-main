@@ -27,7 +27,8 @@ def _dump(value, indent):
 
 
 def dump(catalog):
-    return _dump(catalog, 0) + "\n"
+    # Xcode ends the file at the closing brace, with no newline after it.
+    return _dump(catalog, 0)
 
 
 def load(path):

@@ -58,7 +58,7 @@ It is a standalone reference alongside the shader contracts below.
 flowchart LR
     author["Author a Metal DE body"] --> fx[".threshfx: reusable formula"]
     fx --> import["Preview / import"]
-    author --> scene[".thresh: scene state + embeddedFormula"]
+    author --> scene[".threshx: scene state + embeddedFormula in full (.thresh: a reference to a managed formula)"]
     scene --> import
     import --> validate["Validate source and parameter metadata"]
     validate --> compile["Synthesize and compile an MTLLibrary"]
@@ -72,7 +72,8 @@ Choose the packaging that matches the thing you want to share:
 | File | Use it when | Formula placement |
 | --- | --- | --- |
 | `.threshfx` | You want to share a formula or effect for reuse in several scenes. | `{ "threshfx": 2, "effect": { ... } }` (see [The `.threshfx` file](#the-threshfx-file)) |
-| `.thresh` | You want to share a finished composition. | The normal scene data has an `embeddedFormula` property. |
+| `.threshx` | You want to share a finished composition. Every scene export writes this. | The normal scene data has an `embeddedFormula` property with the Metal source inside. |
+| `.thresh` | The scene lives in your library, or ships with the app. | `embeddedFormula` is a reference (`kind`, `id`, `name`, `sourceHash`, `controls`) with no Metal source; the formula comes from the app's `Examples/Formulas` or the library's `Formulas/` folder. |
 
 A scene with an embedded formula retains its portable scene state—camera,
 palette, lighting, environment, audio-reactive, space, and motion settings.
@@ -80,8 +81,26 @@ Gesture preferences remain local to a device; use a `.threshanim` document for a
 keyframed timeline. Exporting the active custom scene keeps that formula
 attached; exporting the formula creates a standalone `.threshfx` file.
 
-On macOS, an embedded-DE `.thresh` can also receive a live Quick Look
-preview. A standalone `.threshfx` receives formula metadata in Quick Look; load
+A save into the library picks the extension from what the scene holds. When
+every formula and effect is one the app or the library manages, unchanged, the
+scene is written as `.thresh` with references only. When any of them is not
+(Metal the library does not have, a version that differs from the managed one,
+or you turned on **Embed Formula and Effects**), everything is written in full
+as `.threshx`. A `.thresh` that names something this device does not have
+still opens: a stand-in is drawn, the app says what is missing, and saving
+writes the same reference back. A `.thresh` from before references, with its
+source inside, opens as before and is rewritten only when you save it.
+
+To turn scenes that carry source into managed ones in bulk (as was done for
+the bundled examples), run `bash Scripts/manage_bundled_scenes.sh [--dry-run]
+[--embed ID]... [folder]...`. It writes each formula nothing manages yet to
+the folder of its type in `Threshold/Examples/Formulas` (`DE`, `Surface`, `Atmosphere`…), with its controls as `// @param` lines, and
+rewrites the scenes to reference it; `--embed` keeps a one-off formula inside
+its scene, which is renamed `.threshx`.
+
+On macOS, a `.threshx`, or a `.thresh` whose formula ships with the app, can
+also receive a live Quick Look preview. (Quick Look cannot read your library,
+so a scene that names a library formula shows its card.) A standalone `.threshfx` receives formula metadata in Quick Look; load
 it in Threshold to render and edit it.
 
 ## Try the supplied examples
@@ -90,13 +109,11 @@ it in Threshold to render and edit it.
 2. Custom scenes are available immediately; no beta or opt-in setting is required.
 3. Open or import a standalone effect from
    [`Threshold/Examples/Formulas`](../Threshold/Examples/Formulas):
-   `AccidentalSphereProjection.threshfx` (a fractal) or
-   `Simple Surface.threshfx` (a surface effect).
+   `DE/Pseudo Knightyan.threshfx` (a fractal) or
+   `Surface/Simple Surface.threshfx` (a surface effect).
 4. Then open a fully authored scene:
 
-   - [`Accidental Sphere Projection.thresh`](../Threshold/Examples/Scenes/Accidental%20Sphere%20Projection.thresh)
-     — an embedded Mandelbox reconstruction with five controls.
-   - [`Polychora 24-Cell.thresh`](<../Threshold/Examples/Custom%20Scene%20Example/Polychora%2024-Cell.thresh>)
+   - [`Polychora 24-Cell`](../Threshold/Examples/Scenes/Polychora_24-Cell_BCD900D3.thresh)
      — a richer 4D, stereographic-projection DE.
 
 On macOS or iOS, open **Shape › Formula** and use its hammer button to open
@@ -146,12 +163,13 @@ for the reader to infer:
 Version-1 files (`{ "version": 1, "formula": { "schemaVersion": …,
 "functionStem": …, "metalSource": … } }`) still open, and a formula's source
 hash is the same whichever version it was read from. App versions before
-format 2 cannot open format-2 files. Scenes (`.thresh`) still embed the
-version-1 `embeddedFormula` object.
+format 2 cannot open format-2 files. Self-contained scenes (`.threshx`) still
+embed the version-1 `embeddedFormula` object; managed scenes (`.thresh`) hold
+a reference in that field.
 
 ## What an embedded formula looks like
 
-The following is the relevant fragment inside a `.thresh`; it is not a
+The following is the relevant fragment inside a `.threshx`; it is not a
 complete scene document. A standalone `.threshfx` file uses the shorter
 version-2 layout described in [The `.threshfx` file](#the-threshfx-file).
 
@@ -226,6 +244,11 @@ source. When hand-authoring a `.threshfx`, keep the JSON `params` array aligned
 with those comments; saving through Metal Studio writes the matching metadata
 for you.
 
+A parameter that picks one of a few named values is drawn as a menu: add a
+`// @choice <index> "Label" value=<number>` line for each, two or more, within
+the parameter's range. `// @section "Name"` starts a headed section for the
+parameters after it. Builds that know neither show plain sliders.
+
 ## Contract and limits
 
 The runtime compiler is deliberately narrow. It compiles a formula body inside
@@ -278,7 +301,7 @@ production runtime compiler. For Metal or Quick Look changes, also run
 | The scene refuses to load. | Make sure the payload is a fractal DE (`kind: "fractal"` or legacy omitted `kind`), not `kind: "spaceWarp"`, and check the validation/compiler error. |
 | The compiler says a DE is missing. | The function stem and both required names must match exactly. |
 | The formula compiles but coloring looks wrong. | Ensure the full DE writes every `OrbitData` field and uses the same geometry as the `_Dist` variant. |
-| A file works locally but not after sharing. | Export the `.thresh` with its active formula embedded, or share the `.threshfx` alongside the scene. |
+| A file works locally but not after sharing. | Export the scene: an export is a `.threshx` with its formula and effects inside. A `.thresh` copied out of the library by hand names its formula without carrying it, so share the `.threshfx` alongside it. |
 
 ## Optional combined evaluation for custom space warps
 
@@ -473,7 +496,7 @@ and `sunShadow` (1 = lit); `// @sun x y z` sets the sun those shadows face.
 Without `// @shadows` both stay 1 and no shadow march runs. The custom path
 never runs the standard ambient-occlusion march.
 
-[`Simple Surface.threshfx`](<../Threshold/Examples/Formulas/Simple Surface.threshfx>)
+[`Simple Surface.threshfx`](<../Threshold/Examples/Formulas/Surface/Simple Surface.threshfx>)
 preserves the original Simple equation: its height palette, fixed directional
 light, ambient fill, and square-root brightness curve. It defaults to its own
 colors; enable Use Scene Colors to combine its shading with any Mapping Mode.

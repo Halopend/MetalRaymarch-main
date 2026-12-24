@@ -51,6 +51,7 @@ enum LibraryFileScanner {
         maximumProbeSize: Int,
         metadataUsesRawURL: Bool = false,
         sortedBy order: (Record, Record) -> Bool,
+        supersedes: ((Record, Record) -> Bool)? = nil,
         progress: @Sendable (Int, Int) -> Void = { _, _ in },
         decode: (Data, URL) throws -> Record?
     ) -> LibraryScanResult<Record> where Record.ID == UUID {
@@ -70,6 +71,13 @@ enum LibraryFileScanner {
             failedPlaceholderProbeURLs: request.failedPlaceholderProbeURLs
         )
         var records: [UUID: Record] = [:]
+        // Two files can hold one id (the same scene under both written
+        // extensions, when another build re-created one beside the other).
+        // `supersedes(candidate, kept)` then picks, instead of file order.
+        func keep(_ record: Record) {
+            if let kept = records[record.id], let supersedes, !supersedes(record, kept) { return }
+            records[record.id] = record
+        }
         var fallbacks: [UUID: Record] = [:]
         var didProbePlaceholder = false
         var lastProgress = ContinuousClock.now
@@ -95,7 +103,7 @@ enum LibraryFileScanner {
             let cached = request.cachedFiles[url]
             if let cached, cached.signature == signature {
                 result.cachedFiles[url] = cached
-                records[cached.record.id] = cached.record
+                keep(cached.record)
                 result.reusedCount += 1
                 continue
             }
@@ -121,7 +129,7 @@ enum LibraryFileScanner {
                 } else {
                     if let cached {
                         result.cachedFiles[url] = cached
-                        records[cached.record.id] = cached.record
+                        keep(cached.record)
                         result.reusedCount += 1
                     }
                     if status == nil, mayProbe { result.retryablePlaceholderCount += 1 }
@@ -137,14 +145,14 @@ enum LibraryFileScanner {
                 // deletion from an unreadable or unknown payload.
                 if let cached {
                     result.cachedFiles[url] = cached
-                    records[cached.record.id] = cached.record
+                    keep(cached.record)
                     result.reusedCount += 1
                 }
                 continue
             }
             result.decodedCount += 1
             result.cachedFiles[url] = CachedLibraryFile(signature: signature, record: record)
-            records[record.id] = record
+            keep(record)
         }
         result.records = records.values.sorted(by: order)
         result.placeholderFallbacks = fallbacks.values.sorted(by: order)

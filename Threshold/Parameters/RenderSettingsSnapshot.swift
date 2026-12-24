@@ -221,7 +221,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
     /// The identity the compositor renderer draws a frame with. Shared with
     /// the visionOS launch prewarm so both build the same cache key.
     static func mainPass(for settings: RenderSettingsSnapshot) -> FragmentPipelineIdentity {
-        let iterations = max(0, settings.fractalIterations + Int(settings.deIterationMismatch.rounded()))
+        let iterations = settings.fractalIterations
         return FragmentPipelineIdentity(settings: settings, iterations: iterations,
                                         neon: settings.colorSchemeParams.neonIntensity > 0)
     }

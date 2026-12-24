@@ -161,7 +161,10 @@ extension AppModel {
         let library = libraryScene(id) ?? edit.source
         // On a device with its own view, the edited camera updates that view.
         let saved = library.storing(edit.edited, from: .current)
-        switch presetManager.updatePreset(saved) {
+        // The open scene is saved as the view shows it, so a formula or effect
+        // edited in Metal Studio is kept. Edits kept from earlier are a
+        // snapshot, and follow what is managed as they would on reopening.
+        switch presetManager.updatePreset(saved, asShown: editingScene?.source.id == id) {
         case .saved, .queuedForStorage:
             pendingSceneEdits.discard(id)
             // Saving ends the edit; the scene is then as saved again.
@@ -196,7 +199,10 @@ extension AppModel {
 
     /// A scene saved elsewhere (Edit Scene, a rating) may now match its kept
     /// edits, or the live view. Only identical content clears anything.
-    func sceneWasSaved(_ preset: FractalPreset) {
+    func sceneWasSaved(_ stored: FractalPreset) {
+        // The library holds a scene as references; snapshots hold what those
+        // resolve to. Compare like with like.
+        let preset = stored.resolved(in: effectCatalog).scene
         // Snapshots are in this device's view, so compare against that view.
         let shown = preset.resolved(for: .current)
         if let edit = pendingSceneEdits.entry(for: preset.id),

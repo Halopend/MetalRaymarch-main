@@ -98,9 +98,17 @@ enum ThresholdError: Error, Equatable, CustomStringConvertible {
         case exportFailed(String)
         case backupFailed(String)
         case corruptedData(String)
+        /// The scene opened, but names formulas or effects (given by name)
+        /// that this device does not have.
+        case missingContent([String])
+        /// The named scene cannot be exported: it names formulas or effects
+        /// (given by name) that this device does not have.
+        case exportMissingContent(scene: String, missing: [String])
 
         var description: String {
             switch self {
+            case .missingContent(let names): return MissingContentWording.opened(names)
+            case .exportMissingContent(let scene, let names): return MissingContentWording.export(scene: scene, names)
             case .saveFailed(let msg):      return String(localized: "Preset save failed: \(msg)")
             case .loadFailed(let msg):      return String(localized: "Preset load failed: \(msg)")
             case .importFailed(let msg):    return String(localized: "Preset import failed: \(msg)")

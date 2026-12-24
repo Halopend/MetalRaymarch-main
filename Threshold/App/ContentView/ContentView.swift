@@ -97,6 +97,7 @@ struct ContentView: View {
     @State var filterLayerReorder = FilterLayerReorderState()
     /// The Post Processing "Import .threshfx…" file picker.
     @State var isImportingFilter = false
+    @State var filterImportRequest: EmbeddedFormula?
     @State private var newSceneDraft: FractalPreset?
     @State private var createdSceneToLoad: FractalPreset?
     @State private var isConfirmingResetReplacement = false
@@ -551,6 +552,7 @@ struct ContentView: View {
         }
         .sheet(item: $newSceneDraft, onDismiss: finishNewSceneEditor) { draft in
             StaticSceneSettingsView(preset: draft, presetManager: appModel.presetManager,
+                                    effectCatalog: { appModel.effectCatalog },
                                     onCreated: { createdSceneToLoad = $0 })
         }
         .alert("Replace the reset point?", isPresented: $isConfirmingResetReplacement) {
@@ -755,6 +757,10 @@ struct ContentView: View {
         newSceneDraft = FractalGridView.newScenePreset(from: appModel.renderSettings,
                                                        pipeline: appModel.parameterPipeline,
                                                        embeddedFormula: appModel.activeEmbeddedFormula)
+        // A new scene made from one the user chose to embed starts embedded
+        // too. Only that choice is carried: whether a scene came from a
+        // self-contained file is no reason to embed a new one.
+        newSceneDraft?.embedsEffects = appModel.openSceneEmbedsEffects
     }
 
     /// Closing the editor without saving must leave the original scene active.

@@ -58,9 +58,8 @@
 
 // Sphere-projection variants: identical to the basic/half iterations, but after
 // the sphere fold each point is radially blended toward a fixed-radius sphere.
-// This reproduces the "Accidental Sphere Projection" look (the Space-tab "Sphere
-// Projection" control; formerly a dedicated sphere-projected Mandelbox type) as
-// an optional layer on the standard Mandelbox fast path. The blend/radius come
+// The Space-tab Sphere Projection control adds an optional layer to the
+// standard Mandelbox fast path. The blend/radius come
 // from FractalParams so the decision
 // is hoisted OUTSIDE the loop by the caller — the no-projection path is byte-for
 // -byte identical to before (zero cost when the option is off).

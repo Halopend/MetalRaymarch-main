@@ -37,11 +37,28 @@ enum ThresholdPreviewRender {
 
     // MARK: - Scene / music preset (FractalPreset, live render)
 
-    private static func renderScene(url: URL, pixelSize: CGSize, compileBudget: TimeInterval?) -> CGImage? {
+    /// A scene file as it opens here: a `.threshx` is used as it is, and
+    /// anything else resolves what it references against what ships with the
+    /// app. The extensions cannot read the user's library, so a scene that
+    /// names a library formula comes back with it in `missing`.
+    static func openScene(at url: URL) -> SceneResolution? {
         guard let data = try? Data(contentsOf: url),
-              let preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder) else {
+              var preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder) else { return nil }
+        preset.fileIsSelfContained = url.pathExtension.lowercased() == "threshx"
+        return preset.resolved(in: .shipped)
+    }
+
+    private static func renderScene(url: URL, pixelSize: CGSize, compileBudget: TimeInterval?) -> CGImage? {
+        guard let opened = openScene(at: url) else {
             return infoCard(title: url.deletingPathExtension().lastPathComponent,
                             subtitle: "Threshold Scene", pixelSize: pixelSize)
+        }
+        let preset = opened.scene
+        // A missing formula would draw as its stand-in, which is not the
+        // scene: show the card instead. A missing effect draws the default.
+        if opened.missing.contains(where: { $0.kind == .fractal || $0.kind == .spaceWarp }) {
+            let name = preset.name.isEmpty ? url.deletingPathExtension().lastPathComponent : preset.name
+            return infoCard(title: name, subtitle: "Threshold Scene", pixelSize: pixelSize)
         }
         if let cg = HeadlessRenderer.shared?.render(preset: preset, pixelSize: pixelSize,
                                                     compileBudget: compileBudget) {
@@ -125,6 +142,7 @@ enum ThresholdPreviewRender {
         init(url: URL) {
             switch url.pathExtension.lowercased() {
             case "thresh":      self = .scene
+        case "threshx":     self = .scene
             case "threshscene": self = .scene
             case "threshmp":    self = .musicPreset
             case "threshanim":  self = .animation

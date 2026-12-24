@@ -422,7 +422,6 @@ struct FractalPresetPersistenceTests {
         var twist = SpaceWarpOpValue(kind: .twist); twist.strength = 0.7
         var mirror = SpaceWarpOpValue(kind: .mirror); mirror.strength = 1.0
         a.spaceWarpStack = [twist, mirror]
-        a.deIterationMismatch = 0.35
         a.sphereProjectionBlend = 0.5
         a.sphereProjectionRadius = 1.4
         a.detailScale = 2.0
@@ -765,14 +764,24 @@ struct FractalPresetPersistenceTests {
             embeddedFormula: stale
         )
 
+        // A save no longer writes a built-in primitive's code, so the file an
+        // earlier build wrote is rebuilt by putting the payload back in.
+        var file = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(preset)) as? [String: Any])
+        #expect(file["embeddedFormula"] == nil)
+        file["embeddedFormula"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(stale))
         let restored = try JSONDecoder().decode(
             FractalPreset.self,
-            from: try JSONEncoder().encode(preset)
+            from: try JSONSerialization.data(withJSONObject: file)
         )
 
         #expect(restored.fractalType == .constructionPrimitive)
         #expect(restored.sceneState?.geometry.fractalType == .constructionPrimitive)
         #expect(restored.embeddedFormula?.bundledConstructionPrimitiveKind == .box)
+        // Saved again, it is a plain primitive scene.
+        let resaved = try JSONDecoder().decode(FractalPreset.self, from: try JSONEncoder().encode(restored))
+        #expect(resaved.embeddedFormula == nil)
+        #expect(resaved.fractalType == .constructionPrimitive)
+        #expect(resaved.formulaParamValues == restored.formulaParamValues)
         #expect(restored.formulaParamValues?[0] == 1)   // box selector
         #expect(restored.formulaParamValues?[1] == 1.0) // canonical half size
     }

@@ -143,7 +143,9 @@ extension AppModel {
                 let data = try Data(contentsOf: url, options: [.mappedIfSafe])
                 let decoder = JSONDecoder()
                 decoder.dateDecodingStrategy = .iso8601
-                return .success(.preset(try SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder)))
+                var preset = try SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder)
+                preset.adoptFileExtension(url.pathExtension)
+                return .success(.preset(preset))
 
             case .animation:
                 let data = try Data(contentsOf: url, options: [.mappedIfSafe])
@@ -185,7 +187,9 @@ extension AppModel {
         case .preset(let preset):
             pendingExternalImport = ExternalFileImportRequest(
                 fileName: fileName,
-                fileExtension: format.ext,
+                // The extension the library will give it, which follows what
+                // the scene holds and not the name of the file it came in.
+                fileExtension: presetManager.stored(preset).storeExtension,
                 payload: .preset(preset)
             )
             ensureWindowContentVisible()
@@ -541,7 +545,9 @@ extension AppModel {
     /// only once it builds, so a file that does not compile leaves nothing
     /// behind. Returns the message to show in the sheet, or nil on success.
     private func importConfirmedEffect(_ imported: EmbeddedFormula) async -> String? {
-        var formula = imported
+        // Under the id the library files it under, so the scene names the
+        // library's file and not a copy of its own.
+        var formula = FormulaLibraryStore.libraryForm(of: imported)
         // A file without presets (an older export) keeps the ones the library holds for the same source.
         if formula.presets == nil,
            let existing = formulaLibrary.entries.first(where: { $0.formula.id == formula.id })?.formula,

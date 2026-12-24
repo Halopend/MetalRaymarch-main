@@ -245,9 +245,17 @@ enum PlatformVisibility: String, Codable, CaseIterable, Sendable {
     }
 }
 
+extension CodingUserInfoKey {
+    /// True on an encoder that writes a session snapshot (the last state, the
+    /// Reset target, kept edits) rather than a library file: the scene then
+    /// records whether it came from a self-contained file.
+    static let sceneSnapshot = CodingUserInfoKey(rawValue: "threshold.sceneSnapshot")!
+}
+
 /// Represents a saved preset with all render settings
 struct FractalPreset: Codable, Identifiable, Sendable {
-    static let currentSchemaVersion = 4
+    /// 5: a formula or effect may be stored as a reference (no Metal source).
+    static let currentSchemaVersion = 5
 
     let id: UUID
     var name: String
@@ -261,14 +269,23 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     /// (`["Caverns", "Ice Caves"]`). A portability hint for sharing; the on-disk
     /// folder always wins once the file lives in a store.
     var categoryPath: [String]?
+    /// The user's standing choice to keep this scene's own copy of its
+    /// formula and effects (`.threshx`) even when the app and the library
+    /// manage them all. Off, the scene is stored by content: references only
+    /// (`.thresh`) when everything it uses is managed, in full otherwise.
+    var embedsEffects: Bool = false
+    /// The file this scene was read from is self-contained (`.threshx`), so
+    /// its copies are used as they are. Set from the extension; never written
+    /// to a library file, where the extension says it. Session snapshots,
+    /// which have no file name, write it under their own key
+    /// (`CodingUserInfoKey.sceneSnapshot`).
+    var fileIsSelfContained: Bool = false
     /// Explicit Jumping Off classification. Replaces the hardcoded
     /// `jumpingOffNameOverrides` name list: a scene belongs to Jumping Off when
     /// it has no music mappings, or when this flag is set (which is how a
     /// music-reactive scene opts back in). Optional so older files decode to
     /// `nil`, meaning "classify by content".
     var jumpingOff: Bool?
-    /// Only opted-in scenes offer their embedded DE in the formula picker.
-    var showFormulaInFractalMenu: Bool?
     var createdAt: Date
     /// Last time this preset's content was created or modified. Drives newest-wins
     /// conflict resolution in the iCloud merge. Decodes to `createdAt` for presets
@@ -338,8 +355,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     var sphereProjectionEnabled: Bool?
     var sphereProjectionBlend: Float?
     var sphereProjectionRadius: Float?
-    // Legacy DE iteration mismatch ("Accidental Sphere Projection" look); nil/0 = off.
-    var deIterationMismatch: Float?
     // Composable domain-transform stack (Transformations section). Optional for
     // backward compatibility — older files decode to nil and keep live values.
     var spaceWarpOps: [SpaceWarpOpValue]?
@@ -444,7 +459,8 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     var safetyBubbleFadeWidth: Float?     // SafetyBubbleConfig — edge fade width
 
     enum CodingKeys: String, CodingKey {
-        case id, name, tags, platformVisibility, categoryPath, jumpingOff, showFormulaInFractalMenu
+        case id, name, tags, platformVisibility, categoryPath, embedsEffects, jumpingOff
+        case fileIsSelfContained = "selfContainedSnapshot"
         case createdAt, updatedAt, rating
         case fractalIterations, maxRaySteps, colorMix, colorIterations, position, scale
         case fractalType, colorScheme, colorSchemeSaturation, colorSchemeContrast, colorSchemeGamma
@@ -455,7 +471,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         // Space module (domain transforms)
         case sphericalInversionMode, sphericalInversionRadius
         case sphereProjectionEnabled, sphereProjectionBlend, sphereProjectionRadius
-        case deIterationMismatch
         case spaceWarpOps
         // v2.0 modular lighting effects
         case spotlightBrightness
@@ -601,7 +616,6 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         LegacySceneField(optional: .sphereProjectionEnabled, \.sphereProjectionEnabled, canonical: \SceneState.display.sphereProjectionEnabled, target: \RenderSettings.sphereProjectionEnabled, absent: false),
         LegacySceneField(optional: .sphereProjectionBlend, \.sphereProjectionBlend, canonical: \SceneState.display.sphereProjectionBlend, target: \RenderSettings.sphereProjectionBlend, absent: 1.0),
         LegacySceneField(optional: .sphereProjectionRadius, \.sphereProjectionRadius, canonical: \SceneState.display.sphereProjectionRadius, target: \RenderSettings.sphereProjectionRadius, absent: 1.0),
-        LegacySceneField(optional: .deIterationMismatch, \.deIterationMismatch, canonical: \SceneState.display.deIterationMismatch, target: \RenderSettings.deIterationMismatch, absent: ControlCatalog.deIterationMismatch.defaultValue),
         LegacySceneField(optional: .spotlightBrightness, \.spotlightBrightness, canonical: \SceneState.display.spotlightBrightness, target: \RenderSettings.spotlightBrightness, absent: 1),
         LegacySceneField(optional: .lightMotionSpeed, \.lightMotionSpeed, canonical: \SceneState.display.lightMotionSpeed, target: \RenderSettings.lightMotionSpeed, absent: 1),
         LegacySceneField(optional: .lights, \.lights, canonical: \SceneState.display.lights, target: \RenderSettings.sceneLights, absent: SceneLights()),
@@ -686,8 +700,9 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         tags = rawTags.filter { !PlatformVisibility.isReservedTag($0) }
         platformVisibility = decodedPlatformVisibility
         categoryPath = decodedCategoryPath
+        embedsEffects = try container.decodeIfPresent(Bool.self, forKey: .embedsEffects) ?? false
+        fileIsSelfContained = try container.decodeIfPresent(Bool.self, forKey: .fileIsSelfContained) ?? false
         jumpingOff = decodedJumpingOff
-        showFormulaInFractalMenu = try container.decodeIfPresent(Bool.self, forKey: .showFormulaInFractalMenu)
         rating = decodedRating
         for field in Self.legacySceneFields {
             try field.decode(&self, container, decodedSceneState)
@@ -793,7 +808,8 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         }
 
         if let formula = try container.decodeIfPresent(EmbeddedFormula.self, forKey: .embeddedFormula) {
-            try formula.validate()
+            // A reference has no source to check until it is resolved.
+            if !formula.isReference { try formula.validate() }
             // Only a fractal DE drives FractalModelType.custom; a space-warp
             // effect rides whatever fractalType was decoded.
             if let primitive = formula.bundledConstructionPrimitiveKind {
@@ -862,8 +878,11 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         try container.encode(encodedTags, forKey: .tags)
         try container.encodeIfPresent(platformVisibility, forKey: .platformVisibility)
         try container.encodeIfPresent(categoryPath, forKey: .categoryPath)
+        if embedsEffects { try container.encode(true, forKey: .embedsEffects) }
+        if fileIsSelfContained, encoder.userInfo[.sceneSnapshot] as? Bool == true {
+            try container.encode(true, forKey: .fileIsSelfContained)
+        }
         try container.encodeIfPresent(jumpingOff, forKey: .jumpingOff)
-        try container.encodeIfPresent(showFormulaInFractalMenu, forKey: .showFormulaInFractalMenu)
         try container.encode(createdAt, forKey: .createdAt)
         try container.encode(updatedAt, forKey: .updatedAt)
         try container.encode(rating, forKey: .rating)
@@ -882,7 +901,12 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         try container.encodeIfPresent(audioReactiveConfig, forKey: .audioReactiveConfig)
         try container.encodeIfPresent(audioReactiveConfig?.musicReactiveMappings ?? musicReactiveMappings,
                                       forKey: .musicReactiveMappings)
-        try container.encodeIfPresent(embeddedFormula, forKey: .embeddedFormula)
+        // A built-in primitive is fully described by its selector and sizes,
+        // so its distance code is not written: the scene stays a primitive
+        // scene instead of carrying a copy of code the app already has.
+        let carriesBuiltInPrimitive = fractalType == .constructionPrimitive
+            && embeddedFormula?.isBundledConstructionPrimitive == true
+        try container.encodeIfPresent(carriesBuiltInPrimitive ? nil : embeddedFormula, forKey: .embeddedFormula)
 
         // Module layer (typed/keyed params)
         try container.encodeIfPresent(schemaVersion, forKey: .schemaVersion)
@@ -1500,8 +1524,9 @@ extension FractalPreset {
         preset.tags = original.tags
         preset.platformVisibility = original.platformVisibility
         preset.categoryPath = original.categoryPath
+        preset.embedsEffects = original.embedsEffects
+        preset.fileIsSelfContained = original.fileIsSelfContained
         preset.jumpingOff = original.jumpingOff
-        preset.showFormulaInFractalMenu = original.showFormulaInFractalMenu
         preset.rating = original.rating
         preset.mixedModeScene = original.mixedModeScene
         return preset

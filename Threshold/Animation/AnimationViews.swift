@@ -148,6 +148,7 @@ private struct AnimationEditorWorkspaceView: View {
             CreateSceneSheet(
                 sceneName: $newSceneName,
                 onCreate: {
+                    guard !animationManager.refusesCaptureForMissingContent() else { return }
                     animationManager.currentScene = animationManager.createScene(
                         name: newSceneName.trimmingCharacters(in: .whitespacesAndNewlines)
                     )
@@ -402,6 +403,7 @@ struct SceneListView: View {
         CreateSceneSheet(
             sceneName: $newSceneName,
             onCreate: {
+                guard !animationManager.refusesCaptureForMissingContent() else { return }
                 let scene = animationManager.createScene(
                     name: newSceneName.trimmingCharacters(in: .whitespacesAndNewlines)
                 )
@@ -717,12 +719,6 @@ struct SceneEditorView: View {
                 VisionProAvailabilityToggle(
                     visibility: $scene.platformVisibility,
                     isAvailable: animationManager.isAvailableOnVisionPro(scene))
-                if scene.embeddedFormula?.canAppearInFractalMenu == true {
-                    SceneFormulaMenuToggle(isOn: Binding(
-                        get: { scene.showFormulaInFractalMenu == true },
-                        set: { scene.showFormulaInFractalMenu = $0 }
-                    ))
-                }
                 Toggle("Loop Animation", isOn: $scene.isLooping)
                 HStack {
                     Text("Playback")

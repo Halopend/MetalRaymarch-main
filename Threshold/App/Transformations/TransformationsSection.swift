@@ -250,7 +250,7 @@ struct TransformationsSection: View {
     private func liveThumbnail(_ id: UUID) -> some View {
         LiveTransformOperation(cache: cache, id: id) { op in
             TransformThumbnail(id: .operation(id), selection: previews, title: op.kind.displayName,
-                               source: .single(op), side: 44, live: true)
+                               source: .single(op), side: 44, live: true, icon: op.kind.icon)
                 .opacity(op.isEffectivelyEnabled ? 1 : 0.55)
         }
         .modifier(SliderCompanion(isEnabled: previews.active != .operation(id)
@@ -1390,7 +1390,8 @@ struct TransformationsSection: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 TransformThumbnail(id: .system(system), selection: previews, title: system.title,
-                                   source: system.preview(cache.display), side: 44, live: true)
+                                   source: system.preview(cache.display), side: 44, live: true,
+                                   icon: system.icon)
                     .modifier(SliderCompanion(isEnabled: previews.active != .system(system)))
                 transformTitle(system.title, tagline: system.tagline)
                 Spacer(minLength: 0)

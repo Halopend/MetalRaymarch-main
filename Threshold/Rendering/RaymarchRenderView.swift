@@ -1950,13 +1950,7 @@ final class ViewportRenderer {
         // first-launch compile isn't competing with itself for the GPU compiler.
         guard let genericPipeline = genericPipelineSlot.current else { return nil }
         let settings = evaluatedFrame?.settings ?? appModel.renderSettings.snapshot()
-        // deIterationMismatch biases the baked FC_FRACTAL_ITERATIONS (geometry fold count)
-        // while the DE stays normalized to the unbiased count (RenderPrecompute) — reproduces
-        // the "Accidental Sphere Projection" under-fold. Negative → fewer folds → sphere.
-        // Flows into the cache key below, so each bias gets its own specialized pipeline.
-        // See Context/ACCIDENTAL_SPHERE_PROJECTION.md.
-        let geomIterations = max(0, settings.fractalIterations + Int(settings.deIterationMismatch.rounded()))
-        let iterations = Int32(geomIterations)
+        let iterations = Int32(settings.fractalIterations)
         let fractalType = settings.fractalType.rawValue
         let power = FormulaCatalog.specializedMandelbulbPower(
             fractalType: settings.fractalType,
@@ -2007,9 +2001,9 @@ final class ViewportRenderer {
         // The seam toggle alone, never its sliders: dragging one must not recompile.
         let foldSeams = settings.foldSeams.enabled
         let deviceTier: (shadowIterations: Int32, qualityMode: Int32)? = Self.benchDeviceParity
-            ? (reducedSecondaryIterationsForShader(iterations: geomIterations,
+            ? (reducedSecondaryIterationsForShader(iterations: settings.fractalIterations,
                                                    fractalType: settings.fractalType, forShadow: true),
-               FragmentPipelineIdentity.qualityMode(forIterations: geomIterations))
+               FragmentPipelineIdentity.qualityMode(forIterations: settings.fractalIterations))
             : nil
         // The key only changes when a structural input does, so the string is
         // rebuilt on a change instead of on every frame.

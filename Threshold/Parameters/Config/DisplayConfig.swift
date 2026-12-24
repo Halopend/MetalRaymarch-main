@@ -24,7 +24,6 @@ struct DisplayConfig: Codable, Equatable, Sendable {
         scene = try SceneDisplayState(from: decoder)
         let c = try decoder.container(keyedBy: CodingKeys.self)
         showMusicShortcuts = try c.decodeIfPresent(Bool.self, forKey: .showMusicShortcuts) ?? false
-        scene.deIterationMismatch = ControlCatalog.deIterationMismatch.clamp(scene.deIterationMismatch)
         scene.platformRadius = ControlCatalog.platformRadius.clamp(scene.platformRadius)
     }
 
@@ -116,16 +115,10 @@ struct SceneDisplayState: Codable, Equatable, Sendable {
     var lightingMode: LightingMode = .animated
     var sphericalInversionMode: SphericalInversionMode = .off
     var sphericalInversionRadius: Float = 2.0
-    /// Optional post-sphere-fold radial projection layered on the standard
-    /// Mandelbox ("Accidental Sphere Projection" look) as a togglable option.
+    /// Optional radial projection applied to the fractal domain.
     var sphereProjectionEnabled: Bool = false
     var sphereProjectionBlend: Float = 1.0
     var sphereProjectionRadius: Float = 1.0
-    /// DE iteration mismatch (legacy "Accidental Sphere Projection" recreation):
-    /// computes the Mandelbox DE's absScalePow term as if for `iterations + δ`
-    /// while the fold loop runs the real count — the deterministic form of the
-    /// old compute-cache pipeline-mismatch artifact. 0 = off (correct DE).
-    var deIterationMismatch: Float = ControlCatalog.deIterationMismatch.defaultValue
     var platformRadius: Float = ControlCatalog.platformRadius.defaultValue
     /// When `false`, the renderer skips building the glass-floor field in
     /// the immersive space. The radius value is preserved so toggling back
@@ -147,7 +140,7 @@ struct SceneDisplayState: Codable, Equatable, Sendable {
         case simpleAmbientFill
         case lightingPlay, lightingMode, sphericalInversionMode, sphericalInversionRadius
         case sphereProjectionEnabled, sphereProjectionBlend, sphereProjectionRadius
-        case deIterationMismatch, platformRadius, platformEnabled
+        case platformRadius, platformEnabled
     }
 
     init(from decoder: Decoder) throws {
@@ -164,8 +157,6 @@ struct SceneDisplayState: Codable, Equatable, Sendable {
         sphereProjectionEnabled = try c.decodeIfPresent(Bool.self, forKey: .sphereProjectionEnabled) ?? false
         sphereProjectionBlend = try c.decodeIfPresent(Float.self, forKey: .sphereProjectionBlend) ?? 1.0
         sphereProjectionRadius = try c.decodeIfPresent(Float.self, forKey: .sphereProjectionRadius) ?? 1.0
-        deIterationMismatch = try c.decodeIfPresent(Float.self, forKey: .deIterationMismatch)
-            ?? ControlCatalog.deIterationMismatch.defaultValue
         platformRadius = try c.decodeIfPresent(Float.self, forKey: .platformRadius)
             ?? ControlCatalog.platformRadius.defaultValue
         platformEnabled = try c.decodeIfPresent(Bool.self, forKey: .platformEnabled) ?? true

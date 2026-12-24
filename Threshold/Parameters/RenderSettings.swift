@@ -523,8 +523,9 @@ final class RenderSettings: @unchecked Sendable {
         var showMusicShortcuts = false
         var leftHandedMode = UserDefaults.standard.bool(forKey: "leftHandedMode")
         var viewportTiltControlEnabled = UserDefaults.standard.bool(forKey: "macTiltControlEnabled")
-        // On unless turned off: scrolling a looping scene should never run out.
-        var scrollRepeatZoomEnabled = UserDefaults.standard.object(forKey: "View.scrollRepeatZoom") as? Bool ?? true
+        // Off unless turned on: scroll and pinch move the camera, as in
+        // every other scene, until the repeat is attached to them.
+        var scrollRepeatZoomEnabled = UserDefaults.standard.bool(forKey: "View.scrollRepeatZoom")
     }
     private var device = DevicePreferences()
 
@@ -1617,7 +1618,7 @@ final class RenderSettings: @unchecked Sendable {
                         let key = slot.persistenceKey
                         let current = device.gestures.gestureBindings[key] ?? .core(.none)
                         guard case .core(.none) = current else { continue }
-                        guard let param = paramLookup[paramName], !(param.isBool ?? false) else { continue }
+                        guard let param = paramLookup[paramName], param.isContinuous else { continue }
                         let nodeID = ParameterTargetID.formula(fractalType: newValue, formulaIndex: param.index, name: param.name)
                         let binding = GestureBindableParameter(
                             fractalType: newValue,
@@ -3307,9 +3308,7 @@ final class RenderSettings: @unchecked Sendable {
             return value
         }
 
-        if param.isBool == true {
-            return value >= 0.5 ? 1.0 : 0.0
-        }
+        if !param.isContinuous, !value.isNaN { return param.settled(value) }
 
         // A value a slider zoomed out to (or a min/max override) must hold here
         // too: during playback the per-frame rebuild clamps every value, and the
@@ -4475,7 +4474,6 @@ final class RenderSettings: @unchecked Sendable {
         \.sphericalInversionRadius: ControlCatalog.sphericalInversionRadius,
         \.sphereProjectionBlend: ControlCatalog.sphereProjectionBlend,
         \.sphereProjectionRadius: ControlCatalog.sphereProjectionRadius,
-        \.deIterationMismatch: ControlCatalog.deIterationMismatch,
         \.platformRadius: ControlCatalog.platformRadius,
     ]
 
@@ -4653,9 +4651,6 @@ final class RenderSettings: @unchecked Sendable {
                 authored.display.sphereProjectionEnabled = newValue.sphereProjectionEnabled
                 authored.display.sphereProjectionBlend = max(0.0, min(1.0, newValue.sphereProjectionBlend))
                 authored.display.sphereProjectionRadius = max(0.2, min(12.0, newValue.sphereProjectionRadius))
-                authored.display.deIterationMismatch = newValue.deIterationMismatch.clamped(
-                    to: ControlCatalog.deIterationMismatch
-                )
                 authored.display.platformRadius = newValue.platformRadius.clamped(
                     to: ControlCatalog.platformRadius
                 )

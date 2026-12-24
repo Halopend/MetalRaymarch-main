@@ -1124,6 +1124,23 @@ final class AnimationManager {
         scene.spaceWarpOps = baseline.space.warpStack.isEmpty ? nil : baseline.space.warpStack
     }
     
+    /// An animation embeds its formula and effects as they are when it is
+    /// made, with no link back to the library. While the open scene shows a
+    /// stand-in for something missing, that stand-in is what would be kept,
+    /// so making or recording an animation waits. True, with the reason
+    /// reported, when that is the case.
+    func refusesCaptureForMissingContent() -> Bool {
+        guard let appModel = AppModel.shared else { return false }
+        // What the view shows now: a stand-in the user has since replaced,
+        // or an animation playing its own content, holds nothing back.
+        appModel.refreshMissingContent()
+        let missing = appModel.staticSceneLoadTask == nil ? appModel.liveMissingContent : appModel.openSceneMissing
+        guard !missing.isEmpty else { return false }
+        appModel.errorReporter.report(.animation(.saveFailed(
+            MissingContentWording.animation(missing.map(\.name.localizedDisplay)))))
+        return true
+    }
+
     /// Create a new scene and add current settings as first keyframe
     func createScene(name: String) -> AnimationScene {
         guard let settings = renderSettings else {
@@ -1831,6 +1848,7 @@ final class AnimationManager {
         }
 
         guard !isRecording else { return }
+        guard !refusesCaptureForMissingContent() else { return }
         
         // Stop any playback
         if isPlaying { stop() }

@@ -132,6 +132,8 @@ struct FractalGridView: View {
     @SceneStorage("FractalGridView.selectedCategory") private var selectedCategoryPathRaw: String?
     @State private var selectedStaticSceneForEdit: FractalPreset?
     @State private var pendingSceneDeletion: FractalPreset?
+    /// Something a scene carries, on its way into the library.
+    @State private var importRequest: EmbeddedFormula?
     @State private var sceneShareItem: ExportShareItem?
     @State private var isHoldingSceneShareAdjustment = false
     @State private var isSceneDeleteConfirmationPresented = false
@@ -313,10 +315,12 @@ struct FractalGridView: View {
         .sheet(item: $selectedStaticSceneForEdit, onDismiss: releaseSceneEditorAdjustment) { preset in
             if let presetManager {
                 StaticSceneSettingsView(preset: preset, presetManager: presetManager,
+                                        effectCatalog: { appModel.effectCatalog },
                                         captureCurrentScene: captureCurrentScene,
                                         captureDeviceView: captureDeviceView)
             }
         }
+        .importsSceneContent($importRequest)
         .sheet(item: $sceneShareItem, onDismiss: releaseSceneShareAdjustment) { item in
             ShareSheet(activityItems: [item.url])
         }
@@ -406,14 +410,28 @@ struct FractalGridView: View {
                             var shared = preset
                             shared.rating = 0
                             shared.categoryPath = nil
-                            let cleanCopy = shared
-                            shareScene { PresetManager.exportPresetFile(cleanCopy) }
+                            // Checked here so a scene that names something
+                            // this device lacks says so instead of sharing
+                            // nothing.
+                            guard let ready = appModel.sceneReadyForExport(shared) else { return }
+                            shareScene {
+                                do { return try PresetManager.writeExportFile(ready) }
+                                catch {
+                                    // A file that cannot be written says so.
+                                    let reason = error.localizedDescription
+                                    Task { @MainActor in
+                                        AppModel.shared?.errorReporter.report(.preset(.exportFailed(reason)))
+                                    }
+                                    return nil
+                                }
+                            }
                         },
                         onSnapCamera: presetManager == nil ? nil : { appModel.snapSceneCameraToAxis(preset) },
                         revealURL: storedFileURLs[preset.id],
                         tagTarget: presetManager == nil ? nil : .staticPreset(preset.id),
                         tagChoices: tagChoices,
-                        hasPendingEdits: appModel.marksSceneAsEdited(preset.id)
+                        hasPendingEdits: appModel.marksSceneAsEdited(preset.id),
+                        importSource: preset
                     ) {
                         onLoadStaticScene?(preset)
                     }
@@ -1225,13 +1243,17 @@ struct FractalGridView: View {
     }
 
     private func staticSceneDetail(for preset: FractalPreset) -> String {
-        let origin = presetManager?.isBundledPreset(preset) == true ? "Built-in" : "Custom"
+        let origin = presetManager?.isBundledPreset(preset) == true ? String(localized: "Built-in") : String(localized: "Custom")
         let detail: String
         if preset.mixedModeScene == true { detail = String(localized: "Mixed immersion scene") }
-        else if preset.isCustomScenePreset { detail = String(localized: "Embedded formula") }
+        else if preset.isCustomScenePreset {
+            detail = preset.fileIsSelfContained ? String(localized: "Embedded formula") : String(localized: "Custom formula")
+        }
         else if preset.hasMusicReactiveMappings { detail = String(localized: "Music-reactive preset") }
         else { detail = String(localized: "Static starting scene") }
-        return origin + " · " + detail
+        return preset.fileIsSelfContained
+            ? String(localized: "\(origin) · \(detail) · Self-contained")
+            : String(localized: "\(origin) · \(detail)")
     }
 
     /// Title and current scene on the leading side; tags and the edit controls
@@ -1263,7 +1285,7 @@ struct FractalGridView: View {
     }
 
     @ViewBuilder
-    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, onShare: (() -> Void)? = nil, onSnapCamera: (() -> Void)? = nil, revealURL: URL? = nil, tagTarget: SceneTagTarget? = nil, tagChoices: [String] = [], hasPendingEdits: Bool = false, action: @escaping () -> Void) -> some View {
+    private func sceneCard(title: String, subtitle: String, detail: String, systemImage: String, tags: [String] = [], showsFlashingWarning: Bool = false, hasCustomDistanceEstimator: Bool = false, rating: Int? = nil, onRate: ((Int) -> Void)? = nil, isSelected: Bool, onEdit: (() -> Void)? = nil, deleteTitle: String = "Delete Scene…", onDelete: (() -> Void)? = nil, onShare: (() -> Void)? = nil, onSnapCamera: (() -> Void)? = nil, revealURL: URL? = nil, tagTarget: SceneTagTarget? = nil, tagChoices: [String] = [], hasPendingEdits: Bool = false, importSource: FractalPreset? = nil, action: @escaping () -> Void) -> some View {
         let card = Button(action: action) {
             Group {
                 if usesCompactCards {
@@ -1377,6 +1399,9 @@ struct FractalGridView: View {
                     }
                     if let tagTarget {
                         sceneTagsMenu(tags: tags, choices: tagChoices, target: tagTarget)
+                    }
+                    if let importSource {
+                        SceneContentImportMenu(preset: importSource) { importRequest = $0 }
                     }
                     if let onShare {
                         Button("Share…", systemImage: "square.and.arrow.up", action: onShare)
@@ -1559,6 +1584,9 @@ struct StaticSceneSettingsView: View {
 
     @State var preset: FractalPreset
     let presetManager: PresetManager
+    /// What this device manages: decides whether the scene can be stored as
+    /// references, and supplies the versions a scene being embedded keeps.
+    var effectCatalog: () -> EffectCatalog = { .shipped }
     var captureCurrentScene: ((FractalPreset) -> FractalPreset)? = nil
     /// The live view of the scene on this device, or nil when it is not open.
     /// The Bool asks for the current quality level as well.
@@ -1584,6 +1612,24 @@ struct StaticSceneSettingsView: View {
                     if !isCreating {
                         LabeledContent("Source", value: presetManager.isBundledPreset(preset) ? String(localized: "Built-in") : String(localized: "External / Personal"))
                     }
+                    MissingContentNotice(missing: preset.resolved(in: effectCatalog()).missing)
+                    let embedding = SceneEmbeddingState(preset, catalog: effectCatalog(), asShown: isCreating)
+                    Toggle("Embed Formula and Effects (.threshx)", isOn: Binding(
+                        get: { embedding.isOn },
+                        set: { on in
+                            preset.embedsEffects = on
+                            // Off also lets go of a self-contained file's own
+                            // versions: the scene then uses the managed ones.
+                            if !on {
+                                preset.fileIsSelfContained = false
+                                // A new scene is saved as the view shows it,
+                                // so letting go happens here, in the draft.
+                                if isCreating { preset = preset.resolved(in: effectCatalog()).scene }
+                            }
+                        }))
+                        .disabled(embedding.isForced)
+                    Text(embedding.caption)
+                        .font(.caption).foregroundStyle(.secondary)
                     Picker("Rating", selection: $preset.rating) {
                         Text("Unrated").tag(0)
                         ForEach(1...5, id: \.self) { value in
@@ -1626,14 +1672,6 @@ struct StaticSceneSettingsView: View {
                     // language supplies its own plural forms.
                     LabeledContent("Formula") {
                         Text("\(contents.formula) · \(contents.iterations) iterations")
-                    }
-                    if preset.embeddedFormula?.canAppearInFractalMenu == true {
-                        SceneFormulaMenuToggle(isOn: Binding(
-                            get: { preset.showFormulaInFractalMenu == true },
-                            set: { enabled in
-                                updateParameterDraft { $0.showFormulaInFractalMenu = enabled }
-                            }
-                        ))
                     }
                     LabeledContent("Transforms") {
                         if contents.transforms.isEmpty { Text("None") }
@@ -1885,6 +1923,8 @@ struct StaticSceneSettingsView: View {
             edited.sceneState?.presentation.immersionStyle = nil
         }
         edited.categoryPath = preset.categoryPath
+        edited.embedsEffects = preset.embedsEffects
+        edited.fileIsSelfContained = preset.fileIsSelfContained
         edited.createdAt = preset.createdAt
         preset = edited
     }
@@ -1900,7 +1940,14 @@ struct StaticSceneSettingsView: View {
             return
         }
         preset.name = trimmedName
-        switch presetManager.updatePreset(preset) {
+        // Embedding a scene that was linked keeps the versions it shows,
+        // not the older copies its file may still hold.
+        if preset.embedsEffects, presetManager.presets.first(where: { $0.id == preset.id })?.embedsEffects != true {
+            preset = preset.embeddingEffects(from: effectCatalog())
+        }
+        // A new scene holds what the view shows, a formula edited in Metal
+        // Studio included; an existing record is taken as its file opens.
+        switch presetManager.updatePreset(preset, asShown: isCreating) {
         case .saved, .queuedForStorage:
             if let onCreated {
                 onCreated(presetManager.presets.first { $0.id == preset.id } ?? preset)
@@ -2019,19 +2066,27 @@ struct FormulaAddCell: View {
 
 // MARK: - Formula Grid
 
-/// Built-in formulas, library effects and embedded DEs from opted-in scenes.
+/// Built-in formulas, the library's, and the one the open scene carries.
 struct FractalFormulaGrid: View {
     var cache: ControlStateStore
-    let presetManager: PresetManager?
-    let animationManager: AnimationManager?
     let formulaLibrary: FormulaLibraryStore?
-    var activeEmbeddedFormula: EmbeddedFormula? = nil
+    @Environment(AppModel.self) private var appModel
+
+    /// The custom formula in use. Read here, keyed on the observed hash, so
+    /// the grid follows every change of formula.
+    private var activeFormula: EmbeddedFormula? {
+        guard cache.fractalType == .custom, cache.activeCustomFormulaHash != nil,
+              let formula = appModel.activeEmbeddedFormula,
+              // A Studio primitive is in the library, listed under Primitives.
+              !formula.isUserPrimitive else { return nil }
+        return formula
+    }
     /// Starts a new formula in the formula editor. Nil where there is no
     /// editor (Vision Pro), which leaves the Add card out.
     var onAdd: (() -> Void)? = nil
 
     @State private var exportShareItem: ExportShareItem?
-    @State private var extractError: String?
+    @State private var importRequest: EmbeddedFormula?
 
     private let columns = [GridItem(.adaptive(minimum: 132, maximum: 220), spacing: 8)]
     private let orderedTypes: [FractalModelType] = FractalFormulaOrder.orderedTypes
@@ -2043,25 +2098,21 @@ struct FractalFormulaGrid: View {
         }
     }
 
-    private var sections: [EffectPickerSection] {
-        EffectPickerCatalog.sections(EffectPickerCatalog.menuEntries(
-            library: libraryEntries,
-            presets: presetManager?.sceneCatalogPresets ?? [],
-            animations: animationManager?.scenes ?? []
-        ))
-    }
-
-    /// The active effect came from a scene, not a library file.
-    private var isActiveEmbeddedOnly: Bool {
-        EffectPickerCatalog.isEmbeddedOnly(
-            hash: cache.activeCustomFormulaHash,
-            libraryHashes: Set(libraryEntries.map(\.formula.shortHash))
-        ) && activeEmbeddedFormula != nil
-            // A Studio primitive is in the library, just listed under Primitives.
-            && activeEmbeddedFormula?.isUserPrimitive != true
+    /// `active` is what is in use. The open scene's own formula keeps its
+    /// dashed card while another is tried out. One that is an unchanged copy
+    /// of a formula compiled into the app is that formula's card.
+    private func entries(active: EmbeddedFormula?) -> [EffectPickerEntry] {
+        let scene = appModel.openSceneContent(of: .fractal) ?? active
+        return EffectPickerCatalog.menuEntries(
+            bundled: BundledFormulaLibrary.shared, library: libraryEntries,
+            active: scene?.builtInType == nil ? scene : nil)
     }
 
     var body: some View {
+        let activeFormula = self.activeFormula
+        let usedType = activeFormula?.builtInType
+        let entries = self.entries(active: activeFormula)
+        let selectedID = EffectPickerCatalog.selectedEntryID(in: entries, active: activeFormula)
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 formulaSectionLabel("Built-in")
@@ -2072,32 +2123,26 @@ struct FractalFormulaGrid: View {
                     ForEach(orderedTypes, id: \.self) { type in
                         FractalGridCell(
                             type: type,
-                            isSelected: type == cache.fractalType && cache.activeCustomFormulaHash == nil
+                            isSelected: type == usedType || (type == cache.fractalType && cache.activeCustomFormulaHash == nil)
                         ) {
                             cache.fractalType = type
                             cache.pushFractalType(type)
                         }
                     }
+                    // Shipped as formula files: built in like the rest.
+                    ForEach(entries.filter { $0.provenance == .bundled }) { entry in
+                        card(for: entry, selectedID: selectedID)
+                    }
                 }
             }
 
-            let sections = self.sections
+            let sections = EffectPickerCatalog.sections(entries.filter { $0.provenance != .bundled })
             ForEach(sections) { section in
                 VStack(alignment: .leading, spacing: 8) {
                     formulaSectionLabel(section.title)
                     LazyVGrid(columns: columns, spacing: 8) {
                         ForEach(section.entries) { entry in
-                            FractalCustomFormulaCell(
-                                entry: entry,
-                                isSelected: cache.fractalType == .custom
-                                    && cache.activeCustomFormulaHash == entry.formula.shortHash,
-                                action: {
-                                    cache.pushCustomFormula(entry.formula)
-                                },
-                                onReveal: entry.isLibrary ? {
-                                    revealFormulaFile(entry.formula)
-                                } : nil
-                            )
+                            card(for: entry, selectedID: selectedID)
                         }
                     }
                 }
@@ -2106,30 +2151,35 @@ struct FractalFormulaGrid: View {
             if sections.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     formulaSectionLabel("Effects")
-                    Text("Save a formula in Metal Studio or enable Show Formula in Fractal Type Menu when editing a scene.")
+                    Text("Save a formula in Metal Studio, or open a scene that carries one and import it to your library.")
                         .font(.system(size: 9))
                         .foregroundStyle(.tertiary)
                 }
-            }
-            if isActiveEmbeddedOnly, let formula = activeEmbeddedFormula {
-                Button("Extract Active Formula to Effects…") { extractEmbedded(formula) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(formulaLibrary == nil)
-                    .help("Save a separate copy of the active formula in your library.")
             }
         }
         .sheet(item: $exportShareItem) { item in
             ShareSheet(activityItems: [item.url])
         }
-        .alert("Could Not Extract Effect", isPresented: Binding(
-            get: { extractError != nil },
-            set: { if !$0 { extractError = nil } }
-        )) {
-            Button("OK", role: .cancel) { extractError = nil }
-        } message: {
-            Text(extractError ?? "")
-        }
+        .importsSceneContent($importRequest)
+    }
+
+    private func card(for entry: EffectPickerEntry, selectedID: String?) -> some View {
+        FractalCustomFormulaCell(
+            entry: entry,
+            isSelected: selectedID == entry.id,
+            action: {
+                cache.pushCustomFormula(entry.formula)
+            },
+            onReveal: entry.isLibrary ? {
+                revealFormulaFile(entry.formula)
+            } : nil,
+            onImport: entry.isManaged || formulaLibrary == nil ? nil : {
+                importRequest = entry.formula
+            },
+            onUseLibraryVersion: entry.libraryVersion.map { version in
+                { cache.pushCustomFormula(version) }
+            }
+        )
     }
 
     private func formulaSectionLabel(_ text: String) -> some View {
@@ -2137,17 +2187,6 @@ struct FractalFormulaGrid: View {
             .font(.system(size: 10, weight: .bold))
             .foregroundStyle(.tertiary)
             .textCase(.uppercase)
-    }
-
-    /// Promote the active scene-embedded effect into a real library file, so it
-    /// becomes reusable by every scene.
-    private func extractEmbedded(_ formula: EmbeddedFormula) {
-        guard let formulaLibrary else { return }
-        do {
-            _ = try formulaLibrary.save(formula)
-        } catch {
-            extractError = error.localizedDescription
-        }
     }
 
     /// Writes the formula out to a standalone `.threshfx` file and hands the
@@ -2164,6 +2203,35 @@ struct FractalFormulaGrid: View {
     }
 }
 
+/// What the scene editor's embed switch shows: whether the scene is stored
+/// with its own copies, and whether that is the user's choice or follows from
+/// what the scene holds.
+struct SceneEmbeddingState {
+    /// The scene carries something under an id nothing here manages, so it
+    /// can only be stored in full.
+    let isForced: Bool
+    let isOn: Bool
+    let caption: String
+
+    /// `asShown` is for a scene built from what the view shows, which is
+    /// saved as it is; any other is taken as its file opens.
+    init(_ preset: FractalPreset, catalog: EffectCatalog, asShown: Bool = false) {
+        let unmanaged = (asShown ? preset : preset.resolved(in: catalog).scene).unmanagedItems(in: catalog)
+        let unknown = unmanaged.first { catalog.managed($0.effectKind, id: $0.id) == nil }
+        isForced = unknown != nil && !preset.embedsEffects
+        isOn = preset.embedsEffects || !unmanaged.isEmpty
+        if let unknown, !preset.embedsEffects {
+            caption = String(localized: "This scene is saved as .threshx because it carries “\(unknown.name.localizedDisplay)”, which is not in your library or in the app.")
+        } else if let differing = unmanaged.first, !preset.embedsEffects {
+            caption = String(localized: "This scene keeps its own version of “\(differing.name.localizedDisplay)”, which differs from the one your library or the app manages. Turn off to use the managed version and save a smaller .thresh scene.")
+        } else if preset.embedsEffects {
+            caption = String(localized: "This scene keeps its own copy of its formula and effects. They stay as they are when your library or the app changes.")
+        } else {
+            caption = String(localized: "This scene uses the formula and effects in your library and in the app, and follows their updates.")
+        }
+    }
+}
+
 /// A reusable formula backed by a library file or a scene.
 struct FractalCustomFormulaCell: View {
     let entry: EffectPickerEntry
@@ -2171,6 +2239,22 @@ struct FractalCustomFormulaCell: View {
     let isSelected: Bool
     let action: () -> Void
     var onReveal: (() -> Void)? = nil
+    /// Set for a formula that only the open scene carries.
+    var onImport: (() -> Void)? = nil
+    /// Set when the library holds different code under the same identity.
+    var onUseLibraryVersion: (() -> Void)? = nil
+
+    /// A dashed outline marks a formula that comes from the open scene and is
+    /// not in the library.
+    private var outline: StrokeStyle {
+        entry.isManaged ? StrokeStyle(lineWidth: 1) : StrokeStyle(lineWidth: 1.5, dash: [5, 3])
+    }
+
+    /// Under the Built-in heading the category is enough.
+    private var caption: String {
+        guard let category = formula.category?.localizedDisplay else { return entry.provenanceLabel }
+        return entry.provenance == .bundled ? category : "\(entry.provenanceLabel) · \(category)"
+    }
 
     @ViewBuilder
     var body: some View {
@@ -2181,17 +2265,18 @@ struct FractalCustomFormulaCell: View {
                         .font(.caption)
                         .frame(width: 14)
                         .foregroundStyle(isSelected ? Color.blue : .secondary)
-                    Text(formula.name)
+                    Text(formula.name.localizedDisplay)
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
                     Spacer(minLength: 0)
+                    if !entry.isManaged { SceneCopyBadge(item: formula) }
                     if isSelected {
                         Image(systemName: AppIcons.checkmarkCircleFill)
                             .font(.caption2)
                             .foregroundStyle(.blue)
                     }
                 }
-                Text(formula.category.map { "\(entry.provenanceLabel) · \($0)" } ?? entry.provenanceLabel)
+                Text(caption)
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
@@ -2211,12 +2296,24 @@ struct FractalCustomFormulaCell: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(isSelected ? Color.blue.opacity(0.5) : Color.secondary.opacity(0.12), lineWidth: 1)
+                    .strokeBorder(isSelected ? Color.blue.opacity(entry.isManaged ? 0.5 : 0.8)
+                                    : Color.secondary.opacity(entry.isManaged ? 0.12 : 0.6),
+                                  style: outline)
             )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(formula.name)
+        .accessibilityLabel(formula.name.localizedDisplay)
+        .accessibilityValue(entry.isManaged ? "" : String(localized: "From this scene, not in your library"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .contextMenu {
+            if let onImport {
+                Button("Import to Library", systemImage: "square.and.arrow.down", action: onImport)
+            }
+            if let onUseLibraryVersion {
+                Button("Use Library Version", systemImage: "arrow.uturn.backward", action: onUseLibraryVersion)
+            }
+        }
+        .help(entry.isManaged ? "" : String(localized: "This formula comes from the open scene. Right-click to import it to your library."))
 
         if let onReveal {
             cell

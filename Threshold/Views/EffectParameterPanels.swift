@@ -21,7 +21,13 @@ struct CustomFilterParameters: View {
                 onChanged: { cache.commitFilterLayers() },
                 showToggle: false, allowsRangeOverride: false
             )
-            ForEach(settings.effect.params.filter { $0.isHidden != true }) { parameter in
+            EffectControlLayoutView(effect: settings.effect, value: { index in
+                Binding(get: { self.settings?.value(at: index) ?? 0 },
+                        set: { value in
+                            stage { $0.setValue(value, at: index) }
+                            cache.commitFilterLayers()
+                        })
+            }) { parameter in
                 if parameter.isBool == true {
                     Toggle(parameter.name.localizedDisplay, isOn: Binding(
                         get: { (self.settings?.value(at: parameter.index) ?? 0) >= 0.5 },
@@ -106,8 +112,16 @@ struct AtmosphereEffectParameters: View {
 
     var body: some View {
         if let current {
-            ForEach(current.params.filter { $0.isHidden != true && $0.min < $0.max }) { parameter in
-                EffectSliderRow(
+            EffectControlLayoutView(effect: current, value: { index in
+                Binding(get: { config.atmosphereValue(at: index) },
+                        set: { value in
+                            var next = config
+                            next.setAtmosphereValue(value, at: index)
+                            appModel.renderSettings.surfaceEffect = next
+                            appModel.controlStateStore.display.surfaceEffect = next
+                        })
+            }) { parameter in
+                if parameter.min < parameter.max { EffectSliderRow(
                     icon: "slider.horizontal.3", label: parameter.name.localizedDisplay,
                     value: Binding(get: { config.atmosphereValue(at: parameter.index) },
                                    set: { value in
@@ -124,7 +138,7 @@ struct AtmosphereEffectParameters: View {
                                                                        value: config.atmosphereValue(at: 0))
                         }
                     }, showToggle: false, allowsRangeOverride: false,
-                    step: parameter.step >= 1 && parameter.step.rounded() == parameter.step ? parameter.step : nil)
+                    step: parameter.step >= 1 && parameter.step.rounded() == parameter.step ? parameter.step : nil) }
             }
             if config.atmosphereReadsSteps {
                 Toggle("Glow in Empty Space", isOn: Binding(get: { config.fullStepGlow }, set: { value in

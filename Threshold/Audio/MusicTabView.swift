@@ -1771,7 +1771,7 @@ struct MusicTabContent: View {
                     .lineLimit(1)
             }
 
-            AudioTargetFlowLayout(spacing: 4, lineSpacing: 4) {
+            WrappingFlowLayout(spacing: 4, lineSpacing: 4) {
                 ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
                     // The group label (and the divider before it) stays glued to
                     // its first chip so it never ends a line on its own.
@@ -2421,7 +2421,7 @@ private struct AudioTargetGroupLabelStyle: LabelStyle {
 
 /// Left-aligned wrapping layout (CSS flex-wrap): places subviews in rows and
 /// starts a new row when the next one would exceed the proposed width.
-private struct AudioTargetFlowLayout: Layout {
+struct WrappingFlowLayout: Layout {
     var spacing: CGFloat
     var lineSpacing: CGFloat
 

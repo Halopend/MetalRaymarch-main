@@ -127,11 +127,7 @@ enum RenderPrecompute {
         scale.w = abs(scale.w)
 
         let absScalem1 = abs(settings.fractalScale - 1.0)
-        // absScalePow is the Mandelbox DE normalization, kept at the UNBIASED iteration
-        // count. deIterationMismatch now biases the *geometry fold loop* (FC_FRACTAL_ITERATIONS)
-        // instead of this term, so the geometry under-folds RELATIVE to its normalization —
-        // the faithful recreation of the "Accidental Sphere Projection" (the earlier δ-on-this-term
-        // form never reproduced the look). See Context/ACCIDENTAL_SPHERE_PROJECTION.md.
+        // Normalize the Mandelbox DE using the same iteration count as the fold loop.
         let absScalePow = pow(max(abs(settings.fractalScale), 1e-6),
                               Float(1 - settings.fractalIterations))
         let sphereRadiusSq = settings.sphereRadius * settings.sphereRadius
@@ -350,6 +346,27 @@ final class ConeMarchingSwitch {
             Self.isEnabled = enabled
             UserDefaults.standard.set(enabled, forKey: Self.defaultsKey)
         }
+    }
+}
+
+
+/// Raymarch Heatmap diagnostic view: the renderer draws how many distance
+/// evaluations each pixel's primary ray made instead of the shaded image.
+/// Not saved, so a launch never opens on the heatmap. The render thread
+/// reads the plain `isEnabled` mirror.
+@Observable
+final class MarchHeatmapSwitch {
+    @MainActor static let shared = MarchHeatmapSwitch()
+
+    /// Render-thread mirror; written only from the main thread. A benchmark
+    /// run can start with it on (THRESHOLD_BENCHMARK_MARCH_HEATMAP=1) so the
+    /// harness can capture heatmap PNGs.
+    nonisolated(unsafe) static var isEnabled: Bool =
+        ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK"] == "1"
+            && ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_MARCH_HEATMAP"] == "1"
+
+    var enabled: Bool = MarchHeatmapSwitch.isEnabled {
+        didSet { Self.isEnabled = enabled }
     }
 }
 

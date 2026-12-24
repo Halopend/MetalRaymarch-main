@@ -551,7 +551,7 @@ enum WarpCatalog {
                                 WarpParamSpec(slot: 2, label: "Offset", icon: "arrow.up.left.and.arrow.down.right", range: 0.0...1.0, defaultValue: 0)],
                        gpuApplyFn: "warpShells", gpuDEScaleFn: "warpShellsDEScale",
                        blurb: "Folds the radius into evenly-spaced concentric shells, repeating the fractal outward like onion layers at a FIXED spacing. Offset slides every shell outward by that fraction of the spacing; a full turn of the slider lands back on the starting layout. Contrast: Scale Repeat spaces its copies so they GROW; these shells are equal thickness."),
-        WarpDescriptor(.compressionShells, "Compression Shells", icon: "circle.hexagongrid",
+        WarpDescriptor(.compressionShells, "Compression Shells", icon: "target",
                        family: .spherical, tagline: "Alternate positive and negative scale regions",
                        amountLabel: "Compression",
                        defaultStrength: 0.7, strengthRange: 0.0...1.5,

@@ -393,6 +393,7 @@ extension ContentView {
         VStack(alignment: .leading, spacing: 10) {
             let layers = cache.lighting.filterLayers
             let activeCount = layers.activeLayers.count
+            MissingContentNotice(missing: appModel.missingContentShown.filter { $0.kind == .filter })
             HStack {
                 Text(activeCount == 0
                      ? String(localized: "No layers change the image.")
@@ -426,6 +427,7 @@ extension ContentView {
             }
         }
         .environment(\.sliderSensitivityEnabled, false)
+        .importsSceneContent($filterImportRequest)
     }
 
     private var addFilterLayerMenu: some View {
@@ -460,11 +462,10 @@ extension ContentView {
         .fixedSize()
     }
 
-    /// The bundled filters, then the library's, without repeats.
+    /// Every filter this device manages: built-in, shipped with the app as
+    /// a formula file, then the library's, without repeats.
     private var availableCustomFilters: [EmbeddedFormula] {
-        let library = appModel.formulaLibrary.entries.map(\.formula).filter { $0.effectKind == .filter }
-        var seen = Set<String>()
-        return (BundledFilterEffects.all + library).filter { seen.insert($0.id).inserted }
+        appModel.effectCatalog.all(of: .filter)
     }
 
     func openFilterStudio(_ effect: EmbeddedFormula) {
@@ -486,6 +487,10 @@ extension ContentView {
 
     private func filterLayerCard(_ layer: PostFilterLayer, index: Int, count: Int) -> some View {
         let expanded = expandedFilterLayerIDs.contains(layer.id)
+        // A filter only the open scene has: dashed, like such a formula's card.
+        let sceneOnly = layer.custom.map(\.effect).flatMap {
+            $0.isUnresolved || appModel.effectCatalog.equivalent(of: $0) != nil ? nil : $0
+        }
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Button {
@@ -501,11 +506,13 @@ extension ContentView {
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 4)
+                        if let sceneOnly { SceneCopyBadge(item: sceneOnly) }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(layer.displayName)
+                .help(sceneOnly == nil ? "" : String(localized: "This filter comes from the open scene. Import it to your library from the layer’s menu."))
                 .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
                 Button {
                     editFilterLayers { $0[index].isVisible.toggle() }
@@ -532,6 +539,9 @@ extension ContentView {
                         }
                     }
                     .disabled(count >= PostFilterLayer.maximumCount)
+                    if let sceneOnly {
+                        Button("Import to Library", systemImage: "square.and.arrow.down") { filterImportRequest = sceneOnly }
+                    }
                     Divider()
                     Button("Delete", systemImage: "trash", role: .destructive) {
                         editFilterLayers { $0.remove(at: index) }
@@ -576,6 +586,13 @@ extension ContentView {
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(layer.isActive ? 0.10 : 0.04)))
+        .overlay {
+            if sceneOnly != nil {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                    .allowsHitTesting(false)
+            }
+        }
         .opacity(layer.isVisible ? 1 : 0.6)
     }
 
@@ -706,6 +723,7 @@ extension ContentView {
                 .font(.caption2).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        EffectUpdateNotice(appModel: appModel, effect: settings.effect)
         CustomFilterParameters(cache: cache, layerID: id)
         if settings.effect.id == LightingConfig.kaleidoscopeEffectID {
             Button("Reset Centre", systemImage: "scope") {

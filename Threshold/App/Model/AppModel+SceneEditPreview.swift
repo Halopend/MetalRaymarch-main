@@ -168,7 +168,7 @@ extension AppModel {
         guard editingScene?.source.id == id, !renderSettings.isAnimationPlaying,
               let edit = pendingSceneEdits.entry(for: id),
               edit.edited.sceneState != nil, edit.baseline.sceneState != nil else { return false }
-        return edit.edited.embeddedFormula?.shortHash == edit.baseline.embeddedFormula?.shortHash
+        return edit.edited.embeddedFormula?.shortIdentityHash == edit.baseline.embeddedFormula?.shortIdentityHash
     }
 
     /// Shows the open scene with its changes, or as saved, easing between the

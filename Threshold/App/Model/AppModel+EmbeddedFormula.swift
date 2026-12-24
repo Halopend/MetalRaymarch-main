@@ -154,6 +154,7 @@ extension AppModel {
         }
         activeEmbeddedFormula = formula
         activeEmbeddedFormulaHash = formula.shortHash
+        refreshMissingContent()
     }
 
     /// Compile-and-activate for the LIVE FORMULA EDITOR. Differs from
@@ -225,6 +226,7 @@ extension AppModel {
         FormulaCatalog.shared.unregisterEphemeral()
         activeEmbeddedFormula = nil
         activeEmbeddedFormulaHash = nil
+        refreshMissingContent()
         if selectForRendering {
             renderSettings.withSceneReplacement {
                 renderSettings.selectFormulaShader(nil)

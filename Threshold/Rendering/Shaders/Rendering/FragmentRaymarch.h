@@ -1,5 +1,19 @@
 // Shared fragment body for Mandelbox rendering
 
+// Raymarch Heatmap colour for a ray that used `fraction` of its step budget:
+// dark blue (few steps) through green and yellow to red (most of the budget).
+// Polynomial fit of the Turbo colour map (Mikhailov, Google AI, 2019).
+FORCE_INLINE float3 marchHeatmapColor(float fraction)
+{
+    const float x = saturate(fraction);
+    const float4 v4 = float4(1.0f, x, x * x, x * x * x);
+    const float2 v2 = v4.zw * v4.z;
+    return saturate(float3(
+        dot(v4, float4(0.13572138f, 4.61539260f, -42.66032258f, 132.13108234f)) + dot(v2, float2(-152.94239396f, 59.28637943f)),
+        dot(v4, float4(0.09140261f, 2.19418839f, 4.84296658f, -14.18503333f)) + dot(v2, float2(4.27729857f, 2.82956604f)),
+        dot(v4, float4(0.10667330f, 12.64194608f, -60.58204836f, 110.36276771f)) + dot(v2, float2(-89.90310912f, 27.34824973f))));
+}
+
 inline FragmentOutput fragmentMain(ColorInOut in,
                                    constant Uniforms& uniforms,
                                    float2 fragCoord,
@@ -389,6 +403,21 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             // Inner Shadow stays opaque — it only darkens RGB above.
             outAlpha = (SCENE_PARAM(uniforms, boundingFogEnabled) == 2) ? 1.0f : float(boundFade);
         }
+    }
+    // Raymarch Heatmap (diagnostic view): replace the shaded image with the
+    // primary march's distance-evaluation count. Rays clipped before marching
+    // are black; rays that spent the whole budget without converging are white.
+    if (uniforms.marchHeatmapEnabled != 0) {
+        const bool converged = sceneResult.distGlow.x < kRayMissThreshold;
+        // A hit's loop index is one short of its evaluation count.
+        const int evals = max(sceneResult.steps, 0) + (converged ? 1 : 0);
+        const int budget = max(maxSteps, 4);
+        float3 heat = evals == 0 ? float3(0.0f)
+            : (!converged && evals >= budget) ? float3(1.0f)
+            : marchHeatmapColor(float(evals) / float(budget));
+        // The colour map is display-referred; the target expects linear light.
+        output.color = float4(pow(heat, float3(2.2f)), 1.0f);
+        return output;
     }
     output.color = float4(float3(col), outAlpha);
     return output;

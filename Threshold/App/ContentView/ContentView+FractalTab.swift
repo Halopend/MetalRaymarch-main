@@ -259,6 +259,7 @@ extension ContentView {
 
     private var fractalFormulaContent: some View {
         VStack(spacing: 12) {
+            MissingContentNotice(missing: appModel.missingContentShown)
             // One row: title, the editor, then the formula that is loaded.
             let activeCustom = cache.fractalType == .custom ? appModel.activeEmbeddedFormula : nil
             HStack(spacing: 8) {
@@ -312,10 +313,7 @@ extension ContentView {
 
             FractalFormulaGrid(
                 cache: cache,
-                presetManager: appModel.presetManager,
-                animationManager: appModel.animationManager,
                 formulaLibrary: appModel.formulaLibrary,
-                activeEmbeddedFormula: appModel.activeEmbeddedFormula,
                 onAdd: formulaAddAction
             )
         }
@@ -814,6 +812,12 @@ extension ContentView {
                             help: "Compiles settled values directly into the shader as constants. After an edit, a value has to hold still before it is baked again. Until then the renderer reads live values, or uses an earlier bake whose values still match. Off uses the original uniform reads and floating-point rounding.",
                             status: AnyView(ShaderBakeStatusLabel(appModel: appModel))) { v in
                     baking.write(cache, v)
+                }
+
+                accelToggleCompact("Raymarch Heatmap",
+                            isOn: MarchHeatmapSwitch.shared.enabled,
+                            help: "Shows how many steps each ray took to converge instead of the image. Blue is few steps and red is most of the Max Ray Steps budget. White rays ran out of steps. Black rays never marched. Not saved with the scene.") { v in
+                    MarchHeatmapSwitch.shared.enabled = v
                 }
             }
           }

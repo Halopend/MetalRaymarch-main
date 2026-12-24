@@ -68,7 +68,7 @@ struct RenderCheck {
         // render(preset:) path in the shipping extensions.
         let files = ((try? fm.contentsOfDirectory(atPath: scenesDir)) ?? [])
             .filter {
-                $0.hasSuffix(".thresh") || $0.hasSuffix(".threshscene") || $0.hasSuffix(".threshmp")
+                $0.hasSuffix(".thresh") || $0.hasSuffix(".threshx") || $0.hasSuffix(".threshscene") || $0.hasSuffix(".threshmp")
             }
             .sorted()
         guard !files.isEmpty else {
@@ -111,9 +111,19 @@ struct RenderCheck {
             let name = (f as NSString).deletingPathExtension
             let url = URL(fileURLWithPath: scenesDir).appendingPathComponent(f)
             guard let data = try? Data(contentsOf: url),
-                  let preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: dec) else {
+                  var preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: dec) else {
                 failures.append("\(name): decode failed"); continue
             }
+            // As the extensions open it: a `.threshx` as it is, anything else
+            // resolved against what ships with the app. A bundled scene must
+            // resolve in full: a reference to nothing would ship a stand-in.
+            preset.fileIsSelfContained = f.hasSuffix(".threshx")
+            let opened = preset.resolved(in: .shipped)
+            guard opened.missing.isEmpty else {
+                failures.append("\(name): references \(opened.missing.map { "\($0.kind.rawValue) \($0.id)" }.joined(separator: ", ")), which does not ship with the app")
+                continue
+            }
+            preset = opened.scene
             guard let cg = renderer.render(preset: preset, pixelSize: CGSize(width: 512, height: 512)) else {
                 if isVirtualizedGPU && preset.fractalType == .custom {
                     skipped.append(name)

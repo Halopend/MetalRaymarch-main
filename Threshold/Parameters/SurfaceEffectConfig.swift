@@ -7,12 +7,18 @@ import Synchronization
 /// standard renderer; a nil atmosphere adds none. Both definitions travel
 /// with the scene and compile into its shader together.
 struct SurfaceEffectConfig: Codable, Equatable, Sendable {
-    var effect: EmbeddedFormula?
+    var effect: EmbeddedFormula? { didSet { effectReference = nil } }
+    /// The surface effect this scene names when this device does not have it:
+    /// `effect` is then nil, so the standard surface is drawn, and saving
+    /// writes this reference back. Choosing any surface replaces it.
+    private(set) var effectReference: FormulaReference?
     var parameterValues: [Float] = []
     var useSceneColors = true
     /// A custom atmosphere (`.threshfx` kind "atmosphere"), run per pixel
     /// after fog and glow.
-    var atmosphere: EmbeddedFormula?
+    var atmosphere: EmbeddedFormula? { didSet { atmosphereReference = nil } }
+    /// As `effectReference`, for the atmosphere: none is drawn meanwhile.
+    private(set) var atmosphereReference: FormulaReference?
     var atmosphereValues: [Float] = []
     /// Count every step for an atmosphere that reads them (Iteration Glow), by
     /// not letting rays skip space the last frame found open. Slower; off, the
@@ -33,35 +39,55 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey { case effect, parameterValues, useSceneColors, atmosphere, atmosphereValues, fullStepGlow }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        effect = try c.decodeIfPresent(EmbeddedFormula.self, forKey: .effect)
-        if let effect {
-            guard effect.effectKind == .surface else {
+        let decodedEffect = try c.decodeIfPresent(EmbeddedFormula.self, forKey: .effect)
+        if let decodedEffect {
+            guard decodedEffect.effectKind == .surface else {
                 throw DecodingError.dataCorruptedError(forKey: .effect, in: c, debugDescription: "Expected a surface effect")
             }
-            try effect.validate()
-            self.effect = BundledSurfaceEffects.current(for: effect)
+            // A reference is kept beside the empty slot until it is resolved.
+            if decodedEffect.isReference { effectReference = decodedEffect.reference } else { try decodedEffect.validate() }
         }
+        effect = decodedEffect?.isReference == true ? nil : decodedEffect
         parameterValues = Array((try c.decodeIfPresent([Float].self, forKey: .parameterValues) ?? []).prefix(16))
         useSceneColors = try c.decodeIfPresent(Bool.self, forKey: .useSceneColors) ?? true
-        atmosphere = try c.decodeIfPresent(EmbeddedFormula.self, forKey: .atmosphere)
-        if let atmosphere {
-            guard atmosphere.effectKind == .atmosphere else {
+        let decodedAtmosphere = try c.decodeIfPresent(EmbeddedFormula.self, forKey: .atmosphere)
+        if let decodedAtmosphere {
+            guard decodedAtmosphere.effectKind == .atmosphere else {
                 throw DecodingError.dataCorruptedError(forKey: .atmosphere, in: c, debugDescription: "Expected an atmosphere effect")
             }
-            try atmosphere.validate()
+            if decodedAtmosphere.isReference { atmosphereReference = decodedAtmosphere.reference } else { try decodedAtmosphere.validate() }
         }
+        atmosphere = decodedAtmosphere?.isReference == true ? nil : decodedAtmosphere
         atmosphereValues = Array((try c.decodeIfPresent([Float].self, forKey: .atmosphereValues) ?? []).prefix(16))
         fullStepGlow = try c.decodeIfPresent(Bool.self, forKey: .fullStepGlow) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encodeIfPresent(effect, forKey: .effect)
+        try c.encodeIfPresent(effect ?? effectReference.map(EmbeddedFormula.init(reference:)), forKey: .effect)
         try c.encode(parameterValues, forKey: .parameterValues)
         try c.encode(useSceneColors, forKey: .useSceneColors)
-        try c.encodeIfPresent(atmosphere, forKey: .atmosphere)
-        if atmosphere != nil { try c.encode(atmosphereValues, forKey: .atmosphereValues) }
+        let writtenAtmosphere = atmosphere ?? atmosphereReference.map(EmbeddedFormula.init(reference:))
+        try c.encodeIfPresent(writtenAtmosphere, forKey: .atmosphere)
+        if writtenAtmosphere != nil { try c.encode(atmosphereValues, forKey: .atmosphereValues) }
         if fullStepGlow { try c.encode(true, forKey: .fullStepGlow) }
+    }
+
+    /// What the surface slot holds, resolved or not, for the code that links
+    /// and stores scenes; drawing reads `effect`.
+    var effectSlot: EmbeddedFormula? {
+        get { effect ?? effectReference.map(EmbeddedFormula.init(reference:)) }
+        set {
+            if let newValue, newValue.isReference { effect = nil; effectReference = newValue.reference }
+            else { effect = newValue }
+        }
+    }
+    var atmosphereSlot: EmbeddedFormula? {
+        get { atmosphere ?? atmosphereReference.map(EmbeddedFormula.init(reference:)) }
+        set {
+            if let newValue, newValue.isReference { atmosphere = nil; atmosphereReference = newValue.reference }
+            else { atmosphere = newValue }
+        }
     }
 
     /// Only byte-identical bundled source uses the static shader fast path.
@@ -244,22 +270,6 @@ enum BundledSurfaceEffects {
     /// Built-in effects listed after Standard and Simple, before the library's.
     static let listed = [metallic]
 
-    /// Scenes carry their effect's source, so one saved with an earlier
-    /// version of Metallic would never get its newer controls. Source hashes
-    /// of those versions; parameters keep their indices between versions.
-    private static let earlierMetallicHashes: Set<String> = [
-        "6fadeb279810c27eb6f98b0f3bf892b690fa52449da96ffc6415747946bfab28",
-        "174217b372ff161a04ca0fc131de6fe6902f741a0b97ffeecf8d5b7993d03be1",
-    ]
-
-    /// The current version of an unedited built-in effect; anything else as it is.
-    /// So is a copy saved before the effect had presets.
-    static func current(for effect: EmbeddedFormula) -> EmbeddedFormula {
-        guard effect.id == metallic.id else { return effect }
-        if earlierMetallicHashes.contains(effect.sourceHash) { return metallic }
-        return effect.presets == nil && effect.sourceHash == metallic.sourceHash ? metallic : effect
-    }
-
     static let metallicSource = """
     // Polished metal: the scene's spotlight mirrored as a soft light, the sun as a
     // tight highlight (Scene Lights place, size and tint both), plus a dark
@@ -267,22 +277,30 @@ enum BundledSurfaceEffects {
     // light and a dim warm floor. The light and dark contrast is what reads as
     // metal. Roughness spreads the highlights and blurs the studio.
     // @shadows
+    // @section "Material"
+    // @group "Finish" pad x=1 y=0 gradient=metal
     // @param 0 "Metalness" default=1 min=0 max=1 step=0.01
     // @param 1 "Roughness" default=0.22 min=0.05 max=1 step=0.01
     // @param 2 "Reflection" default=1 min=0 max=2 step=0.01
     // @param 3 "Ambient Fill" default=0.08 min=0 max=1 step=0.01
+    // @group "Tint" color r=4 g=5 b=6 scene-colors
     // @param 4 "Tint Red" default=0.82 min=0 max=1 step=0.01 group=tint
     // @param 5 "Tint Green" default=0.84 min=0 max=1 step=0.01 group=tint
     // @param 6 "Tint Blue" default=0.88 min=0 max=1 step=0.01 group=tint
+    // @section "Studio Lights"
+    // @group "Key and Rim" pad x=8 y=9 gradient=dark-light
     // @param 7 "Overhead Light" default=1 min=0 max=2 step=0.01
     // @param 8 "Key Light" default=1 min=0 max=2 step=0.01
     // @param 9 "Rim Light" default=1 min=0 max=2 step=0.01
     // @param 10 "Horizon Light" default=1 min=0 max=2 step=0.01
+    // @section "Studio"
+    // @group "Mood" pad x=12 y=13 gradient=warm-cool
     // @param 11 "Studio Rotation" default=0 min=-180 max=180 step=0.5
     // @param 12 "Light Warmth" default=0 min=-1 max=1 step=0.01
     // @param 13 "Studio Contrast" default=0.85 min=0 max=1 step=0.01
-    // @param 14 "Spot and Sun" default=1 min=0 max=2 step=0.01
     // @param 15 "Studio Follows Camera" default=0 min=0 max=1 step=1 bool
+    // @section "Scene Lights"
+    // @param 14 "Spot and Sun" default=1 min=0 max=2 step=0.01
     FORCE_INLINE float3 Surface_Metallic_Room(float3 direction, float roughness, FormulaParams fp) {
         // Studio Rotation turns the lights around the surface.
         float angle = fp.params[11] * 0.01745329f;
@@ -423,6 +441,7 @@ enum BundledAtmosphereEffects {
         formulaDescription: "Shifts near surfaces towards one colour and far ones towards another.",
         functionStem: "DepthTint",
         metalSource: """
+        // @group "Hues" pad x=0 y=1
         // @param 0 "Near Hue" default=0.08 min=0 max=1 step=0.005
         // @param 1 "Far Hue" default=0.6 min=0 max=1 step=0.005
         // @param 2 "Depth" default=4 min=0.2 max=20 step=0.05

@@ -484,7 +484,7 @@ final class MarchGuide {
         "floorPlane", "floorCenterRadius",
         "surfaceEffect", "precomputedLighting", "precomputedAudio", "precomputedFog", "colorScheme",
         "benchAblate", "passthroughBackground", "boundingFogEnabled", "boundingShadowDepth",
-        "boundAmbientStrength", "atmosphereEffect", "foldSeams",
+        "boundAmbientStrength", "atmosphereEffect", "foldSeams", "marchHeatmapEnabled",
     ]
 
     /// True when `a` and `b` agree on every field in `geometryFields`. Compared

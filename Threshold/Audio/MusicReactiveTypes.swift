@@ -321,10 +321,10 @@ enum MusicReactiveTarget: String, CaseIterable, Codable, Sendable {
 
     // MARK: - Static Helpers
 
-    /// Non-bool formula params from the catalog for a given fractal type.
+    /// Slider formula params from the catalog for a given fractal type.
     static func floatFormulaParams(for fractalType: FractalModelType) -> [FormulaParamDescriptor] {
         guard let desc = FormulaCatalog.shared.descriptor(for: fractalType) else { return [] }
-        return desc.params.filter { !($0.isBool ?? false) }
+        return desc.params.filter(\.isContinuous)
     }
 
     // MARK: - Display Properties (fractal-type-aware)

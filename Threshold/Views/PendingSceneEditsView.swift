@@ -544,7 +544,7 @@ struct SceneEditPreviewView: View {
         if appModel.editingScene?.source.id != sceneID {
             return String(localized: "Open this scene to compare it in view.")
         }
-        if edit.edited.embeddedFormula?.shortHash != edit.baseline.embeddedFormula?.shortHash {
+        if edit.edited.embeddedFormula?.shortIdentityHash != edit.baseline.embeddedFormula?.shortIdentityHash {
             return String(localized: "The formula changed, so the two can’t be switched in view.")
         }
         return String(localized: "Stop the animation to compare the two in view.")

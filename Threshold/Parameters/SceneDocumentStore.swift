@@ -7,16 +7,41 @@ protocol StoredSceneDocument: Codable, Identifiable, Sendable where ID == UUID {
     var createdAt: Date { get }
     var categoryPath: [String]? { get set }
     static var storeFormat: ThresholdExportFormat { get }
+    /// The extension this document is written with.
+    var storeExtension: String { get }
+    /// Takes what the extension of the file it was read from says about it.
+    mutating func adoptFileExtension(_ fileExtension: String)
     mutating func prepareForExport()
+    /// When this document was last changed: of two files that hold one id,
+    /// the later is the one a scan keeps.
+    var storeRevisionDate: Date { get }
+}
+
+extension StoredSceneDocument {
+    var storeExtension: String { Self.storeFormat.ext }
+    mutating func adoptFileExtension(_ fileExtension: String) {}
 }
 
 extension FractalPreset: StoredSceneDocument {
     static var storeFormat: ThresholdExportFormat { .scenePreset }
+    /// `.threshx` for a self-contained scene, `.thresh` otherwise. A library
+    /// save decides which by what the scene holds (`storedForm(in:)`); a
+    /// record read from a file keeps what its extension said.
+    var storeExtension: String {
+        fileIsSelfContained ? ThresholdExportFormat.embeddedSceneExt : Self.storeFormat.ext
+    }
+    /// A `.threshx` file is used as it is; the user's own choice to embed
+    /// (`embedsEffects`) is the file's to say and is left alone.
+    mutating func adoptFileExtension(_ fileExtension: String) {
+        fileIsSelfContained = fileExtension.lowercased() == ThresholdExportFormat.embeddedSceneExt
+    }
     func prepareForExport() {} // Its codec already emits the legacy visibility tag.
+    var storeRevisionDate: Date { updatedAt }
 }
 
 extension AnimationScene: StoredSceneDocument {
     static var storeFormat: ThresholdExportFormat { .animationScene }
+    var storeRevisionDate: Date { modifiedAt }
     mutating func prepareForExport() {
         if let tag = platformVisibility?.legacyTag,
            !tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
@@ -149,11 +174,12 @@ final class SceneDocumentStore<Document: StoredSceneDocument> {
                 if preset { return a.createdAt > b.createdAt }
                 if a.name != b.name { return a.name.localizedStandardCompare(b.name) == .orderedAscending }
                 return a.id.uuidString < b.id.uuidString
-            }, progress: progress
+            }, supersedes: { $0.storeRevisionDate >= $1.storeRevisionDate }, progress: progress
         ) { data, url in
             var document = try SceneFileCodec.decode(Document.self, from: data, decoder: decoder)
             if !preset, DefaultScenes.isDefault(document.id) { return nil }
             document.categoryPath = LibraryIndex.categoryPath(for: url, root: request.root)
+            document.adoptFileExtension(url.pathExtension)
             return document
         }
     }
@@ -182,11 +208,18 @@ final class SceneDocumentStore<Document: StoredSceneDocument> {
                                  encoder: JSONEncoder = makeEncoder()) throws -> URL {
         let directory = directory ?? directories(root)[0]
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appendingPathComponent(fileName(document.name, id: document.id, ext: Document.storeFormat.ext))
+        let url = directory.appendingPathComponent(fileName(document.name, id: document.id, ext: document.storeExtension))
         var stored = document
         stored.categoryPath = LibraryIndex.categoryPath(for: url, root: root)
         stored.prepareForExport()
         try SceneFileCodec.encode(stored, encoder: encoder).write(to: url, options: .atomic)
+        // The same document under its other written extension (a scene just
+        // changed between linked and embedded) goes at once: the name holds
+        // the id, and a scan that found both could not tell which is current.
+        for other in [Document.storeFormat.ext] + Document.storeFormat.variantExtensions
+        where other != url.pathExtension {
+            try? FileManager.default.removeItem(at: url.deletingPathExtension().appendingPathExtension(other))
+        }
         return url
     }
 
@@ -287,13 +320,51 @@ final class SceneDocumentStore<Document: StoredSceneDocument> {
         }
     }
 
-    func decode(from url: URL) throws -> Document {
-        try SceneFileCodec.decode(Document.self, from: Data(contentsOf: url), decoder: decoder)
+    /// Keeps `document` as it is on disk in a folder of Backups, once: a
+    /// later call for the same file name leaves the first copy in place.
+    /// The file itself is copied when the store has it; while the store is
+    /// not there, or has not been scanned, the record is written from memory.
+    func keepCopy(of document: Document, root: URL?, inBackupFolder folder: String) {
+        let url = root.flatMap { root in
+            cache.first { $0.value.record.id == document.id && StorageLocation.contains($0.key, in: root) }?.key
+        }
+        let directory = (backupRootOverride ?? StorageLocation.shared.backupsRoot)
+            .appendingPathComponent(folder, isDirectory: true)
+        let name = url?.lastPathComponent
+            ?? Self.fileName(document.name, id: document.id, ext: document.storeExtension)
+        let destination = directory.appendingPathComponent(name)
+        guard !FileManager.default.fileExists(atPath: destination.path) else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        if let url, (try? FileManager.default.copyItem(at: url, to: destination)) != nil { return }
+        try? SceneFileCodec.encode(document, encoder: encoder).write(to: destination, options: .atomic)
     }
 
-    nonisolated static func export(_ document: Document) -> URL? {
+    /// The record a save of `document` into `root` is about to replace:
+    /// the scanned one, or, before a scan, the file a save would write over
+    /// (the name holds the id), under either extension.
+    func existingRecord(for document: Document, root: URL) -> Document? {
+        if let cached = cache.first(where: {
+            $0.value.record.id == document.id && StorageLocation.contains($0.key, in: root)
+        }) { return cached.value.record }
+        let directory = Self.directories(root)[0]
+        for ext in [Document.storeFormat.ext] + Document.storeFormat.variantExtensions {
+            let url = directory.appendingPathComponent(Self.fileName(document.name, id: document.id, ext: ext))
+            if let found = try? decode(from: url), found.id == document.id { return found }
+        }
+        return nil
+    }
+
+    func decode(from url: URL) throws -> Document {
+        var document = try SceneFileCodec.decode(Document.self, from: Data(contentsOf: url), decoder: decoder)
+        document.adoptFileExtension(url.pathExtension)
+        return document
+    }
+
+    /// `fileExtension` overrides the document's own, for a format that is
+    /// always exported one way.
+    nonisolated static func export(_ document: Document, fileExtension: String? = nil) -> URL? {
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(LibraryFileNames.stem(document.name)).\(Document.storeFormat.ext)")
+            .appendingPathComponent("\(LibraryFileNames.stem(document.name)).\(fileExtension ?? document.storeExtension)")
         do {
             var exported = document
             exported.prepareForExport()

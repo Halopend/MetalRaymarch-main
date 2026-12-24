@@ -7,18 +7,20 @@ struct AtmosphereEffectControls: View {
     let appModel: AppModel
     @State private var isCompiling = false
     @State private var errorMessage: String?
+    @State private var importRequest: EmbeddedFormula?
     @State private var selectionTask: Task<Void, Never>?
 
     private var config: SurfaceEffectConfig { appModel.renderSettings.surfaceEffect }
     private var current: EmbeddedFormula? { appModel.controlStateStore.display.surfaceEffect?.atmosphere ?? config.atmosphere }
 
     private var available: [EmbeddedFormula] {
-        let library = appModel.formulaLibrary.entries.map(\.formula).filter { $0.effectKind == .atmosphere }
-        var seen = Set<String>()
-        return (BundledAtmosphereEffects.all + library).filter { seen.insert($0.id).inserted }
+        appModel.effectCatalog.all(of: .atmosphere)
     }
 
     var body: some View {
+        let sceneOnly = appModel.openSceneContent(of: .atmosphere)
+        // The managed one in use, under whatever id the scene has it.
+        let usedID = current.flatMap { appModel.effectCatalog.equivalent(of: $0)?.id }
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("Custom Atmosphere", systemImage: "cloud.fog").font(.headline)
@@ -39,9 +41,14 @@ struct AtmosphereEffectControls: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    chip(String(localized: "None"), icon: "circle.slash", selected: current == nil) { select(nil) }
+                    EffectChip(name: String(localized: "None"), icon: "circle.slash", isSelected: current == nil) { select(nil) }
                     ForEach(available, id: \.id) { effect in
-                        chip(effect.name.localizedDisplay, icon: "cloud.fog", selected: current?.id == effect.id) { select(effect) }
+                        EffectChip(name: effect.name.localizedDisplay, icon: "cloud.fog", isSelected: usedID == effect.id) { select(effect) }
+                    }
+                    if let own = sceneOnly {
+                        EffectChip(name: own.name.localizedDisplay, icon: "link",
+                                   isSelected: current?.isSameCode(as: own) == true, sceneContent: own,
+                                   onImport: { importRequest = own }) { select(own) }
                     }
                 }
                 .padding(.vertical, 1)
@@ -53,6 +60,7 @@ struct AtmosphereEffectControls: View {
                         .font(.caption2).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                EffectUpdateNotice(appModel: appModel, effect: current)
                 AtmosphereEffectParameters(appModel: appModel)
             } else {
                 Text("Runs after fog and glow, with each ray's direction and distance. Write your own in Metal Studio.")
@@ -61,6 +69,7 @@ struct AtmosphereEffectControls: View {
             }
             if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(.red) }
         }
+        .importsSceneContent($importRequest)
         .onDisappear { selectionTask?.cancel() }
     }
 
@@ -77,20 +86,6 @@ struct AtmosphereEffectControls: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Compiling atmosphere…")
-    }
-
-    private func chip(_ name: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(name, systemImage: icon)
-                .font(.subheadline)
-                .lineLimit(1)
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .frame(minHeight: 32)
-                .background(Capsule().fill(selected ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.12)))
-                .overlay(Capsule().strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func select(_ effect: EmbeddedFormula?) {

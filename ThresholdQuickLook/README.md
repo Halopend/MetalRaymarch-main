@@ -44,8 +44,15 @@ via `makeDefaultLibrary(bundle:)`.
 
 ### Embedded distance estimators (custom `.thresh` DEs)
 
-Scenes whose `fractalType == .custom` carry an `embeddedFormula` with Metal DE
-source. For those, `HeadlessRenderer` calls the app's `CustomShaderCompiler`
+Scenes whose `fractalType == .custom` have an `embeddedFormula`. A
+self-contained scene (`.threshx`, or a `.thresh` from before references)
+carries the Metal DE source there. A managed scene (`.thresh`) holds a
+reference only (kind, id, name, version hash, control names), which is resolved
+before rendering against what ships with the app: the built-in effects and the
+formula files of `Threshold/Examples/Formulas`, which each extension's build
+copies into its `Resources/Formulas/Formulas` (`BundledFormulaLibrary`). The
+extensions do not read the user's library, so a scene that names a library
+formula is drawn with the stand-in. Once resolved, `HeadlessRenderer` calls the app's `CustomShaderCompiler`
 (`synthesizeSource` — bundled shader strings from `EmbeddedMetalSources` + the
 scene's DE spliced at the dispatch markers) and `device.makeLibrary(source:)`,
 then builds a pipeline on the same `screenshotVertexShader` /

@@ -13,7 +13,7 @@ struct BundledSceneLayersTests {
     static func scenes() -> [URL] {
         let enumerator = FileManager.default.enumerator(at: examples, includingPropertiesForKeys: nil)
         return (enumerator?.compactMap { $0 as? URL } ?? [])
-            .filter { $0.pathExtension == "thresh" }
+            .filter { ["thresh", "threshx"].contains($0.pathExtension) }
             // Crash_Course has unexplained local edits; left out of the port.
             .filter { !$0.lastPathComponent.hasPrefix("Crash_Course") }
             .sorted { $0.path < $1.path }

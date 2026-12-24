@@ -212,6 +212,9 @@ struct ThreshFXEffect: Codable {
     }
 
     func encode(to encoder: Encoder) throws {
+        // A `.threshfx` holds a formula in full, never a reference or what
+        // stood in for one.
+        if formula.isUnresolved { throw EmbeddedFormula.ValidationError.unresolvedReference(formula.name) }
         var c = encoder.container(keyedBy: CodingKeys.self)
         let kind = formula.effectKind
         try c.encode(kind, forKey: .kind)
@@ -408,6 +411,30 @@ struct FormulaShaderContract: Codable, Equatable, Sendable {
     var geometryBindings: FormulaGeometryBindings?
 }
 
+// MARK: - Reference to a managed formula or effect
+
+/// What a managed scene (`.thresh`) stores in place of a formula or effect:
+/// which one, and nothing of its Metal source. On open it resolves by kind
+/// and id against what the app manages (built-in, shipped with the app, or in
+/// the user's library); see `FractalPreset.resolved(in:)`.
+struct FormulaReference: Codable, Equatable, Sendable {
+    var kind: EffectKind
+    var id: String
+    /// For messages when the reference does not resolve.
+    var name: String
+    /// The version the scene was saved against. Informational: resolution is
+    /// by kind and id.
+    var sourceHash: String?
+    /// The control name of each parameter slot, trimmed after the last used
+    /// one, so values follow a control whose slot later moves.
+    var controls: [String?]?
+
+    /// The slots that carry a named control.
+    var namedSlots: [(index: Int, name: String)] {
+        (controls ?? []).enumerated().compactMap { index, name in name.map { (index, $0) } }
+    }
+}
+
 // MARK: - Embedded formula payload
 
 /// A self-contained fractal distance estimator: Metal source + parameter metadata.
@@ -426,6 +453,7 @@ struct EmbeddedFormula: Codable, Equatable {
     /// Equatable because `FormulaParamDescriptor` does not (yet) conform.
     static func == (lhs: EmbeddedFormula, rhs: EmbeddedFormula) -> Bool {
         lhs.id == rhs.id && lhs.sourceHash == rhs.sourceHash
+            && lhs.reference?.kind == rhs.reference?.kind && lhs.reference?.id == rhs.reference?.id
     }
 
     // MARK: Schema
@@ -494,6 +522,38 @@ struct EmbeddedFormula: Codable, Equatable {
     /// When omitted a baseline set is used. Stored raw so unknown tags from a future
     /// app version don't break decoding.
     var supportedEffectTagsRaw: [String]?
+
+    /// Set while this value stands for something the scene names but this
+    /// device could not supply: either a bare reference (no source, as read
+    /// from a managed scene before it is resolved) or a stand-in (see
+    /// `standIn(for:)`). Encoding writes this reference and nothing else, so
+    /// a save never replaces what the scene names with what stood in for it.
+    /// Not part of `sourceHash`.
+    var reference: FormulaReference?
+
+    /// A reference as read from a file: no source to compile.
+    var isReference: Bool { reference != nil && metalSource.isEmpty }
+    /// Source the app supplies while a reference cannot be resolved.
+    var isStandIn: Bool { id == Self.standInID }
+    /// Not the formula or effect the scene names.
+    var isUnresolved: Bool { isReference || isStandIn }
+
+    /// What tells one formula from another across the reference and the
+    /// resolved form: a reference has no source of its own to hash.
+    var identityHash: String {
+        guard let reference else { return sourceHash }
+        return reference.sourceHash ?? "\(reference.kind.rawValue)|\(reference.id)"
+    }
+    var shortIdentityHash: String { String(identityHash.prefix(12)) }
+
+    /// The reference a managed scene stores for this formula.
+    var asReference: FormulaReference {
+        if let reference { return reference }
+        let last = params.map(\.index).filter { (0..<16).contains($0) }.max() ?? -1
+        let controls: [String?] = (0...max(last, 0)).map { index in params.first { $0.index == index }?.name }
+        return FormulaReference(kind: effectKind, id: id, name: name, sourceHash: sourceHash,
+                                controls: last < 0 ? nil : controls)
+    }
 
     // MARK: Derived
 
@@ -594,6 +654,79 @@ struct EmbeddedFormula: Codable, Equatable {
         case defaultIterations
         case defaultColorIterations
         case supportedEffectTagsRaw = "supportedEffectTags"
+        /// Reference form only: the version the scene was saved against and
+        /// its control names. A payload with source never writes these.
+        case sourceHash
+        case controls
+    }
+
+    /// A payload with no `metalSource` is a reference; anything else is the
+    /// full formula, coded exactly as before references existed.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try c.decodeIfPresent(EffectKind.self, forKey: .kind)
+        let id = try c.decode(String.self, forKey: .id)
+        let name = try c.decode(String.self, forKey: .name)
+        guard let source = try c.decodeIfPresent(String.self, forKey: .metalSource) else {
+            self.init(reference: FormulaReference(
+                kind: kind ?? .fractal, id: id, name: name,
+                sourceHash: try c.decodeIfPresent(String.self, forKey: .sourceHash),
+                controls: try c.decodeIfPresent([String?].self, forKey: .controls)))
+            return
+        }
+        self.init(
+            schemaVersion: try c.decode(Int.self, forKey: .schemaVersion),
+            kind: kind, id: id, name: name,
+            category: try c.decodeIfPresent(String.self, forKey: .category),
+            author: try c.decodeIfPresent(String.self, forKey: .author),
+            formulaDescription: try c.decodeIfPresent(String.self, forKey: .formulaDescription),
+            functionStem: try c.decode(String.self, forKey: .functionStem),
+            metalSource: source,
+            params: try c.decode([FormulaParamDescriptor].self, forKey: .params),
+            defaultIterations: try c.decodeIfPresent(Int.self, forKey: .defaultIterations),
+            defaultColorIterations: try c.decodeIfPresent(Int.self, forKey: .defaultColorIterations),
+            supportedEffectTagsRaw: try c.decodeIfPresent([String].self, forKey: .supportedEffectTagsRaw),
+            shaderContract: try c.decodeIfPresent(FormulaShaderContract.self, forKey: .shaderContract),
+            presets: try c.decodeIfPresent([EffectPreset].self, forKey: .presets))
+        // The reserved stand-in id never names real content.
+        if isStandIn { throw ValidationError.unresolvedReference(name) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        if isUnresolved {
+            // A stand-in without the reference it stands for has nothing
+            // true to write; failing here keeps it out of every file.
+            guard let reference else { throw ValidationError.unresolvedReference(name) }
+            try c.encode(reference.kind, forKey: .kind)
+            try c.encode(reference.id, forKey: .id)
+            try c.encode(reference.name, forKey: .name)
+            try c.encodeIfPresent(reference.sourceHash, forKey: .sourceHash)
+            try c.encodeIfPresent(reference.controls, forKey: .controls)
+            return
+        }
+        try c.encode(schemaVersion, forKey: .schemaVersion)
+        try c.encodeIfPresent(kind, forKey: .kind)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(category, forKey: .category)
+        try c.encodeIfPresent(author, forKey: .author)
+        try c.encodeIfPresent(formulaDescription, forKey: .formulaDescription)
+        try c.encode(functionStem, forKey: .functionStem)
+        try c.encode(metalSource, forKey: .metalSource)
+        try c.encodeIfPresent(shaderContract, forKey: .shaderContract)
+        try c.encode(params, forKey: .params)
+        try c.encodeIfPresent(presets, forKey: .presets)
+        try c.encodeIfPresent(defaultIterations, forKey: .defaultIterations)
+        try c.encodeIfPresent(defaultColorIterations, forKey: .defaultColorIterations)
+        try c.encodeIfPresent(supportedEffectTagsRaw, forKey: .supportedEffectTagsRaw)
+    }
+
+    /// A bare reference, as a managed scene stores it.
+    init(reference: FormulaReference) {
+        self.init(schemaVersion: Self.currentSchemaVersion, kind: reference.kind, id: reference.id,
+                  name: reference.name, functionStem: "", metalSource: "", params: [])
+        self.reference = reference
     }
 
     init(
@@ -631,9 +764,82 @@ struct EmbeddedFormula: Codable, Equatable {
     }
 }
 
+// MARK: - Stand-ins for what a scene names but this device lacks
+
+extension EmbeddedFormula {
+    /// Reserved: never a real formula's id. A value with this id is refused
+    /// by the library, the catalog, the editor and `.threshfx` export, and is
+    /// written to a scene only as the reference it stands for.
+    static let standInID = "threshold.standin.missing"
+
+    /// Plain source for the slot a missing formula leaves, so the scene still
+    /// opens: a unit sphere for a distance estimator, no warp for a space
+    /// warp, the image unchanged for a filter. Surface effects and
+    /// atmospheres need none: their slot can be empty (`SurfaceEffectConfig`
+    /// keeps the reference beside it). It declares no controls, so the
+    /// scene's sixteen values pass through a session untouched.
+    static func standIn(for reference: FormulaReference) -> EmbeddedFormula? {
+        let stem = "MissingStandIn"
+        let source: String
+        switch reference.kind {
+        case .fractal:
+            source = """
+            FORCE_INLINE float DE_\(stem)(float3 pos, FormulaParams fp, float3x3 rot,
+                                          int iterations, int colorIterations,
+                                          thread OrbitData& orbit) {
+                (void)iterations; (void)colorIterations;
+                orbit.trap = dot(pos, pos);
+                orbit.trapIteration = 0;
+                orbit.trapPosition = pos;
+                orbit.finalP = pos;
+                orbit.iterationsUsed = 1;
+                return length(pos) - 1.0f;
+            }
+
+            FORCE_INLINE float DE_\(stem)_Dist(float3 pos, FormulaParams fp,
+                                               float3x3 rot, int iterations) {
+                (void)iterations;
+                return length(pos) - 1.0f;
+            }
+            """
+        case .spaceWarp:
+            source = """
+            FORCE_INLINE float3 customSpaceWarp(float3 p, float strength, float param1, float param2, float param3) {
+                return p;
+            }
+            FORCE_INLINE float customSpaceWarpDEScale(float3 p, float strength, float param1, float param2, float param3) {
+                return 1.0f;
+            }
+            """
+        case .filter:
+            source = """
+            float3 Filter_\(stem)(FilterInput input, FormulaParams fp) {
+                return input.color;
+            }
+            """
+        case .surface, .atmosphere:
+            return nil
+        }
+        var formula = EmbeddedFormula(schemaVersion: currentSchemaVersion, kind: reference.kind, id: standInID,
+                                      name: reference.name, functionStem: stem, metalSource: source, params: [])
+        formula.reference = reference
+        return formula
+    }
+}
+
 // MARK: - Built-in Studio drafts
 
 extension EmbeddedFormula {
+    private static let builtInTypesByCode: [String: FractalModelType] = Dictionary(
+        FractalModelType.allCases.compactMap { type in
+            studioDraft(for: type, parameterValues: FormulaParams(), mandelboxScale: 2).map { ($0.codeFingerprint, type) }
+        }, uniquingKeysWith: { first, _ in first })
+
+    /// The formula compiled into the app that this is an unchanged copy of.
+    var builtInType: FractalModelType? {
+        effectKind == .fractal && !isUnresolved ? Self.builtInTypesByCode[codeFingerprint] : nil
+    }
+
     /// Makes an editable Studio copy of a built-in distance estimator. The
     /// source contract declares its dependencies, so the standard headers keep
     /// their original entry points and helpers in both compilation paths.
@@ -702,7 +908,8 @@ extension EmbeddedFormula {
                 isHidden: param.isHidden,
                 tripletGroup: param.tripletGroup,
                 rangeGroup: param.rangeGroup,
-                rangeRole: param.rangeRole
+                rangeRole: param.rangeRole,
+                choices: param.choices
             )
         }
         if type == .mandelbox {
@@ -1581,6 +1788,7 @@ extension EmbeddedFormula {
         var errorDescription: String? { description }
 
         case unsupportedSchemaVersion(Int)
+        case unresolvedReference(String)
         case invalidGeometryBindings
         case invalidMarchProfile
         case sceneFunctionNoLongerSupported
@@ -1597,6 +1805,8 @@ extension EmbeddedFormula {
 
         var description: String {
             switch self {
+            case .unresolvedReference(let name):
+                return String(localized: "“\(name)” is not on this device, so there is nothing to compile or save.")
             case .invalidGeometryBindings:
                 return String(localized: "Geometry bindings must reference distinct, declared numeric parameters.")
             case .invalidMarchProfile:
@@ -1654,12 +1864,15 @@ extension EmbeddedFormula {
 
     /// Validates the payload. Throws on first failure.
     func validate() throws {
+        // A reference has nothing to compile; a path that forgot to resolve
+        // it fails here by name instead of compiling an empty source.
+        guard !isReference else { throw ValidationError.unresolvedReference(name) }
         for index in shaderContract?.geometryBindings?.indices ?? [] where !(0..<16).contains(index) {
             throw ValidationError.paramIndexOutOfRange(index)
         }
         if let bindings = shaderContract?.geometryBindings {
             guard Set(bindings.indices).count == bindings.indices.count,
-                  bindings.indices.allSatisfy({ index in params.contains { $0.index == index && $0.isBool != true } }) else {
+                  bindings.indices.allSatisfy({ index in params.contains { $0.index == index && $0.isContinuous } }) else {
                 throw ValidationError.invalidGeometryBindings
             }
         }

@@ -831,11 +831,6 @@ enum ParameterCatalog {
             commit: { $0.commitPlatformRadius() }
         ),
         staticDescriptor(
-            ControlCatalog.deIterationMismatch,
-            route: .settings(.advanced), section: "Compatibility", order: 0,
-            ui: { \.display.deIterationMismatch }, settings: \.deIterationMismatch
-        ),
-        staticDescriptor(
             ControlCatalog.edgeStrength,
             route: .look(.grading), section: "Edge Detection (Canny-style)", order: 0,
             uiRead: { $0.lighting.edgeDetectionEffect.strength },
@@ -930,6 +925,15 @@ enum ParameterCatalog {
 
     static let toggleDescriptors: [ToggleDescriptor] = [
         bakeStableShaderParameters,
+        ToggleDescriptor(
+            controlID: ControlID("toggle.quality.marchHeatmap"), name: "Raymarch Heatmap", icon: "flame",
+            placement: .presented(route: .quality(.advanced), section: "Advanced", order: 1,
+                                  presentations: [.fullControls, .controlFinder]),
+            requiredPlatformCapabilities: [],
+            // Diagnostic view, not scene state: never saved.
+            read: { _ in MarchHeatmapSwitch.shared.enabled },
+            write: { _, value in MarchHeatmapSwitch.shared.enabled = value }
+        ),
         ToggleDescriptor(
             controlID: ControlID("toggle.effect.glow"), name: "Glow", icon: "sun.max",
             placement: .presented(route: .look(.atmosphere), section: "Lighting & Color", order: 0, presentations: [.fullControls, .quickToggles, .radial2D]),

@@ -121,8 +121,10 @@ struct EffectActionsMenu: View {
         HStack(spacing: 6) {
             // New stays in view, as the Add card does for fractal formulas.
             #if os(macOS) || os(iOS)
-            Button(EffectActionLabel.new(kind), systemImage: "hammer") {
+            Button {
                 openMetalStudio(editing: makeDraft(), appModel: appModel, openWindow: openWindow)
+            } label: {
+                Label { Text(EffectActionLabel.new(kind)) } icon: { Self.glyph("plus") }
             }
             .labelStyle(.iconOnly)
             .controlSize(.small)
@@ -130,6 +132,12 @@ struct EffectActionsMenu: View {
             #endif
             actionsMenu
         }
+    }
+
+    /// One box for both glyphs: an ellipsis is far shorter than a plus, and
+    /// a button sizes to its glyph, so without it the two differ in height.
+    private static func glyph(_ name: String) -> some View {
+        Image(systemName: name).frame(width: 16, height: 16)
     }
 
     private var actionsMenu: some View {
@@ -147,7 +155,7 @@ struct EffectActionsMenu: View {
                 EffectExportMenuItem(effect: current, export: $export)
             }
         } label: {
-            Label(String(localized: "\(kind.displayName) Actions"), systemImage: "ellipsis")
+            Label { Text("\(kind.displayName) Actions") } icon: { Self.glyph("ellipsis") }
                 .labelStyle(.iconOnly)
         }
         .menuIndicator(.hidden)

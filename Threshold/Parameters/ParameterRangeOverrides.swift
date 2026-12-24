@@ -105,7 +105,6 @@ enum ParameterRangeOverrides {
         ControlCatalog.boundAmbientStrength.id,
         ControlCatalog.iterations.id,
         ControlCatalog.colorIterations.id,
-        ControlCatalog.deIterationMismatch.id,
         ControlCatalog.maxRaySteps.id,
         ControlCatalog.overRelaxationMax.id,
         ControlCatalog.coneMarchStrength.id,

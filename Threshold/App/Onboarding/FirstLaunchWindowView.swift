@@ -514,7 +514,7 @@ struct FirstLaunchWindowView: View {
     private func fileFormatDescription(for format: ThresholdExportFormat) -> String {
         switch format {
         case .scenePreset:
-            return String(localized: "A JSON scene document with render settings and optional audio mappings. It can also include a custom Metal distance estimator in its embeddedFormula field, keeping the scene and the formula that defines its geometry together in one shareable file.")
+            return String(localized: "A JSON scene document with render settings and optional audio mappings. It names the formula and effects it uses, and the app and your library supply them, so the file stays small. A scene exported for sharing is saved as .threshx instead, with its Metal formula and effects inside one self-contained file.")
         case .animationScene:
             return String(localized: "A JSON animation scene containing its keyframe sequence and the scene state needed to load and play it in Threshold.")
         case .customFormula:

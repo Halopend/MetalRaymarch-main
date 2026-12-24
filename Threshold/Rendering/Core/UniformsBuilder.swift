@@ -237,5 +237,6 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
                     sceneFields: packedSceneFields(primitives: settings.scenePrimitives),
                     boundingShapeCenter: platform.boundingShapeCenter,
                     atmosphereEffect: settings.surfaceEffect.atmosphereUniforms,
-                    foldSeams: settings.foldSeams.uniforms)
+                    foldSeams: settings.foldSeams.uniforms,
+                    marchHeatmapEnabled: MarchHeatmapSwitch.isEnabled ? 1 : 0)
 }

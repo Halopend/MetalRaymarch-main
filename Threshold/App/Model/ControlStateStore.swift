@@ -63,6 +63,8 @@ final class ControlStateStore {
     /// formula, so this is what distinguishes "which one" for UI selection state.
     private(set) var activeCustomFormulaHash: String?
     private var customFormulaIsPrimitive = false
+    /// How the active custom formula lays its controls out (`@section` lines).
+    private(set) var customFormulaLayout: EffectControlLayout?
 
     /// The active custom formula is a primitive written in Metal Studio.
     var activeFormulaIsUserPrimitive: Bool {
@@ -301,6 +303,7 @@ final class ControlStateStore {
         if activeCustomFormulaHash != hash {
             activeCustomFormulaHash = hash
             customFormulaIsPrimitive = hash != nil && formula?.isUserPrimitive == true
+            customFormulaLayout = hash == nil ? nil : formula?.controlLayout
         }
         formulaParams = geo.formulaParams
         let newScale = settings.targetFractalScale
@@ -867,6 +870,8 @@ final class ControlStateStore {
         for index in lighting.filterLayers.indices { lighting.filterLayers[index].normalize() }
         lighting.lightingPreset = .custom
         push(\.filterLayers, value: lighting.filterLayers)
+        // A stand-in layer may have just been removed or replaced.
+        _appModel?.refreshMissingContent()
         // Re-anchor music on the bundled layers' routed parameters, as a slider does.
         if lighting.bundledFilterLayerIndex(id: LightingConfig.kaleidoscopeEffectID) != nil {
             pushEffectParam(ParameterTargetID.Effect.kaleidoscopeSegments, value: lighting.kaleidoscopeSegments)

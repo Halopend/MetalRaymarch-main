@@ -509,10 +509,6 @@ enum ControlCatalog {
         id: "display.platformRadius", name: "Platform Radius", icon: "circle.dotted",
         range: 0.5...2.5, defaultValue: 1.888)
 
-    static let deIterationMismatch = ControlSpec(
-        id: "display.deIterationMismatch", name: "Sphere Projection Mismatch", icon: "function",
-        range: -8.0...8.0, defaultValue: 0.0)
-
     // Color-grading controls — not drift bugs (setter / ColorConfig.clamp / slider
     // already agreed), folded onto specs so their range lives in ONE place and the
     // three consumers can't diverge in future.
@@ -651,7 +647,7 @@ enum ControlCatalog {
         boundSpaceHeight, boundAmbientStrength, boundingShapeRadius,
         boundingShapeShadowDepth,
         safetyBubbleMixedRadius, safetyBubbleBlend,
-        platformRadius, deIterationMismatch,
+        platformRadius,
         colorSchemeContrast, colorSchemeVibrance, colorSchemeCurve,
         colorSchemeShadows, colorSchemeHighlights,
         colorSchemeGamma, lightingSoftness, cellShadingLevels,

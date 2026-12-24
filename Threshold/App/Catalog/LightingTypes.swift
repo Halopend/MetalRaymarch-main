@@ -1736,7 +1736,8 @@ struct CustomFilterSettings: Codable, Equatable, Sendable {
         return values
     }
 
-    var isActive: Bool { amount > Self.activationEpsilon }
+    /// A bare reference has nothing to draw until it is resolved.
+    var isActive: Bool { amount > Self.activationEpsilon && !effect.isReference }
 
     func value(at index: Int) -> Float { values.indices.contains(index) ? values[index] : 0 }
 

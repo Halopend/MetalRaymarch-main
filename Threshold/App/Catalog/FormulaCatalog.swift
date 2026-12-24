@@ -11,6 +11,13 @@ import simd
 
 // MARK: - Catalog Models
 
+/// One named value of a parameter that is a pick from a list, declared as
+/// `// @choice <index> "Label" value=<number>`.
+struct FormulaParamChoice: Codable, Hashable, Sendable {
+    let label: String
+    let value: Float
+}
+
 /// Metadata for a single adjustable parameter within a formula.
 struct FormulaParamDescriptor: Codable, Identifiable, Sendable {
     let index: Int
@@ -33,7 +40,22 @@ struct FormulaParamDescriptor: Codable, Identifiable, Sendable {
     /// `FormulaRangeDetector`).
     var rangeGroup: String?
     var rangeRole: FormulaRangeRole?
-    
+    /// Two or more named values make the parameter a picker instead of a
+    /// slider. The stored value is still the one float in its slot.
+    var choices: [FormulaParamChoice]?
+
+    /// A slider: neither a switch nor a pick from named values. Only these
+    /// are driven by music and gestures.
+    var isContinuous: Bool { isBool != true && choices == nil }
+
+    /// `value` as this parameter can hold it: 0 or 1 for a switch, the
+    /// nearest named value for a pick, itself for a slider.
+    func settled(_ value: Float) -> Float {
+        if isBool == true { return value >= 0.5 ? 1 : 0 }
+        guard let choices, value.isFinite else { return value }
+        return choices.min { abs($0.value - value) < abs($1.value - value) }?.value ?? value
+    }
+
     var id: String { "\(index)-\(name)" }
 }
 

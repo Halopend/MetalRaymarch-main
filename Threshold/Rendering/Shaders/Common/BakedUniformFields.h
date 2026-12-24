@@ -68,6 +68,7 @@ static_assert(__builtin_offsetof(Uniforms, sceneFields) == 1808, "Regenerate bak
 static_assert(__builtin_offsetof(Uniforms, boundingShapeCenter) == 2080, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(Uniforms, atmosphereEffect) == 2096, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(Uniforms, foldSeams) == 2288, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, marchHeatmapEnabled) == 2320, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, enabled) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, radius) == 4, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, strength) == 8, "Regenerate baked Uniforms layout");
@@ -1542,6 +1543,10 @@ FORCE_INLINE FoldSeamUniforms bakedUniform_foldSeams(FoldSeamUniforms value) {
     BAKE_WORD(value.intensity, float, 704);
     BAKE_WORD(value.sharpness, float, 705);
     BAKE_WORD(value.depth, int, 706);
+    return value;
+}
+
+FORCE_INLINE int bakedUniform_marchHeatmapEnabled(int value) {
     return value;
 }
 

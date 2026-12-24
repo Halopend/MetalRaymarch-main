@@ -154,7 +154,7 @@ struct ThreshFXFormatTests {
         .appendingPathComponent("Threshold/Examples/Formulas")
 
     private func files() throws -> [URL] {
-        try FileManager.default.contentsOfDirectory(at: examples, includingPropertiesForKeys: nil)
+        (FileManager.default.enumerator(at: examples, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? [])
             .filter { $0.pathExtension == "threshfx" }
     }
 
@@ -184,7 +184,7 @@ struct ThreshFXFormatTests {
 
     @Test func paramsDeclaredInTheSourceAreNotRepeated() throws {
         let surface = try EmbeddedFormulaContainer.decode(
-            fromContainerAt: examples.appendingPathComponent("Simple Surface.threshfx")).formula
+            fromContainerAt: examples.appendingPathComponent("Surface/Simple Surface.threshfx")).formula
         let data = try EmbeddedFormulaContainer(formula: surface).encode()
         let effect = try #require((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["effect"] as? [String: Any])
         #expect(effect["entry"] as? String == "Surface_\(surface.functionStem)")

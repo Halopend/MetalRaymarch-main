@@ -87,6 +87,11 @@ final class FormulaEditorModel {
     /// Called on the instant path with each re-registered draft. Production
     /// wires `ControlStateStore.noteCustomFormulaDefinitionChanged`.
     var definitionChangedHandler: @MainActor (EmbeddedFormula) -> Void
+    /// Called when a save filed the draft under another id than it had (the
+    /// user's own version of a formula the app ships): the old id, then the
+    /// formula as saved. Production moves the open scene's copy to that id,
+    /// so the scene names the library's file.
+    var identityChangedHandler: @MainActor (String, EmbeddedFormula) -> Void = { _, _ in }
     var compileDebounce: Duration = .milliseconds(900)
 
     private let library: FormulaLibraryStore?
@@ -398,6 +403,12 @@ final class FormulaEditorModel {
         let parsed = FormulaPragmaParser.parse(source)
         parsedParams = parsed.params
         pragmaDiagnostics = parsed.diagnostics
+        // Section and group lines that cannot be used, as warnings. Fractal
+        // and space-warp controls don't read them.
+        if effectKind == .surface || effectKind == .atmosphere || effectKind == .filter {
+            pragmaDiagnostics = (pragmaDiagnostics + EffectControlLayout.parse(source, params: parsed.params).diagnostics)
+                .sorted { $0.line < $1.line }
+        }
         stemDerivation = FormulaPragmaParser.deriveFunctionStem(from: source, kind: effectKind)
     }
 
@@ -537,7 +548,15 @@ final class FormulaEditorModel {
     @discardableResult
     func save() throws -> FormulaLibraryEntry? {
         guard let library else { return nil }
-        let entry = try library.save(currentDraft())
+        let draft = currentDraft()
+        let entry = try library.save(draft)
+        if entry.formula.id != draft.id {
+            // Go on as the saved formula, or every later save would be filed
+            // as another new one.
+            formulaID = entry.formula.id
+            loadedDefinition?.id = entry.formula.id
+            identityChangedHandler(draft.id, entry.formula)
+        }
         savedEntry = entry
         isDirty = false
         saveErrorMessage = nil

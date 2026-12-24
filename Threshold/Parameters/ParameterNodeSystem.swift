@@ -20,11 +20,13 @@ struct ParameterGroup: Hashable, Codable, Sendable {
 /// engine boundary; toggle presentation reads/writes normalized 0/1 values.
 /// Mutable layer history remains exclusively in ParameterPipeline.
 struct ParameterNode: Sendable, Identifiable {
-    enum Kind: Sendable { case scalar, toggle }
+    enum Kind: Sendable { case scalar, toggle, choice }
 
     // A whole-number formula step denotes a count. Fractional parameters
     // stay continuous so zooming in can exceed their nominal precision.
     var countStep: Float? = nil
+    /// The named values of a `.choice` node, in menu order.
+    var choices: [FormulaParamChoice] = []
     let spec: ControlSpec
     let group: ParameterGroup?
     let isGestureMappable: Bool
@@ -210,22 +212,27 @@ struct ParameterNodeBatch: Sendable {
     let definition: FormulaDefinition
     var fractalType: FractalModelType { definition.type }
     let floatNodes: [ParameterNode]
-    let boolNodes: [ParameterNode]
+    /// Switches and picks from named values: never driven by music or gestures.
+    let discreteNodes: [ParameterNode]
     let floatNodeByFormulaIndex: [Int: ParameterNode]
+    /// Every node of the batch, sliders or not.
+    let nodeByFormulaIndex: [Int: ParameterNode]
 
-    /// Combined view for UI iteration (float + bool nodes in original order).
+    /// Combined view for UI iteration (sliders, then switches and picks).
     var allNodes: [ParameterNode] {
-        floatNodes + boolNodes
+        floatNodes + discreteNodes
     }
 
     init(definition: FormulaDefinition,
          floatNodes: [ParameterNode] = [],
-         boolNodes: [ParameterNode] = [],
-         floatNodeByFormulaIndex: [Int: ParameterNode] = [:]) {
+         discreteNodes: [ParameterNode] = [],
+         floatNodeByFormulaIndex: [Int: ParameterNode] = [:],
+         nodeByFormulaIndex: [Int: ParameterNode] = [:]) {
         self.definition = definition
         self.floatNodes = floatNodes
-        self.boolNodes = boolNodes
+        self.discreteNodes = discreteNodes
         self.floatNodeByFormulaIndex = floatNodeByFormulaIndex
+        self.nodeByFormulaIndex = nodeByFormulaIndex
     }
 }
 
@@ -374,8 +381,9 @@ final class ParameterNodeRegistry: Sendable {
         let group = ParameterGroup(title: descriptor.name)
         var seenFormulaIndices: Set<Int> = []
         var floatNodes: [ParameterNode] = []
-        var boolNodes: [ParameterNode] = []
+        var discreteNodes: [ParameterNode] = []
         var floatNodeByFormulaIndex: [Int: ParameterNode] = [:]
+        var nodeByFormulaIndex: [Int: ParameterNode] = [:]
 
         for param in descriptor.params {
             guard !(param.isHidden ?? false) else { continue }
@@ -385,8 +393,9 @@ final class ParameterNodeRegistry: Sendable {
             )
 
             let node = Self.makeFormulaNode(definition: definition, param: param, group: group)
-            if node.kind == .toggle {
-                boolNodes.append(node)
+            nodeByFormulaIndex[param.index] = node
+            if node.kind != .scalar {
+                discreteNodes.append(node)
                 continue
             }
 
@@ -397,8 +406,9 @@ final class ParameterNodeRegistry: Sendable {
         return ParameterNodeBatch(
             definition: definition,
             floatNodes: floatNodes,
-            boolNodes: boolNodes,
-            floatNodeByFormulaIndex: floatNodeByFormulaIndex
+            discreteNodes: discreteNodes,
+            floatNodeByFormulaIndex: floatNodeByFormulaIndex,
+            nodeByFormulaIndex: nodeByFormulaIndex
         )
     }
 
@@ -425,7 +435,7 @@ final class ParameterNodeRegistry: Sendable {
         if name.contains("size") || name.contains("rad") { return "circle.dashed" }
         if name.contains("rot") || name.contains("angle") || name.contains("twiddle") { return "arrow.trianglehead.2.clockwise.rotate.90" }
         if name.contains("phi") { return "fibrechannel" }
-        if name.contains("de") { return "ruler" }
+        if rawName.contains("DE") { return "ruler" }
         if name.hasPrefix("c.") || name.hasPrefix("g.") { return "cube" }
         if name.contains("pre") { return "arrow.right" }
         if name.contains("bubble") { return "circle.grid.3x3" }
@@ -437,30 +447,30 @@ final class ParameterNodeRegistry: Sendable {
                                         group: ParameterGroup) -> ParameterNode {
         let type = definition.type
         let index = param.index
-        let isToggle = param.isBool == true
+        let isDiscrete = !param.isContinuous
         let spec = ControlSpec(
             id: ParameterTargetID.formula(fractalType: type, formulaIndex: index, name: param.name),
             name: Self.displayLabel(for: param.name),
             icon: Self.icon(for: param.name),
             range: param.min...param.max,
             defaultValue: param.default,
-            motionStrategy: isToggle ? .none
+            motionStrategy: isDiscrete ? .none
                 : definition.metadata.geometryBindings?.indices.contains(index) == true ? .smoothDamp : .layerLerp)
         return ParameterNode(
             countStep: param.step >= 1 && param.step.rounded() == param.step ? param.step : nil,
-            spec: spec, group: group, isGestureMappable: !isToggle,
-            kind: isToggle ? .toggle : .scalar,
+            choices: param.choices ?? [],
+            spec: spec, group: group, isGestureMappable: !isDiscrete,
+            kind: param.isBool == true ? .toggle : isDiscrete ? .choice : .scalar,
             ui: UIBinding(
                 read: { cache in
-                    let value = FormulaCatalog.getParam(cache.formulaParams, index: index)
-                    return isToggle ? (value > 0.5 ? 1 : 0) : value
+                    param.settled(FormulaCatalog.getParam(cache.formulaParams, index: index))
                 },
                 write: { cache, value in
-                    if !isToggle, let settings = cache.renderSettings, settings.isAnimationPlaying {
+                    if !isDiscrete, let settings = cache.renderSettings, settings.isAnimationPlaying {
                         settings.setManualFormulaParamOverride(index: index, value: value)
                         cache.formulaParams = settings.formulaParams
                     } else {
-                        let value = isToggle ? (value > 0.5 ? Float(1) : 0) : value
+                        let value = param.settled(value)
                         FormulaCatalog.setParam(&cache.formulaParams, index: index, value: value)
                         cache.renderSettings?.formulaParams = cache.formulaParams
                     }

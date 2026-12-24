@@ -4,6 +4,7 @@ struct SurfaceEffectsControls: View {
     let appModel: AppModel
     @State private var isCompiling = false
     @State private var errorMessage: String?
+    @State private var importRequest: EmbeddedFormula?
     @State private var selectionTask: Task<Void, Never>?
 
     private var config: SurfaceEffectConfig {
@@ -12,6 +13,8 @@ struct SurfaceEffectsControls: View {
     }
 
     var body: some View {
+        let choices = self.choices
+        let current = self.current(in: choices)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label("Surface Effects", systemImage: "lightbulb.2").font(.headline)
@@ -23,17 +26,10 @@ struct SurfaceEffectsControls: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(choices) { choice in
-                        Button { choose(choice) } label: {
-                            Label(choice.name, systemImage: choice.icon)
-                                .font(.subheadline)
-                                .lineLimit(1)
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .frame(minHeight: 32)
-                                .background(Capsule().fill(choice == current ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.12)))
-                                .overlay(Capsule().strokeBorder(choice == current ? Color.accentColor : .clear, lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(choice == current ? .isSelected : [])
+                        EffectChip(name: choice.name, icon: choice.icon, isSelected: choice == current,
+                                   sceneContent: choice.sceneContent,
+                                   onImport: { importRequest = choice.sceneContent },
+                                   action: { choose(choice) })
                     }
                 }
                 .padding(.vertical, 1)
@@ -47,12 +43,15 @@ struct SurfaceEffectsControls: View {
             Label(current.appliesNote, systemImage: "info.circle")
                 .font(.caption2).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            MissingContentNotice(missing: appModel.missingContentShown.filter { $0.kind == .surface || $0.kind == .atmosphere })
+            if let effect = config.effect { EffectUpdateNotice(appModel: appModel, effect: effect) }
             SurfaceEffectParameters(appModel: appModel)
             if isCompiling { ProgressView("Compiling surface effect…").font(.caption) }
             if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(.red) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .moduleCard(.blue)
+        .importsSceneContent($importRequest)
         .onDisappear { selectionTask?.cancel() }
     }
 
@@ -69,34 +68,40 @@ struct SurfaceEffectsControls: View {
     // MARK: Choices
 
     struct Choice: Identifiable, Hashable {
-        enum Kind { case standard, simple, library(EmbeddedFormula) }
+        enum Kind { case standard, simple, library(EmbeddedFormula), openScene(EmbeddedFormula) }
         let kind: Kind
         var id: String {
             switch kind {
             case .standard: "standard"
             case .simple: "simple"
             case .library(let effect): "library.\(effect.id)"
+            case .openScene: "openScene"
             }
         }
         var name: String {
             switch kind {
             case .standard: String(localized: "Standard")
             case .simple: String(localized: "Simple")
-            case .library(let effect): effect.name.localizedDisplay
+            case .library(let effect), .openScene(let effect): effect.name.localizedDisplay
             }
+        }
+        /// The effect, when only the open scene has it.
+        var sceneContent: EmbeddedFormula? {
+            if case .openScene(let effect) = kind { effect } else { nil }
         }
         var icon: String {
             switch kind {
             case .standard: "lightbulb.2"
             case .simple: "sun.min"
             case .library: "function"
+            case .openScene: "link"
             }
         }
         func summary(effect: EmbeddedFormula?) -> String {
             switch kind {
             case .standard:
                 String(localized: "Scene colours with spotlight, sunlight, shadows, ambient occlusion and specular highlights.")
-            case .simple, .library:
+            case .simple, .library, .openScene:
                 effect?.formulaDescription?.localizedDisplay
                     ?? String(localized: "Surface shading defined by this effect, with its own controls and optional scene colours.")
             }
@@ -108,7 +113,7 @@ struct SurfaceEffectsControls: View {
                 String(localized: "Light Animation moves its spotlight. Lighting › Softness, Cell Shading and Ambient Occlusion apply.")
             case .simple:
                 String(localized: "Its light is fixed: Light Animation and Lighting's shading controls don't apply. Fog, glow and grading still do.")
-            case .library:
+            case .library, .openScene:
                 String(localized: "It reads the spotlight Light Animation moves, but not Lighting's shading controls. Fog, glow and grading still apply.")
             }
         }
@@ -117,18 +122,21 @@ struct SurfaceEffectsControls: View {
     }
 
     private var choices: [Choice] {
-        let library = appModel.formulaLibrary.entries.map(\.formula).filter {
-            $0.effectKind == .surface && $0.id != BundledSurfaceEffects.simple.id
-        }
-        // Built-in effects first; a library copy with the same id is not repeated.
-        var seen = Set<String>()
-        let effects = (BundledSurfaceEffects.listed + library).filter { seen.insert($0.id).inserted }
+        // Everything managed: built-in effects first, then those shipped as
+        // formula files, then the library's. One row per id.
+        let effects = appModel.effectCatalog.all(of: .surface).filter { $0.id != BundledSurfaceEffects.simple.id }
         return [Choice(kind: .standard), Choice(kind: .simple)]
             + effects.map { Choice(kind: .library($0)) }
+            + [appModel.openSceneContent(of: .surface)].compactMap { $0 }.map { Choice(kind: .openScene($0)) }
     }
 
-    private var current: Choice {
+    private func current(in choices: [Choice]) -> Choice {
         guard let effect = config.effect else { return Choice(kind: .standard) }
+        if let own = choices.first(where: { $0.sceneContent?.isSameCode(as: effect) == true }) { return own }
+        // The managed one with this code, under whatever id.
+        if let managed = appModel.effectCatalog.equivalent(of: effect), managed.id != BundledSurfaceEffects.simple.id {
+            return Choice(kind: .library(managed))
+        }
         return effect.id == BundledSurfaceEffects.simple.id ? Choice(kind: .simple) : Choice(kind: .library(effect))
     }
 
@@ -136,7 +144,7 @@ struct SurfaceEffectsControls: View {
         switch choice.kind {
         case .standard: select(.standard)
         case .simple: select(.simple())
-        case .library(let effect): select(SurfaceEffectConfig(effect: effect, useSceneColors: true))
+        case .library(let effect), .openScene(let effect): select(SurfaceEffectConfig(effect: effect, useSceneColors: true))
         }
     }
 
@@ -144,7 +152,9 @@ struct SurfaceEffectsControls: View {
         // A surface choice replaces the surface only: the custom atmosphere
         // shown beside it belongs to the same config and stays.
         var next = choice
-        next.atmosphere = config.atmosphere
+        // The slot, so the name of an atmosphere this device is missing
+        // stays with the scene too.
+        next.atmosphereSlot = config.atmosphereSlot
         next.atmosphereValues = config.atmosphereValues
         next.fullStepGlow = config.fullStepGlow
         selectionTask?.cancel()
@@ -203,12 +213,17 @@ struct SurfaceEffectParameters: View {
                 ShaderBakeStatusLabel(appModel: appModel)
                 Spacer(minLength: 0)
             }
-            Toggle("Use Scene Colors", isOn: Binding(get: { config.useSceneColors }, set: { value in
-                update { $0.useSceneColors = value }
-            }))
-            Text("Uses the palette and Mapping Mode from Coloring. Turn off to let the effect supply its own colors.")
-                .font(.caption2).foregroundStyle(.secondary)
-            ForEach(effect.params.filter { $0.isHidden != true }) { parameter in
+            // A colour group can carry this switch beside its swatch instead.
+            if !effect.controlLayout.placesSceneColors {
+                Toggle("Use Scene Colors", isOn: Binding(get: { config.useSceneColors }, set: { value in
+                    update { $0.useSceneColors = value }
+                }))
+                Text("Uses the palette and Mapping Mode from Coloring. Turn off to let the effect supply its own colors.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            EffectControlLayoutView(effect: effect, value: surfaceParameterBinding, rangeKey: { parameter in
+                effect.id == BundledSurfaceEffects.simple.id ? nil : "surface.\(effect.id).\(parameter.index)"
+            }, sceneColors: Binding(get: { config.useSceneColors }, set: { value in update { $0.useSceneColors = value } })) { parameter in
                 if parameter.isBool == true {
                     Toggle(parameter.name.localizedDisplay, isOn: Binding(get: { config.value(at: parameter.index) >= 0.5 }, set: { value in
                         update { $0.setValue(value ? 1 : 0, at: parameter.index) }

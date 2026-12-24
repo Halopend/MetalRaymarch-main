@@ -143,7 +143,7 @@ final class PendingSceneEdits {
 
     nonisolated static func differs(_ current: FractalPreset, from baseline: FractalPreset,
                                     includingView: Bool = false) -> Bool {
-        if current.embeddedFormula?.shortHash != baseline.embeddedFormula?.shortHash { return true }
+        if current.embeddedFormula?.shortIdentityHash != baseline.embeddedFormula?.shortIdentityHash { return true }
         // Without both snapshots there is nothing reliable to compare, so treat
         // the scenes as different: that keeps edits rather than dropping them.
         guard let now = current.sceneState, let then = baseline.sceneState else { return true }
@@ -153,7 +153,7 @@ final class PendingSceneEdits {
     /// The parts of the scene `differs` found changed, for diagnostics.
     nonisolated static func differingParts(_ current: FractalPreset, from baseline: FractalPreset) -> [String] {
         var parts: [String] = []
-        if current.embeddedFormula?.shortHash != baseline.embeddedFormula?.shortHash { parts.append("formula") }
+        if current.embeddedFormula?.shortIdentityHash != baseline.embeddedFormula?.shortIdentityHash { parts.append("formula") }
         guard let state = current.sceneState, let then = baseline.sceneState else {
             return parts + ["no scene state to compare"]
         }
@@ -193,7 +193,7 @@ final class PendingSceneEdits {
                                             from baseline: FractalPreset) -> [SettingChange] {
         var changes: [SettingChange] = []
         let formulaNow = current.embeddedFormula, formulaThen = baseline.embeddedFormula
-        if formulaNow?.shortHash != formulaThen?.shortHash {
+        if formulaNow?.shortIdentityHash != formulaThen?.shortIdentityHash {
             let none = String(localized: "Built-in")
             changes.append(SettingChange(section: String(localized: "Formula"),
                                          name: String(localized: "Custom Formula"),
@@ -343,7 +343,11 @@ final class PendingSceneEdits {
         do {
             try FileManager.default.createDirectory(at: backupURL.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
-            let data = try JSONEncoder().encode(backup)
+            // Kept edits have no file name, so each scene records here
+            // whether it came from a self-contained file.
+            let encoder = JSONEncoder()
+            encoder.userInfo[.sceneSnapshot] = true
+            let data = try encoder.encode(backup)
             try data.write(to: backupURL, options: .atomic)
         } catch {
             // A failed backup must never disturb the session. Try again next time.

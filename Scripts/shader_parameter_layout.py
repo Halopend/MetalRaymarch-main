@@ -18,6 +18,8 @@ LIVE = {
     # Baking the cone-coverage loop changes floating-point rounding. Only the
     # explicit FC_CONE_COVERAGE_AA benchmark opt-in specializes that branch.
     "coneCoverageAAEnabled",
+    # A diagnostic view toggle: flipping it must not recompile a pipeline.
+    "marchHeatmapEnabled",
     "projectionMatrix", "modelViewMatrix", "inverseModelViewMatrix", "time",
     "limitFlash", "precomputedAudio", "modelToBoundSpaceMatrix",
     "pixelFootprintPerDist", "floorPlane",

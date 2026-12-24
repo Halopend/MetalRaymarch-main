@@ -36,7 +36,7 @@ struct EmbeddedFormulaCompileTests {
         var out: [URL] = []
         for sub in subdirs {
             let dir = examplesDir.appendingPathComponent(sub)
-            let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+            let urls = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
             out += urls.filter { $0.pathExtension.lowercased() == ext }
         }
         return out.sorted { $0.lastPathComponent < $1.lastPathComponent }
@@ -55,14 +55,13 @@ struct EmbeddedFormulaCompileTests {
         let decoder = iso8601Decoder()
 
         // Presets (scene / music-preset) may carry an embedded DE fractal.
-        // Keep this list aligned with ExampleSceneDecodeTests. In particular,
-        // the explicit `Custom Scene Example` directory contains the flagship
-        // Polychora 24-Cell sample; it must compile through the runtime path,
-        // not merely decode.
-        let presetDirectories = ["Scenes", "Mixed", "Custom Scene Example", "Music Presets"]
-        for url in files(withExtension: "thresh", in: presetDirectories) {
+        // Keep this list aligned with ExampleSceneDecodeTests.
+        let presetDirectories = ["Scenes", "Mixed", "Music Presets"]
+        // A `.thresh` scene holds references only (its formula is one of the
+        // `.threshfx` files below); a `.threshx` scene carries its own.
+        for url in files(withExtension: "thresh", in: presetDirectories) + files(withExtension: "threshx", in: presetDirectories) {
             let preset = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: decoder)
-            if let formula = preset.embeddedFormula {
+            if let formula = preset.embeddedFormula, !formula.isReference {
                 result.append((url.lastPathComponent, formula))
             }
         }
@@ -265,9 +264,9 @@ struct EmbeddedFormulaCompileTests {
     /// Collect every file for `@Test` arguments. Decode errors fail their case;
     /// presets use the production codec for both JSON and compressed envelopes.
     private static func collectCompileCases() -> [EmbeddedFormulaCompileCase] {
-        let presetDirectories = ["Scenes", "Mixed", "Custom Scene Example", "Music Presets"]
+        let presetDirectories = ["Scenes", "Mixed", "Music Presets"]
         var cases: [EmbeddedFormulaCompileCase] = []
-        for url in files(withExtension: "thresh", in: presetDirectories) {
+        for url in files(withExtension: "thresh", in: presetDirectories) + files(withExtension: "threshx", in: presetDirectories) {
             cases.append(.init(sourceName: url.lastPathComponent, fileURL: url, decodeAsKind: .preset))
         }
         for url in files(withExtension: "threshfx", in: presetDirectories + ["Formulas"]) {
@@ -301,8 +300,8 @@ struct EmbeddedFormulaCompileTests {
         switch compileCase.decodeAsKind {
         case .preset:
             let preset = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: compileCase.fileURL), decoder: Self.iso8601Decoder())
-            guard let embedded = preset.embeddedFormula else {
-                return // scene without an embedded formula — nothing to compile
+            guard let embedded = preset.embeddedFormula, !embedded.isReference else {
+                return // no formula of its own (built-in, or a reference to a formula file) — nothing to compile
             }
             formula = embedded
         case .container:

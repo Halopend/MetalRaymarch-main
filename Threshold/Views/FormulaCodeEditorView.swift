@@ -95,6 +95,9 @@ struct FormulaEditorWindowView: View {
                     if draft.effectKind == .fractal { appModel?.controlStateStore.noteCustomFormulaDefinitionChanged(draft) }
                 }
             )
+            editor.identityChangedHandler = { [weak appModel = appModel] oldID, saved in
+                appModel?.adoptLibraryIdentity(of: saved, replacing: oldID)
+            }
             model = editor
             if !consumeSeed(into: editor) {
                 editor.activate()

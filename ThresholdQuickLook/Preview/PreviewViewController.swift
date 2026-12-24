@@ -108,9 +108,10 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
             default: return nil
             }
             guard HeadlessRenderer.shared != nil,
-                  let data = try? Data(contentsOf: url),
-                  let preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: ThresholdPreviewRender.decoder),
-                  !(preset.fractalType == .custom && preset.embeddedFormula == nil) else { return nil }
+                  let opened = ThresholdPreviewRender.openScene(at: url),
+                  !opened.missing.contains(where: { $0.kind == .fractal || $0.kind == .spaceWarp }),
+                  !(opened.scene.fractalType == .custom && opened.scene.embeddedFormula == nil) else { return nil }
+            let preset = opened.scene
             let settings = RenderSettings()
             preset.apply(to: settings)
             return InteractiveScene(settings: settings, formula: preset.embeddedFormula)
