@@ -627,6 +627,7 @@ FORCE_INLINE int NormalProbeIterations(int iterations, int type)
 //   1. Analytic Jacobian (cache.hasJacobian) — ZERO extra Map() calls
 //      Normal = normalize(J^T * normalize(p.xyz))
 //      where J = dF/dp0 accumulated during MapWithOrbitCache iteration
+//      (Mandelbox also folds the gradient of its running derivative into J)
 //   2. Three finite-difference probes. Reuse the cached center when its
 //      distance matches the field and iteration depth of the probes.
 //
