@@ -1,0 +1,615 @@
+{
+ "aoStrength": 1,
+ "audioReactiveConfig": {
+  "bassSensitivity": 1,
+  "beatSensitivity": 1,
+  "fractalAudioAmount": 0.25,
+  "fractalAudioDamping": 0,
+  "fractalAudioReactiveEnabled": false,
+  "fractalBeatPunch": 0.3,
+  "midSensitivity": 1,
+  "musicReactiveMappings": [],
+  "trebleSensitivity": 1,
+  "tripletMusicGains": {}
+ },
+ "beatFlashEffect": {
+  "enabled": false,
+  "intensity": 0
+ },
+ "bloomEffect": {
+  "colorBlue": 0.88,
+  "colorGreen": 0.96,
+  "colorRed": 1,
+  "enabled": false,
+  "strength": 0
+ },
+ "boundAmbientStrength": 0.5,
+ "boundSpaceDepth": 4,
+ "boundSpaceHeight": 2.5,
+ "boundSpaceWidth": 4,
+ "boundToSpaceEnabled": false,
+ "boundToSpaceMode": 0,
+ "boundingShapeEnabled": false,
+ "boundingShapeFogMode": 0,
+ "boundingShapeRadius": 6,
+ "boundingShapeShadowDepth": 0.35,
+ "boundingShapeType": 0,
+ "cellShadingEnabled": false,
+ "cellShadingLevels": 4,
+ "colorIterations": 8,
+ "colorMix": 1,
+ "colorScheme": "classic",
+ "colorSchemeAutoInterval": 30,
+ "colorSchemeAutoTransition": false,
+ "colorSchemeContrast": 1.18,
+ "colorSchemeCurve": 0,
+ "colorSchemeGamma": 0.48,
+ "colorSchemeHighlights": 0.02,
+ "colorSchemeSaturation": 1,
+ "colorSchemeShadows": 0,
+ "colorSchemeTransitionDuration": 2,
+ "colorSchemeVibrance": 0.64,
+ "coneMarchingEnabled": true,
+ "convolutionEffect": {
+  "enabled": false,
+  "kernelSize": 3,
+  "kernelText": "0 -1 0\n-1 5 -1\n0 -1 0",
+  "strength": 0
+ },
+ "createdAt": "2026-12-15T02:28:00Z",
+ "deIterationMismatch": 0,
+ "detailScale": 1,
+ "edgeDetectionEffect": {
+  "enabled": false,
+  "softness": 0.08,
+  "strength": 0,
+  "threshold": 0.12,
+  "windowRadius": 1
+ },
+ "fogEffect": {
+  "colorBlue": 0.02,
+  "colorGreen": 0.015,
+  "colorRed": 0.01,
+  "enabled": false,
+  "hueRotateEnabled": false,
+  "hueRotateSpeed": 0.1,
+  "intensity": 0
+ },
+ "foldingLimit": 1,
+ "formulaParamValues": [
+  0,
+  1.7999999999999998,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0,
+  0.0
+ ],
+ "fractalIterations": 10,
+ "fractalScale": 2.8,
+ "fractalType": "constructionPrimitive",
+ "glowEffect": {
+  "colorBlue": 1,
+  "colorGreen": 0.97,
+  "colorRed": 0.95,
+  "enabled": false,
+  "intensity": 0
+ },
+ "gradientCycleEffect": {
+  "enabled": false,
+  "mirrorLoop": true,
+  "speed": 0
+ },
+ "gradientState": {
+  "gradient": {
+   "id": "C43D14C4-C004-4B67-AD98-3CE53B45F3A9",
+   "mappingMode": 2,
+   "name": "Porcelain",
+   "offset": 0,
+   "repeatCount": 1,
+   "smoothing": 1,
+   "stops": [
+    {
+     "color": [
+      0.73,
+      0.85,
+      0.94
+     ],
+     "id": "DC22FA20-C90E-4E66-A36E-F6BA0FEFF06B",
+     "position": 0
+    },
+    {
+     "color": [
+      0.18,
+      0.57,
+      0.92
+     ],
+     "id": "E3B0C061-452B-4984-8C74-8D6DD28A9D1F",
+     "position": 0.5
+    },
+    {
+     "color": [
+      0.73,
+      0.85,
+      0.94
+     ],
+     "id": "3111B14B-F063-4810-9E7E-7A3AE097BDBD",
+     "position": 1
+    }
+   ]
+  }
+ },
+ "handAttraction": {
+  "ballScale": 0.5,
+  "enabled": false,
+  "forearmEnabled": false,
+  "forearmRadius": 0.06,
+  "pocketEnabled": true,
+  "pocketSize": 0.77,
+  "pocketSoftness": 0.18,
+  "predictionOffsetMs": 0,
+  "projectionDistance": 0.08,
+  "radius": 0.36,
+  "softness": 0.73,
+  "strength": 0.39
+ },
+ "hueRotationEffect": {
+  "enabled": false,
+  "intensity": 0,
+  "speed": 0
+ },
+ "id": "211C94BF-1745-59C4-8D8D-1D8AB6D375A3",
+ "juliaDriftEffect": {
+  "enabled": false,
+  "speed": 0
+ },
+ "lightMotionSpeed": 0,
+ "lightVariationRate": 0.5,
+ "lightingMode": "staticLight",
+ "lightingPreset": "Custom",
+ "lightingSoftness": 0.21,
+ "linearRailEffect": {
+  "amplitude": 0,
+  "axis": "z",
+  "enabled": false,
+  "multiplier": 1,
+  "orbitAmount": 0,
+  "orbitSpeed": 0.18,
+  "speed": 0
+ },
+ "maxRaySteps": 200,
+ "minDistance": 1.0,
+ "musicReactiveMappings": [],
+ "name": "Pair Mandelbox 10 B (transforms)",
+ "platformEnabled": false,
+ "platformRadius": 1.888,
+ "polarRotationEffect": {
+  "direction": "off",
+  "speed": 0
+ },
+ "position": [
+  0,
+  0,
+  0
+ ],
+ "pulseEffect": {
+  "amount": 0,
+  "enabled": false,
+  "speed": 0
+ },
+ "rating": 0,
+ "resolutionScale": 0.85,
+ "safetyBubbleBlend": 0.25,
+ "safetyBubbleEnabled": false,
+ "safetyBubbleFadeEnabled": true,
+ "safetyBubbleFadeWidth": 0.1,
+ "safetyBubbleRadius": 1.8,
+ "safetyBubbleShape": 0,
+ "scale": 0.17,
+ "sceneState": {
+  "audioReactive": {
+   "bassSensitivity": 1,
+   "beatSensitivity": 1,
+   "fractalAudioAmount": 0.25,
+   "fractalAudioDamping": 0,
+   "fractalAudioReactiveEnabled": false,
+   "fractalBeatPunch": 0.3,
+   "midSensitivity": 1,
+   "musicReactiveMappings": [],
+   "trebleSensitivity": 1,
+   "tripletMusicGains": {}
+  },
+  "color": {
+   "aoStrength": 1,
+   "cellShadingEnabled": false,
+   "cellShadingLevels": 4,
+   "colorIterations": 8,
+   "colorMix": 1,
+   "colorScheme": "classic",
+   "colorSchemeAutoInterval": 30,
+   "colorSchemeAutoTransition": false,
+   "colorSchemeContrast": 1.18,
+   "colorSchemeCurve": 0,
+   "colorSchemeGamma": 0.48,
+   "colorSchemeHighlights": 0.02,
+   "colorSchemeSaturation": 1,
+   "colorSchemeShadows": 0,
+   "colorSchemeTransitionDuration": 2,
+   "colorSchemeVibrance": 0.64,
+   "gradientState": {
+    "gradient": {
+     "id": "C43D14C4-C004-4B67-AD98-3CE53B45F3A9",
+     "mappingMode": 2,
+     "name": "Porcelain",
+     "offset": 0,
+     "repeatCount": 1,
+     "smoothing": 1,
+     "stops": [
+      {
+       "color": [
+        0.73,
+        0.85,
+        0.94
+       ],
+       "id": "DC22FA20-C90E-4E66-A36E-F6BA0FEFF06B",
+       "position": 0
+      },
+      {
+       "color": [
+        0.18,
+        0.57,
+        0.92
+       ],
+       "id": "E3B0C061-452B-4984-8C74-8D6DD28A9D1F",
+       "position": 0.5
+      },
+      {
+       "color": [
+        0.73,
+        0.85,
+        0.94
+       ],
+       "id": "3111B14B-F063-4810-9E7E-7A3AE097BDBD",
+       "position": 1
+      }
+     ]
+    }
+   },
+   "lightingSoftness": 0.21,
+   "tonemapStrength": 0,
+   "vignetteStrength": 0.15
+  },
+  "display": {
+   "deIterationMismatch": 0,
+   "lightMotionSpeed": 0,
+   "lightingMode": "staticLight",
+   "lightingPlay": false,
+   "platformEnabled": false,
+   "platformRadius": 1.888,
+   "simpleAmbientFill": 0.24,
+   "sphereProjectionBlend": 1,
+   "sphereProjectionEnabled": false,
+   "sphereProjectionRadius": 1,
+   "sphericalInversionMode": "off",
+   "sphericalInversionRadius": 2,
+   "spotlightBrightness": 0.11,
+   "surfaceEffect": {
+    "parameterValues": [],
+    "useSceneColors": true
+   }
+  },
+  "geometry": {
+   "detailScale": 1,
+   "foldingLimit": 1,
+   "formulaParamValues": [
+    0,
+    1.7999999999999998,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "fractalScale": 2.8,
+   "fractalType": "constructionPrimitive",
+   "minDistance": 1.0,
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "scale": 0.17,
+   "scenePrimitives": [],
+   "sphereRadius": 0.5,
+   "worldRotationW": 0.93876624,
+   "worldRotationX": 0.23471285,
+   "worldRotationY": -0.24471267,
+   "worldRotationZ": -0.061183717
+  },
+  "handAttraction": {
+   "ballScale": 0.5,
+   "enabled": false,
+   "forearmEnabled": false,
+   "forearmRadius": 0.06,
+   "pocketEnabled": true,
+   "pocketSize": 0.77,
+   "pocketSoftness": 0.18,
+   "predictionOffsetMs": 0,
+   "projectionDistance": 0.08,
+   "radius": 0.36,
+   "softness": 0.73,
+   "strength": 0.39
+  },
+  "lighting": {
+   "beatFlashEffect": {
+    "enabled": false,
+    "intensity": 0
+   },
+   "bloomEffect": {
+    "colorBlue": 0.88,
+    "colorGreen": 0.96,
+    "colorRed": 1,
+    "enabled": false,
+    "strength": 0
+   },
+   "convolutionEffect": {
+    "enabled": false,
+    "kernelSize": 3,
+    "kernelText": "0 -1 0\n-1 5 -1\n0 -1 0",
+    "strength": 0
+   },
+   "edgeDetectionEffect": {
+    "enabled": false,
+    "softness": 0.08,
+    "strength": 0,
+    "threshold": 0.12,
+    "windowRadius": 1
+   },
+   "fogEffect": {
+    "colorBlue": 0.02,
+    "colorGreen": 0.015,
+    "colorRed": 0.01,
+    "enabled": false,
+    "hueRotateEnabled": false,
+    "hueRotateSpeed": 0.1,
+    "intensity": 0
+   },
+   "glowEffect": {
+    "colorBlue": 1,
+    "colorGreen": 0.97,
+    "colorRed": 0.95,
+    "enabled": false,
+    "intensity": 0
+   },
+   "gradientCycleEffect": {
+    "enabled": false,
+    "mirrorLoop": true,
+    "speed": 0
+   },
+   "hueRotationEffect": {
+    "enabled": false,
+    "intensity": 0,
+    "speed": 0
+   },
+   "juliaDriftEffect": {
+    "enabled": false,
+    "speed": 0
+   },
+   "lightVariationRate": 0.5,
+   "lightingPreset": "Custom",
+   "linearRailEffect": {
+    "amplitude": 0,
+    "axis": "z",
+    "enabled": false,
+    "multiplier": 1,
+    "orbitAmount": 0,
+    "orbitSpeed": 0.18,
+    "speed": 0
+   },
+   "polarRotationEffect": {
+    "direction": "off",
+    "speed": 0
+   },
+   "pulseEffect": {
+    "amount": 0,
+    "enabled": false,
+    "speed": 0
+   }
+  },
+  "motion": {
+   "infiniteZoomEnabled": false,
+   "infiniteZoomRate": 0.15
+  },
+  "presentation": {},
+  "quality": {
+   "baseFractalIterations": 10,
+   "baseMaxRaySteps": 200,
+   "boundAmbientStrength": 0.5,
+   "boundSpaceDepth": 4,
+   "boundSpaceHeight": 2.5,
+   "boundSpaceWidth": 4,
+   "boundToSpaceEnabled": false,
+   "boundToSpaceMode": 0,
+   "boundingShapeEnabled": false,
+   "boundingShapeFogMode": 0,
+   "boundingShapeRadius": 6,
+   "boundingShapeShadowDepth": 0.35,
+   "boundingShapeType": 0,
+   "coneMarchStrength": 0.84,
+   "coneMarchingEnabled": true,
+   "resolutionScale": 0.85,
+   "shadowsEnabled": true,
+   "tileSize": 0,
+   "zoomFogCompensationEnabled": false
+  },
+  "safetyBubble": {
+   "enabled": false,
+   "fadeEnabled": true,
+   "fadeWidth": 0.1,
+   "mixedAutoShrinkEnabled": true,
+   "mixedRadius": 0.3,
+   "radius": 1.8,
+   "shape": 0,
+   "strength": 0.25
+  },
+  "schemaVersion": 1,
+  "space": {
+   "warpAxis": [
+    0,
+    1,
+    0
+   ],
+   "warpOrigin": [
+    0,
+    0,
+    0
+   ],
+   "warpStack": [
+    {
+     "axis": [
+      1,
+      1,
+      1
+     ],
+     "groupID": "2686D22F-5BF3-561B-AED6-9E2B53A7FC1F",
+     "groupIterations": 10,
+     "groupMode": "mandelboxRecurrence",
+     "groupName": "Mandelbox",
+     "id": "2A4F646C-56E5-5445-80FA-52B379D7D6DE",
+     "isEnabled": true,
+     "p1": 1,
+     "p2": 0,
+     "strength": 1,
+     "type": 3
+    },
+    {
+     "axis": [
+      0,
+      1,
+      0
+     ],
+     "groupID": "2686D22F-5BF3-561B-AED6-9E2B53A7FC1F",
+     "groupIterations": 10,
+     "groupMode": "mandelboxRecurrence",
+     "groupName": "Mandelbox",
+     "id": "100B7ED5-FDB1-569C-AF45-7481478D1325",
+     "isEnabled": true,
+     "p1": 0.5,
+     "p2": 1,
+     "strength": 1,
+     "type": 4
+    },
+    {
+     "axis": [
+      0,
+      1,
+      0
+     ],
+     "groupID": "2686D22F-5BF3-561B-AED6-9E2B53A7FC1F",
+     "groupIterations": 10,
+     "groupMode": "mandelboxRecurrence",
+     "groupName": "Mandelbox",
+     "id": "60A557C2-78FE-546F-A062-AF8BF8A03747",
+     "isEnabled": true,
+     "p1": 0,
+     "p2": 0,
+     "strength": 2.8,
+     "type": 15
+    }
+   ],
+   "warpStrength": 0
+  }
+ },
+ "schemaVersion": 4,
+ "simpleAmbientFill": 0.24,
+ "spaceWarpOps": [
+  {
+   "axis": [
+    1,
+    1,
+    1
+   ],
+   "groupID": "2686D22F-5BF3-561B-AED6-9E2B53A7FC1F",
+   "groupIterations": 10,
+   "groupMode": "mandelboxRecurrence",
+   "groupName": "Mandelbox",
+   "id": "2A4F646C-56E5-5445-80FA-52B379D7D6DE",
+   "isEnabled": true,
+   "p1": 1,
+   "p2": 0,
+   "strength": 1,
+   "type": 3
+  },
+  {
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "groupID": "2686D22F-5BF3-561B-AED6-9E2B53A7FC1F",
+   "groupIterations": 10,
+   "groupMode": "mandelboxRecurrence",
+   "groupName": "Mandelbox",
+   "id": "100B7ED5-FDB1-569C-AF45-7481478D1325",
+   "isEnabled": true,
+   "p1": 0.5,
+   "p2": 1,
+   "strength": 1,
+   "type": 4
+  },
+  {
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "groupID": "2686D22F-5BF3-561B-AED6-9E2B53A7FC1F",
+   "groupIterations": 10,
+   "groupMode": "mandelboxRecurrence",
+   "groupName": "Mandelbox",
+   "id": "60A557C2-78FE-546F-A062-AF8BF8A03747",
+   "isEnabled": true,
+   "p1": 0,
+   "p2": 0,
+   "strength": 2.8,
+   "type": 15
+  }
+ ],
+ "sphereProjectionBlend": 1,
+ "sphereProjectionEnabled": false,
+ "sphereProjectionRadius": 1,
+ "sphereRadius": 0.5,
+ "sphericalInversionMode": "off",
+ "sphericalInversionRadius": 2,
+ "spotlightBrightness": 0.11,
+ "surfaceEffect": {
+  "parameterValues": [],
+  "useSceneColors": true
+ },
+ "tags": [],
+ "tileSize": 0,
+ "tonemapStrength": 0,
+ "updatedAt": "2026-12-15T02:28:00Z",
+ "worldRotationW": 0.93876624,
+ "worldRotationX": 0.23471285,
+ "worldRotationY": -0.24471267,
+ "worldRotationZ": -0.061183717
+}

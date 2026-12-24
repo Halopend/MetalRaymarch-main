@@ -67,6 +67,3 @@ Localization/XLIFF/
 
 # Perf matrix runs and plans (Scripts/perf_matrix.py) stay local.
 /Baselines/perf-matrix/
-# Internal benchmarks (fixtures, pair lists, their driver): kept local, not in the repository.
-/Benchmarks/
-/Scripts/perf_pairs.py
