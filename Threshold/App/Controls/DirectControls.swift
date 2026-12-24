@@ -102,6 +102,12 @@ struct AngleRing: View {
     @State private var lastPointerAngle: Double?
     @State private var rawValue: Float = 0
     @State private var snapTick = 0
+    /// Eases `degrees` toward where the drag has turned the ring.
+    @State private var smoother = DragSmoother()
+    /// Whole turns the drag has wrapped through, so the eased value follows
+    /// the ring round the same way instead of doubling back across the range.
+    /// Only meaningful while a value is in flight: see `current` in the drag.
+    @State private var turns = 0
     #if os(visionOS)
     /// Sideways travel still inside the dead zone; nil once the ring follows.
     @State private var pendingTravel: CGFloat? = 0
@@ -115,7 +121,25 @@ struct AngleRing: View {
 
     private var lineWidth: CGFloat { max(4, size * 0.11) }
 
+    private var isWrapping: Bool {
+        wraps || abs((range.upperBound - range.lowerBound) - 360) < 0.001
+    }
+
+    /// An eased or target angle brought back into `range`.
+    private func ranged(_ angle: Double) -> Float {
+        var result = angle
+        if isWrapping {
+            let span = Double(range.upperBound - range.lowerBound)
+            guard span > 0, result.isFinite else { return degrees }
+            while result > Double(range.upperBound) { result -= span }
+            while result < Double(range.lowerBound) { result += span }
+        }
+        return min(range.upperBound, max(range.lowerBound, Float(result)))
+    }
+
     var body: some View {
+        // The ring draws where the drag has put it; `degrees` eases behind.
+        let degrees = smoother.target.map(ranged) ?? self.degrees
         let fraction = Double(min(abs(degrees) / 360, 1))
         let knobRadius = size / 2 - lineWidth / 2
         let radians = Double(degrees) * .pi / 180
@@ -165,10 +189,13 @@ struct AngleRing: View {
         .accessibilityElement(children: .ignore)
         .accessibilityValue(Text("\(Int(degrees.rounded())) degrees"))
         .accessibilityAdjustableAction { direction in
+            smoother.settle()
             let step = snapStep > 0 ? snapStep : 5
-            let next = direction == .increment ? degrees + step : degrees - step
-            degrees = min(range.upperBound, max(range.lowerBound, (next / step).rounded() * step))
+            let current = self.degrees
+            let next = direction == .increment ? current + step : current - step
+            self.degrees = min(range.upperBound, max(range.lowerBound, (next / step).rounded() * step))
         }
+        .onDisappear { smoother.settle() }
         #if os(macOS)
         .help("Drag around the ring. It catches on every \(Int(snapStep))° step; the knob fills while it is on one.")
         #endif
@@ -183,8 +210,7 @@ struct AngleRing: View {
                 guard let last = lastPointerAngle else {
                     lastPointerAngle = x
                     pendingTravel = 0
-                    rawValue = degrees
-                    onEditingChanged(true)
+                    beginDrag()
                     return
                 }
                 var travel = CGFloat(x - last)
@@ -204,8 +230,7 @@ struct AngleRing: View {
                 let pointer = atan2(dx, -dy) * 180 / .pi
                 guard let last = lastPointerAngle else {
                     lastPointerAngle = pointer
-                    rawValue = degrees
-                    onEditingChanged(true)
+                    beginDrag()
                     return
                 }
                 var delta = pointer - last
@@ -213,25 +238,47 @@ struct AngleRing: View {
                 if delta < -180 { delta += 360 }
                 lastPointerAngle = pointer
                 #endif
-                if wraps || abs((range.upperBound - range.lowerBound) - 360) < 0.001 {
-                    let span = range.upperBound - range.lowerBound
+                let span = range.upperBound - range.lowerBound
+                if isWrapping, span > 0 {
                     var next = rawValue + Float(delta)
-                    while next > range.upperBound { next -= span }
-                    while next < range.lowerBound { next += span }
+                    while next > range.upperBound { next -= span; turns += 1 }
+                    while next < range.lowerBound { next += span; turns -= 1 }
                     rawValue = next
                 } else {
                     rawValue = min(range.upperBound, max(range.lowerBound, rawValue + Float(delta)))
                 }
                 let next = snapped(rawValue)
-                if next != degrees {
+                let goal = Double(next) + Double(turns) * Double(span)
+                // The value may have landed mid-drag, back in range, while the
+                // turn count ran on. Easing restarts from whichever turn of it
+                // lies nearest the goal, never a whole turn away.
+                let current = isWrapping && span > 0
+                    ? Double(degrees) + ((goal - Double(degrees)) / Double(span)).rounded() * Double(span)
+                    : Double(degrees)
+                if goal != smoother.target ?? current {
+                    // The catch is felt as the ring reaches a step, not as the value does.
                     if snapStep > 0, abs(next / snapStep - (next / snapStep).rounded()) < 0.001 { snapTick &+= 1 }
-                    degrees = next
+                    smoother.setTarget(goal, from: current, span: 360) { eased in
+                        let eased = ranged(eased)
+                        if eased != degrees { degrees = eased }
+                    }
                 }
             }
             .onEnded { _ in
-                if lastPointerAngle != nil { onEditingChanged(false) }
+                if lastPointerAngle != nil { smoother.release { onEditingChanged(false) } }
                 lastPointerAngle = nil
             }
+    }
+
+    private func beginDrag() {
+        if smoother.isReleased {
+            // Caught again before the last turn landed: the same edit carries on.
+            smoother.resume()
+        } else {
+            rawValue = degrees
+            turns = 0
+            onEditingChanged(true)
+        }
     }
 
     private func snapped(_ value: Float) -> Float {
@@ -409,12 +456,17 @@ struct RangeBar: View {
 
     @State private var width: CGFloat = 200
     @State private var drag: DragState?
+    /// The drag just released, kept while its values finish easing so the
+    /// handles stay where they were let go.
+    @State private var tail: DragState?
+    /// Eases the dragged end, or both ends together, toward the pointer.
+    @State private var smoother = DragSmoother()
 
     /// Never narrower than the values themselves, so a value set past the
     /// default range (typed, or from a widened slider) is shown where it is
     /// and is not pulled back in the moment the bar is touched.
     private var track: ClosedRange<Float> {
-        if let drag { return drag.bounds }
+        if let held = drag ?? tail { return held.bounds }
         return min(bounds.lowerBound, lower, upper)...max(bounds.upperBound, lower, upper)
     }
 
@@ -425,8 +477,8 @@ struct RangeBar: View {
         Self.inset + CGFloat((min(max(value, track.lowerBound), track.upperBound) - track.lowerBound) / span) * travel
     }
 
-    private var shownLower: Float { drag?.shownLower ?? lower }
-    private var shownUpper: Float { drag?.shownUpper ?? upper }
+    private var shownLower: Float { (drag ?? tail)?.shownLower ?? lower }
+    private var shownUpper: Float { (drag ?? tail)?.shownUpper ?? upper }
 
     var body: some View {
         let lowX = x(shownLower)
@@ -458,12 +510,14 @@ struct RangeBar: View {
         .accessibilityValue(Text("\(format(lower)) to \(format(upper))"))
         .accessibilityAdjustableAction { direction in
             // VoiceOver slides the whole range; type values to change one end.
+            smoother.settle()
             let step = span * 0.02
             let shift = direction == .increment
                 ? min(step, bounds.upperBound - upper) : -min(step, lower - bounds.lowerBound)
             lower += shift
             upper += shift
         }
+        .onDisappear { smoother.settle() }
     }
 
     private var handle: some View {
@@ -517,35 +571,50 @@ struct RangeBar: View {
         return state
     }
 
-    /// Writes the model's value to the dragged end, or ends.
-    private func apply(_ state: inout DragState) {
-        let value = Float(state.model.value)
+    /// Where the two ends sit when the dragged end, or the lower end of a
+    /// range being slid, is at `value`.
+    private static func ends(for value: Float, in state: DragState) -> (lower: Float, upper: Float) {
         let limits = state.bounds
         switch state.part {
         case .lower:
             // Against the upper value from the drag's start, not the live
             // one, so the clamp can't feed back between the ends.
-            state.shownLower = min(max(value, limits.lowerBound), state.upper)
-            state.shownUpper = state.upper
+            return (min(max(value, limits.lowerBound), state.upper), state.upper)
         case .upper:
-            state.shownUpper = max(min(value, limits.upperBound), state.lower)
-            state.shownLower = state.lower
+            return (state.lower, max(min(value, limits.upperBound), state.lower))
         case .both:
             // Both ends move by exactly the same amount: the width of the
             // range never changes while sliding it.
             let delta = min(max(value - state.lower, limits.lowerBound - state.lower),
                             limits.upperBound - state.upper)
-            state.shownLower = state.lower + delta
-            state.shownUpper = state.upper + delta
+            return (state.lower + delta, state.upper + delta)
         }
-        if state.shownLower != lower { lower = state.shownLower }
-        if state.shownUpper != upper { upper = state.shownUpper }
+    }
+
+    /// Shows the handles at the model's value and sends the bindings easing
+    /// toward it. One number is eased and both ends follow from it, so the
+    /// ends keep their order, and a slid range its width, all the way there.
+    private func apply(_ state: inout DragState) {
+        let goal = Float(state.model.value)
+        let shown = Self.ends(for: goal, in: state)
+        state.shownLower = shown.lower
+        state.shownUpper = shown.upper
+        guard shown.lower != lower || shown.upper != upper || smoother.target != nil else { return }
+        let held = state
+        smoother.setTarget(Double(goal), from: Double(state.part == .upper ? upper : lower),
+                           span: Double(state.bounds.upperBound - state.bounds.lowerBound)) { eased in
+            let ends = Self.ends(for: Float(eased), in: held)
+            if ends.lower != lower { lower = ends.lower }
+            if ends.upper != upper { upper = ends.upper }
+        }
     }
 
     private var dragGesture: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { gesture in
                 guard var state = drag else {
+                    // A new press may take the other end: land the last drag first.
+                    smoother.settle()
                     onEditingChanged(true)
                     drag = begin(at: gesture.startLocation)
                     return
@@ -556,8 +625,13 @@ struct RangeBar: View {
                 drag = state
             }
             .onEnded { _ in
-                if drag != nil { onEditingChanged(false) }
+                guard let ended = drag else { return }
+                tail = ended
                 drag = nil
+                smoother.release {
+                    tail = nil
+                    onEditingChanged(false)
+                }
             }
     }
 }
@@ -635,6 +709,8 @@ struct SpinSpeedDial: View {
     @State private var anchorAngle: Double = 0
     @State private var anchorDate = Date()
     @State private var mode: Mode?
+    /// Eases the speed while the centre is dragged. A flick sets it outright.
+    @State private var smoother = DragSmoother()
 
     private var span: Float { max(range.upperBound - range.lowerBound, .ulpOfOne) }
 
@@ -675,7 +751,9 @@ struct SpinSpeedDial: View {
         .accessibilityElement(children: .ignore)
         .accessibilityValue(Text("\(Int((normalized(value) * 100).rounded())) percent"))
         .accessibilityHint(Text("Flick the ring to set a speed, or drag the centre up or down."))
+        .onDisappear { smoother.settle() }
         .accessibilityAdjustableAction { direction in
+            smoother.settle()
             let step = span * 0.05
             value = min(range.upperBound, max(range.lowerBound, value + (direction == .increment ? step : -step)))
         }
@@ -716,10 +794,11 @@ struct SpinSpeedDial: View {
             .onChanged { gesture in
                 let centre = CGPoint(x: size / 2, y: size / 2)
                 if mode == nil {
-                    onEditingChanged(true)
+                    // Picked up again while still ramping: the same edit carries on.
+                    if smoother.isReleased { smoother.resume() } else { onEditingChanged(true) }
                     let distance = hypot(gesture.startLocation.x - centre.x, gesture.startLocation.y - centre.y)
                     if distance < size * 0.28 {
-                        mode = .ramp(start: value)
+                        mode = .ramp(start: smoother.target.map { Float($0) } ?? value)
                     } else {
                         let now = Date()
                         mode = .spin(lastAngle: pointerAngle(gesture.location, centre: centre), lastTime: now,
@@ -730,7 +809,13 @@ struct SpinSpeedDial: View {
                 case .ramp(let start):
                     // 120 pt of travel covers the whole range.
                     let next = start + Float(-gesture.translation.height / 120) * span
-                    value = min(range.upperBound, max(range.lowerBound, next))
+                    let goal = min(range.upperBound, max(range.lowerBound, next))
+                    if Double(goal) != smoother.target ?? Double(value) {
+                        smoother.setTarget(Double(goal), from: Double(value), span: Double(span)) { eased in
+                            let eased = Float(eased)
+                            if eased != value { value = eased }
+                        }
+                    }
                 case .spin(let lastAngle, let lastTime, let velocity, let ringAngle):
                     let angle = pointerAngle(gesture.location, centre: centre)
                     var delta = angle - lastAngle
@@ -752,11 +837,13 @@ struct SpinSpeedDial: View {
                     anchorAngle = ringAngle
                     anchorDate = Date()
                     mode = nil
+                    // The flick's speed replaces any ramp still in flight.
+                    smoother.cancel()
                     value = range.lowerBound + Float(fraction) * span
                 } else {
                     mode = nil
                 }
-                onEditingChanged(false)
+                smoother.release { onEditingChanged(false) }
             }
     }
 

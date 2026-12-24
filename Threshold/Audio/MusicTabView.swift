@@ -2486,6 +2486,7 @@ private struct QuickMixScrubField: View {
 
     @State private var dragStart: Float?
     @State private var width: CGFloat = 200
+    @State private var smoother = DragSmoother()
 
     var body: some View {
         HStack(spacing: 6) {
@@ -2521,16 +2522,24 @@ private struct QuickMixScrubField: View {
         .gesture(
             DragGesture(minimumDistance: 2)
                 .onChanged { drag in
-                    let start = dragStart ?? value
+                    // A drag begun while the last is still easing starts from where that one was heading.
+                    let start = dragStart ?? smoother.target.map { Float($0) } ?? value
                     if dragStart == nil { dragStart = start }
                     var delta = Float(drag.translation.width / width)
                     #if os(macOS)
                     if NSEvent.modifierFlags.contains(.option) { delta *= 0.2 }
                     #endif
-                    value = min(max(start + delta, 0), 1)
+                    smoother.setTarget(Double(min(max(start + delta, 0), 1)), from: Double(value), span: 1) { eased in
+                        let eased = Float(eased)
+                        if eased != value { value = eased }
+                    }
                 }
-                .onEnded { _ in dragStart = nil }
+                .onEnded { _ in
+                    dragStart = nil
+                    smoother.release {}
+                }
         )
+        .onDisappear { smoother.settle() }
         #if os(macOS)
         .onHover { inside in
             if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
@@ -2542,6 +2551,7 @@ private struct QuickMixScrubField: View {
         .accessibilityLabel(Text(label))
         .accessibilityValue(display)
         .accessibilityAdjustableAction { direction in
+            smoother.settle()
             switch direction {
             case .increment: value = min(value + 0.05, 1)
             case .decrement: value = max(value - 0.05, 0)
@@ -2562,6 +2572,7 @@ private struct QuickMixDial: View {
     var size: CGFloat = 56
 
     @State private var dragStart: Float?
+    @State private var smoother = DragSmoother()
 
     private let sweep: CGFloat = 0.75
 
@@ -2586,13 +2597,21 @@ private struct QuickMixDial: View {
             .gesture(
                 DragGesture(minimumDistance: 2)
                     .onChanged { drag in
-                        let start = dragStart ?? value
+                        let start = dragStart ?? smoother.target.map { Float($0) } ?? value
                         if dragStart == nil { dragStart = start }
                         // A 160-point vertical drag spans the whole range.
-                        value = min(max(start - Float(drag.translation.height / 160), 0), 1)
+                        let goal = min(max(start - Float(drag.translation.height / 160), 0), 1)
+                        smoother.setTarget(Double(goal), from: Double(value), span: 1) { eased in
+                            let eased = Float(eased)
+                            if eased != value { value = eased }
+                        }
                     }
-                    .onEnded { _ in dragStart = nil }
+                    .onEnded { _ in
+                        dragStart = nil
+                        smoother.release {}
+                    }
             )
+            .onDisappear { smoother.settle() }
 
             HStack(spacing: 3) {
                 Text(label)
@@ -2608,6 +2627,7 @@ private struct QuickMixDial: View {
         .accessibilityLabel(Text(label))
         .accessibilityValue(display)
         .accessibilityAdjustableAction { direction in
+            smoother.settle()
             switch direction {
             case .increment: value = min(value + 0.05, 1)
             case .decrement: value = max(value - 0.05, 0)

@@ -1258,6 +1258,8 @@ private struct ThresholdMacRootView: View {
         guard let hovered = radialMenu.hoveredSlider,
               let slider = radialProjection.node(withID: hovered.id)?.slider,
               slider.isEnabled() else { return }
+        // A drag still easing lands first, so the scroll is not written over.
+        DragSmoothingClock.shared.settleAll()
         let span = slider.range.upperBound - slider.range.lowerBound
         let value = (slider.read() + Float(upwardDelta / 240) * span).clamped(to: slider.range)
         slider.writeIfEnabled(value)

@@ -1814,6 +1814,8 @@ struct RadialMenu: View {
             if focusedQuickAccessShortcut != nil {
                 moveFocus(through: focusOrder, backward: true)
             } else if let slider = focusedNode?.slider {
+                // A drag still easing lands first, so the step is not written over.
+                DragSmoothingClock.shared.settleAll()
                 slider.step(by: -1)
             } else if let toggle = focusedNode?.toggle {
                 toggle.set(false)
@@ -1827,6 +1829,8 @@ struct RadialMenu: View {
                 return .handled
             }
             if let slider = focusedNode?.slider {
+                // A drag still easing lands first, so the step is not written over.
+                DragSmoothingClock.shared.settleAll()
                 slider.step(by: 1)
                 return .handled
             }
@@ -2339,6 +2343,9 @@ private struct RadialSliderPill: View {
     @State private var isHovering = false
     @State private var isDragging = false
     @State private var dragStartValue: Float = 0
+    /// Eases a continuous value toward the drag. Stepped values, and keyboard,
+    /// scroll and accessibility changes, apply at once.
+    @State private var smoother = DragSmoother()
     /// Raw pointer containment, tracked apart from the availability-gated
     /// `isHovering` emphasis: unmount must retract exactly the raw hover
     /// report the host last received.
@@ -2451,6 +2458,7 @@ private struct RadialSliderPill: View {
                     ? "Use Left or Right, drag, scroll, or accessibility adjustment actions to change the value."
                     : "This setting is currently unavailable.")
                 .accessibilityAdjustableAction { direction in
+                    smoother.settle()
                     slider.step(by: direction == .increment ? 1 : -1)
                 }
         )
@@ -2485,19 +2493,34 @@ private struct RadialSliderPill: View {
                 }
                 if !isDragging {
                     isDragging = true
-                    dragStartValue = slider.read()
-                    onEditingChanged(true)
+                    if smoother.isReleased, let heading = smoother.target {
+                        // Caught again before the last drag landed: carry on from where it was heading.
+                        smoother.resume()
+                        dragStartValue = Float(heading)
+                    } else {
+                        dragStartValue = slider.read()
+                        onEditingChanged(true)
+                    }
                 }
-                slider.writeIfEnabled(slider.value(
+                let goal = slider.value(
                     startingAt: dragStartValue,
                     horizontalTranslation: gesture.translation.width,
                     fullRangeTravel: fullRangeTravel
-                ))
+                )
+                guard slider.keyboardStep == nil else {
+                    slider.writeIfEnabled(goal)
+                    return
+                }
+                let slider = slider
+                smoother.setTarget(Double(goal), from: Double(slider.read()),
+                                   span: Double(slider.range.upperBound - slider.range.lowerBound)) { eased in
+                    slider.writeIfEnabled(Float(eased))
+                }
             }
             .onEnded { _ in
                 guard isDragging else { return }
                 isDragging = false
-                onEditingChanged(false)
+                smoother.release { onEditingChanged(false) }
             }
     }
 
@@ -2534,8 +2557,11 @@ private struct RadialSliderPill: View {
         // adjustment bracket open.
         if isDragging {
             isDragging = false
-            onEditingChanged(false)
+            smoother.release { onEditingChanged(false) }
         }
+        // Nothing is left on screen to ease: land the value, which also
+        // closes a bracket still waiting on it.
+        smoother.settle()
         if isPointerInside {
             isPointerInside = false
             isHovering = false

@@ -720,6 +720,8 @@ struct ContentView: View {
         // displayed values, apply the reset target, then ease back to it (rather
         // than snapping). commitSceneTransition is a no-op when the transition
         // duration is 0 or an animation is playing.
+        // A drag still easing must not write its value back over the reset.
+        DragSmoothingClock.shared.cancelAll()
         appModel.renderSettings.beginSceneTransitionSnapshot()
         if let preset = appModel.activeResetPreset {
             appModel.presetManager.loadPreset(

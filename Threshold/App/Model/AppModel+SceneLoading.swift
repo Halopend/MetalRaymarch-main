@@ -311,6 +311,8 @@ extension AppModel {
             // the previous scene before the next audio tick can resolve an old
             // music base and write it back over the newly loaded values.
             parameterPipeline.resetForSceneLoad()
+            // A drag still easing was heading for a value in the scene just replaced.
+            DragSmoothingClock.shared.cancelAll()
             // Ease displayed parameters toward the new preset's values over the
             // configured "Same Scene Transition Time" instead of snapping.
             renderSettings.commitSceneTransition()

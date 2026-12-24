@@ -314,6 +314,8 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     @State private var isEditing = false
     @State private var isEnteringValue = false
     @State private var entryText = ""
+    /// Eases the bound value toward where a drag has put it.
+    @State private var smoother = DragSmoother()
     /// The part of the range the track spans while zoomed in; nil at full
     /// range. See `SliderZoomDrag`.
     @State private var zoomWindow: ClosedRange<Double>?
@@ -405,8 +407,24 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         return Value(effective.lowerBound)...Value(effective.upperBound)
     }
 
+    /// What the slider draws: where a drag has put the value, which the
+    /// bound value is still easing toward, or the bound value itself.
+    private var shownValue: Double { smoother.target ?? Double(value) }
+
+    /// For writes that are not drags: typed, keyboard and accessibility
+    /// changes apply at once, replacing any value still in flight.
     private var doubleValue: Binding<Double> {
-        Binding(get: { Double(value) }, set: { value = Value($0) })
+        Binding(get: { shownValue }, set: {
+            smoother.cancel()
+            value = Value($0)
+        })
+    }
+
+    private var immediateValue: Binding<Value> {
+        Binding(get: { Value(shownValue) }, set: {
+            smoother.cancel()
+            value = $0
+        })
     }
 
     // MARK: Zoom
@@ -466,7 +484,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     private var displayWindow: ClosedRange<Double> {
         let full = effectiveDoubleRange
         let window = SliderZoomDrag.fittedWindow(allowsZoom ? zoomWindow : nil, in: full,
-                                                 limit: zoomLimit, containing: Double(value))
+                                                 limit: zoomLimit, containing: shownValue)
         // Too fine for this slider's value type to tell the ends apart.
         guard Value(window.upperBound) > Value(window.lowerBound) else { return full }
         return window
@@ -487,7 +505,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     }
 
     private func makeZoomDrag(grabbedAt point: CGPoint, trackWidth: CGFloat) -> SliderZoomDrag {
-        SliderZoomDrag(value: Double(value), full: effectiveDoubleRange, window: zoomWindow,
+        SliderZoomDrag(value: shownValue, full: effectiveDoubleRange, window: zoomWindow,
                        limit: zoomLimit, step: step.map { Double($0) }, allowsZoom: allowsZoom,
                        grabbedAt: point, trackWidth: trackWidth, inset: Self.thumbInset)
     }
@@ -498,11 +516,21 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
             if window != zoomWindow { zoomWindow = window }
         }
         // A grab on the thumb reports the value it found; leave that alone.
-        if drag.value != Double(value) {
-            if let dragSnap, !drag.isZoomed {
-                setValue(Double(dragSnap(Value(drag.value))))
+        if drag.value != shownValue {
+            var goal = drag.value
+            if let dragSnap, !drag.isZoomed { goal = Double(dragSnap(Value(goal))) }
+            if step == nil {
+                // Snapping and limits shape the target; the eased values
+                // between are written as they come.
+                let window = displayWindow
+                smoother.setTarget(Double(resolved(goal)), from: Double(value),
+                                   span: window.upperBound - window.lowerBound) { eased in
+                    let eased = Value(eased)
+                    if eased != value { value = eased }
+                }
             } else {
-                setValue(drag.value)
+                // A count has no values between its steps to ease through.
+                setValue(goal)
             }
         }
         guard floatsZoomBadge else { return }
@@ -511,8 +539,14 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         )
     }
 
-    /// Writes a value, snapped to `step` and kept within `zoomLimit`.
+    /// Writes a value at once, snapped to `step` and kept within `zoomLimit`.
     private func setValue(_ proposed: Double) {
+        smoother.cancel()
+        let resolved = resolved(proposed)
+        if resolved != value { value = resolved }
+    }
+
+    private func resolved(_ proposed: Double) -> Value {
         let range = zoomLimit
         var result = proposed
         if let step, Double(step) > 0 {
@@ -520,8 +554,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
             let size = Double(step), origin = effectiveDoubleRange.lowerBound
             result = origin + ((result - origin) / size).rounded() * size
         }
-        let resolved = Value(min(range.upperBound, max(range.lowerBound, result)))
-        if resolved != value { value = resolved }
+        return Value(min(range.upperBound, max(range.lowerBound, result)))
     }
 
     private func resetZoom() {
@@ -557,13 +590,13 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     }
 
     private var resolvedEntry: ParameterValueEntry {
-        entry ?? .inferred(display: display, value: Double(value))
+        entry ?? .inferred(display: display, value: shownValue)
     }
 
     private var valueText: String {
         // Zoomed in, the readout gains decimals so fine changes show.
         display ?? ParameterValueText.string(
-            Double(value),
+            shownValue,
             decimals: ParameterValueText.decimals(for: displayWindow, step: step.map { Double($0) })
         )
     }
@@ -611,9 +644,9 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         .onAppear {
             if extendsBeyondRange, zoomWindow == nil { zoomWindow = SliderZoomStore.shared.window(for: zoomKey) }
         }
-        .onDisappear { editingChanged(false) }
+        .onDisappear { endEditingNow() }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { editingChanged(false) }
+            if phase != .active { endEditingNow() }
         }
     }
 
@@ -635,13 +668,13 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
             if zoomed {
                 // The track spans the zoom. Steps are applied in the binding,
                 // since the zoom's ends need not fall on one.
-                Slider(value: Binding(get: { value }, set: { setValue(Double($0)) }),
+                Slider(value: Binding(get: { Value(shownValue) }, set: { setValue(Double($0)) }),
                        in: Value(window.lowerBound)...Value(window.upperBound),
                        onEditingChanged: editingChanged)
             } else if let step {
                 Slider(value: $value, in: effectiveRange, step: step, onEditingChanged: editingChanged)
             } else {
-                Slider(value: $value, in: effectiveRange, onEditingChanged: editingChanged)
+                Slider(value: immediateValue, in: effectiveRange, onEditingChanged: editingChanged)
             }
         }
         .overlay {
@@ -701,9 +734,8 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     private var scrubField: some View {
         // The field fills across what the track spans: the zoom, if any.
         let window = displayWindow
-        let range = Value(window.lowerBound)...Value(window.upperBound)
-        let fraction = CGFloat(min(1, max(0, (value - range.lowerBound) /
-            max(Value.leastNonzeroMagnitude, range.upperBound - range.lowerBound))))
+        let fraction = CGFloat(min(1, max(0, (shownValue - window.lowerBound) /
+            max(Double.leastNonzeroMagnitude, window.upperBound - window.lowerBound))))
         return HStack(spacing: 6) {
             sensitivityIndicator
             if let icon {
@@ -743,7 +775,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         .overlay {
             if let musicTargetID {
                 DerivedValueGhost(targetID: musicTargetID,
-                                  range: Float(range.lowerBound)...Float(range.upperBound),
+                                  range: Float(window.lowerBound)...Float(window.upperBound),
                                   isScrubField: true)
             }
         }
@@ -753,7 +785,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         .accessibilityHidden(true)
         .overlay {
             ParameterScrubInput(
-                value: Binding(get: { Double(value) }, set: { value = Value($0) }),
+                value: doubleValue,
                 range: effectiveDoubleRange,
                 step: step.map { Double($0) },
                 title: title ?? "Value",
@@ -779,7 +811,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         let range = effectiveDoubleRange
         let lower = entry.toEntry(range.lowerBound), upper = entry.toEntry(range.upperBound)
         entryText = ParameterValueText.entryString(
-            entry.toEntry(Double(value)),
+            entry.toEntry(shownValue),
             decimals: ParameterValueText.decimals(for: min(lower, upper)...max(lower, upper))
         )
         isEnteringValue = true
@@ -789,31 +821,52 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         guard let resolved = ParameterValueText.resolve(
             entryText, entry: resolvedEntry, range: zoomLimit, step: step.map { Double($0) }
         ) else { return }
+        smoother.cancel()
         onEditingChanged(true)
         value = Value(resolved)
         onEditingChanged(false)
     }
     #endif
 
+    /// The drag's start and end. Editing ends when the value arrives rather
+    /// than when the pointer lifts, so whoever is told reads the final value.
     private func editingChanged(_ editing: Bool) {
-        guard editing != isEditing else { return }
-        isEditing = editing
-        if !editing {
-            // Also reached from onDisappear and scene deactivation. The zoom
-            // outlives the drag, and this view.
-            #if !os(iOS)
-            zoomDrag = nil
-            #endif
-            if allowsZoom { SliderZoomStore.shared.setWindow(zoomWindow, for: zoomKey) }
-        }
-        preview?.setEditing(editing, for: controlID, companion: companionID)
         if editing {
+            // Picked up again while still easing: the same edit carries on.
+            smoother.resume()
+            guard !isEditing else { return }
+            isEditing = true
+            preview?.setEditing(true, for: controlID, companion: companionID)
             // Picking a slider up ends any typing in a min/max field.
             if tools.hasFocusedField { tools.dismissFieldFocus() }
             onSliderInteraction()
             menuActions.begin()
-        } else { menuActions.end() }
-        onEditingChanged(editing)
+            onEditingChanged(true)
+        } else {
+            guard isEditing else { return }
+            #if !os(iOS)
+            zoomDrag = nil
+            #endif
+            preview?.setZoomCue(nil, for: controlID)
+            smoother.release { finishEditing() }
+        }
+    }
+
+    /// For when the slider goes away or the scene stops: nothing is left to
+    /// ease on screen, so the value lands and editing ends in the same pass.
+    private func endEditingNow() {
+        editingChanged(false)
+        smoother.settle()
+    }
+
+    private func finishEditing() {
+        guard isEditing else { return }
+        isEditing = false
+        // The zoom outlives the drag, and this view.
+        if allowsZoom { SliderZoomStore.shared.setWindow(zoomWindow, for: zoomKey) }
+        preview?.setEditing(false, for: controlID, companion: companionID)
+        menuActions.end()
+        onEditingChanged(false)
     }
 }
 

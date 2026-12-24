@@ -201,6 +201,8 @@ extension AppModel {
             shown.apply(to: renderSettings, includePerformance: false,
                         resetEnvironment: true, scope: .session)
             parameterPipeline.resetForSceneLoad()
+            // A drag still easing was heading for a value in the scene just replaced.
+            DragSmoothingClock.shared.cancelAll()
             renderSettings.commitSceneTransition()
         }
         syncGestureProcessor()

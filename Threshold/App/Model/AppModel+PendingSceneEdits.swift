@@ -51,6 +51,8 @@ extension AppModel {
     /// an animation plays, since it owns the displayed values.
     @discardableResult
     func captureCurrentSceneEdits() -> FractalPreset? {
+        // A value let go of but still easing is recorded where it will land.
+        DragSmoothingClock.shared.settleReleased()
         guard !BenchmarkMode.isActive,
               let context = editingScene,
               !renderSettings.isAnimationPlaying,
@@ -266,6 +268,8 @@ extension AppModel {
             renderSettings.withSceneTransaction {
                 baseline.apply(to: renderSettings, scope: .session)
                 parameterPipeline.resetForSceneLoad()
+                // A drag still easing was heading for a value in the scene just replaced.
+                DragSmoothingClock.shared.cancelAll()
             }
             syncGestureProcessor()
             controlStateStore.loadFromSettings()

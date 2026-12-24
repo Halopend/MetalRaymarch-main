@@ -40,8 +40,10 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     const bool coneCoverageAA = is_function_constant_defined(FC_CONE_COVERAGE_AA)
         ? FC_CONE_COVERAGE_AA : (uniforms.coneCoverageAAEnabled != 0);
 
-    // Iteration Glow and other atmospheres that draw the step count.
-    const bool continuousSteps = SCENE_PARAM(uniforms, atmosphereEffect).readsSteps != 0;
+    // Shading that draws the march's samples: atmospheres that read the step
+    // count (Iteration Glow), and glow, which adds a term at every sample.
+    const bool continuousSteps = SCENE_PARAM(uniforms, atmosphereEffect).readsSteps != 0
+        || SCENE_PARAM(uniforms, glowIntensity) > 0.0f;
 
     float3 marchOrigin = cameraPos;
     float3 marchDir = rd;

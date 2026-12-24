@@ -819,13 +819,15 @@ private struct TransformDetail: View {
     private var playback: some View {
         HStack(spacing: 5) {
             Button {
+                // A scrub still easing lands first; its writes would stop playback.
+                DragSmoothingClock.shared.settleReleased()
                 if progress >= 1 { progress = 0 }
                 playing.toggle()
             } label: {
                 Image(systemName: playing ? "pause.fill" : "play.fill")
             }
             .accessibilityLabel(playing ? "Pause" : "Play transformation")
-            Button("Start") { playing = false; progress = 0 }
+            Button("Start") { DragSmoothingClock.shared.settleReleased(); playing = false; progress = 0 }
             ParameterSlider(value: Binding(get: { progress }, set: { playing = false; progress = $0 }),
                    in: 0...1, showsValue: false,
                    onEditingChanged: { editing in
@@ -834,7 +836,7 @@ private struct TransformDetail: View {
             })
             .tint(.cyan)
             .accessibilityLabel("Grid deformation")
-            Button("Result") { playing = false; progress = 1 }
+            Button("Result") { DragSmoothingClock.shared.settleReleased(); playing = false; progress = 1 }
         }
         .font(.caption)
         .foregroundStyle(.white)

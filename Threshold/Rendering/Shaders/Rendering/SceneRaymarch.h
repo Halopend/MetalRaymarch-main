@@ -277,7 +277,7 @@ FORCE_INLINE float marchNearScale(float epsilonScale)
 // warmStartT > 0 is a distance the march guide vouches is open along this ray.
 // guideFootprintPerDist > 0 replaces pixelFootprintPerDist in the guide band
 // where the rays that record are spaced wider than a pixel (foveated periphery).
-// continuousSteps is for shading that draws the step count (Iteration Glow).
+// continuousSteps is for shading that draws the march's samples (Iteration Glow, glow).
 // Over-relaxed rays retreat at a different sample from their neighbours, which
 // jumps the count along contour lines: flat faces came out banded like wood
 // grain. The march then takes plain steps, and the last one counts in part.
