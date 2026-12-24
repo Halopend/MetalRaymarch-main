@@ -107,31 +107,36 @@ FORCE_INLINE half3 ShadeSurface(float3 hitPos, float3 nor, float3 viewDir,
                                  int iterations, int fractalType, FormulaParams fp,
                                  half roomAmbientOcc = 1.0h, float spotWarmth = 0.0f)
 {
+    // Sum the light terms in full precision and round once, on return. In half,
+    // each term rounds, so generic and specialized builds order the roundings
+    // differently and the grade then amplifies the difference.
+    float3 albedo = float3(baseColor);
+    float spotShadow = float(shaSpot), sunShadow = float(shaSun);
     // Scene Lights: the spotlight's tint. Exactly white at warmth 0.
-    half3 spotColor = half3(1.0f + clamp(spotWarmth, -1.0f, 1.0f) * float3(0.25f, 0.0f, -0.45f));
+    float3 spotColor = float3(1.0f + clamp(spotWarmth, -1.0f, 1.0f) * float3(0.25f, 0.0f, -0.45f));
     // 1 / atten^1.5: rsqrt(atten)^3, no powr or divide.
     float invSqrtAtten = rsqrt(max(atten, kPowEpsilon));
     float invAttenPow = invSqrtAtten * invSqrtAtten * invSqrtAtten;
-    half bri = quantizeCelLight(half(max(dot(spot, nor), 0.0) * invAttenPow * 0.25 * lightIntensity), colorScheme);
-    half briSun = quantizeCelLight(half(max(dot(sunDir, nor), 0.0) * sunDiffuseScale), colorScheme);
+    float bri = quantizeCelLight(half(max(dot(spot, nor), 0.0) * invAttenPow * 0.25 * lightIntensity), colorScheme);
+    float briSun = quantizeCelLight(half(max(dot(sunDir, nor), 0.0) * sunDiffuseScale), colorScheme);
 
     // Real ambient occlusion (optional, blended in by colorScheme.aoStrength).
     // At aoStrength == 0 this is byte-identical to the old flat hemisphere
     // ambient (the default, so existing scenes/presets render unchanged).
     // Hemisphere sky/ground tint is kept as a directional COLOR modulator;
     // the occlusion MAGNITUDE comes from the AO march, blended in to taste.
-    half hemisphereAO = half(nor.y * 0.5 + 0.5); // sky/ground ambient tint
-    half flatAmbient = 0.15h + hemisphereAO * 0.1h;
-    half ambient = flatAmbient;
+    float hemisphereAO = nor.y * 0.5f + 0.5f; // sky/ground ambient tint
+    float flatAmbient = 0.15f + hemisphereAO * 0.1f;
+    float ambient = flatAmbient;
     if (colorScheme.aoStrength > 0.001f) {
         float aoTerm = computeAO(hitPos, nor, params, iterations, fractalType, fp);
-        ambient = mix(flatAmbient, flatAmbient * half(aoTerm), half(colorScheme.aoStrength));
+        ambient = mix(flatAmbient, flatAmbient * aoTerm, colorScheme.aoStrength);
     }
     // Bound to Space room ambient: contact occlusion from the bounded room's
     // walls/floor/ceiling (1 when off — see roomAmbientOcclusion).
-    ambient *= roomAmbientOcc;
+    ambient *= float(roomAmbientOcc);
 
-    half3 col = (baseColor * bri * shaSpot * spotColor) + (baseColor * briSun * shaSun) + (baseColor * ambient);
+    float3 col = (albedo * bri * spotShadow * spotColor) + (albedo * briSun * sunShadow) + (albedo * ambient);
 
     if (colorScheme.cellShadingEnabled == 0) {
         float NoV = saturate(dot(nor, viewDir));
@@ -142,9 +147,9 @@ FORCE_INLINE half3 ShadeSurface(float3 hitPos, float3 nor, float3 viewDir,
         float3 Hsun = normalize(sunDir + viewDir);
         float specSpot = powr(max(dot(nor, Hspot), kPowEpsilon), specPower) * kSpecularIntensity * fresnel;
         float specSun = powr(max(dot(nor, Hsun), kPowEpsilon), specPower) * kSpecularIntensity * fresnel;
-        col += half3(specSpot) * shaSpot * bri * spotColor;
-        col += half3(specSun) * shaSun * briSun;
+        col += specSpot * spotShadow * bri * spotColor;
+        col += specSun * sunShadow * briSun;
     }
 
-    return col;
+    return half3(col);
 }
