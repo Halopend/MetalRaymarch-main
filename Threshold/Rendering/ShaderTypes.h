@@ -282,7 +282,8 @@ typedef struct {
     FormulaParams parameters;
     int mode; // 0: none, 1: bundled Iteration Glow (static), 2: external atmosphere shader
     int fullSteps; // 1: every ray starts cold, so its step count covers the open space too (MarchGuide)
-    int _atmospherePad[2];
+    int readsSteps; // 1: the atmosphere uses AtmosphereInput.steps, so the march must keep its count continuous
+    int _atmospherePad;
 } AtmosphereEffectUniforms;
 
 // Glowing fold seams (Coloring > Mapping): emission along the creases the

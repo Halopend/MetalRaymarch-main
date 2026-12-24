@@ -137,6 +137,7 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         uniforms.parameters = fp
         uniforms.mode = atmosphere == nil ? 0 : (customAtmosphere == nil ? 1 : 2)
         uniforms.fullSteps = fullStepGlow && atmosphereReadsSteps ? 1 : 0
+        uniforms.readsSteps = atmosphereReadsSteps ? 1 : 0
         return uniforms
     }
     func value(at index: Int) -> Float {

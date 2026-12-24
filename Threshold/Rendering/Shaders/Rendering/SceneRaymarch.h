@@ -3,6 +3,7 @@ struct SceneResult {
     float2 distGlow;    // .x = distance, .y = glow
     OrbitCache cache;   // Cached orbit state from final hit position
     int steps;          // Benchmark metric. Hit: loop index of the converging step. Miss: distance evaluations made (0 = never marched)
+    float evaluations = 0.0f; // `steps` for shading: with continuousSteps, a count that varies smoothly between neighbouring rays
     // === CONE-COVERAGE AA (CTSS-lite) ===
     // Set only on a grazed miss when coneCoverageAA is on: the ray missed but its
     // pixel footprint clipped a surface. edgeCoverage is that silhouette's coverage
@@ -247,6 +248,21 @@ FORCE_INLINE float interpolateMarchHit(float t, float h, float threshold,
     return t - min(incomingStep * (inside / (outside + inside)), 2.0f * threshold);
 }
 
+// The share of its last step a hitting ray needed: 0 where the previous sample
+// was already on the tolerance, 1 where this one only just reached it. Where
+// one more evaluation starts to be needed the share restarts from 0, so
+// (whole steps + share) has no jump along that contour. Same bracket as
+// interpolateMarchHit; `t` is the sample's own distance, before refinement.
+FORCE_INLINE float marchHitStepShare(float t, float h, float threshold,
+                                     float incomingStep, float previousH,
+                                     float slope, float floorTerm, float coneScale)
+{
+    if (incomingStep <= 0.0f) return 1.0f;
+    float previousT = t - incomingStep;
+    float outside = previousH - max(fma(previousT, slope, floorTerm), coneScale * previousT);
+    return outside < 0.0f ? 1.0f : outside / (outside + (threshold - h));
+}
+
 // The zoom-in epsilon scale is inverse magnification. Values above one
 // loosen the zoom-out tolerance and must never advance the first sample.
 FORCE_INLINE float marchNearScale(float epsilonScale)
@@ -261,7 +277,11 @@ FORCE_INLINE float marchNearScale(float epsilonScale)
 // warmStartT > 0 is a distance the march guide vouches is open along this ray.
 // guideFootprintPerDist > 0 replaces pixelFootprintPerDist in the guide band
 // where the rays that record are spaced wider than a pixel (foveated periphery).
-FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, float quality, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float boundingSphereRadius = 0.0, float3 boundingCenter = float3(0.0), float stepMultiplier = 1.0, float maxRayDistance = kMaxRayDistanceDefault, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float minimumRayDistance = -1.0f, int coneCoverageAA = 0, float pixelFootprintPerDist = 0.0f, float warmStartT = -1.0f, float guideFootprintPerDist = -1.0f, bool refineHit = false)
+// continuousSteps is for shading that draws the step count (Iteration Glow).
+// Over-relaxed rays retreat at a different sample from their neighbours, which
+// jumps the count along contour lines: flat faces came out banded like wood
+// grain. The march then takes plain steps, and the last one counts in part.
+FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, float quality, int maxStepsParam, float glowIntensity, FractalParams params, int iterations, float time, int fractalType = 0, FormulaParams fp = {}, int colorIterations = 0, float boundingSphereRadius = 0.0, float3 boundingCenter = float3(0.0), float stepMultiplier = 1.0, float maxRayDistance = kMaxRayDistanceDefault, bool smartAdvance = false, float epsilonScale = 1.0f, float deOmegaCap = 1.2f, float deHitThresholdScale = 1.0f, float deStartDistance = 0.05f, float coneMarchScale = 0.0f, float minimumRayDistance = -1.0f, int coneCoverageAA = 0, float pixelFootprintPerDist = 0.0f, float warmStartT = -1.0f, float guideFootprintPerDist = -1.0f, bool refineHit = false, bool continuousSteps = false)
 {
     SceneResult result;
     result.cache = makeEmptyOrbitCache();
@@ -352,7 +372,8 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     // the along-ray DE gradient each step and leads ahead through grazing/
     // receding regions — see smartStepUpdate(). The branch is uniform across the
     // dispatch so it stays coherent and near-free.
-    float omega = clamp(stepMultiplier, 1.0f, deOmegaCap);
+    smartAdvance = smartAdvance && !continuousSteps;
+    float omega = continuousSteps ? 1.0f : clamp(stepMultiplier, 1.0f, deOmegaCap);
     // Only meaningful (and only computed) on the smart-advance path. Derived
     // from the same declared cap so overestimating DEs stay proportionally
     // restrained while grazing.
@@ -388,6 +409,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     // Distance evaluations a ray that never hits made (benchmark metric); set
     // where the loop is left.
     int missEvals = maxSteps;
+    float evaluations = float(maxSteps);
     // Hit threshold = (0.0008 t + 0.0005 epsilonScale + 0.003 (1 - quality))
     // * deHitThresholdScale, split into its per-ray constant slope and floor.
     const float thresholdSlope = 0.0008f * deHitThresholdScale;
@@ -432,6 +454,14 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
             if(UNLIKELY(h < threshold) && !sorFail)
             {
+                if (continuousSteps) {
+                    float share = marchHitStepShare(t, h, threshold, incomingStep, previousDistance,
+                                                    thresholdSlope, thresholdFloor, coneMarchScale);
+                    evaluations = float(j) + share;
+                    // The sample before the hit fades out of the glow the same way.
+                    if (incomingStep > 0.0f)
+                        glow -= (1.0f - share) * accumulateGlow(0.0f, previousDistance * modelUnit, glowIntensity);
+                }
                 if (refineHit)
                     t = interpolateMarchHit(t, h, threshold, incomingStep, previousDistance,
                                             thresholdSlope, thresholdFloor, coneMarchScale);
@@ -440,7 +470,14 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
                 break;
             }
 
-            if (UNLIKELY(t > maxRayDistance)) { missEvals = j + 1; break; }
+            if (UNLIKELY(t > maxRayDistance))
+            {
+                missEvals = j + 1;
+                // Only the part of the last step inside the limit counts.
+                evaluations = float(j) + (incomingStep > 0.0f
+                    ? saturate((maxRayDistance - (t - incomingStep)) / incomingStep) : 1.0f);
+                break;
+            }
 
             glow = accumulateGlow(glow, modelH, glowIntensity);
             previousDistance = h;
@@ -457,6 +494,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             result.cache = hitCache;
             result.distGlow = float2(t, finalizeGlow(glow));
             result.steps = hitStep;
+            result.evaluations = evaluations;
             // A warm start that registers a hit on its first sample opened on a
             // surface: a ray that grazes within the hit threshold between two
             // samples of the march that vouched for it, or a guide that is wrong
@@ -509,6 +547,14 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
 
             if(UNLIKELY(h < threshold) && !sorFail)
             {
+                if (continuousSteps) {
+                    float share = marchHitStepShare(t, h, threshold, incomingStep, previousDistance,
+                                                    thresholdSlope, thresholdFloor, coneMarchScale);
+                    evaluations = float(j) + share;
+                    // The sample before the hit fades out of the glow the same way.
+                    if (incomingStep > 0.0f)
+                        glow -= (1.0f - share) * accumulateGlow(0.0f, previousDistance * modelUnit, glowIntensity);
+                }
                 if (refineHit)
                     t = interpolateMarchHit(t, h, threshold, incomingStep, previousDistance,
                                             thresholdSlope, thresholdFloor, coneMarchScale);
@@ -526,7 +572,14 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
                 if (ratio < minConeRatio) { minConeRatio = ratio; edgeP = p; edgeTLocal = t; }
             }
 
-            if (UNLIKELY(t > maxRayDistance)) { missEvals = j + 1; break; }
+            if (UNLIKELY(t > maxRayDistance))
+            {
+                missEvals = j + 1;
+                // Only the part of the last step inside the limit counts.
+                evaluations = float(j) + (incomingStep > 0.0f
+                    ? saturate((maxRayDistance - (t - incomingStep)) / incomingStep) : 1.0f);
+                break;
+            }
 
             glow = accumulateGlow(glow, modelH, glowIntensity);
             previousDistance = h;
@@ -543,6 +596,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
             result.cache = hitCache;
             result.distGlow = float2(t, finalizeGlow(glow));
             result.steps = hitStep;
+            result.evaluations = evaluations;
             // A warm start that registers a hit on its first sample opened on a
             // surface: a ray that grazes within the hit threshold between two
             // samples of the march that vouched for it, or a guide that is wrong
@@ -578,6 +632,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     // The last proposed step at budget exhaustion has no confirming sample.
     result.clearT = openT * modelUnit;
     result.steps = missEvals;
+    result.evaluations = evaluations;
     result.distGlow = float2(kRayMissThreshold + 100.0, finalizeGlow(glow));
     return result;
 }

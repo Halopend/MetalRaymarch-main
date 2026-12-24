@@ -99,6 +99,19 @@ struct MarchGuideTests {
         #expect(try !JSONDecoder().decode(SurfaceEffectConfig.self, from: Data("{}".utf8)).fullStepGlow)
     }
 
+    @Test("Only an atmosphere that reads the step count asks the march for a continuous one")
+    func continuousStepsFollowAtmosphere() {
+        func reads(_ atmosphere: EmbeddedFormula?) -> Int32 {
+            var config = SurfaceEffectConfig.standard
+            config.setAtmosphere(atmosphere)
+            return config.atmosphereUniforms.readsSteps
+        }
+        #expect(reads(BundledAtmosphereEffects.iterationGlow) == 1)
+        #expect(reads(BundledAtmosphereEffects.heightFog) == 0)
+        #expect(reads(BundledAtmosphereEffects.depthTint) == 0)
+        #expect(reads(nil) == 0)
+    }
+
     @Test("The compositor comparison leaves the hand field to the shader")
     func handsIgnoredForCompositor() {
         var base = Uniforms()

@@ -40,6 +40,9 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     const bool coneCoverageAA = is_function_constant_defined(FC_CONE_COVERAGE_AA)
         ? FC_CONE_COVERAGE_AA : (uniforms.coneCoverageAAEnabled != 0);
 
+    // Iteration Glow and other atmospheres that draw the step count.
+    const bool continuousSteps = SCENE_PARAM(uniforms, atmosphereEffect).readsSteps != 0;
+
     float3 marchOrigin = cameraPos;
     float3 marchDir = rd;
     applySphericalInversionRay(marchOrigin, marchDir, SCENE_PARAM(uniforms, sphericalInversionMode), SCENE_PARAM(uniforms, sphericalInversionRadius));
@@ -83,7 +86,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
         } else {
             // Live fragment rendering keeps the authored iteration count at all
             // distances. A literal zero folds out the legacy LOD in this inline march.
-            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, SCENE_PARAM(uniforms, glowIntensity), fractalParams, lodIterations, time, fractalType, SCENE_PARAM(uniforms, formulaParams), int(SCENE_PARAM(uniforms, colorIterations)), boundingCullSphereRadius(SCENE_PARAM(uniforms, boundingSphereRadius), SCENE_PARAM(uniforms, boundingShapeType)), SCENE_PARAM(uniforms, boundingShapeCenter), SCENE_PARAM(uniforms, stepMultiplier), marchEndT, smartAdvance, SCENE_PARAM(uniforms, marchEpsilonScale), SCENE_PARAM(uniforms, precomputedFractal).deOmegaCap, SCENE_PARAM(uniforms, precomputedFractal).deHitThresholdScale, SCENE_PARAM(uniforms, precomputedFractal).deStartDistance, SCENE_PARAM(uniforms, coneMarchScale), marchStartT, coneCoverageAA ? 1 : 0, uniforms.pixelFootprintPerDist, warmStartT, guideFootprintPerDist, warpedPrimitive);
+            sceneResult = SceneWithCache(marchOrigin, marchDir, fragCoord, quality, maxSteps, SCENE_PARAM(uniforms, glowIntensity), fractalParams, lodIterations, time, fractalType, SCENE_PARAM(uniforms, formulaParams), int(SCENE_PARAM(uniforms, colorIterations)), boundingCullSphereRadius(SCENE_PARAM(uniforms, boundingSphereRadius), SCENE_PARAM(uniforms, boundingShapeType)), SCENE_PARAM(uniforms, boundingShapeCenter), SCENE_PARAM(uniforms, stepMultiplier), marchEndT, smartAdvance, SCENE_PARAM(uniforms, marchEpsilonScale), SCENE_PARAM(uniforms, precomputedFractal).deOmegaCap, SCENE_PARAM(uniforms, precomputedFractal).deHitThresholdScale, SCENE_PARAM(uniforms, precomputedFractal).deStartDistance, SCENE_PARAM(uniforms, coneMarchScale), marchStartT, coneCoverageAA ? 1 : 0, uniforms.pixelFootprintPerDist, warmStartT, guideFootprintPerDist, warpedPrimitive, continuousSteps);
         }
     }
     if (guideSample != nullptr) {
@@ -331,10 +334,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             float3(col), marchOrigin, marchDir, edgeAA ? sceneResult.edgeT : ret.x,
             ret.x < kRayMissThreshold || edgeAA, float(glow), uniforms.time,
             fogParams.color.xyz, fogParams.fog.x,
-            // Dithered by half a step so a glow built on it shows no contour rings.
-            saturate((float(max(sceneResult.steps, 0))
-                      + fract(sin(dot(fragCoord, float2(12.9898f, 78.233f))) * 43758.5453f) - 0.5f)
-                     / float(max(maxSteps, 1))) };
+            saturate(sceneResult.evaluations / float(max(maxSteps, 1))) };
         FormulaParams atmosphereParams = SCENE_PARAM(uniforms, atmosphereEffect).parameters;
         float3 atmosphereColor = SCENE_PARAM(uniforms, atmosphereEffect).mode == 1
             ? BundledAtmosphere_IterationGlow(atmosphere, atmosphereParams)
