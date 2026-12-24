@@ -98,8 +98,10 @@ FORCE_INLINE float MandelboxOrbit(float3 pos, FormulaEvaluationContext params,
     int trapIter = 0;
     float3 trapPos = pos;
 
-    // Analytic Jacobian for zero-cost normals
+    // Analytic derivatives for normals without extra map calls: J = dp/dpos, and
+    // the gradient of the running derivative p.w relative to it, grad(p.w) / p.w.
     float3x3 J = float3x3(1.0f);
+    float3 gradLogW = float3(0.0f);
 
     const int loopCount = iterations;
     // Limit trap sampling independently of the geometry/Jacobian evaluation.
@@ -142,12 +144,25 @@ FORCE_INLINE float MandelboxOrbit(float3 pos, FormulaEvaluationContext params,
 
             float t = clamp(1.0f / max(r2, params.sphereRadiusSq), 1.0f, invSphereRadiusSq);
 
+            // Between the two radii the fold is an inversion: t = 1 / r2 moves with
+            // the point. That mirrors J along the radius, and changes p.w too.
+            if (r2 > params.sphereRadiusSq && r2 < 1.0f) {
+                float invR = rsqrt(r2);
+                float3 radial = p.xyz * invR;
+                float3 gradR = float3(dot(J[0], radial), dot(J[1], radial), dot(J[2], radial));
+                J[0] -= (2.0f * gradR.x) * radial;
+                J[1] -= (2.0f * gradR.y) * radial;
+                J[2] -= (2.0f * gradR.z) * radial;
+                gradLogW -= (2.0f * invR) * gradR;
+            }
             J *= t;
 
             // --- Scale + translate with Jacobian (t folded into the scale) ---
             float s = params.scale.x;
             float2 ts = t * params.scale.xw;
             p = fma(p, ts.xxxy, p0);
+            // p.w = (old p.w) * t * |s| + 1, and the 1 has no gradient.
+            gradLogW *= (p.w - 1.0f) / p.w;
             J = s * J;
             J[0][0] += 1.0f;
             J[1][1] += 1.0f;
@@ -155,9 +170,20 @@ FORCE_INLINE float MandelboxOrbit(float3 pos, FormulaEvaluationContext params,
         }
     }
 
-    float d = (length(p.xyz) - params.absScalem1) / p.w - params.absScalePow;
+    float r = length(p.xyz);
+    float d = (r - params.absScalem1) / p.w - params.absScalePow;
 
-
+    if (!useProj) {
+        // The normal is grad(d) = (J^T * n - (r - absScalem1) * gradLogW) / p.w,
+        // with n = p / r. GetNormal evaluates J^T * n, so fold the second term
+        // into J along n. Dividing by p.w keeps the entries near 1.
+        float invW = 1.0f / p.w;
+        float3 n = p.xyz / max(r, 1e-12f);
+        float3 spread = (r - params.absScalem1) * gradLogW;
+        J[0] = (J[0] - spread.x * n) * invW;
+        J[1] = (J[1] - spread.y * n) * invW;
+        J[2] = (J[2] - spread.z * n) * invW;
+    }
 
     cache.finalP = p.xyz;
     cache.derivativeW = p.w;

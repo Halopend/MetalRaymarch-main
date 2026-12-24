@@ -168,6 +168,72 @@ struct MandelboxParityTests {
         }
     }
 
+    /// The normal is the slope of the distance the march uses. The sphere fold's
+    /// inversion and the growth of the running derivative both shape that slope.
+    @Test("Analytic normals follow the slope of the distance field")
+    func analyticNormals() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let source = try CustomShaderCompiler.synthesizeSource(fractal: nil, spaceWarp: nil, profile: .fragment) + """
+        \n kernel void compareNormals(device float4* output [[buffer(0)]], uint id [[thread_position_in_grid]]) {
+            const float2 shapes[4] = { float2(2.8f, 0.8f), float2(3.0f, 1.0f), float2(2.0f, 1.0f), float2(-1.5f, 1.0f) };
+            const float2 shape = shapes[id % 4];
+            const int iterations = 4;
+            float3 p = float3(float(id % 17) * 0.23f - 1.81f,
+                              float((id / 17) % 13) * 0.27f - 1.59f, 0.21f + float(id % 11) * 0.17f);
+            FractalParams params = {};
+            params.scale = float4(float3(shape.x / shape.y), abs(shape.x / shape.y));
+            params.absScalem1 = abs(shape.x - 1.0f);
+            params.absScalePow = powr(abs(shape.x), float(1 - iterations));
+            params.sphereRadiusSq = 0.25f;
+            params.foldingLimit = 1.0f;
+            FormulaParams fp = {};
+            OrbitCache cache = {};
+            MapWithOrbitCacheUnified(p, params, iterations, FractalTypeMandelbox, fp, 4, cache);
+            float3 normal = GetNormal(p, 2.0f, params, iterations, FractalTypeMandelbox, fp, cache);
+            const float e = 0.0005f;
+            float center = MapUnified(p, params, iterations, FractalTypeMandelbox, fp);
+            float3 ahead, behind;
+            for (int axis = 0; axis < 3; ++axis) {
+                float3 offset = float3(0.0f);
+                offset[axis] = e;
+                ahead[axis] = MapUnified(p + offset, params, iterations, FractalTypeMandelbox, fp) - center;
+                behind[axis] = center - MapUnified(p - offset, params, iterations, FractalTypeMandelbox, fp);
+            }
+            // A fold between the probes has no single slope: skip those points.
+            bool smooth = dot(normalize(ahead), normalize(behind)) > 0.9995f && length(ahead) > 0.1f * e;
+            output[id] = float4(dot(normal, normalize(ahead + behind)), length(normal), smooth ? 1.0f : 0.0f,
+                                cache.hasJacobian ? 1.0f : 0.0f);
+        }
+        """
+        let library = try await device.makeLibrary(source: source, options: nil)
+        let function = try await library.makeFunction(name: "compareNormals", constantValues: MTLFunctionConstantValues())
+        let pipeline = try await device.makeComputePipelineState(function: function)
+        let count = 1024
+        let output = try #require(device.makeBuffer(length: count * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared))
+        let command = try #require(device.makeCommandQueue()?.makeCommandBuffer())
+        let encoder = try #require(command.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBuffer(output, offset: 0, index: 0)
+        encoder.dispatchThreads(.init(width: count, height: 1, depth: 1),
+            threadsPerThreadgroup: .init(width: 32, height: 1, depth: 1))
+        encoder.endEncoding()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            command.addCompletedHandler { _ in continuation.resume() }
+            command.commit()
+        }
+        try #require(command.status == .completed)
+        let results = UnsafeBufferPointer(start: output.contents().bindMemory(to: SIMD4<Float>.self, capacity: count), count: count)
+        #expect(results.allSatisfy { $0.w == 1 })
+        for shape in 0..<4 {
+            let smooth = results.indices.filter { $0 % 4 == shape && results[$0].z == 1 }
+            #expect(smooth.count > 40, "Shape \(shape) has only \(smooth.count) smooth points")
+            for index in smooth {
+                #expect(results[index].x > 0.998, "Shape \(shape), point \(index): \(results[index])")
+                #expect(abs(results[index].y - 1) < 0.01)
+            }
+        }
+    }
+
     @Test("Portable geometry bindings drive the same precomputed inputs")
     @MainActor
     func geometryBindings() throws {
