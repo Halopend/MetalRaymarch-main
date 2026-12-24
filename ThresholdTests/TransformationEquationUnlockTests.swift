@@ -10,7 +10,7 @@ struct TransformationEquationUnlockTests {
         let lessonIDs = lessons.map(\.id)
         let kindIDs = SpaceWarpKind.allCases.map(\.rawValue)
 
-        #expect(lessons.count == 27)
+        #expect(lessons.count == 28)
         #expect(lessons.count == SpaceWarpKind.allCases.count)
         #expect(Set(lessonIDs) == Set(SpaceWarpKind.allCases.map(TransformationLessonID.core)))
         #expect(Set(lessonIDs).count == lessons.count)
@@ -143,7 +143,7 @@ struct TransformationEquationUnlockTests {
         #expect(TransformationEducationPath.levels.allSatisfy {
             TransformationEducationPath.isComplete($0, mappedIDs: everything)
         })
-        #expect(TransformationEducationPath.guideLessons(mappedIDs: everything).count == 27)
+        #expect(TransformationEducationPath.guideLessons(mappedIDs: everything).count == 28)
     }
 
     @Test("Out-of-order knowledge stays mapped without skipping level gates")
@@ -225,13 +225,14 @@ struct TransformationEquationUnlockTests {
             after: after
         ).map(\.id) == [2, 3, 4, 5])
         #expect(TransformationEducationPath.preferredLesson(mappedIDs: after)?.kind == .coxeter)
-        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: after) == 16)
+        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: after) == 17)
 
         let finalLevelComplete = after.union([
             .core(.coxeter),
             .core(.icosahedralCut),
             .core(.mandelboxStep),
             .core(.juliaStep),
+            .core(.mandelbulbStep),
         ])
         #expect(TransformationEducationPath.isComplete(
             TransformationEducationPath.levels[4],
@@ -391,7 +392,7 @@ struct TransformationEquationUnlockTests {
         #expect(abs(packedStrength(settings) - 0.4) < 1e-5)
 
         // A future raw kind must not inherit Twist's access through the model's
-        // rendering fallback.
+        // rendering fallback. It never reaches the packed stack at all.
         var unknown = op
         unknown.type = 999
         settings.spaceWarpStack = [unknown]
@@ -400,14 +401,14 @@ struct TransformationEquationUnlockTests {
             mappedKindIDs: [SpaceWarpKind.twist.rawValue]
         )
         settings.setSpaceWarpAudioOffsets(offset)
-        #expect(abs(packedStrength(settings) - 0.4) < 1e-5)
+        #expect(packedStrength(settings) == 0)
 
         settings.setSpaceWarpInteractionAccess(
             allowsUnmapped: true,
             mappedKindIDs: []
         )
         settings.setSpaceWarpAudioOffsets(offset)
-        #expect(abs(packedStrength(settings) - 0.4) < 1e-5)
+        #expect(packedStrength(settings) == 0)
 
         settings.spaceWarpStack = [op]
         settings.setSpaceWarpInteractionAccess(

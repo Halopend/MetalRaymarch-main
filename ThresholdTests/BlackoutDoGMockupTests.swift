@@ -93,7 +93,9 @@ struct BlackoutDoGMockupTests {
         let url = try #require(bundled ?? (FileManager.default.fileExists(atPath: source.path) ? source : nil),
                                "\(sceneName).thresh is neither in the app bundle nor next to the tests")
         // A bundled scene names its effects; the app supplies them on opening.
-        return try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: JSONDecoder())
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: decoder)
             .resolved(in: .shipped).scene
     }
 

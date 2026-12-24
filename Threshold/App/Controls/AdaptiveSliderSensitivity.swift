@@ -300,10 +300,10 @@ struct SliderZoomDrag: Equatable {
     }
 
     /// "4.0×" style readout of a zoom; "1/4.0×" when zoomed out.
-    static func label(for zoom: Double) -> String {
-        if zoom >= 0.995 { return String(format: zoom >= 9.95 ? "%.0f\u{00D7}" : "%.1f\u{00D7}", locale: .current, zoom) }
+    static func label(for zoom: Double, locale: Locale = .current) -> String {
+        if zoom >= 0.995 { return String(format: zoom >= 9.95 ? "%.0f\u{00D7}" : "%.1f\u{00D7}", locale: locale, zoom) }
         let inverse = 1 / zoom
-        return String(format: inverse >= 9.95 ? "1/%.0f\u{00D7}" : "1/%.1f\u{00D7}", locale: .current, inverse)
+        return String(format: inverse >= 9.95 ? "1/%.0f\u{00D7}" : "1/%.1f\u{00D7}", locale: locale, inverse)
     }
 }
 
