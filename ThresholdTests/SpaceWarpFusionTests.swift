@@ -684,7 +684,12 @@ struct CombineSampleSceneTests {
             "Combine 1": (6, 1), "Combine 2": (7, 1), "Combine 3": (8, 2), "Combine 4": (7, 3), "Combine 5": (6, 3),
             "Combine 6": (15, 6), "Combine 7": (5, 3), "Combine 8": (5, 1), "Combine 9": (2, 2),
             "Combine 10": (24, 1), "Combine 11": (2, 2), "Combine 12": (2, 2),
+            "Combine 13": (3, 2), "Combine 14": (3, 2), "Combine 15": (3, 1), "Combine 16": (4, 2),
+            "Combine 17": (5, 3), "Combine 18": (18, 12),
         ]
+        // The hint samples show a hint, and so does sample 4, whose Sphere
+        // Inversion is below full strength. No other sample does.
+        let hinted: Set<String> = ["Combine 4", "Combine 17", "Combine 18"]
         let files = try FileManager.default.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "thresh" }
         #expect(files.count == expected.count)
@@ -700,6 +705,7 @@ struct CombineSampleSceneTests {
             let combined = SpaceWarpStackSimplifier.simplifying(stack)?.stack ?? stack
             #expect(SpaceWarpStackSimplifier.stepsPerSample(combined) == counts.1, "\(key)")
             #expect(combined.packedSlotTotal <= Int(kMaxSpaceWarpOps), "\(key)")
+            #expect(SpaceWarpStackSimplifier.potentials(stack).isEmpty != hinted.contains(key), "\(key)")
             // Applied to live settings, the scene keeps every step.
             let settings = RenderSettings()
             settings.withPersistenceSuppressed { preset.apply(to: settings) }
@@ -871,5 +877,315 @@ struct SimplificationPreviewTests {
         settings.withPersistenceSuppressed { settings.spaceWarpStack = authored + [warpOp(.mirror)] }
         #expect(settings.spaceWarpPreviewStack == nil)
         #expect(settings.snapshot().spaceWarpStack.count == 4)
+    }
+}
+
+@Suite("Absorbed and moves-past rules, and the cases the proof check found")
+struct NeighbourRuleTests {
+    private typealias V = SIMD3<Double>
+    private func rotate(_ d: Float, _ a: SIMD3<Float>) -> SpaceWarpOpValue { warpOp(.rotate, strength: d, axis: a) }
+    private func move(_ o: SIMD3<Float>, _ amount: Float = 1) -> SpaceWarpOpValue { warpOp(.translate, strength: amount, axis: o) }
+    private func scale(_ f: Float) -> SpaceWarpOpValue { warpOp(.scale, strength: f) }
+    private func mirror(_ strength: Float = 1, _ shares: SIMD3<Float> = .one) -> SpaceWarpOpValue {
+        warpOp(.mirror, strength: strength, axis: shares)
+    }
+    private func boxFold(_ limit: Float, _ shares: SIMD3<Float>, hall: Bool = false) -> SpaceWarpOpValue {
+        warpOp(.boxFold, strength: 1, p1: limit, p2: hall ? 1 : 0, axis: shares)
+    }
+
+    /// Stacks, the kind of rule each exercises, and the steps per sample after.
+    private var cases: [(name: String, ops: [SpaceWarpOpValue], kind: SpaceWarpStackSimplifier.SimplificationKind, after: Int)] {
+        [
+            ("move into mirror", [move(SIMD3(0.3, -0.2, 0.1), 0.5), mirror()], .absorbed, 1),
+            ("move into offset fold", [move(SIMD3(0.3, -0.2, 0.1)), warpOp(.offsetFold, strength: 1, axis: SIMD3(0.5, 0.1, 0))],
+             .absorbed, 1),
+            ("mirror after menger", [warpOp(.mengerFold, strength: 1), mirror(0.6, SIMD3(1, 0.5, 0))], .absorbed, 1),
+            ("mirror after offset fold", [warpOp(.offsetFold, strength: 1, axis: SIMD3(0.4, 0, 0.2)), mirror(0.8)], .absorbed, 1),
+            ("scale past box fold", [scale(2), boxFold(1, SIMD3(1, 0.8, 0.6)), scale(0.5)], .movesPast, 1),
+            ("negative scale past hall of mirrors", [scale(-2), boxFold(0.8, .one, hall: true), move(SIMD3(0.2, 0, 0.1))],
+             .movesPast, 2),
+            ("scale past plane fold", [scale(1.5), warpOp(.planeFold, strength: 0.7, p1: 0.3, axis: SIMD3(1, -1, 0.3)),
+                                       rotate(30, SIMD3(0, 1, 0))], .movesPast, 2),
+            ("scale back past offset fold", [rotate(20, SIMD3(0, 0, 1)), warpOp(.offsetFold, strength: 0.7, axis: SIMD3(0.3, 0.2, 0)),
+                                             scale(1.4), warpOp(.mengerFold, strength: 1)], .movesPast, 3),
+            ("scale past partial mirror", [scale(2), mirror(0.5, SIMD3(1, 0, 1)), scale(3)], .movesPast, 2),
+            ("scale past menger", [scale(0.7), warpOp(.mengerFold, strength: 0.4), move(SIMD3(0.1, 0.2, 0))], .movesPast, 2),
+        ]
+    }
+
+    @Test("Each rule is offered, applies, and can be switched off")
+    func rules() throws {
+        for item in cases {
+            let marks = SpaceWarpStackSimplifier.review(item.ops)
+            let proposal = try #require(marks.values.first { $0.kind == item.kind }?.proposal, "\(item.name)")
+            let plan = try #require(SpaceWarpStackSimplifier.simplifying(item.ops), "\(item.name)")
+            #expect(plan.after == item.after, "\(item.name): \(plan.after)")
+            #expect(plan.stack.packedSlotTotal <= item.ops.packedSlotTotal, "\(item.name)")
+            // Nothing is left to do, and switched off the pair stays as authored.
+            #expect(SpaceWarpStackSimplifier.simplifying(plan.stack) == nil, "\(item.name)")
+            let kept = SpaceWarpStackSimplifier.simplifying(item.ops, excluding: [proposal])?.stack ?? item.ops
+            for step in item.ops where marks[step.id]?.proposal == proposal {
+                #expect(kept.contains(step), "\(item.name)")
+            }
+        }
+        // The restated values, from the derivations.
+        let box = try #require(SpaceWarpStackSimplifier.simplifying(cases[4].ops)?.stack)
+        #expect(box.count == 1 && box[0].kind == .boxFold && abs(box[0].p1 - 0.5) < 1e-6)
+        let offset = try #require(SpaceWarpStackSimplifier.simplifying(cases[0].ops)?.stack)
+        #expect(offset.count == 1 && offset[0].kind == .offsetFold && simd_distance(offset[0].axis, SIMD3(0.15, -0.1, 0.05)) < 1e-6)
+        let plane = try #require(SpaceWarpStackSimplifier.simplifying(cases[6].ops)?.stack)
+        #expect(plane[0].kind == .planeFold && abs(plane[0].p1 - 0.2) < 1e-6)
+    }
+
+    @Test("The rules refuse what their derivations do not cover")
+    func refusals() {
+        func kinds(_ ops: [SpaceWarpOpValue], pinned: Set<UUID> = []) -> Set<String> {
+            Set(SpaceWarpStackSimplifier.review(ops, pinned: pinned).values.map { "\($0.kind)" })
+        }
+        // A negative scale does not pass an absolute value.
+        #expect(!kinds([scale(-2), mirror(), move(SIMD3(1, 0, 0))]).contains("movesPast"))
+        // The positive Scale on the other side can still cross, going the other way.
+        #expect(SpaceWarpStackSimplifier.simplifying([scale(-2), mirror(), scale(3)])?.stack.map(\.kind) == [.scale, .mirror])
+        // A box limit that would fall under the packer's floor.
+        #expect(!kinds([scale(50), boxFold(0.2, .one), move(SIMD3(1, 0, 0))]).contains("movesPast"))
+        // A Scale that already has a partner where it is gains nothing by moving.
+        #expect(!kinds([rotate(10, SIMD3(0, 1, 0)), scale(2), mirror(), move(SIMD3(1, 0, 0))]).contains("movesPast"))
+        // A Mirror Fold that does not fold every axis fully is not |p + t|.
+        #expect(!kinds([move(SIMD3(1, 0, 0)), mirror(1, SIMD3(1, 1, 0))]).contains("absorbed"))
+        #expect(!kinds([move(SIMD3(1, 0, 0)), mirror(0.9)]).contains("absorbed"))
+        // A partial Menger Fold leaves negative coordinates.
+        #expect(!kinds([warpOp(.mengerFold, strength: 0.5), mirror()]).contains("absorbed"))
+        // A fold that music can take below full strength makes nothing redundant.
+        let menger = warpOp(.mengerFold, strength: 1)
+        #expect(!kinds([menger, mirror(0.6)], pinned: [menger.id]).contains("absorbed"))
+        let first = mirror()
+        #expect(!kinds([first, mirror()], pinned: [first.id]).contains("repeated"))
+    }
+
+    @Test("Cases the proof check found stay closed")
+    func proofCheck() throws {
+        // A clamped inversion whose restated radius would meet the shader's floor.
+        let tiny = [scale(20), warpOp(.inversion, strength: 1, p1: 0.05, axis: .zero)]
+        #expect(SpaceWarpStackSimplifier.fusingSimilarityRuns(tiny) == tiny)
+        // With Inversion off the centre has no effect, in the map and in packing.
+        var stale = SpaceWarpMobiusValue()
+        stale.centre = SIMD3(1, 0, 0)
+        #expect(stale.apply(V(0.2, 0.3, 0.4)) == V(0.2, 0.3, 0.4))
+        #expect(SpaceWarpStackSimplifier.isSkipped(.generalMobius(stale)))
+        stale.rotationDegrees = 90
+        let packed = cSpaceWarpStack(from: [.generalMobius(stale)])
+        #expect(packed.ops.0.axisX == 0)
+        // A radius from a damaged file stays finite when squared.
+        var huge = SpaceWarpMobiusValue()
+        huge.inverts = true
+        huge.radius = 2e19
+        #expect(cSpaceWarpStack(from: [.generalMobius(huge)]).ops.0.strength.isFinite)
+        // A step that only does nothing at its current value ends a run while it stays.
+        let idle = warpOp(.twist, strength: 0)
+        let around = [move(SIMD3(0.3, 0, 0)), idle, scale(2)]
+        #expect(SpaceWarpStackSimplifier.fusingSimilarityRuns(around) == around)
+        let removal = try #require(SpaceWarpStackSimplifier.review(around)[idle.id]?.proposal)
+        #expect(SpaceWarpStackSimplifier.simplifying(around, excluding: [removal]) == nil)
+        #expect(SpaceWarpStackSimplifier.simplifying(around)?.stack.map(\.isGeneralMobius) == [true])
+        // Step Safety travels with a true inversion into the combined step.
+        var careful = SpaceWarpMobiusValue()
+        careful.inverts = true
+        careful.limitsStretch = false
+        var member = SpaceWarpOpValue.generalMobius(careful)
+        member.stepSafety = 2
+        let fused = SpaceWarpStackSimplifier.fusingSimilarityRuns([scale(2), member, rotate(30, SIMD3(0, 1, 0))])
+        #expect(fused.filter(\.isEnabled).map(\.effectiveStepSafety) == [2])
+        // Two true inversions do not merge away from the exact setting, nor when
+        // nearly concentric, where the combined pole would be too far to compute with.
+        var other = SpaceWarpOpValue.generalMobius(careful)
+        other.id = UUID()
+        #expect(SpaceWarpStackSimplifier.fusingSimilarityRuns([member, other]).filter(\.isEnabled).count == 2)
+        var small = careful
+        small.radius = 1e-3
+        var shifted = small
+        shifted.centre = SIMD3(1e-9, 0, 0)
+        #expect(SpaceWarpStackSimplifier.fusingSimilarityRuns([.generalMobius(small), .generalMobius(shifted)])
+            .filter(\.isEnabled).count == 2)
+    }
+
+    @Test("Music-driven and idle steps are never relied on or reached across")
+    func barriers() throws {
+        func kinds(_ ops: [SpaceWarpOpValue], pinned: Set<UUID> = []) -> Set<String> {
+            Set(SpaceWarpStackSimplifier.review(ops, pinned: pinned).values.map { "\($0.kind)" })
+        }
+        // A music-driven Scale is not moved past a fold restated for one value of it.
+        let driven = scale(2)
+        let crossing = [driven, boxFold(1, .one), scale(0.5)]
+        #expect(kinds(crossing).contains("movesPast"))
+        // The other Scale can still cross toward it; the driven one then only
+        // joins a run, which removes its mapping with the warning.
+        #expect(SpaceWarpStackSimplifier.review(crossing, pinned: [driven.id])[driven.id]?.kind == .closure)
+        let lone = [driven, boxFold(1, .one), move(SIMD3(1, 0, 0))]
+        #expect(kinds(lone).contains("movesPast") && !kinds(lone, pinned: [driven.id]).contains("movesPast"))
+        // An idle step between two steps keeps them apart, whichever rule wants them.
+        let idle = rotate(0, SIMD3(0, 0, 1))
+        #expect(!kinds([move(SIMD3(1, 0, 0)), idle, mirror()], pinned: [idle.id]).contains("absorbed"))
+        #expect(!kinds([mirror(), idle, mirror()], pinned: [idle.id]).contains("repeated"))
+        #expect(!kinds([mirror(), idle, mirror()], pinned: [idle.id]).contains("doesNothing"))
+        // Unpinned, the idle step is offered for removal first; the pair waits for the next review.
+        #expect(kinds([mirror(), idle, mirror()]) == ["doesNothing"])
+        // A switched-off step between Scale and fold: no offer that would do nothing.
+        var off = warpOp(.twist)
+        off.isEnabled = false
+        let parted = [scale(2), off, boxFold(1, .one), scale(0.5)]
+        #expect(SpaceWarpStackSimplifier.review(parted).isEmpty && SpaceWarpStackSimplifier.simplifying(parted) == nil)
+        // A crossing that would not let the Scale combine is not offered.
+        let tooBig = [scale(50), mirror(0.5), scale(50)]
+        #expect(!kinds(tooBig).contains("movesPast") && SpaceWarpStackSimplifier.simplifying(tooBig) == nil)
+        // A repeat group with an idle member waits until that member is gone.
+        let waiting = warpGroup([scale(2), mirror(0), scale(0.5)], iterations: 2)
+        #expect(!kinds(waiting).contains("closedForm"))
+        // What the review marks as selected is what changes.
+        for stack in [crossing, parted, tooBig, waiting, [move(SIMD3(1, 0, 0)), mirror(), scale(2), boxFold(1, .one), rotate(20, SIMD3(0, 1, 0))]] {
+            let marked = Set(SpaceWarpStackSimplifier.review(stack).filter { $0.value.selected }.keys)
+            let changed = SpaceWarpStackSimplifier.simplifying(stack)?.rewritten ?? []
+            #expect(changed.isSubset(of: marked) || marked.isEmpty == changed.isEmpty)
+        }
+    }
+
+    @Test("The shader gives every simplified stack the same point and DE divisor")
+    func shaderEquivalence() async throws {
+        var all = cases.map { (name: $0.name, ops: $0.ops) }
+        all.append(("closed form group", warpGroup([rotate(10, SIMD3(0, 1, 0)), scale(1.05), move(SIMD3(0.05, 0, 0))], iterations: 8)))
+        var points: [SIMD3<Float>] = []
+        var seed: UInt32 = 0x2545F491
+        func unit() -> Float {
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            return Float(seed >> 8) / Float(1 << 24)
+        }
+        // From deep inside every fold limit to well outside, both signs on every axis.
+        for index in 0..<192 {
+            points.append((SIMD3(unit(), unit(), unit()) * 2 - 1) * [0.2, 1, 3, 9][index % 4])
+        }
+        var stacks: [SpaceWarpStack] = []
+        for item in all {
+            stacks.append(cSpaceWarpStack(from: item.ops))
+            stacks.append(cSpaceWarpStack(from: try #require(SpaceWarpStackSimplifier.simplifying(item.ops)?.stack)))
+        }
+        let source = try CustomShaderCompiler.synthesizeSource(fractal: nil, spaceWarp: nil, profile: .fragment) + """
+        \n kernel void probeRules(constant SpaceWarpStack* stacks [[buffer(0)]],
+                                constant float3* points [[buffer(1)]], device float4* result [[buffer(2)]],
+                                uint id [[thread_position_in_grid]]) {
+            FractalParams params = {};
+            params.spaceWarpOps = stacks[id / \(points.count)u].ops;
+            params.spaceWarpCount = stacks[id / \(points.count)u].count;
+            SpaceTransform r = applySpaceWarpTransform(points[id % \(points.count)u], params);
+            result[id] = float4(r.point, r.deScale);
+        }
+        """
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let library = try await device.makeLibrary(source: source, options: nil)
+        let function = try await library.makeFunction(name: "probeRules", constantValues: MTLFunctionConstantValues())
+        let pipeline = try await device.makeComputePipelineState(function: function)
+        let count = stacks.count * points.count
+        let output = try #require(device.makeBuffer(length: count * MemoryLayout<SIMD4<Float>>.stride,
+                                                    options: .storageModeShared))
+        let queue = try #require(device.makeCommandQueue())
+        let command = try #require(queue.makeCommandBuffer())
+        let encoder = try #require(command.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBytes(stacks, length: stacks.count * MemoryLayout<SpaceWarpStack>.stride, index: 0)
+        encoder.setBytes(points, length: points.count * MemoryLayout<SIMD3<Float>>.stride, index: 1)
+        encoder.setBuffer(output, offset: 0, index: 2)
+        encoder.dispatchThreads(.init(width: count, height: 1, depth: 1),
+                                threadsPerThreadgroup: .init(width: pipeline.threadExecutionWidth, height: 1, depth: 1))
+        encoder.endEncoding()
+        command.commit()
+        await command.completed()
+        try #require(command.status == .completed)
+        let results = output.contents().bindMemory(to: SIMD4<Float>.self, capacity: count)
+        for (index, item) in all.enumerated() {
+            var worstPoint: Float = 0, worstDE: Float = 0
+            for sample in points.indices {
+                let authored = results[(2 * index) * points.count + sample]
+                let simplified = results[(2 * index + 1) * points.count + sample]
+                let a = SIMD3(authored.x, authored.y, authored.z), b = SIMD3(simplified.x, simplified.y, simplified.z)
+                worstPoint = max(worstPoint, simd_length(a - b) / (1 + simd_length(a)))
+                worstDE = max(worstDE, abs(authored.w - simplified.w) / max(abs(authored.w), 1e-6))
+            }
+            #expect(worstPoint < 2e-5, "\(item.name): point differs by \(worstPoint)")
+            #expect(worstDE < 2e-5, "\(item.name): DE divisor differs by \(worstDE)")
+            print("rule \(item.name): point error \(worstPoint), DE error \(worstDE)")
+        }
+    }
+}
+
+@Suite("Potential simplifications — only when the numbers align")
+struct PotentialHintTests {
+    private func rotate(_ d: Float, _ a: SIMD3<Float>) -> SpaceWarpOpValue { warpOp(.rotate, strength: d, axis: a) }
+    private func move(_ o: SIMD3<Float>) -> SpaceWarpOpValue { warpOp(.translate, strength: 1, axis: o) }
+    private func scale(_ f: Float) -> SpaceWarpOpValue { warpOp(.scale, strength: f) }
+
+    @Test("A hint names the value that would simplify the stack, and following it does")
+    func hints() throws {
+        func after(_ ops: [SpaceWarpOpValue]) -> Int {
+            SpaceWarpStackSimplifier.stepsPerSample(SpaceWarpStackSimplifier.simplifying(ops)?.stack ?? ops)
+        }
+        // A Sphere Inversion below full strength between steps it could join: 3 steps would be 1.
+        let inversion = warpOp(.inversion, strength: 0.7, p1: 1.2, axis: SIMD3(0.2, 0, 0))
+        let blended = [rotate(30, SIMD3(0, 1, 0)), inversion, scale(1.2)]
+        #expect(SpaceWarpStackSimplifier.potentials(blended) == [inversion.id: .fullStrength])
+        var full = blended
+        full[1].strength = 1
+        #expect(after(blended) - after(full) >= 2)
+
+        // Inside a repeat group every saved step counts once per pass.
+        let nearly = scale(0.49)
+        let scales = warpGroup([warpOp(.mirror), scale(2), nearly], iterations: 4)
+        let hint = SpaceWarpStackSimplifier.potentials(scales)
+        #expect(hint.count == 1 && hint.values.first == .cancellingScale(0.5))
+        var followed = scales
+        hint.values.first?.apply(to: &followed[2])
+        #expect(followed[2].strength == 0.5 && after(scales) - after(followed) >= 2)
+        // A value that two decimals cannot show is still set exactly.
+        let third = warpGroup([warpOp(.mirror), scale(3), scale(0.33)], iterations: 4)
+        var exact = third
+        SpaceWarpStackSimplifier.potentials(third).values.first?.apply(to: &exact[2])
+        #expect(exact[2].strength == 1 / Float(3) && after(third) - after(exact) >= 2)
+
+        let back = rotate(-29, SIMD3(0, 1, 0))
+        #expect(SpaceWarpStackSimplifier.potentials(warpGroup([warpOp(.mirror), rotate(30, SIMD3(0, 1, 0)), back], iterations: 3))
+            .values.first == .cancellingAngle(-30))
+        let almost = move(SIMD3(-1, 0.02, 0))
+        #expect(SpaceWarpStackSimplifier.potentials(warpGroup([warpOp(.twist), move(SIMD3(1, 0, 0)), almost], iterations: 3))
+            .values.first == .oppositeMove(SIMD3(-1, 0, 0)))
+        let negative = scale(-2)
+        #expect(SpaceWarpStackSimplifier.potentials(warpGroup([warpOp(.twist), negative, warpOp(.mirror), move(SIMD3(1, 0, 0))],
+                                                              iterations: 3)).values.first == .positiveScale)
+    }
+
+    @Test("No hint for a trivial saving")
+    func trivial() {
+        // Each of these would save one plain step per sample. Not worth a hint.
+        #expect(SpaceWarpStackSimplifier.potentials([scale(2), scale(0.49), warpOp(.mirror)]).isEmpty)
+        #expect(SpaceWarpStackSimplifier.potentials([rotate(30, SIMD3(0, 1, 0)), rotate(-29, SIMD3(0, 1, 0)), warpOp(.mirror)]).isEmpty)
+        #expect(SpaceWarpStackSimplifier.potentials([move(SIMD3(1, 0, 0)), move(SIMD3(-1, 0.02, 0)), warpOp(.twist)]).isEmpty)
+        #expect(SpaceWarpStackSimplifier.potentials([move(SIMD3(0.3, 0, 0)), warpOp(.mirror, strength: 0.9)]).isEmpty)
+        // A Scale of −1 with no fold beside it: making it positive only deletes it.
+        #expect(SpaceWarpStackSimplifier.potentials(warpGroup([warpOp(.twist), scale(-1)], iterations: 4)).isEmpty)
+        // A music-driven step gets no hint.
+        let driven = warpOp(.inversion, strength: 0.7, p1: 1.2)
+        #expect(SpaceWarpStackSimplifier.potentials([rotate(30, SIMD3(0, 1, 0)), driven, scale(1.2)], pinned: [driven.id]).isEmpty)
+        #expect(SpaceWarpStackSimplifier.potentials([scale(-2), warpOp(.mirror), move(SIMD3(1, 0, 0))]).isEmpty)
+        // Two Rotates are one Rotate whatever their axes: nothing to gain by aligning them.
+        #expect(SpaceWarpStackSimplifier.potentials([rotate(30, SIMD3(0, 1, 0)), rotate(20, SIMD3(0.05, 1, 0)), warpOp(.mirror)]).isEmpty)
+    }
+
+    @Test("No hint where the change would gain nothing")
+    func noFalseHints() {
+        // Nothing to combine with: full strength changes nothing.
+        #expect(SpaceWarpStackSimplifier.potentials([warpOp(.inversion, strength: 0.7), warpOp(.twist)]).isEmpty)
+        // Already aligned, or nowhere near.
+        #expect(SpaceWarpStackSimplifier.potentials([scale(2), scale(0.5), warpOp(.mirror)]).isEmpty)
+        #expect(SpaceWarpStackSimplifier.potentials([scale(2), scale(3), warpOp(.mirror)]).isEmpty)
+        // A step the user unticked is left alone.
+        var kept = scale(0.49)
+        kept.keepsSeparate = true
+        #expect(SpaceWarpStackSimplifier.potentials([scale(2), kept, warpOp(.mirror)]).isEmpty)
     }
 }

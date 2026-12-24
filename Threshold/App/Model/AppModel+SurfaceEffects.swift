@@ -3,8 +3,42 @@ import Metal
 
 @MainActor
 extension AppModel {
+    /// Compiles and applies a pick made in the controls, whether or not they
+    /// stay open. `kind` is the slot that was picked, for its own progress and
+    /// failure message.
+    func chooseSurfaceEffect(_ config: SurfaceEffectConfig, for kind: EffectKind) {
+        effectSelectionTask?.cancel()
+        let selection = EffectSelection(kind: kind)
+        effectSelection = selection
+        effectSelectionTask = Task { @MainActor in
+            let outcome = await selectSurfaceEffect(config, stage: kind == .atmosphere ? .atmosphere : .surface)
+            guard effectSelection?.id == selection.id else { return }
+            switch outcome {
+            case .ready: effectSelection = nil
+            case .invalid(let error), .compileFailed(let error):
+                // Superseded by a newer request: nothing went wrong.
+                if error is CancellationError { effectSelection = nil }
+                else { effectSelection?.failure = error.localizedDescription }
+            default:
+                effectSelection?.failure = kind == .atmosphere
+                    ? String(localized: "Open the renderer to apply this atmosphere.")
+                    : String(localized: "Open the renderer to apply this effect.")
+            }
+        }
+    }
+
+    func cancelEffectSelection() {
+        effectSelectionTask?.cancel()
+        effectSelectionTask = nil
+        effectSelection = nil
+    }
+
+    var isCompilingEffectSelection: Bool {
+        effectSelection.map { $0.failure == nil } ?? false
+    }
+
     @discardableResult
-    func selectSurfaceEffect(_ config: SurfaceEffectConfig) async -> LiveEditCompileOutcome {
+    func selectSurfaceEffect(_ config: SurfaceEffectConfig, stage: ShaderCompileStage? = nil) async -> LiveEditCompileOutcome {
         if let effect = config.effect {
             do { try effect.validate() }
             catch { return .invalid(error) }
@@ -15,6 +49,9 @@ extension AppModel {
         let formula = activeEmbeddedFormula
         // Standard and bundled Simple need no runtime library on a built-in fractal.
         if let prepare = prepareSurfaceEffectHandler {
+            let compileStatusID = UUID()
+            customFormulaCompileStatus = .init(id: compileStatusID, stage: stage ?? .effects(in: config))
+            defer { if customFormulaCompileStatus?.id == compileStatusID { customFormulaCompileStatus = nil } }
             do { try await prepare(formula, config) }
             catch { return .compileFailed(error) }
         } else if config.needsCustomLibrary { return .rendererUnavailable }
@@ -37,7 +74,7 @@ extension AppModel {
     func installAtmosphereForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {
         var config = renderSettings.surfaceEffect
         config.setAtmosphere(draft)
-        return await selectSurfaceEffect(config)
+        return await selectSurfaceEffect(config, stage: .atmosphere)
     }
 
     func importAtmosphereEffect(_ imported: EmbeddedFormula) {

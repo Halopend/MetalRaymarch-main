@@ -315,12 +315,11 @@ private struct ThresholdiOSRootView: View {
             )
                 .ignoresSafeArea()
                 .background(Color.black)
-                .overlay(alignment: .bottom) {
-                    if !appModel.rendererStartupWarmupComplete {
-                        shaderCompileBanner
-                            .transition(.opacity)
-                            .padding(.bottom, max(24, safeAreaInsets.bottom + 12))
-                    }
+                // The top corner the controls button leaves free.
+                .overlay(alignment: placement.isLeading ? .topTrailing : .topLeading) {
+                    ShaderCompileStatusView()
+                        .padding(.top, 8)
+                        .padding(.horizontal, 16)
                 }
                 .overlay(alignment: placement.isLeading ? .bottomTrailing : .bottomLeading) {
                     LibraryLoadingOverlay(insets: EdgeInsets(
@@ -328,7 +327,6 @@ private struct ThresholdiOSRootView: View {
                         bottom: max(12, safeAreaInsets.bottom + 8),
                         trailing: placement.isLeading ? safeAreaInsets.trailing + 12 : 0))
                 }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: appModel.rendererStartupWarmupComplete)
                 .overlay(alignment: .bottom) { feedbackLayer }
                 .modifier(ThresholdiOSControlsPresentation(
                     isShowingControls: $isShowingControls,
@@ -567,26 +565,6 @@ private struct ThresholdiOSRootView: View {
         withAnimation(reduceMotion ? nil : controlsAnimation) {
             isShowingControls = isVisible
         }
-    }
-
-    /// Shown while the renderer's generic pipeline is still compiling. On a
-    /// cold GPU shader cache (first launch, OS update) this takes several
-    /// seconds on iPad; without feedback the black viewport reads as a hang.
-    private var shaderCompileBanner: some View {
-        HStack(spacing: 10) {
-            ProgressView()
-            Text("Compiling shaders — first launch may take a moment…")
-                .font(.footnote.weight(.medium))
-                .multilineTextAlignment(.center)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
-        .foregroundStyle(.white)
-        .environment(\.colorScheme, .dark)
-        .padding(.horizontal, 16)
-        .accessibilityElement(children: .combine)
     }
 
     /// App-owned half of the launch handoff. The system launch storyboard is

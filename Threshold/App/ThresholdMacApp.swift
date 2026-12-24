@@ -646,14 +646,20 @@ private struct ThresholdMacRootView: View {
                 // point during warmup — then it fades out shortly after the
                 // compile completes (the completion handler below re-marks
                 // HUD activity, handing it back to the shared idle fade).
-                if showFPSInHUD && !hasDetachedControls && !appModel.isViewportChromeHidden {
-                    FPSIndicatorView()
+                // Compile progress sits under it, and shows on its own while
+                // the meter is off or faded.
+                if !appModel.isViewportChromeHidden {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if showFPSInHUD && !hasDetachedControls && isFPSMeterVisible {
+                            FPSIndicatorView().transition(.opacity)
+                        }
+                        ShaderCompileStatusView()
+                    }
                         .environment(appModel)
                         .padding(.top, panelPadding)
                         .padding(.leading, panelPadding)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .allowsHitTesting(false)
-                        .opacity(isFPSMeterVisible ? 1 : 0)
                         .animation(viewportHUDAnimation, value: isViewportHUDVisible)
                         .animation(viewportHUDAnimation, value: appModel.rendererStartupWarmupComplete)
                 }

@@ -653,6 +653,12 @@ final class RenderSettings: @unchecked Sendable {
     /// previewed. Render only: never saved, and dropped by any stack edit.
     private var _spaceWarpPreviewStack: [SpaceWarpOpValue]?
     private var _previewWarpTypeMask: Int32?
+    private var _previewRepeatZoomSlot: Int?
+    /// The leading repeat of the stack being rendered: the previewed one while
+    /// a preview is up. Indexes that stack, as the packed slot map does.
+    private var renderedRepeatZoomSlot: Int? {
+        _spaceWarpPreviewStack != nil ? _previewRepeatZoomSlot : repeatZoomSlot
+    }
     private static func initialAudioReactiveConfig() -> AudioReactiveConfig {
         var value = AudioReactiveConfig()
         value.fractalAudioReactiveEnabled = loadBool("fractalAudioReactiveEnabled", default: true)
@@ -992,6 +998,7 @@ final class RenderSettings: @unchecked Sendable {
                 guard stack != _spaceWarpPreviewStack else { return }
                 _spaceWarpPreviewStack = stack
                 _previewWarpTypeMask = stack.map { spaceWarpTypeMask($0) }
+                _previewRepeatZoomSlot = stack.flatMap { Self.leadingRepeatSlot(in: $0) }
                 _cachedPackedSpaceWarpStack = nil
             }
         }
@@ -1003,6 +1010,7 @@ final class RenderSettings: @unchecked Sendable {
             withLock {
                 _spaceWarpPreviewStack = nil
                 _previewWarpTypeMask = nil
+                _previewRepeatZoomSlot = nil
                 let previous = repeatZoomSlot.map { authored.space.warpStack[$0] }
                 let stack = spaceWarpOpsFittingGPUCap(newValue)
                 authored.space.warpStack = stack
@@ -2053,7 +2061,7 @@ final class RenderSettings: @unchecked Sendable {
     func scrollRepeatZoom(logStep: Float) -> Bool {
         withLock {
             guard device.scrollRepeatZoomEnabled, !playback.isAnimationPlaying, logStep.isFinite,
-                  let slot = repeatZoomSlot else { return false }
+                  let slot = renderedRepeatZoomSlot else { return false }
             let stack = packedSpaceWarpStackLocked()
             guard _spaceWarpPacker.packedSlotMap[slot]?.index == 0, stack.ops.0.p1 > 0 else { return false }
             let phase = dynamics.repeatZoomPhase + Double(logStep) / Double(stack.ops.0.p1)
@@ -2931,7 +2939,7 @@ final class RenderSettings: @unchecked Sendable {
             // Apply motion to a copy after audio modulation. Keep the cached
             // operands, authored phase and saved scene independent of time.
             var packedWarps = packedSpaceWarpStackLocked()
-            if let slot = repeatZoomSlot, _spaceWarpPacker.packedSlotMap[slot]?.index == 0,
+            if let slot = renderedRepeatZoomSlot, _spaceWarpPacker.packedSlotMap[slot]?.index == 0,
                dynamics.repeatZoomPhase != 0 {
                 let phase = packedWarps.ops.0.p2 + Float(dynamics.repeatZoomPhase)
                 packedWarps.ops.0.p2 = phase - floorf(phase)
@@ -2948,7 +2956,7 @@ final class RenderSettings: @unchecked Sendable {
                     packedWarpSlots: _spaceWarpPacker.packedSlotMap,
                     // A scrolled loop moves its contents just as the automatic one does.
                     animatedRepeatSlot: authored.motion.infiniteZoomEnabled || dynamics.repeatZoomPhase != 0
-                        ? repeatZoomSlot : nil,
+                        ? renderedRepeatZoomSlot : nil,
                     animatesGlow: (playback.isAnimationPlaying && playback.sceneDrivesGlow)
                         || authored.lighting.modulators.active(for: .glow) != nil,
                     animatesBloom: (playback.isAnimationPlaying && playback.sceneDrivesBloom)
@@ -3812,7 +3820,7 @@ final class RenderSettings: @unchecked Sendable {
             // ═══════════════════════════════════════════════════════════════════════════
             if authored.motion.infiniteZoomEnabled && !playback.isAnimationPlaying && dynamics.animationActivityFactor > 0.0001 {
                 let logStep = authored.motion.infiniteZoomRate * clampedDT * dynamics.animationActivityFactor
-                if let slot = repeatZoomSlot {
+                if let slot = renderedRepeatZoomSlot {
                     let stack = packedSpaceWarpStackLocked()
                     if _spaceWarpPacker.packedSlotMap[slot]?.index == 0, stack.ops.0.p1 > 0 {
                         let phase = dynamics.repeatZoomPhase + Double(logStep) / Double(stack.ops.0.p1)

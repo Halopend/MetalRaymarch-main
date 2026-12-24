@@ -8527,16 +8527,6 @@
         }
       }
     },
-    "Compiling custom shader %@" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Compilation du shader personnalisé %@"
-          }
-        }
-      }
-    },
     "Compiling shaders — first launch may take a moment…" : {
       "localizations" : {
         "fr-CA" : {
@@ -36741,12 +36731,152 @@
         }
       }
     },
-    "Showing the simplified steps. Nothing is saved yet. Give the number a few seconds to settle." : {
+    "Done by the fold beside it" : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les étapes simplifiées sont affichées. Rien n’est encore enregistré. Laissez quelques secondes au chiffre pour se stabiliser."
+            "value" : "Fait par le pli voisin"
+          }
+        }
+      }
+    },
+    "Trades places to combine" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change de place pour se combiner"
+          }
+        }
+      }
+    },
+    "The fold before it already does this" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le pli précédent le fait déjà"
+          }
+        }
+      }
+    },
+    "Trades places, with the fold restated" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change de place, le pli étant reformulé"
+          }
+        }
+      }
+    },
+    "Preparing shaders…" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Préparation des shaders…"
+          }
+        }
+      }
+    },
+    "Optimizing shader…" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optimisation du shader…"
+          }
+        }
+      }
+    },
+    "Baking parameters…" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Figeage des paramètres…"
+          }
+        }
+      }
+    },
+    "Could simplify at full strength" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pourrait se simplifier à pleine force"
+          }
+        }
+      }
+    },
+    "Could simplify with a positive Scale" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pourrait se simplifier avec une Échelle positive"
+          }
+        }
+      }
+    },
+    "At %@ it would undo the Scale before it" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À %@, elle annulerait l’Échelle précédente"
+          }
+        }
+      }
+    },
+    "At %@° it would undo the Rotate before it" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À %@°, elle annulerait la Rotation précédente"
+          }
+        }
+      }
+    },
+    "At the opposite offset it would undo the Move before it" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Au décalage opposé, elle annulerait le Déplacer précédent"
+          }
+        }
+      }
+    },
+    "Could simplify when it folds every axis fully" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pourrait se simplifier en pliant complètement chaque axe"
+          }
+        }
+      }
+    },
+    "Set this value. It changes the picture." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applique cette valeur. Cela change l’image."
+          }
+        }
+      }
+    },
+    "Showing the simplified steps. Nothing is saved yet. Music does not drive transforms while previewing. Give the number a few seconds to settle." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les étapes simplifiées sont affichées. Rien n’est encore enregistré. La musique ne pilote pas les transformations pendant l’aperçu. Laissez quelques secondes au chiffre pour se stabiliser."
           }
         }
       }

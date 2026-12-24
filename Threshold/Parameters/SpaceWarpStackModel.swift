@@ -811,11 +811,19 @@ struct SpaceWarpMobiusValue: Codable, Hashable, Sendable {
         move = try c.decodeIfPresent(SIMD3<Float>.self, forKey: .move) ?? .zero
     }
 
-    static let radiusFloor: Float = 1e-4
+    static let radiusBounds: ClosedRange<Float> = 1e-4...1e3
     static let scaleBounds: ClosedRange<Float> = 1e-3...1e3
 
-    /// The values the packer uses: finite, radius and scale inside their bounds.
-    var packedRadius: Float { radius.isFinite ? max(radius, Self.radiusFloor) : 1 }
+    /// The values the packer uses: finite, radius and scale inside their bounds
+    /// (so radius² and |scale|·radius² stay finite in Float).
+    var packedRadius: Float {
+        radius.isFinite ? min(max(radius, Self.radiusBounds.lowerBound), Self.radiusBounds.upperBound) : 1
+    }
+    /// The centre belongs to the inversion. With Inversion off it has no
+    /// control on screen and no effect: the step is move + scale · Rot · p.
+    var packedCentre: SIMD3<Float> {
+        inverts && centre.x.isFinite && centre.y.isFinite && centre.z.isFinite ? centre : .zero
+    }
     var packedScale: Float {
         guard scale.isFinite, scale != 0 else { return 1 }
         let size = min(max(abs(scale), Self.scaleBounds.lowerBound), Self.scaleBounds.upperBound)
@@ -831,7 +839,7 @@ struct SpaceWarpMobiusValue: Codable, Hashable, Sendable {
 
     /// CPU twin of `warpMobiusGeneral`.
     func apply(_ p: SIMD3<Double>) -> SIMD3<Double> {
-        let x = p - SIMD3<Double>(centre)
+        let x = p - SIMD3<Double>(packedCentre)
         var factor = Double(packedScale)
         if inverts {
             let radius2 = Double(packedRadius) * Double(packedRadius)
@@ -1374,7 +1382,7 @@ func packedMobiusGeneral(_ op: SpaceWarpOpValue) -> (SpaceWarpOp, SpaceWarpOp) {
     let radius = value.packedRadius
     // Q carries the rotation and the size of the scale: |Q|² = |scale|.
     let q = value.packedRotation.vector * Double(abs(scale)).squareRoot()
-    let centre = finite(value.centre), move = finite(value.move)
+    let centre = value.packedCentre, move = finite(value.move)
     var flags = Int32(kSpaceWarpWideHead)
     if value.inverts { flags |= Int32(kSpaceWarpMobiusInvert) }
     if value.inverts && value.limitsStretch { flags |= Int32(kSpaceWarpMobiusLimit) }

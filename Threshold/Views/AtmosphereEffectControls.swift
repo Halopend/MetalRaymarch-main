@@ -5,10 +5,16 @@ import SwiftUI
 /// shader alongside the surface effect, so a change can take a moment.
 struct AtmosphereEffectControls: View {
     let appModel: AppModel
-    @State private var isCompiling = false
-    @State private var errorMessage: String?
+    @State private var actionError: String?
     @State private var importRequest: EmbeddedFormula?
-    @State private var selectionTask: Task<Void, Never>?
+
+    /// One scene shader holds both the surface and the atmosphere, so a pick
+    /// in either waits for the other to finish.
+    private var isCompiling: Bool { appModel.isCompilingEffectSelection }
+    private var ownSelection: AppModel.EffectSelection? {
+        appModel.effectSelection.flatMap { $0.kind == .atmosphere ? $0 : nil }
+    }
+    private var errorMessage: String? { ownSelection?.failure ?? actionError }
 
     private var config: SurfaceEffectConfig { appModel.renderSettings.surfaceEffect }
     private var current: EmbeddedFormula? { appModel.controlStateStore.display.surfaceEffect?.atmosphere ?? config.atmosphere }
@@ -28,7 +34,7 @@ struct AtmosphereEffectControls: View {
                     .layoutPriority(1)
                 Spacer(minLength: 8)
                 // In the header, so it is in view and the controls below stay put.
-                if isCompiling { compilingIndicator }
+                if isCompiling, ownSelection != nil { compilingIndicator }
                 EffectActionsMenu(appModel: appModel, kind: .atmosphere, current: current, makeDraft: {
                     var draft = BundledAtmosphereEffects.heightFog
                     draft.id = "user.atmosphere.\(UUID().uuidString.lowercased())"
@@ -36,7 +42,7 @@ struct AtmosphereEffectControls: View {
                     // The scene shows the draft while it is being written.
                     select(draft)
                     return draft
-                }, onError: { errorMessage = $0 })
+                }, onError: { actionError = $0 })
                 .disabled(isCompiling)
             }
             ScrollView(.horizontal, showsIndicators: false) {
@@ -70,7 +76,6 @@ struct AtmosphereEffectControls: View {
             if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(.red) }
         }
         .importsSceneContent($importRequest)
-        .onDisappear { selectionTask?.cancel() }
     }
 
     /// The spinner with its text, or the spinner alone where the header is narrow.
@@ -91,17 +96,7 @@ struct AtmosphereEffectControls: View {
     private func select(_ effect: EmbeddedFormula?) {
         var next = config
         next.setAtmosphere(effect)
-        selectionTask?.cancel()
-        selectionTask = Task { @MainActor in
-            isCompiling = true
-            errorMessage = nil
-            defer { isCompiling = false }
-            switch await appModel.selectSurfaceEffect(next) {
-            case .ready: break
-            case .invalid(let error), .compileFailed(let error):
-                if !Task.isCancelled { errorMessage = error.localizedDescription }
-            default: errorMessage = String(localized: "Open the renderer to apply this atmosphere.")
-            }
-        }
+        actionError = nil
+        appModel.chooseSurfaceEffect(next, for: .atmosphere)
     }
 }

@@ -78,6 +78,7 @@ extension AppModel {
         activateEmbeddedFormulaHandler = nil
         forceShaderRecompileHandler = nil
         warmCustomFormulaLibraryHandler = nil
+        specializedBuildStageHandler = nil
         viewportCommandHandler = nil
         rendererStartupWarmupComplete = false
     }

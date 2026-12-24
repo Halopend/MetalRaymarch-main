@@ -213,7 +213,7 @@ final class SceneNavigationFeedbackPresentation {
     }
 }
 
-/// The compile progress and scene cards. Place one with `isFrontLayer` false
+/// The scene cards. Place one with `isFrontLayer` false
 /// beneath the controls panel; `sceneNavigationFeedbackOverlay` adds the front one.
 struct SceneNavigationFeedbackLayer: View {
     @Environment(AppModel.self) private var appModel
@@ -242,37 +242,6 @@ struct SceneNavigationFeedbackLayer: View {
 
     private var notices: some View {
         VStack(spacing: 10) {
-            // Custom formula compile progress: the scene-load path
-            // awaits a ~10–40 s MTLLibrary compile on the first
-            // activation of a formula, and without this the tap
-            // reads as dead. Shown regardless of the scene-feedback
-            // preference — it is a progress state, not a nicety.
-            if let compileStatus = appModel.customFormulaCompileStatus {
-                HStack(spacing: 10) {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(.orange)
-
-                    Text("Compiling custom shader “\(compileStatus.formulaName)”…")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.78)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .frame(maxWidth: 480)
-                .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 18))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18)
-                        .strokeBorder(Color.orange.opacity(0.42), lineWidth: 1)
-                )
-                .shadow(color: Color.black.opacity(0.4), radius: 12, y: 5)
-                .transition(.opacity)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Compiling custom shader \(compileStatus.formulaName)")
-            }
-
             // A previewed file is pinned as the active scene for as
             // long as the preview lasts, regardless of the panel
             // preference: the card is where the import is finalized.
@@ -308,10 +277,6 @@ struct SceneNavigationFeedbackLayer: View {
         }
         .padding(.horizontal, 24)
         .padding(.bottom, bottomPadding)
-        .animation(
-            reduceMotion ? nil : .easeInOut(duration: 0.18),
-            value: appModel.customFormulaCompileStatus
-        )
         .animation(
             reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.84),
             value: appModel.externalPreviewSession?.id
@@ -355,9 +320,6 @@ private struct SceneNavigationFeedbackOverlayModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottom) { layer }
-            .onChange(of: appModel.customFormulaCompileStatus?.id, initial: true) { _, id in
-                presentation.noteArrival(id)
-            }
             .onChange(of: presentation.feedback?.id) { _, id in
                 presentation.noteArrival(id)
             }

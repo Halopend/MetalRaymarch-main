@@ -666,7 +666,7 @@ class AppModel {
                 // compiles for tens of seconds on a fresh session — show it.
                 customFormulaCompileStatus = .init(
                     id: autoCompileStatusID,
-                    formulaName: startupFormula.name
+                    stage: .formula(name: startupFormula.name)
                 )
             }
             Task { @MainActor in
@@ -738,15 +738,37 @@ class AppModel {
     /// activation handler remains the sole owner of what is installed.
     @ObservationIgnored var warmCustomFormulaLibraryHandler: ((EmbeddedFormula) async throws -> Void)?
 
-    /// True while a custom formula's MTLLibrary is compiling. The scene-load
-    /// path blocks on that compile (tens of seconds on current Apple Silicon
-    /// for the ~400 KB synthesized source), and without this state the tap
-    /// appears dead. Observed by the scene-feedback overlay.
+    /// Set while a custom formula, surface or atmosphere is compiling into the
+    /// scene's MTLLibrary. The scene-load path blocks on that compile (tens of
+    /// seconds on current Apple Silicon for the ~400 KB synthesized source),
+    /// and without this state the tap appears dead. Shown in the viewport by
+    /// `ShaderCompileStatusView`.
     struct CustomFormulaCompileStatus: Equatable {
         let id: UUID
-        let formulaName: String
+        let stage: ShaderCompileStage
     }
     var customFormulaCompileStatus: CustomFormulaCompileStatus?
+
+    /// The faster variant the viewport's build queue is working on, if any
+    /// (set by ViewportRenderer).
+    @ObservationIgnored var specializedBuildStageHandler: (@Sendable () -> ShaderCompileStage?)?
+
+    /// The shader work in progress, the level the picture waits for first.
+    var shaderCompileStage: ShaderCompileStage? {
+        if !rendererStartupWarmupComplete { return .preparing }
+        return customFormulaCompileStatus?.stage ?? specializedBuildStageHandler?()
+    }
+
+    /// A surface or atmosphere picked in the controls. The model owns it, so
+    /// the compile finishes when the panel that started it closes.
+    struct EffectSelection {
+        let id = UUID()
+        let kind: EffectKind
+        /// Why it failed; nil while it compiles.
+        var failure: String?
+    }
+    var effectSelection: EffectSelection?
+    @ObservationIgnored var effectSelectionTask: Task<Void, Never>?
 
     /// The formula currently installed in the renderer (if any). Used to avoid
     /// redundant recompilation when the same formula is referenced multiple times

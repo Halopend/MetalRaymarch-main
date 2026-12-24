@@ -830,9 +830,18 @@ struct TransformationsSection: View {
         update(op.id) { step in
             guard var value = step.general, var points = value.fixedPoints else { return }
             mutate(&points)
-            // Points that describe no map (source on sink) keep the last good one.
-            if let rebuilt = SpaceWarpStackSimplifier.mobiusValue(fixedPoints: points) { value = rebuilt }
-            value.fixedPoints = points
+            // What is shown must be what renders. Very close to Flow 1 the
+            // pole of this form is too far away to compute with, so the edit
+            // lands on exactly 1 (a pure twist). Points that describe no map
+            // at all (source on sink) change nothing.
+            var rebuilt = SpaceWarpStackSimplifier.mobiusValue(fixedPoints: points)
+            if rebuilt == nil {
+                points.flow = 1
+                rebuilt = SpaceWarpStackSimplifier.mobiusValue(fixedPoints: points)
+            }
+            guard var built = rebuilt else { return }
+            built.fixedPoints = points
+            value = built
             step.general = value
         }
     }
@@ -1019,6 +1028,12 @@ struct TransformationsSection: View {
                                : String(localized: "Complete its Learn lesson to edit this scene operation"))
                 opMusicBadge(op, index: index)
                 if revealed { skippedNote(op.id) }
+                if revealed {
+                    PotentialNote(cache: cache, id: op.id) { hint in
+                        update(op.id) { hint.apply(to: &$0) }
+                        refresh &+= 1
+                    }
+                }
             }
         }
     }
@@ -2240,12 +2255,21 @@ private struct CombineEdge: ViewModifier {
     let cache: ControlStateStore
     let id: UUID
 
+    /// Music-driven steps: a rule that relies on a step staying as it is
+    /// must not rely on one of these.
+    static func pins(_ cache: ControlStateStore) -> Set<UUID> {
+        SpaceWarpStackSimplifier.pinnedIDs(in: cache.spaceWarpStack,
+                                           mappings: cache.audioReactive.musicReactiveMappings)
+    }
+
     static func color(_ kind: SpaceWarpStackSimplifier.SimplificationKind) -> Color {
         switch kind {
         case .closure: .teal
         case .closedForm: .pink
         case .repeated: .purple
         case .doesNothing: .gray
+        case .absorbed: .orange
+        case .movesPast: .blue
         }
     }
     static func name(_ kind: SpaceWarpStackSimplifier.SimplificationKind) -> String {
@@ -2254,6 +2278,8 @@ private struct CombineEdge: ViewModifier {
         case .closedForm: String(localized: "All passes in one step")
         case .repeated: String(localized: "Twice equals once")
         case .doesNothing: String(localized: "Does nothing")
+        case .absorbed: String(localized: "Done by the fold beside it")
+        case .movesPast: String(localized: "Trades places to combine")
         }
     }
     /// What happens to a step, in words.
@@ -2263,6 +2289,8 @@ private struct CombineEdge: ViewModifier {
         }
         switch (mark.kind, mark.outcome) {
         case (.repeated, _): return String(localized: "Same as the fold before it")
+        case (.absorbed, .nothing): return String(localized: "The fold before it already does this")
+        case (.movesPast, _): return String(localized: "Trades places, with the fold restated")
         case (.doesNothing, _): return String(localized: "Does nothing at this value")
         case (_, .mobius): return String(localized: "Becomes \(SpaceWarpKind.mobius.displayName)")
         case (_, .step(let kind)): return String(localized: "Becomes \(kind.displayName)")
@@ -2272,7 +2300,7 @@ private struct CombineEdge: ViewModifier {
 
     func body(content: Content) -> some View {
         let _ = cache.spaceWarpPreviewRevision
-        let mark = SpaceWarpStackSimplifier.review(cache.spaceWarpStack)[id]
+        let mark = SpaceWarpStackSimplifier.review(cache.spaceWarpStack, pinned: Self.pins(cache))[id]
         let color = mark.map { Self.color($0.kind) } ?? Self.color
         content
             .background(RoundedRectangle(cornerRadius: 8)
@@ -2294,6 +2322,42 @@ private struct CombineEdge: ViewModifier {
     }
 }
 
+/// A hint under a step's name: the value at which the stack would simplify
+/// further. Pressing it makes that edit, with the exact value. It changes the
+/// picture, so it is the user's choice and never part of the review.
+private struct PotentialNote: View {
+    let cache: ControlStateStore
+    let id: UUID
+    let apply: (SpaceWarpStackSimplifier.PotentialHint) -> Void
+
+    static func text(_ hint: SpaceWarpStackSimplifier.PotentialHint) -> String {
+        // Enough digits to tell the value apart; the button sets it exactly.
+        func number(_ value: Float) -> String { String(format: "%.4g", locale: .current, value) }
+        switch hint {
+        case .fullStrength: return String(localized: "Could simplify at full strength")
+        case .everyAxis: return String(localized: "Could simplify when it folds every axis fully")
+        case .positiveScale: return String(localized: "Could simplify with a positive Scale")
+        case .cancellingScale(let value): return String(localized: "At \(number(value)) it would undo the Scale before it")
+        case .cancellingAngle(let value): return String(localized: "At \(number(value))° it would undo the Rotate before it")
+        case .oppositeMove: return String(localized: "At the opposite offset it would undo the Move before it")
+        }
+    }
+
+    var body: some View {
+        let _ = cache.spaceWarpPreviewRevision
+        if let hint = SpaceWarpStackSimplifier.potentials(cache.spaceWarpStack, pinned: CombineEdge.pins(cache))[id] {
+            Button { apply(hint) } label: {
+                Label(Self.text(hint), systemImage: "lightbulb")
+                    .font(.caption2)
+                    .foregroundStyle(CombineEdge.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(.plain)
+            .help("Set this value. It changes the picture.")
+        }
+    }
+}
+
 /// One step during the review. A step a simplification concerns collapses to
 /// a compact row in its kind's colour: filled while selected, dashed once
 /// deselected. Any other step, and every step outside the review, shows `full`.
@@ -2309,7 +2373,7 @@ private struct CombineReviewCard<Full: View>: View {
     var body: some View {
         let _ = cache.spaceWarpPreviewRevision
         let mark = isReviewing
-            ? SpaceWarpStackSimplifier.review(cache.spaceWarpStack, excluding: excluded)[op.id] : nil
+            ? SpaceWarpStackSimplifier.review(cache.spaceWarpStack, excluding: excluded, pinned: CombineEdge.pins(cache))[op.id] : nil
         Group {
             if let mark {
                 row(mark)
@@ -2375,6 +2439,8 @@ private struct CombineStepsBar: View {
     @State private var isPreviewing = false
     /// GPU time per frame just before the preview began.
     @State private var gpuBefore: Double = 0
+    /// The stack structure the preview was started on.
+    @State private var previewStructure = 0
 
     private func setPreview(_ stack: [SpaceWarpOpValue]?) {
         cache.renderSettings?.spaceWarpPreviewStack = stack
@@ -2390,7 +2456,8 @@ private struct CombineStepsBar: View {
 
     private func plan(excluding: Set<String>)
         -> (stack: [SpaceWarpOpValue], before: Int, after: Int, rewritten: Set<UUID>)? {
-        isAllowed ? SpaceWarpStackSimplifier.simplifying(cache.spaceWarpStack, excluding: excluding) : nil
+        isAllowed ? SpaceWarpStackSimplifier.simplifying(cache.spaceWarpStack, excluding: excluding,
+                                                         pinned: CombineEdge.pins(cache)) : nil
     }
 
     /// Mappings that drive a step the rewrite replaces. They go with it.
@@ -2404,7 +2471,7 @@ private struct CombineStepsBar: View {
 
     /// The colours in use, each with what it stands for.
     @ViewBuilder private var legend: some View {
-        let marks = SpaceWarpStackSimplifier.review(cache.spaceWarpStack, excluding: excluded).values
+        let marks = SpaceWarpStackSimplifier.review(cache.spaceWarpStack, excluding: excluded, pinned: CombineEdge.pins(cache)).values
         let kinds = SpaceWarpStackSimplifier.SimplificationKind.allCases.filter { kind in
             marks.contains { $0.kind == kind }
         }
@@ -2466,6 +2533,7 @@ private struct CombineStepsBar: View {
                                 setPreview(nil)
                             } else if let plan {
                                 gpuBefore = appModel.renderMetrics.gpuFrameMs
+                                previewStructure = cache.spaceWarpStructureRevision
                                 isPreviewing = true
                                 setPreview(plan.stack)
                             }
@@ -2495,7 +2563,7 @@ private struct CombineStepsBar: View {
                         Text("GPU frame: \(LocaleFormat.milliseconds(gpuBefore, fractionDigits: 2)) before, \(LocaleFormat.milliseconds(now, fractionDigits: 2)) in preview")
                             .font(.caption.monospacedDigit())
                     }
-                    Text("Showing the simplified steps. Nothing is saved yet. Give the number a few seconds to settle.")
+                    Text("Showing the simplified steps. Nothing is saved yet. Music does not drive transforms while previewing. Give the number a few seconds to settle.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -2520,9 +2588,17 @@ private struct CombineStepsBar: View {
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(CombineEdge.color.opacity(isReviewing ? 0.9 : 0.55),
                                                                lineWidth: isReviewing ? 1.5 : 1))
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
-            // The preview follows what is selected, and ends with the review.
+            // The preview follows what is selected, and ends with the review
+            // or with any change to the stack's structure (an edit, a new scene).
             .onChange(of: plan?.stack) { _, stack in
-                if isPreviewing { setPreview(stack) }
+                if isPreviewing, cache.spaceWarpStructureRevision == previewStructure { setPreview(stack) }
+            }
+            .onChange(of: cache.spaceWarpStructureRevision) { _, _ in
+                setPreview(nil)
+                if !isBusy {
+                    isReviewing = false
+                    excluded = []
+                }
             }
             .onChange(of: isReviewing) { _, reviewing in
                 if !reviewing { setPreview(nil) }

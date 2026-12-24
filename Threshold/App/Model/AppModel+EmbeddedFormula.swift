@@ -110,7 +110,7 @@ extension AppModel {
         // — surface that so the tap doesn't read as dead (see
         // `customFormulaCompileStatus`).
         let compileStatusID = UUID()
-        customFormulaCompileStatus = .init(id: compileStatusID, formulaName: formula.name)
+        customFormulaCompileStatus = .init(id: compileStatusID, stage: .formula(name: formula.name))
         defer { if customFormulaCompileStatus?.id == compileStatusID { customFormulaCompileStatus = nil } }
         do {
             if let surfaceEffect, let prepare = prepareSurfaceEffectHandler {

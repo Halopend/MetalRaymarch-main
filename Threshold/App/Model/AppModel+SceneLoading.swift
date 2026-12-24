@@ -48,6 +48,8 @@ extension AppModel {
         // Runs synchronously (main-actor) before the async
         // apply Task so the stop lands immediately on tap/keypress.
         animationManager?.clearCurrentSceneSelection()
+        // An effect still compiling was picked for the outgoing scene.
+        cancelEffectSelection()
         staticSceneLoadGeneration &+= 1
         let generation = staticSceneLoadGeneration
         staticSceneLoadTask?.cancel()
@@ -207,7 +209,7 @@ extension AppModel {
             if let handler = self.activateEmbeddedFormulaHandler,
                let formula = preset.embeddedFormula {
                 let compileStatusID = UUID()
-                self.customFormulaCompileStatus = .init(id: compileStatusID, formulaName: formula.name)
+                self.customFormulaCompileStatus = .init(id: compileStatusID, stage: .formula(name: formula.name))
                 defer { if self.customFormulaCompileStatus?.id == compileStatusID { self.customFormulaCompileStatus = nil } }
                 do {
                     try await handler(formula)
@@ -270,6 +272,11 @@ extension AppModel {
         guard !Task.isCancelled,
               loadGeneration.map({ $0 == staticSceneLoadGeneration }) ?? true else { return }
         if let prepare = prepareSurfaceEffectHandler {
+            let compileStatusID = UUID()
+            if preset.resolvedSurfaceEffect.needsCustomLibrary {
+                customFormulaCompileStatus = .init(id: compileStatusID, stage: .effects(in: preset.resolvedSurfaceEffect))
+            }
+            defer { if customFormulaCompileStatus?.id == compileStatusID { customFormulaCompileStatus = nil } }
             do {
                 try await prepare(preset.embeddedFormula, preset.resolvedSurfaceEffect)
             } catch is CancellationError { return }

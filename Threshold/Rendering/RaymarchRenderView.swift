@@ -61,6 +61,7 @@ private func configureViewport(_ view: MTKView, appModel: AppModel,
         // compiler cache the activator installs from, so tapping a
         // prewarmed scene skips the ~10–40 s compile.
         appModel.warmCustomFormulaLibraryHandler = renderer.customFormulaPrecompiler(renderSettings: appModel.renderSettings)
+        appModel.specializedBuildStageHandler = renderer.specializedBuildStageReader()
     }
     appModel.viewportCommandHandler = { [weak inputController] command in
         switch command {
@@ -2238,6 +2239,11 @@ final class ViewportRenderer {
                 surfaceEffect: surface, device: device, builder: builder)
             if let prepared { renderSettings.registerPreparedShader(prepared, for: formula) }
         }
+    }
+
+    /// Reads what the build queue is working on, for the viewport's compile status.
+    func specializedBuildStageReader() -> @Sendable () -> ShaderCompileStage? {
+        { [weak builder = specializedPipelineBuilder] in builder?.buildStage }
     }
 
     /// A `@Sendable` recompile closure for `AppModel.forceShaderRecompileHandler`,

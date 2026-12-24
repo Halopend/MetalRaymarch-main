@@ -2,10 +2,16 @@ import SwiftUI
 
 struct SurfaceEffectsControls: View {
     let appModel: AppModel
-    @State private var isCompiling = false
-    @State private var errorMessage: String?
+    @State private var actionError: String?
     @State private var importRequest: EmbeddedFormula?
-    @State private var selectionTask: Task<Void, Never>?
+
+    /// One scene shader holds both the surface and the atmosphere, so a pick
+    /// in either waits for the other to finish.
+    private var isCompiling: Bool { appModel.isCompilingEffectSelection }
+    private var ownSelection: AppModel.EffectSelection? {
+        appModel.effectSelection.flatMap { $0.kind == .surface ? $0 : nil }
+    }
+    private var errorMessage: String? { ownSelection?.failure ?? actionError }
 
     private var config: SurfaceEffectConfig {
         let display = appModel.controlStateStore.display
@@ -46,13 +52,12 @@ struct SurfaceEffectsControls: View {
             MissingContentNotice(missing: appModel.missingContentShown.filter { $0.kind == .surface || $0.kind == .atmosphere })
             if let effect = config.effect { EffectUpdateNotice(appModel: appModel, effect: effect) }
             SurfaceEffectParameters(appModel: appModel)
-            if isCompiling { ProgressView("Compiling surface effect…").font(.caption) }
+            if isCompiling, ownSelection != nil { ProgressView("Compiling surface effect…").font(.caption) }
             if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(.red) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .moduleCard(.blue)
         .importsSceneContent($importRequest)
-        .onDisappear { selectionTask?.cancel() }
     }
 
     private var effectActions: some View {
@@ -61,7 +66,7 @@ struct SurfaceEffectsControls: View {
             effect.id = "user.surface.\(UUID().uuidString.lowercased())"
             effect.name = String(localized: "New Surface Effect")
             return effect
-        }, onError: { errorMessage = $0 })
+        }, onError: { actionError = $0 })
         .disabled(isCompiling)
     }
 
@@ -157,18 +162,8 @@ struct SurfaceEffectsControls: View {
         next.atmosphereSlot = config.atmosphereSlot
         next.atmosphereValues = config.atmosphereValues
         next.fullStepGlow = config.fullStepGlow
-        selectionTask?.cancel()
-        selectionTask = Task { @MainActor in
-            isCompiling = true
-            errorMessage = nil
-            defer { isCompiling = false }
-            switch await appModel.selectSurfaceEffect(next) {
-            case .ready: break
-            case .invalid(let error), .compileFailed(let error):
-                if !Task.isCancelled { errorMessage = error.localizedDescription }
-            default: errorMessage = String(localized: "Open the renderer to apply this effect.")
-            }
-        }
+        actionError = nil
+        appModel.chooseSurfaceEffect(next, for: .surface)
     }
 }
 

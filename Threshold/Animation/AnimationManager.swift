@@ -1301,7 +1301,12 @@ final class AnimationManager {
                   let prepare = appModel.prepareSurfaceEffectHandler else { return }
             surfacePreparationTask = Task { @MainActor [weak self] in
                 guard let self else { return }
-                defer { self.surfacePreparationTask = nil }
+                let compileStatusID = UUID()
+                appModel.customFormulaCompileStatus = .init(id: compileStatusID, stage: .effects(in: surface))
+                defer {
+                    self.surfacePreparationTask = nil
+                    if appModel.customFormulaCompileStatus?.id == compileStatusID { appModel.customFormulaCompileStatus = nil }
+                }
                 do {
                     try await prepare(scene.embeddedFormula, surface)
                     guard !Task.isCancelled, self.currentScene?.id == scene.id,
