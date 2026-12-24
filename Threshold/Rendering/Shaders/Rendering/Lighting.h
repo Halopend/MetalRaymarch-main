@@ -105,8 +105,10 @@ FORCE_INLINE half3 ShadeSurface(float3 hitPos, float3 nor, float3 viewDir,
                                  ColorSchemeParams colorScheme,
                                  FractalParams params,
                                  int iterations, int fractalType, FormulaParams fp,
-                                 half roomAmbientOcc = 1.0h)
+                                 half roomAmbientOcc = 1.0h, float spotWarmth = 0.0f)
 {
+    // Scene Lights: the spotlight's tint. Exactly white at warmth 0.
+    half3 spotColor = half3(1.0f + clamp(spotWarmth, -1.0f, 1.0f) * float3(0.25f, 0.0f, -0.45f));
     // 1 / atten^kAttenPower with kAttenPower == 1.5: rsqrt(atten)^3, no powr or divide.
     float invSqrtAtten = rsqrt(max(atten, kPowEpsilon));
     float invAttenPow = invSqrtAtten * invSqrtAtten * invSqrtAtten;
@@ -129,7 +131,7 @@ FORCE_INLINE half3 ShadeSurface(float3 hitPos, float3 nor, float3 viewDir,
     // walls/floor/ceiling (1 when off — see roomAmbientOcclusion).
     ambient *= roomAmbientOcc;
 
-    half3 col = (baseColor * bri * shaSpot) + (baseColor * briSun * shaSun) + (baseColor * ambient);
+    half3 col = (baseColor * bri * shaSpot * spotColor) + (baseColor * briSun * shaSun) + (baseColor * ambient);
 
     if (colorScheme.cellShadingEnabled == 0) {
         float NoV = saturate(dot(nor, viewDir));
@@ -140,7 +142,7 @@ FORCE_INLINE half3 ShadeSurface(float3 hitPos, float3 nor, float3 viewDir,
         float3 Hsun = normalize(sunDir + viewDir);
         float specSpot = powr(max(dot(nor, Hspot), kPowEpsilon), specPower) * kSpecularIntensity * fresnel;
         float specSun = powr(max(dot(nor, Hsun), kPowEpsilon), specPower) * kSpecularIntensity * fresnel;
-        col += half3(specSpot) * shaSpot * bri;
+        col += half3(specSpot) * shaSpot * bri * spotColor;
         col += half3(specSun) * shaSun * briSun;
     }
 

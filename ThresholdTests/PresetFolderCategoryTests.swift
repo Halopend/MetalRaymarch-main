@@ -17,7 +17,7 @@ import Testing
 @testable import Threshold
 
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .usesSharedStore)
 struct PresetFolderCategoryTests {
 
     // MARK: Harness

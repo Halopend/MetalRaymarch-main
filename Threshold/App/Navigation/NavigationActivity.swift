@@ -1,6 +1,14 @@
 import SwiftUI
 
 extension ControlStateStore {
+    /// A section with sub-pages is active while any of them is.
+    func showsActivityDot(for node: NavigationHierarchy.Node) -> Bool {
+        guard case .route = node.target, node.isBranch else {
+            return showsActivityDot(for: node.target)
+        }
+        return node.children.contains { showsActivityDot(for: $0) }
+    }
+
     /// Enabled scene effects, independent of the currently selected page.
     func showsActivityDot(for target: AppNavigationTarget?) -> Bool {
         switch target {
@@ -18,10 +26,14 @@ extension ControlStateStore {
                 || color.tonemapStrength > 0 || color.aoStrength > 0
         case .route(.look(.grading)):
             return !lighting.filterLayers.activeLayers.isEmpty
-        case .route(.look(.atmosphere)), .route(.look(.surface)), .route(.look(.colorCycling)):
+        case .route(.look(.surface)):
             return display.surfaceEffect?.effect != nil || display.lightingMode == .simple
-                || lighting.glowEffect.enabled || lighting.bloomEffect.enabled
-                || lighting.fogEffect.enabled || activeColorCycleCount > 0
+                || display.surfaceEffect?.atmosphere != nil
+        case .route(.look(.atmosphere)):
+            return lighting.glowEffect.enabled || lighting.bloomEffect.enabled
+                || lighting.fogEffect.enabled
+        case .route(.look(.colorCycling)):
+            return activeColorCycleCount > 0
         case .route(.look(.motion)):
             return activeDynamicEffectCount - activeColorCycleCount > 0
         case .route(.input(.reactive)):
@@ -40,7 +52,7 @@ extension ControlStateStore {
             || (display.sphereProjectionEnabled && fractalType == .mandelbox)
     }
 
-    /// Colour cycles shown on the Effects page (each has a cycle button there).
+    /// Colour cycles listed on the Color Cycling page.
     var activeColorCycleCount: Int {
         [lighting.gradientCycleEffect.enabled, lighting.hueRotationEffect.enabled,
          lighting.fogEffect.hueRotateEnabled, lighting.pulseEffect.enabled].filter { $0 }.count
@@ -76,9 +88,11 @@ struct NavigationActivityDot: View {
 private struct NavigationActivityBadge: ViewModifier {
     @Environment(AppModel.self) private var appModel
     let target: AppNavigationTarget?
+    var node: NavigationHierarchy.Node?
 
     func body(content: Content) -> some View {
-        let active = appModel.controlStateStore.showsActivityDot(for: target)
+        let store = appModel.controlStateStore
+        let active = node.map { store.showsActivityDot(for: $0) } ?? store.showsActivityDot(for: target)
         content
             .overlay(alignment: .topTrailing) {
                 if active { NavigationActivityDot().padding(5) }
@@ -90,5 +104,9 @@ private struct NavigationActivityBadge: ViewModifier {
 extension View {
     func navigationActivityBadge(for target: AppNavigationTarget?) -> some View {
         modifier(NavigationActivityBadge(target: target))
+    }
+
+    func navigationActivityBadge(for node: NavigationHierarchy.Node) -> some View {
+        modifier(NavigationActivityBadge(target: node.target, node: node))
     }
 }

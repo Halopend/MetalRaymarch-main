@@ -68,19 +68,20 @@ Write or import a portable DE, tune it live, then export a self-contained scene.
 flowchart LR
     source["Metal DE body + parameter metadata"] --> formula["Standalone .threshfx"]
     formula --> validate["Validate the embedded-DE contract"]
-    scene[".thresh with camera, lighting, and embeddedFormula"] --> validate
+    scene[".threshx with camera, lighting, and its formula inside, or .thresh naming a managed formula"] --> validate
     validate --> compile["Compile a runtime Metal library"]
     compile --> render["Render, preview, and edit live"]
-    render --> export["Export a portable .thresh or .threshfx"]
+    render --> export["Export a portable .threshx or .threshfx"]
 ```
-- **Custom scenes that travel:** A `.thresh` can embed its distance
-  estimator, so a recipient gets the scene's geometry and its authored
-  presentation together.
+- **Custom scenes that travel:** An exported scene (`.threshx`) carries its
+  distance estimator and effects, so a recipient gets the scene's geometry and
+  its authored presentation together. In your own library a scene (`.thresh`)
+  names the formula and effects it uses and stays small.
 - **A real Metal DE contract:** Threshold injects a validated formula body into
   its renderer and calls a distance-only function for marching plus an
   orbit-aware function for coloring.
-- **Live authoring:** On macOS and iPadOS, **Metal DE Studio** provides a source-first
-  edit/compile loop. On every platform, `.threshfx` and `.thresh` files can
+- **Live authoring:** On macOS and iOS, **Metal Studio** provides a source-first
+  edit/compile loop. On every platform, `.threshfx`, `.thresh` and `.threshx` files can
   be previewed, imported, shared, and reopened.
 - **Designed for the rest of the app:** Custom geometry works at runtime with
   Threshold's camera, lighting, color, animation, music-reactive controls, and
@@ -88,9 +89,8 @@ flowchart LR
 
 
 Start with the [custom-scene authoring guide](Context/CUSTOM_SCENES.md), then open
-[Sphere Fold (Sample)](Threshold/Examples/Formulas/SampleSphereFold.threshfx),
-[Accidental Sphere Projection](Threshold/Examples/Scenes/Accidental%20Sphere%20Projection.thresh),
-or [Polychora 24-Cell](<Threshold/Examples/Custom%20Scene%20Example/Polychora%2024-Cell.thresh>).
+[Pseudo Knightyan](Threshold/Examples/Formulas/DE/Pseudo%20Knightyan.threshfx),
+or [Polychora 24-Cell](Threshold/Examples/Scenes/Polychora_24-Cell_BCD900D3.thresh).
 
 > **Runtime safety:** Custom scenes are available by default. User-authored Metal source is validated before local compilation; malformed or expensive formulas can still fail to compile or render poorly.
 
@@ -259,19 +259,27 @@ supported surface:
 
 | Format | What it contains | How it is used |
 | --- | --- | --- |
-| `.thresh` | A fractal scene, including optional audio mappings and embedded formula data | Load, save, share, and preview a scene |
+| `.thresh` | A fractal scene, including optional audio mappings. It names the formula and effects it uses (kind, id, version, values) and holds no Metal source; the app and your library supply them | Load, save, and preview a scene in your library |
+| `.threshx` | The same scene with its formula and effects inside: self-contained, and kept as it was made | Share a scene; every export writes this |
 | `.threshanim` | An animation scene and keyframe sequence, optionally with attached music | Share an animation |
 | `.threshfx` | A standalone custom Metal formula or effect payload | Add a reusable formula to the library |
 
 Music mappings and attached songs are traits inside a file, not separate file
 types. Files with the older `.threshscene` and `.threshmp` (scenes) and
 `.threshanimv` (animations) extensions still open, and Threshold writes only the
-three extensions above.
+four extensions above. A `.thresh` written before scenes stored references
+carries its formula inside; it opens as before, and its next save follows the
+rule above.
 
 ### What makes a scene custom
 
-For an embedded formula with `kind: "fractal"`, a custom `.thresh` is an
-ordinary Threshold scene with an `embeddedFormula` payload. That payload holds
+For an embedded formula with `kind: "fractal"`, a custom `.threshx` is an
+ordinary Threshold scene with an `embeddedFormula` payload. (In a `.thresh` the
+same field holds a reference: kind, id, name, version hash and control names,
+resolved against the formulas that ship in
+[`Threshold/Examples/Formulas`](Threshold/Examples/Formulas) and those in your
+library. If one is missing the scene still opens, shows a stand-in and says
+what is missing.) That payload holds
 the Metal DE body, a stable identity, author-facing metadata, and up to 16
 exposed parameters. On load, Threshold validates the payload, grafts it into
 the renderer's known Metal interface, compiles a runtime library, and dispatches
@@ -304,14 +312,13 @@ in [CUSTOM_SCENES.md](Context/CUSTOM_SCENES.md).
 
 1. Build and launch Threshold. Custom scenes are available immediately.
 2. Open or import
-   [Sphere Fold (Sample)](Threshold/Examples/Formulas/SampleSphereFold.threshfx).
-   It is a standalone, editable DE with three parameters.
-3. Load [Accidental Sphere Projection](Threshold/Examples/Scenes/Accidental%20Sphere%20Projection.thresh)
-   for a complete scene whose DE is embedded, or [Polychora 24-Cell](<Threshold/Examples/Custom%20Scene%20Example/Polychora%2024-Cell.thresh>)
+   [Pseudo Knightyan](Threshold/Examples/Formulas/DE/Pseudo%20Knightyan.threshfx).
+   It is a standalone, editable DE that declares its parameters in its source.
+3. Load [Polychora 24-Cell](Threshold/Examples/Scenes/Polychora_24-Cell_BCD900D3.thresh)
    for a 4D stereographic-projection example.
-4. On macOS or iPadOS, open **Shape → Fractal Formula → Metal DE Studio** to create or
-   edit a formula. Export the active result as either a self-contained
-   `.thresh` or a reusable `.threshfx`.
+4. On macOS or iOS, open **Shape → Formula** and use the Add card or the hammer
+   button to create or edit a formula in **Metal Studio**. Export the active result as either a self-contained
+   `.threshx` or a reusable `.threshfx`.
 
 Standalone `.threshfx` files placed in the selected library's `Formulas/` folder
 are discovered automatically and can be exchanged through Files or the normal
@@ -327,7 +334,7 @@ project.
 MetricKit collects performance diagnostics automatically; no performance-report
 file needs to be created or exported. If you have a file that helps reproduce a
 problem, share the original supported Threshold file unchanged—for example a
-`.threshfx` formula or `.thresh` scene—through Files, AirDrop, or the normal
+`.threshfx` formula or exported `.threshx` scene—through Files, AirDrop, or the normal
 feedback channel. Include the device, macOS version, active formula, and steps
 to reproduce the slowdown.
 
@@ -355,11 +362,9 @@ community-oriented categories are welcome areas for feedback and contribution.
 For a quick tour of the custom render path, launch `ThresholdMac` and load these
 bundled scenes:
 
-- [`Accidental Sphere Projection`](Threshold/Examples/Scenes/Accidental%20Sphere%20Projection.thresh)
-  — a custom Mandelbox reconstruction with five exposed controls.
-- [`Polychora 24-Cell`](<Threshold/Examples/Custom%20Scene%20Example/Polychora%2024-Cell.thresh>)
-  — a 4D polychoron DE rendered through stereographic projection.
-- [`Sphere Fold (Sample)`](Threshold/Examples/Formulas/SampleSphereFold.threshfx)
+- [`Polychora 24-Cell`](Threshold/Examples/Scenes/Polychora_24-Cell_BCD900D3.thresh)
+  — the Uniform Polychora formula, a 4D polychoron drawn by stereographic projection.
+- [`Pseudo Knightyan`](Threshold/Examples/Formulas/DE/Pseudo%20Knightyan.threshfx)
   — a standalone formula to import and edit first.
 
 ## Gotchas that will bite you (keep these in muscle memory)

@@ -9,7 +9,7 @@ struct SurfaceEffectTests {
     @Test func bundledFileMatchesStaticEffect() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let container = try EmbeddedFormulaContainer.decode(fromContainerAt:
-            root.appendingPathComponent("Threshold/Examples/Formulas/Simple Surface.threshfx"))
+            root.appendingPathComponent("Threshold/Examples/Formulas/Surface/Simple Surface.threshfx"))
         #expect(container.formula.sourceHash == BundledSurfaceEffects.simple.sourceHash)
         #expect(container.formula.effectKind == .surface)
         #expect(SurfaceEffectConfig(effect: container.formula).customEffect == nil)
@@ -55,6 +55,72 @@ struct SurfaceEffectTests {
         #expect(restored.surfaceEffect == .standard)
     }
 
+    /// A scene opens with the version of an effect it was saved with, built-in
+    /// or not: the engine swaps nothing in for a particular effect.
+    @Test func sceneKeepsTheEffectVersionItWasSavedWith() throws {
+        var old = BundledSurfaceEffects.metallic
+        old.metalSource = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/metallic-surface-v1.txt"), encoding: .utf8)
+        old.params = FormulaPragmaParser.parse(old.metalSource).params
+        #expect(old.params.count == 7)
+        let saved = SurfaceEffectConfig(effect: old, parameterValues: [1, 0.55], useSceneColors: false)
+        let reloaded = try JSONDecoder().decode(SurfaceEffectConfig.self, from: JSONEncoder().encode(saved))
+        #expect(reloaded.effect?.sourceHash == old.sourceHash)
+        #expect(reloaded.effect?.sourceHash != BundledSurfaceEffects.metallic.sourceHash)
+        #expect(reloaded.effect?.params.count == 7)
+        #expect(reloaded.value(at: 1) == 0.55)
+        #expect(!reloaded.useSceneColors)
+    }
+
+    /// Presets travel in the `.threshfx` and in a scene's copy of the effect,
+    /// name every value by a parameter the effect declares, and set the whole look.
+    @Test func presetsRoundTripAndApply() throws {
+        let metallic = BundledSurfaceEffects.metallic
+        let presets = try #require(metallic.presets)
+        #expect(presets.count == 8)
+        let names = Set(metallic.params.map(\.name))
+        for preset in presets {
+            #expect(Set(preset.values.keys).isSubset(of: names), "\(preset.name) names an unknown parameter")
+            for parameter in metallic.params {
+                #expect((parameter.min...parameter.max).contains(preset.value(for: parameter)))
+            }
+        }
+        // The file and the scene encodings both keep them; an effect without any writes no key.
+        let file = try JSONDecoder().decode(EmbeddedFormulaContainer.self, from: EmbeddedFormulaContainer(formula: metallic).encode()).formula
+        #expect(file.presets == presets)
+        let inScene = try JSONDecoder().decode(SurfaceEffectConfig.self,
+                                               from: JSONEncoder().encode(SurfaceEffectConfig(effect: metallic)))
+        #expect(inScene.effect?.presets == presets)
+        let plain = try JSONSerialization.jsonObject(
+            with: EmbeddedFormulaContainer(formula: BundledSurfaceEffects.simple).encode()) as? [String: Any]
+        #expect((plain?["effect"] as? [String: Any])?["presets"] == nil)
+
+        var config = SurfaceEffectConfig(effect: metallic, useSceneColors: true)
+        config.setValue(0.9, at: 13)
+        #expect(config.currentPreset == nil)
+        let gold = try #require(presets.first { $0.name == "Gold" })
+        config.apply(gold)
+        #expect(config.currentPreset == gold)
+        #expect(!config.useSceneColors)
+        #expect(config.value(at: 1) == 0.18)
+        // A value the preset leaves out returns to its default.
+        #expect(config.value(at: 13) == 0.85)
+        config.setValue(0.5, at: 1)
+        #expect(config.currentPreset == nil)
+
+        // A scene keeps the version of the effect it was saved with, as saved.
+        var bare = metallic
+        bare.presets = nil
+        let kept = try JSONDecoder().decode(SurfaceEffectConfig.self, from: JSONEncoder().encode(SurfaceEffectConfig(effect: bare)))
+        #expect(kept.effect?.presets == nil)
+
+        var invalid = metallic
+        invalid.presets = [EffectPreset("Twice"), EffectPreset("Twice")]
+        #expect(throws: (any Error).self) { try invalid.validate() }
+        invalid.presets = [EffectPreset("Bad", ["Roughness": .nan])]
+        #expect(throws: (any Error).self) { try invalid.validate() }
+    }
+
     @Test @MainActor func editorKeepsSurfaceKindAndParametersIndependent() async throws {
         let model = FormulaEditorModel(compileHandler: { draft in
             #expect(draft.effectKind == .surface)
@@ -71,6 +137,30 @@ struct SurfaceEffectTests {
         #expect(model.currentDraft().effectKind == .surface)
         #expect(model.currentDraft().id != BundledSurfaceEffects.simple.id)
         model.invalidate()
+    }
+
+    /// Every example surface effect opens, validates and compiles into the scene shader.
+    @Test func exampleSurfaceEffectsCompile() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Threshold/Examples/Formulas/Surface")
+        let surfaces = try FileManager.default.contentsOfDirectory(at: examples, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "threshfx" }
+            .map { try EmbeddedFormulaContainer.decode(fromContainerAt: $0).formula }
+            .filter { $0.effectKind == .surface }
+        // The example file is the built-in Metallic effect, parameters included.
+        let metallic = try #require(surfaces.first { $0.id == BundledSurfaceEffects.metallic.id })
+        #expect(metallic.sourceHash == BundledSurfaceEffects.metallic.sourceHash)
+        #expect(metallic.params.map(\.name) == BundledSurfaceEffects.metallic.params.map(\.name))
+        #expect(BundledSurfaceEffects.metallic.params.count == 16)
+        #expect(metallic.presets == BundledSurfaceEffects.metallicPresets)
+        try BundledSurfaceEffects.metallic.validate()
+        for surface in surfaces {
+            try surface.validate()
+            let source = try CustomShaderCompiler.synthesizeSource(
+                fractal: FractalPrimitiveKind.sphere.formula, spaceWarp: nil, surface: surface)
+            _ = try await device.makeLibrary(source: source, options: nil)
+        }
     }
 
     @Test func synthesizedEffectsCompileTogetherAndSimpleMatchesOriginal() async throws {

@@ -42,7 +42,7 @@ struct RenderCheck {
     // "Bright Preset", "Inverted Kleinian", "Metallic Pink", "Orbit Density",
     // "Pseudo_Kleinian_880ABBF6" and "Wave_Rail_B4234FA7" left the bundled scenes.
     static let wellFramed: Set<String> = [
-        "The lovely bones", "Pulsing", "ave", "Kettle_8FF3A67F", "Pseudo_Knightyan_F2F53E77",
+        "Pulsing", "ave", "Kettle_8FF3A67F", "Pseudo_Knightyan_F2F53E77",
         "Vampire", "Blooming blue", "Mandelbox_Twillight",
     ]
     static let blackThreshold = 12.0   // mean luminance (0-255)
@@ -68,7 +68,7 @@ struct RenderCheck {
         // render(preset:) path in the shipping extensions.
         let files = ((try? fm.contentsOfDirectory(atPath: scenesDir)) ?? [])
             .filter {
-                $0.hasSuffix(".thresh") || $0.hasSuffix(".threshscene") || $0.hasSuffix(".threshmp")
+                $0.hasSuffix(".thresh") || $0.hasSuffix(".threshx") || $0.hasSuffix(".threshscene") || $0.hasSuffix(".threshmp")
             }
             .sorted()
         guard !files.isEmpty else {
@@ -111,9 +111,19 @@ struct RenderCheck {
             let name = (f as NSString).deletingPathExtension
             let url = URL(fileURLWithPath: scenesDir).appendingPathComponent(f)
             guard let data = try? Data(contentsOf: url),
-                  let preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: dec) else {
+                  var preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: dec) else {
                 failures.append("\(name): decode failed"); continue
             }
+            // As the extensions open it: a `.threshx` as it is, anything else
+            // resolved against what ships with the app. A bundled scene must
+            // resolve in full: a reference to nothing would ship a stand-in.
+            preset.fileIsSelfContained = f.hasSuffix(".threshx")
+            let opened = preset.resolved(in: .shipped)
+            guard opened.missing.isEmpty else {
+                failures.append("\(name): references \(opened.missing.map { "\($0.kind.rawValue) \($0.id)" }.joined(separator: ", ")), which does not ship with the app")
+                continue
+            }
+            preset = opened.scene
             guard let cg = renderer.render(preset: preset, pixelSize: CGSize(width: 512, height: 512)) else {
                 if isVirtualizedGPU && preset.fractalType == .custom {
                     skipped.append(name)

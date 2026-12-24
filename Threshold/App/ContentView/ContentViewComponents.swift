@@ -35,6 +35,7 @@ struct ResetControl: View {
 }
 
 struct ExternalFileImportSheet: View {
+    @Environment(AppModel.self) private var appModel
     let request: ExternalFileImportRequest
     let onPreview: () -> Void
     let onImport: () -> Void
@@ -47,7 +48,22 @@ struct ExternalFileImportSheet: View {
         ThresholdExportFormat(fileExtension: request.fileExtension)
     }
 
-    private var fileKind: String { format?.displayName ?? String(localized: "Threshold File") }
+    /// A `.threshfx` is labelled by what it is (Surface Effect, Filter…), not
+    /// by its file format.
+    private var fileKind: String {
+        effect?.effectKind.displayName ?? format?.displayName ?? String(localized: "Threshold File")
+    }
+    private var effect: EmbeddedFormula? { request.importedEffect }
+    private var isWorking: Bool { appModel.externalImportStatus == .working(request.id) }
+    private var failureMessage: String? {
+        if case .failed(request.id, let message) = appModel.externalImportStatus { return message }
+        return nil
+    }
+    /// Only scenes and animations can be tried before they are imported.
+    private var canPreview: Bool {
+        if case .effect = request.payload { return false }
+        return true
+    }
     private var accentColor: Color { format?.accentColor ?? .accentColor }
     private var iconName: String { format?.iconName ?? "doc" }
 
@@ -55,11 +71,13 @@ struct ExternalFileImportSheet: View {
         switch request.payload {
         case .preset(let preset): return preset.name
         case .animation(let scene): return scene.name
+        case .effect(let formula): return formula.name
         }
     }
 
     private var subtitle: String {
         switch request.payload {
+        case .effect(let formula): return formula.author.map { String(localized: "by \($0)") } ?? ""
         case .preset(let preset): return preset.fractalType.displayName
         case .animation(let scene):
             let duration = Self.durationFormatter.string(from: scene.totalDuration) ?? LocaleFormat.seconds(scene.totalDuration)
@@ -76,9 +94,22 @@ struct ExternalFileImportSheet: View {
     }()
 
     var body: some View {
+        #if os(iOS)
+        // A `.threshfx` explains its kind, which can outgrow a phone's sheet.
+        if effect != nil {
+            ScrollView { content }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: iconName)
+                Image(systemName: effect?.effectKind.icon ?? iconName)
                     .font(.system(size: IconSize.xlarge, weight: .semibold))
                     .foregroundStyle(accentColor)
                     .frame(width: 52, height: 52)
@@ -103,10 +134,12 @@ struct ExternalFileImportSheet: View {
                         Text(title)
                             .font(.title3.weight(.semibold))
                             .lineLimit(2)
-                        Text(subtitle)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        if !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer()
                     Text(fileKind)
@@ -115,6 +148,17 @@ struct ExternalFileImportSheet: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
                         .background(Capsule().fill(accentColor.opacity(0.13)))
+                }
+
+                if let description = effect?.formulaDescription, !description.isEmpty {
+                    Text(description.localizedDisplay)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let effect {
+                    effectExplanation(effect)
                 }
 
                 VStack(spacing: 7) {
@@ -153,12 +197,20 @@ struct ExternalFileImportSheet: View {
 
                 Spacer()
 
-                Button {
-                    onPreview()
-                } label: {
-                    Label("Preview", systemImage: AppIcons.eye)
+                if isWorking {
+                    ProgressView("Compiling…")
+                        .controlSize(.small)
+                        .font(.caption)
                 }
-                .buttonStyle(.bordered)
+
+                if canPreview {
+                    Button {
+                        onPreview()
+                    } label: {
+                        Label("Preview", systemImage: AppIcons.eye)
+                    }
+                    .buttonStyle(.bordered)
+                }
 
                 Button {
                     onImport()
@@ -167,15 +219,93 @@ struct ExternalFileImportSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(accentColor)
+                .disabled(isWorking)
             }
         }
         .padding(18)
+        #if os(iOS)
+        .frame(maxWidth: 440)
+        #else
         .frame(width: 440)
+        #endif
+    }
+
+    /// What this kind of effect is and what importing it changes right now.
+    /// The wording comes from `EffectKind.guide` and `EffectImportImpact`.
+    @ViewBuilder
+    private func effectExplanation(_ effect: EmbeddedFormula) -> some View {
+        let guide = effect.effectKind.guide
+        let impact = EffectImportImpact(kind: effect.effectKind,
+                                        context: appModel.effectImportContext(for: effect))
+        VStack(alignment: .leading, spacing: 8) {
+            explanationRow("questionmark.circle", String(localized: "What it is"), guide.summary)
+            explanationRow("clock", String(localized: "When it runs"), guide.runs)
+            explanationRow("mappin.and.ellipse", String(localized: "Where you'll find it"), guide.location)
+            explanationRow("square.stack", String(localized: "How many"), guide.capacity)
+            explanationRow("hammer", String(localized: "Compiling"), guide.compile)
+            Divider()
+            explanationRow(impact.appliesToScene ? "arrow.triangle.swap" : "exclamationmark.triangle",
+                           String(localized: "Importing now"), impact.change,
+                           tint: impact.appliesToScene ? accentColor : .orange)
+            if let note = impact.libraryNote {
+                explanationRow(impact.overwritesLibraryEntry ? "exclamationmark.triangle" : "books.vertical",
+                               String(localized: "Library"), note,
+                               tint: impact.overwritesLibraryEntry ? .orange : .secondary)
+            }
+            if let failureMessage {
+                Divider()
+                // A compile failure carries the whole Metal log; scroll it so
+                // Cancel and Import stay on screen.
+                let failure = explanationRow("xmark.octagon", String(localized: "Not imported"), failureMessage, tint: .red)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ViewThatFits(in: .vertical) {
+                    failure
+                    ScrollView { failure }
+                }
+                .frame(maxHeight: 140)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.07)))
+    }
+
+    private func explanationRow(_ icon: String, _ label: String, _ text: String,
+                                tint: Color = .secondary) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: icon)
+                .font(.caption)
+                .foregroundStyle(tint)
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(text)
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private var detailRows: [(String, String)] {
         switch request.payload {
+        case .effect(let formula):
+            return [
+                (String(localized: "Format"), ".\(request.fileExtension)"),
+                (String(localized: "Function"), ThreshFXEffect.entry(kind: formula.effectKind, stem: formula.functionStem)),
+                (String(localized: "Parameters"), "\(formula.params.count)")
+            ]
         case .preset(let preset):
+            if let effect {
+                // A fractal `.threshfx`: the same facts as the other kinds.
+                return [
+                    (String(localized: "Format"), ".\(request.fileExtension)"),
+                    (String(localized: "Function"), ThreshFXEffect.entry(kind: effect.effectKind, stem: effect.functionStem)),
+                    (String(localized: "Parameters"), "\(effect.params.count)"),
+                    (String(localized: "Iterations"), "\(preset.fractalIterations)")
+                ]
+            }
             let musicEnabled = preset.audioReactiveConfig?.fractalAudioReactiveEnabled ?? !(preset.musicReactiveMappings?.isEmpty ?? true)
             return [
                 (String(localized: "Format"), ".\(request.fileExtension)"),
@@ -438,7 +568,7 @@ struct PerformanceMetricsView: View {
                         color: .blue)
                 #if os(visionOS)
                 StatBox(label: "Foveation",
-                        value: m.foveationEnabled ? "On" : "Off",
+                        value: m.foveationEnabled ? String(localized: "On") : String(localized: "Off"),
                         color: m.foveationEnabled ? .green : .gray)
                 #else
                 // Only Vision Pro foveates; elsewhere the slot shows the

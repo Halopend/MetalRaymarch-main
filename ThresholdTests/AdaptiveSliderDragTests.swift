@@ -236,9 +236,11 @@ struct SliderZoomDragTests {
 
     @Test("Zoomed-out readouts read as fractions")
     func labels() {
-        #expect(SliderZoomDrag.label(for: 4) == "4.0\u{00D7}")
-        #expect(SliderZoomDrag.label(for: 0.25) == "1/4.0\u{00D7}")
-        #expect(SliderZoomDrag.label(for: 1.0 / 1024) == "1/1024\u{00D7}")
+        let english = Locale(identifier: "en_CA")
+        #expect(SliderZoomDrag.label(for: 4, locale: english) == "4.0\u{00D7}")
+        #expect(SliderZoomDrag.label(for: 0.25, locale: english) == "1/4.0\u{00D7}")
+        #expect(SliderZoomDrag.label(for: 1.0 / 1024, locale: english) == "1/1,024\u{00D7}")
+        #expect(SliderZoomDrag.label(for: 0.25, locale: Locale(identifier: "fr_CA")) == "1/4,0\u{00D7}")
     }
 
     @Test("Only safety-limited controls and whole-number formula params keep a hard range")

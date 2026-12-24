@@ -96,18 +96,6 @@ extension AppModel {
             return .failed
         }
 
-        #if os(visionOS)
-        // The compositor renderer has no tiled compute path yet, so a scene
-        // function cannot be drawn here. Say so instead of reporting a compile
-        // failure.
-        if formula.usesSceneFunctionContract {
-            errorReporter.report(.preset(.importFailed(
-                String(localized: "'\(formula.name)' is a scene-function formula. These render on Mac and iPad only for now.")
-            )))
-            return .failed
-        }
-        #endif
-
         embeddedFormulaActivationGeneration &+= 1
         let generation = embeddedFormulaActivationGeneration
         let rendererFormula = formula.isBundledConstructionPrimitive ? nil : formula
@@ -166,6 +154,7 @@ extension AppModel {
         }
         activeEmbeddedFormula = formula
         activeEmbeddedFormulaHash = formula.shortHash
+        refreshMissingContent()
     }
 
     /// Compile-and-activate for the LIVE FORMULA EDITOR. Differs from
@@ -237,6 +226,7 @@ extension AppModel {
         FormulaCatalog.shared.unregisterEphemeral()
         activeEmbeddedFormula = nil
         activeEmbeddedFormulaHash = nil
+        refreshMissingContent()
         if selectForRendering {
             renderSettings.withSceneReplacement {
                 renderSettings.selectFormulaShader(nil)

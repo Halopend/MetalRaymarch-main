@@ -94,6 +94,7 @@ final class PipelineBinaryArchive: @unchecked Sendable {
         return nil
         #else
         guard let dir = Self.cacheDirectory() else { return nil }
+        MetalArchiveWorkingFolders.pruneOncePerProcess()
         self.device = device
         let key = Self.invalidationKey(device: device)
         let url = dir.appendingPathComponent("\(purpose)-\(key).metallib")
@@ -259,5 +260,96 @@ final class PipelineBinaryArchive: @unchecked Sendable {
             && item.lastPathComponent != keep.lastPathComponent {
             try? FileManager.default.removeItem(at: item)
         }
+    }
+}
+
+/// Removes the working folders Metal leaves behind for binary archives.
+///
+/// Metal creates a `gpuarchiver-*` folder in the app's cache the first time an
+/// `MTLBinaryArchive` object captures a pipeline it did not load from disk
+/// (tens of MB each) and never removes it: not when the archive is released,
+/// not after `serialize(to:)`, not when the app quits. Left alone they grow by
+/// about one per launch (this Mac reached 100 GB).
+///
+/// A folder is still needed while its archive object is alive: with it gone,
+/// further captures and `serialize(to:)` throw. Nothing on disk says which
+/// process owns a folder, so only folders that cannot be, or are very unlikely
+/// to be, in use are removed: those last written before this machine booted,
+/// and those untouched for `idleLimit`. A process that has captured nothing
+/// for that long and loses its folder falls back to compiling without
+/// persisting, which `PipelineBinaryArchive` already handles.
+enum MetalArchiveWorkingFolders {
+    private static let log = Logger(subsystem: "Threshold", category: "PipelineArchive")
+    static let idleLimit: TimeInterval = 3 * 24 * 60 * 60
+    private static let folderPrefix = "gpuarchiver-"
+
+    private static let pruneOnce: Void = {
+        // Unit tests must not clear the developer's caches.
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["XCTestConfigurationFilePath"] == nil,
+              environment["THRESHOLD_HEADLESS_TEST_HOST"] != "1",
+              let directory = directory() else { return }
+        // A backlog can hold thousands of folders; never on a caller's queue.
+        DispatchQueue.global(qos: .background).async {
+            let removed = prune(directory: directory, now: Date(), bootTime: bootTime())
+            if removed > 0 {
+                log.info("Removed \(removed, privacy: .public) leftover Metal archive working folders.")
+            }
+        }
+    }()
+
+    static func pruneOncePerProcess() { _ = pruneOnce }
+
+    /// Removes the stale `gpuarchiver-*` folders in `directory`; returns how many.
+    @discardableResult
+    static func prune(directory: URL, now: Date, bootTime: Date?) -> Int {
+        let fileManager = FileManager.default
+        let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey]
+        guard let folders = try? fileManager.contentsOfDirectory(at: directory,
+                                                                 includingPropertiesForKeys: keys) else { return 0 }
+        var removed = 0
+        for folder in folders where folder.lastPathComponent.hasPrefix(folderPrefix) {
+            guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true,
+                  let lastWrite = lastWrite(of: folder, keys: keys) else { continue }
+            let predatesBoot = bootTime.map { lastWrite < $0 } ?? false
+            guard predatesBoot || now.timeIntervalSince(lastWrite) > idleLimit else { continue }
+            if (try? fileManager.removeItem(at: folder)) != nil { removed += 1 }
+        }
+        return removed
+    }
+
+    /// Newest modification date of the folder and its direct children (Metal
+    /// rewrites `PersistentState` in place, which leaves the folder's own date).
+    private static func lastWrite(of folder: URL, keys: [URLResourceKey]) -> Date? {
+        var newest = (try? folder.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let children = (try? FileManager.default.contentsOfDirectory(at: folder,
+                                                                    includingPropertiesForKeys: keys)) ?? []
+        for child in children {
+            guard let date = (try? child.resourceValues(forKeys: [.contentModificationDateKey]))?
+                .contentModificationDate else { continue }
+            newest = max(newest ?? date, date)
+        }
+        return newest
+    }
+
+    /// `<per-user cache dir>/<bundle id>/com.apple.gpuarchiver`. In a sandboxed
+    /// build the per-user cache dir is already the container's.
+    private static func directory() -> URL? {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return nil }
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard confstr(_CS_DARWIN_USER_CACHE_DIR, &buffer, buffer.count) > 0 else { return nil }
+        let length = buffer.firstIndex(of: 0) ?? buffer.count
+        let cache = String(decoding: buffer[..<length].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        guard !cache.isEmpty else { return nil }
+        return URL(fileURLWithPath: cache, isDirectory: true)
+            .appendingPathComponent(bundleID, isDirectory: true)
+            .appendingPathComponent("com.apple.gpuarchiver", isDirectory: true)
+    }
+
+    private static func bootTime() -> Date? {
+        var time = timeval()
+        var size = MemoryLayout<timeval>.stride
+        guard sysctlbyname("kern.boottime", &time, &size, nil, 0) == 0, time.tv_sec > 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(time.tv_sec) + TimeInterval(time.tv_usec) / 1_000_000)
     }
 }

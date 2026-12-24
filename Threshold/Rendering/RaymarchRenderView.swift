@@ -3,6 +3,7 @@
 @preconcurrency import MetalKit
 import ModelIO
 import QuartzCore
+import Synchronization
 import SwiftUI
 import simd
 import os
@@ -65,7 +66,7 @@ private func configureViewport(_ view: MTKView, appModel: AppModel,
         switch command {
         case .resetViewport: inputController?.requestReset()
         case .toggleRadialMenu, .dismissRadialMenu, .openAnimationEditor,
-             .toggleAnimationPlayback, .selectRoute: break
+             .centerViewport, .toggleAnimationPlayback, .selectRoute: break
         }
     }
 }
@@ -699,11 +700,6 @@ final class ViewportRenderer {
     /// Holds the active runtime-compiled custom (`.threshfx`) library + hash.
     /// Read on the render thread, written by the activation handler; guarded.
     private let customShaderBox = CustomShaderSession()
-    /// Scene-function formulas (shader contract 3) are drawn by the tiled
-    /// compute raymarcher instead of the fragment pipeline; see
-    /// TiledRaymarchViewport.swift. Created on first use, on the main thread.
-    private lazy var tiledSession = TiledRaymarchSession(device: device, colorPixelFormat: colorPixelFormat)
-    private lazy var tiledPass = TiledRaymarchViewportPass(device: device)
     private let spatialUpscaler: ViewportSpatialUpscaler
     private let temporalUpscaler: ViewportTemporalUpscaler
     /// Frame-to-frame march warm start; see MarchGuide.swift.
@@ -732,6 +728,10 @@ final class ViewportRenderer {
     private let preUpscaleTarget = ViewportScaledRenderTarget()
     private var resolvedConvolutionCache: ResolvedConvolution?
     private var parameterBakeTracker = ShaderParameterBakeTracker()
+    /// The last Bake press acted on (`AppModel.shaderBakeRequests`), and
+    /// whether its bake is held while Bake Parameters is off.
+    private var seenBakeRequest: UInt64?
+    private var manualBake = false
     private(set) var usingParameterLiterals = false
     /// Picks, per structural pipeline, whether the transform stack is baked
     /// (see WarpStackBakeJudge). The tag names what this frame drew while a
@@ -1397,11 +1397,6 @@ final class ViewportRenderer {
         // (better stability/detail); the spatial scaler is the fallback.
         let sceneFrame = prepareSceneFrame(appModel: appModel)
         let resolutionScale = sceneFrame.settings.resolutionScale
-        // A scene-function formula (shader contract 3) is drawn by the tiled
-        // compute raymarcher further down; it uses none of the upscalers.
-        let sceneFunction = sceneFrame.settings.fractalType == .custom
-            ? sceneFrame.settings.formulaDefinition.flatMap { $0.usesSceneFunctionContract ? $0 : nil }
-            : nil
         var temporalPass: (color: MTLTexture, depth: MTLTexture, motion: MTLTexture, output: MTLTexture)?
         var spatialPass: (color: MTLTexture, depth: MTLTexture, output: MTLTexture)?
         var usesBasicUpscale = false
@@ -1410,7 +1405,7 @@ final class ViewportRenderer {
         // bright. Those scenes take the single-frame path with Edge AA.
         let metalFXMode: MetalFXModeSetting.Mode = MetalFXModeSetting.renderMode == .temporal
             && resolved(sceneFrame.settings.convolutionEffect).isActive ? .spatial : MetalFXModeSetting.renderMode
-        if sceneFunction == nil, metalFXMode != .off, resolutionScale < 0.985, blitPipelineState != nil {
+        if metalFXMode != .off, resolutionScale < 0.985, blitPipelineState != nil {
             // Definition is a manual, exact render scale. It must not silently
             // collapse below the value shown in the UI: doing so made a displayed
             // 75% setting render at 34%, while lowering the slider could produce no
@@ -1528,7 +1523,7 @@ final class ViewportRenderer {
         // edge is a stair-step. Unless Antialiasing is off it is drawn into a
         // side target and antialiased on its way to the drawable (or to the
         // output filters): the pass the single-frame upscales already run.
-        let nativeAntialias = temporalPass == nil && spatialPass == nil && sceneFunction == nil
+        let nativeAntialias = temporalPass == nil && spatialPass == nil
             ? planEdgeAntialias(width: drawableWidth, height: drawableHeight,
                                 format: blitDestination.pixelFormat)
             : nil
@@ -1547,7 +1542,7 @@ final class ViewportRenderer {
         }
 
         publishUpscalerPath(
-            sceneFunction != nil ? "Tiled" : temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct")),
+            temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct")),
             appModel: appModel
         )
         #if os(iOS)
@@ -1674,9 +1669,9 @@ final class ViewportRenderer {
 
         let framePacingTracker = self.framePacingTracker
         // Only count successfully rendered frames submitted for display.
-        // Other buffers may be committed to release an in-flight slot, e.g.
-        // while a tiled formula is compiling. Measure intervals between GPU
-        // completions, including idle time, rather than inverse GPU cost.
+        // Other buffers may be committed to release an in-flight slot. Measure
+        // intervals between GPU completions, including idle time, rather than
+        // inverse GPU cost.
         func presentFrame() {
             commandBuffer.addCompletedHandler { buffer in
                 guard buffer.status == .completed else { return }
@@ -1706,35 +1701,6 @@ final class ViewportRenderer {
             }
         }
         #endif
-
-        // A scene-function formula is drawn by the tiled compute raymarcher
-        // from the same camera and scene values; the fragment pipeline, the
-        // upscalers and the output filters are not involved.
-        if let formula = sceneFunction {
-            if let ready = tiledSession.ready(for: formula) {
-                let frameUniforms = uniformBuffer.contents()
-                    .bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0
-                if tiledPass.encode(commandBuffer: commandBuffer,
-                                    destination: drawable.texture,
-                                    ready: ready,
-                                    boundsRadius: formula.sceneFunctionOptions.boundsRadius,
-                                    frame: frameUniforms,
-                                    renderScale: resolutionScale,
-                                    background: clearColor) {
-                    presentFrame()
-                }
-            } else {
-                // Not compiled for this renderer yet: keep the last presented
-                // frame on screen and prepare it in the background.
-                tiledSession.recover(formula)
-            }
-            // This frame recorded nothing the next fragment frame may start from.
-            marchGuide.invalidate()
-            wasTemporalActive = false
-            // The completed handler above signals the in-flight gate.
-            commandBuffer.commit()
-            return
-        }
 
         guard let activePipeline = resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else {
             // Cannot happen after the top-of-frame guard, but keep the in-flight
@@ -1984,13 +1950,7 @@ final class ViewportRenderer {
         // first-launch compile isn't competing with itself for the GPU compiler.
         guard let genericPipeline = genericPipelineSlot.current else { return nil }
         let settings = evaluatedFrame?.settings ?? appModel.renderSettings.snapshot()
-        // deIterationMismatch biases the baked FC_FRACTAL_ITERATIONS (geometry fold count)
-        // while the DE stays normalized to the unbiased count (RenderPrecompute) — reproduces
-        // the "Accidental Sphere Projection" under-fold. Negative → fewer folds → sphere.
-        // Flows into the cache key below, so each bias gets its own specialized pipeline.
-        // See Context/ACCIDENTAL_SPHERE_PROJECTION.md.
-        let geomIterations = max(0, settings.fractalIterations + Int(settings.deIterationMismatch.rounded()))
-        let iterations = Int32(geomIterations)
+        let iterations = Int32(settings.fractalIterations)
         let fractalType = settings.fractalType.rawValue
         let power = FormulaCatalog.specializedMandelbulbPower(
             fractalType: settings.fractalType,
@@ -2041,9 +2001,9 @@ final class ViewportRenderer {
         // The seam toggle alone, never its sliders: dragging one must not recompile.
         let foldSeams = settings.foldSeams.enabled
         let deviceTier: (shadowIterations: Int32, qualityMode: Int32)? = Self.benchDeviceParity
-            ? (reducedSecondaryIterationsForShader(iterations: geomIterations,
+            ? (reducedSecondaryIterationsForShader(iterations: settings.fractalIterations,
                                                    fractalType: settings.fractalType, forShadow: true),
-               FragmentPipelineIdentity.qualityMode(forIterations: geomIterations))
+               FragmentPipelineIdentity.qualityMode(forIterations: settings.fractalIterations))
             : nil
         // The key only changes when a structural input does, so the string is
         // rebuilt on a change instead of on every frame.
@@ -2074,13 +2034,26 @@ final class ViewportRenderer {
 
         // Compare the final bytes this draw binds, including platform overrides.
         // A prewarm call has no buffer and only prepares the structural pipeline.
-        let shouldBake = settings.bakeStableShaderParameters && !Self.benchSkipsConstant("parameterLiterals")
+        let bakeRequest = appModel.shaderBakeRequests.load(ordering: .relaxed)
+        if bakeRequest != seenBakeRequest, uniformBuffer != nil {
+            // Presses from before this renderer existed are not for it.
+            if seenBakeRequest != nil {
+                parameterBakeTracker.bakeNow()
+                manualBake = true
+            }
+            seenBakeRequest = bakeRequest
+        }
+        let shouldBake = (settings.bakeStableShaderParameters || manualBake)
+            && !Self.benchSkipsConstant("parameterLiterals")
         let plan = shouldBake ? uniformBuffer.flatMap { buffer in
             let uniforms = buffer.contents().assumingMemoryBound(to: UniformsArray.self)
             return parameterBakeTracker.observe(uniforms.pointee.uniforms.0, settings: settings,
                                                 sceneGeneration: evaluatedFrame?.sceneGeneration,
+                                                automatic: settings.bakeStableShaderParameters,
                                                 at: CACurrentMediaTime())
         } : nil
+        // With Bake Parameters off, a pressed bake lasts until a value it holds changes.
+        if manualBake, uniformBuffer != nil, plan == nil, !parameterBakeTracker.isBakeRequested { manualBake = false }
         // A prewarm call draws nothing, so it leaves the reported state alone.
         var bakeState: ShaderBakeState = !shouldBake ? .off : (plan == nil ? .settling : .compiling)
         defer { if uniformBuffer != nil { appModel.shaderBakeState = bakeState } }
@@ -2245,16 +2218,8 @@ final class ViewportRenderer {
         let box = customShaderBox
         let builder = specializedPipelineBuilder
         let device = self.device
-        let tiled = tiledSession
         // RenderSettings is @unchecked Sendable; it carries the composable
         return { formula in
-            if let formula, formula.usesSceneFunctionContract {
-                // Compiled into its own compute pipeline. Nothing is registered
-                // with RenderSettings: the frame finds it through the snapshot's
-                // formula definition.
-                try await tiled.prepare(formula)
-                return
-            }
             let prepared = try await box.activate(formula,
                                    surfaceEffect: renderSettings.surfaceEffect,
                                    device: device, builder: builder)
@@ -2268,14 +2233,7 @@ final class ViewportRenderer {
         let box = customShaderBox
         let builder = specializedPipelineBuilder
         let device = self.device
-        let tiled = tiledSession
         return { formula, surface in
-            if let formula, formula.usesSceneFunctionContract {
-                // The tiled raymarcher shades scene functions itself; a custom
-                // surface effect does not apply to them.
-                try await tiled.prepare(formula)
-                return
-            }
             let prepared = try await box.activate(formula?.isBundledConstructionPrimitive == true ? nil : formula,
                 surfaceEffect: surface, device: device, builder: builder)
             if let prepared { renderSettings.registerPreparedShader(prepared, for: formula) }
@@ -2292,18 +2250,8 @@ final class ViewportRenderer {
         let cache = specializedPipelineCache
         let builder = specializedPipelineBuilder
         let device = self.device
-        let tiled = tiledSession
         return {
             let formula = await MainActor.run { appModel.activeEmbeddedFormula }
-            if let formula, formula.usesSceneFunctionContract {
-                tiled.evictAll()
-                do {
-                    try await tiled.prepare(formula)
-                    return String(localized: "Recompiled '\(formula.name)' for the tiled raymarcher.")
-                } catch {
-                    return "⚠️ Recompile of '\(formula.name)' failed: \(error.localizedDescription)"
-                }
-            }
             return await box.forceRecompile(formula: formula, device: device, cache: cache, builder: builder, renderSettings: appModel.renderSettings)
         }
     }
@@ -2316,12 +2264,7 @@ final class ViewportRenderer {
         let box = customShaderBox
         let device = self.device
         let builder = specializedPipelineBuilder
-        let tiled = tiledSession
         return { formula in
-            if formula.usesSceneFunctionContract {
-                try await tiled.prepare(formula)
-                return
-            }
             try await box.prewarm(formula,
                                   surfaceEffect: renderSettings.surfaceEffect,
                                   device: device,
@@ -2719,7 +2662,7 @@ final class ViewportRenderer {
     private func applyViewportInput(appModel: AppModel, settings: RenderSettings, deltaTime: TimeInterval) {
         applyTiltControl(settings: settings, deltaTime: deltaTime)
 
-        let input = inputController.consumeFrame()
+        var input = inputController.consumeFrame()
 
         if input.shouldResetView {
             resetViewport(settings: settings)
@@ -2765,8 +2708,13 @@ final class ViewportRenderer {
         }
 
         if input.zoomDelta != 0 {
-            let zoomFactor = exp(-input.zoomDelta * Self.scrollZoomSpeed * gestureSensitivity)
-            targetDetailScale = min(Self.maxDetailScale, max(Self.minDetailScale, targetDetailScale * zoomFactor))
+            let logStep = -input.zoomDelta * Self.scrollZoomSpeed * gestureSensitivity
+            if settings.scrollRepeatZoom(logStep: logStep) {
+                // The loop took the zoom: the camera stays where it is.
+                input.zoomDelta = 0
+            } else {
+                targetDetailScale = min(Self.maxDetailScale, max(Self.minDetailScale, targetDetailScale * exp(logStep)))
+            }
         }
 
         let translationScale = ViewMovement.translationScale(detailScale: targetDetailScale)
@@ -2976,7 +2924,9 @@ final class ViewportRenderer {
                                                                lightingSoftness: settings.lightingSoftness,
             spotlightBrightness: settings.spotlightBrightness,
             lightMotionSpeed: settings.lightMotionSpeed,
-            simpleAmbientFill: settings.simpleAmbientFill)
+            simpleAmbientFill: settings.simpleAmbientFill,
+            lights: settings.lights,
+            cameraToModel: RenderPrecompute.cameraRotation(inverseModelView: inverseModelView))
         let precomputedAudio = RenderPrecompute.makePrecomputedAudio(from: settings)
         var precomputedFog = RenderPrecompute.makePrecomputedFog(from: settings)
         // Honor the scene's choice of fog range when zooming out.

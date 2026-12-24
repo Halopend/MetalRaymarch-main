@@ -373,6 +373,8 @@ private extension ExternalFileImportRequest {
         switch payload {
         case .preset(let preset): name = preset.name
         case .animation(let scene): name = scene.name
+        // Effects are never previewed; named for completeness.
+        case .effect(let formula): name = formula.name
         }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? fileName : trimmed

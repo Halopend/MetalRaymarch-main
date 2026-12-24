@@ -148,6 +148,7 @@ private struct AnimationEditorWorkspaceView: View {
             CreateSceneSheet(
                 sceneName: $newSceneName,
                 onCreate: {
+                    guard !animationManager.refusesCaptureForMissingContent() else { return }
                     animationManager.currentScene = animationManager.createScene(
                         name: newSceneName.trimmingCharacters(in: .whitespacesAndNewlines)
                     )
@@ -402,6 +403,7 @@ struct SceneListView: View {
         CreateSceneSheet(
             sceneName: $newSceneName,
             onCreate: {
+                guard !animationManager.refusesCaptureForMissingContent() else { return }
                 let scene = animationManager.createScene(
                     name: newSceneName.trimmingCharacters(in: .whitespacesAndNewlines)
                 )
@@ -717,12 +719,6 @@ struct SceneEditorView: View {
                 VisionProAvailabilityToggle(
                     visibility: $scene.platformVisibility,
                     isAvailable: animationManager.isAvailableOnVisionPro(scene))
-                if scene.embeddedFormula?.canAppearInFractalMenu == true {
-                    SceneFormulaMenuToggle(isOn: Binding(
-                        get: { scene.showFormulaInFractalMenu == true },
-                        set: { scene.showFormulaInFractalMenu = $0 }
-                    ))
-                }
                 Toggle("Loop Animation", isOn: $scene.isLooping)
                 HStack {
                     Text("Playback")
@@ -822,7 +818,7 @@ struct SceneEditorView: View {
                                     get: { scene.safetyBubbleRadius ?? 0.5 },
                                     set: { scene.safetyBubbleRadius = $0 }
                                 ),
-                                range: 0.1...2.0,
+                                range: 0.0...2.0,
                                 step: 0.05,
                                 format: "%.2f"
                             )
@@ -1607,7 +1603,7 @@ struct KeyframeEditorView: View {
                         if hasMusicOverrides {
                             summarySection("Music Reactive") {
                                 if let musicConfig = keyframe.musicReactiveConfig {
-                                    summaryRow("Enabled", text: musicConfig.fractalAudioReactiveEnabled ? "On" : "Off")
+                                    summaryRow("Enabled", text: musicConfig.fractalAudioReactiveEnabled ? String(localized: "On") : String(localized: "Off"))
                                     summaryRow("Amount", value: musicConfig.fractalAudioAmount)
                                     summaryRow("Drop", value: musicConfig.fractalBeatPunch)
                                     summaryRow("Mappings", text: "\(musicConfig.musicReactiveMappings.count)")

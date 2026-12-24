@@ -523,6 +523,9 @@ final class RenderSettings: @unchecked Sendable {
         var showMusicShortcuts = false
         var leftHandedMode = UserDefaults.standard.bool(forKey: "leftHandedMode")
         var viewportTiltControlEnabled = UserDefaults.standard.bool(forKey: "macTiltControlEnabled")
+        // Off unless turned on: scroll and pinch move the camera, as in
+        // every other scene, until the repeat is attached to them.
+        var scrollRepeatZoomEnabled = UserDefaults.standard.bool(forKey: "View.scrollRepeatZoom")
     }
     private var device = DevicePreferences()
 
@@ -909,6 +912,10 @@ final class RenderSettings: @unchecked Sendable {
     var spotlightBrightness: Float {
         get { withLock { authored.display.spotlightBrightness } }
         set { withLock { authored.display.spotlightBrightness = newValue.isFinite ? max(0, min(3, newValue)) : 1 } }
+    }
+    var sceneLights: SceneLights {
+        get { withLock { authored.display.lights } }
+        set { withLock { authored.display.lights = newValue.clamped } }
     }
     var lightMotionSpeed: Float {
         get { withLock { authored.display.lightMotionSpeed } }
@@ -1611,7 +1618,7 @@ final class RenderSettings: @unchecked Sendable {
                         let key = slot.persistenceKey
                         let current = device.gestures.gestureBindings[key] ?? .core(.none)
                         guard case .core(.none) = current else { continue }
-                        guard let param = paramLookup[paramName], !(param.isBool ?? false) else { continue }
+                        guard let param = paramLookup[paramName], param.isContinuous else { continue }
                         let nodeID = ParameterTargetID.formula(fractalType: newValue, formulaIndex: param.index, name: param.name)
                         let binding = GestureBindableParameter(
                             fractalType: newValue,
@@ -2007,6 +2014,31 @@ final class RenderSettings: @unchecked Sendable {
     /// Device-local: stored as a bare UserDefaults key and deliberately omitted from
     /// the domain save/restore + iCloud sync, since the tilt sensor only exists on
     /// Intel MacBooks and the setting is meaningless to sync to other devices.
+    /// Scroll and pinch travel through the leading repeat's loop instead of
+    /// moving the camera, which stops at its zoom limits.
+    var scrollRepeatZoomEnabled: Bool {
+        get { withLock { device.scrollRepeatZoomEnabled } }
+        set {
+            withLock { device.scrollRepeatZoomEnabled = newValue }
+            UserDefaults.standard.set(newValue, forKey: "View.scrollRepeatZoom")
+        }
+    }
+
+    /// Advances the leading repeat by `logStep` (natural log of the zoom
+    /// factor, positive inward). Returns false when the scene has no leading
+    /// repeat to travel through, so the caller zooms the camera instead.
+    func scrollRepeatZoom(logStep: Float) -> Bool {
+        withLock {
+            guard device.scrollRepeatZoomEnabled, !playback.isAnimationPlaying, logStep.isFinite,
+                  let slot = repeatZoomSlot else { return false }
+            let stack = packedSpaceWarpStackLocked()
+            guard _spaceWarpPacker.packedSlotMap[slot]?.index == 0, stack.ops.0.p1 > 0 else { return false }
+            let phase = dynamics.repeatZoomPhase + Double(logStep) / Double(stack.ops.0.p1)
+            dynamics.repeatZoomPhase = phase - floor(phase)
+            return true
+        }
+    }
+
     var viewportTiltControlEnabled: Bool {
         get { withLock { device.viewportTiltControlEnabled } }
         set {
@@ -2025,7 +2057,7 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
-    /// Radius of the safety bubble in meters (0.05 - 2.5)
+    /// Radius of the safety bubble in meters (0 - 2.5); 0 carves nothing
     var safetyBubbleRadius: Float {
         get { withLock { authored.safetyBubble.radius } }
         set {
@@ -2891,7 +2923,9 @@ final class RenderSettings: @unchecked Sendable {
                     animatedFormulaCount: playback.isAnimationPlaying ? playback.animatedFormulaCount : 0,
                     keyframeChannels: playback.isAnimationPlaying ? playback.shaderKeyframeChannels : [],
                     packedWarpSlots: _spaceWarpPacker.packedSlotMap,
-                    animatedRepeatSlot: authored.motion.infiniteZoomEnabled ? repeatZoomSlot : nil,
+                    // A scrolled loop moves its contents just as the automatic one does.
+                    animatedRepeatSlot: authored.motion.infiniteZoomEnabled || dynamics.repeatZoomPhase != 0
+                        ? repeatZoomSlot : nil,
                     animatesGlow: (playback.isAnimationPlaying && playback.sceneDrivesGlow)
                         || authored.lighting.modulators.active(for: .glow) != nil,
                     animatesBloom: (playback.isAnimationPlaying && playback.sceneDrivesBloom)
@@ -2904,7 +2938,9 @@ final class RenderSettings: @unchecked Sendable {
                     animatesGradient: authored.lighting.gradientCycleEffect.enabled,
                     animatesFogColor: authored.lighting.fogEffect.hueRotateEnabled,
                     animatesPalette: authored.color.colorSchemeAutoTransition || dynamics.colorSchemeTransitionProgress < 1,
-                    animatesSpotlight: authored.display.lightingMode != .staticLight && authored.display.lightingMode != .simple,
+                    animatesSpotlight: (authored.display.lightingMode != .staticLight && authored.display.lightingMode != .simple)
+                        || authored.display.lights.spotFollowsCamera,
+                    animatesSun: authored.display.lights.sunFollowsCamera,
                     animatesRail: LinearRailEffect.isSupportedOnThisPlatform && authored.lighting.linearRailEffect.enabled,
                     polarRotation: authored.lighting.polarRotationEffect.enabled ? frameDescriptor.polarRotation : nil,
                     juliaDrift: authored.lighting.juliaDriftEffect.enabled && frameDescriptor.supportedEffectTags.contains(.juliaDrift),
@@ -3272,9 +3308,7 @@ final class RenderSettings: @unchecked Sendable {
             return value
         }
 
-        if param.isBool == true {
-            return value >= 0.5 ? 1.0 : 0.0
-        }
+        if !param.isContinuous, !value.isNaN { return param.settled(value) }
 
         // A value a slider zoomed out to (or a min/max override) must hold here
         // too: during playback the per-frame rebuild clamps every value, and the
@@ -4251,6 +4285,38 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
+    /// Put the eye exactly on one of the shape's own axes: square the rotation
+    /// to the nearest axis-aligned orientation and slide the shape sideways
+    /// until its origin is dead ahead. Depth and zoom stay as they are, so a
+    /// view from inside the shape stays inside it.
+    @discardableResult
+    func centerView() -> simd_quatf {
+        withLock {
+            dynamics.sceneTransitionActive = false
+            // The renderer adds the rail translation after the authored
+            // position, so the eye the shape is centred on excludes it.
+            let eye = _orbitCameraPosition - linearRailPositionLocked(from: .zero)
+            let rotation = SceneDeviceFraming.nearestAxisAlignedRotation(authored.geometry.worldRotation)
+            var position = authored.geometry.position
+            position.x = eye.x
+            position.y = eye.y
+
+            authored.geometry.position = position
+            dynamics.targetPosition = position
+            dynamics.velocityPosition = .zero
+            authored.geometry.worldRotation = rotation
+            dynamics.targetWorldRotation = rotation
+            if playback.isAnimationPlaying {
+                // The next batch rebuilds the pose from the keyframe base plus
+                // these offsets.
+                playback.viewTravel = position - playback.animationBasePosition
+                playback.manualOffsetPosition = .zero
+                playback.manualRotationOffset = (rotation * playback.animationBaseWorldRotation.inverse).normalized
+            }
+            return rotation
+        }
+    }
+
     // (Rotation auto-snap removed — grab rotation now engages immediately with no snap-on-release.)
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -4408,7 +4474,6 @@ final class RenderSettings: @unchecked Sendable {
         \.sphericalInversionRadius: ControlCatalog.sphericalInversionRadius,
         \.sphereProjectionBlend: ControlCatalog.sphereProjectionBlend,
         \.sphereProjectionRadius: ControlCatalog.sphereProjectionRadius,
-        \.deIterationMismatch: ControlCatalog.deIterationMismatch,
         \.platformRadius: ControlCatalog.platformRadius,
     ]
 
@@ -4576,6 +4641,7 @@ final class RenderSettings: @unchecked Sendable {
                 authored.display.lightingPlay = newValue.lightingPlay
                 spotlightBrightness = newValue.spotlightBrightness
                 lightMotionSpeed = newValue.lightMotionSpeed
+                authored.display.lights = newValue.lights.clamped
                 simpleAmbientFill = newValue.simpleAmbientFill
                 authored.display.lightingMode = newValue.lightingMode
                 authored.display.surfaceEffect = newValue.surfaceEffect
@@ -4585,9 +4651,6 @@ final class RenderSettings: @unchecked Sendable {
                 authored.display.sphereProjectionEnabled = newValue.sphereProjectionEnabled
                 authored.display.sphereProjectionBlend = max(0.0, min(1.0, newValue.sphereProjectionBlend))
                 authored.display.sphereProjectionRadius = max(0.2, min(12.0, newValue.sphereProjectionRadius))
-                authored.display.deIterationMismatch = newValue.deIterationMismatch.clamped(
-                    to: ControlCatalog.deIterationMismatch
-                )
                 authored.display.platformRadius = newValue.platformRadius.clamped(
                     to: ControlCatalog.platformRadius
                 )

@@ -108,6 +108,33 @@ struct NavigationHierarchyTests {
         #expect(AppRoute.shape(.space).workspaceRoot == .bounding)
     }
 
+    @MainActor
+    @Test("Effects is a section with four pages, and is marked active while any of them is")
+    func effectsPages() throws {
+        let effects = try #require(makeHierarchy().node(withID: "branch.look.effects"))
+        #expect(effects.children.map(\.target) == [
+            .route(.look(.surface)), .route(.look(.lights)), .route(.look(.atmosphere)), .route(.look(.colorCycling))
+        ])
+        #expect(effects.path(to: .look(.lights), canonical: { $0 }).map(\.id) == ["branch.look.effects", "look.Lights"])
+
+        let store = ControlStateStore()
+        store.display.surfaceEffect = nil
+        store.display.lightingMode = .staticLight
+        store.lighting.modulators = []
+        store.lighting.glowEffect.enabled = false
+        store.lighting.bloomEffect.enabled = false
+        store.lighting.fogEffect.enabled = false
+        store.lighting.fogEffect.hueRotateEnabled = false
+        store.lighting.gradientCycleEffect.enabled = false
+        store.lighting.hueRotationEffect.enabled = false
+        store.lighting.pulseEffect.enabled = false
+        #expect(!store.showsActivityDot(for: effects))
+        store.lighting.pulseEffect.enabled = true
+        #expect(store.showsActivityDot(for: effects))
+        #expect(store.showsActivityDot(for: .route(.look(.colorCycling))))
+        #expect(!store.showsActivityDot(for: .route(.look(.atmosphere))))
+    }
+
     @Test("Explore never adds trait-based static navigation")
     func exploreIsRuntimeLibraryNavigation() {
         let included = makeHierarchy(includesMixedRealityScenes: true)

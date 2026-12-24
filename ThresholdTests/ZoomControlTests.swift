@@ -100,6 +100,37 @@ struct ZoomControlTests {
         #expect(cache.zoomSetupUndo == nil)
     }
 
+    @Test("A leading repeat can always be taken out to switch between Scale and Spiral",
+          arguments: [SpaceWarpKind.scaleRepeat, .spiralRepeat])
+    func switchRepeatWithoutRecordedSetup(_ kind: SpaceWarpKind) throws {
+        // A scene that arrives with the repeat already leading: no setup to undo.
+        let settings = RenderSettings()
+        let bend = warpOp(.bend)
+        settings.spaceWarpStack = [warpOp(kind), bend]
+        settings.infiniteZoomEnabled = true
+        let cache = ControlStateStore(renderSettings: settings)
+        let loaded = cache.zoomControls
+        #expect(cache.zoomSetupUndo == nil)
+        #expect(!cache.hasRecordedZoomSetup(in: loaded))
+        #expect(cache.canUndoZoomSetup(in: loaded))
+
+        cache.undoZoomSetup(in: loaded)
+        #expect(settings.spaceWarpStack == [bend])
+        #expect(!settings.infiniteZoomEnabled)
+        #expect(cache.zoomControls.leadingRepeat == nil)
+
+        // The other kind can now be chosen, and that setup is a recorded one.
+        let other: SpaceWarpKind = kind == .scaleRepeat ? .spiralRepeat : .scaleRepeat
+        try #require(cache.startZoomLoop(other, in: cache.zoomControls))
+        #expect(cache.zoomControls.leadingRepeat?.kind == other)
+        #expect(cache.hasRecordedZoomSetup(in: cache.zoomControls))
+
+        // A repeat the user may not edit stays put.
+        settings.setSpaceWarpInteractionAccess(allowsUnmapped: false, mappedKindIDs: [])
+        cache.loadFromSettings()
+        #expect(!cache.canUndoZoomSetup(in: cache.zoomControls))
+    }
+
     @Test("The repeat shortcut follows the active instance and removal stops zoom",
           arguments: [SpaceWarpKind.scaleRepeat, .spiralRepeat])
     func removeRepeat(_ kind: SpaceWarpKind) throws {

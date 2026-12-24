@@ -32,7 +32,7 @@ struct FormulaEditorWindowView: View {
         ZStack(alignment: .bottomTrailing) {
             NavigationStack {
                 editorBody
-                    .navigationTitle(model?.studioTitle ?? String(localized: "Metal DE Studio"))
+                    .navigationTitle(model?.studioTitle ?? FormulaEditorModel.studioName)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -95,6 +95,9 @@ struct FormulaEditorWindowView: View {
                     if draft.effectKind == .fractal { appModel?.controlStateStore.noteCustomFormulaDefinitionChanged(draft) }
                 }
             )
+            editor.identityChangedHandler = { [weak appModel = appModel] oldID, saved in
+                appModel?.adoptLibraryIdentity(of: saved, replacing: oldID)
+            }
             model = editor
             if !consumeSeed(into: editor) {
                 editor.activate()
@@ -144,7 +147,7 @@ struct FormulaEditorWindowView: View {
             perform: {}
         )
         .accessibilityLabel("Preview fractal rendering")
-        .accessibilityHint("Touch and hold to hide Metal DE Studio; release to return")
+        .accessibilityHint("Touch and hold to hide Metal Studio; release to return")
     }
     #endif
 
@@ -246,13 +249,6 @@ private struct FormulaEditorContent: View {
                     }
                     .help("New primitive: one solid that Transformations build on")
                     .accessibilityLabel("New primitive")
-                    Button {
-                        model.startNewSceneFunctionDraft()
-                    } label: {
-                        Image(systemName: "square.grid.3x3")
-                    }
-                    .help("New scene function, drawn by the tiled raymarcher")
-                    .accessibilityLabel("New scene function")
                 }
             }
             List(appModel.formulaLibrary.entries.filter { $0.formula.effectKind == model.effectKind }) { entry in
@@ -327,10 +323,18 @@ private struct FormulaEditorContent: View {
                         .frame(width: 260, height: 380)
                 }
 
-                Label(model.studioTitle, systemImage: "hammer.fill")
+                Label(FormulaEditorModel.studioName, systemImage: "hammer.fill")
                     .font(.headline)
                     .foregroundStyle(.cyan)
-                    .help(model.effectKind == .surface ? "Write a Metal surface effect" : "Write a Metal distance estimator")
+
+                // What is being written, with the kind's own explanation.
+                Label(model.studioSubtitle, systemImage: model.effectKind.icon)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color.cyan.opacity(0.14)))
+                    .help([model.effectKind.guide.summary, model.effectKind.guide.runs,
+                           model.effectKind.guide.capacity].joined(separator: " "))
 
                 Text("macOS")
                     .font(.caption2.weight(.semibold))
@@ -451,10 +455,10 @@ private struct FormulaEditorContent: View {
 
     private var diagnostics: [DiagnosticRow] {
         model.pragmaDiagnostics.map {
-            DiagnosticRow(line: $0.line, severity: $0.severity == .error ? "error" : "warning",
+            DiagnosticRow(line: $0.line, severity: $0.severity == .error ? String(localized: "error") : String(localized: "warning"),
                           message: $0.message, isError: $0.severity == .error)
         } + model.compileDiagnostics.map {
-            DiagnosticRow(line: $0.userLine, severity: $0.severity.rawValue,
+            DiagnosticRow(line: $0.userLine, severity: $0.severity.rawValue.localizedDisplay,
                           message: $0.message, isError: $0.severity == .error)
         }
     }
@@ -514,12 +518,26 @@ private struct FormulaEditorContent: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Parameters", systemImage: "slider.horizontal.3")
                     .font(.headline)
-                Text(model.effectKind == .surface ? "Declared by // @param pragmas. Controls update after a successful compile; values then drive the surface immediately." : "Declared by // @param pragmas; sliders regenerate as you type. Values drive the running shader immediately. Add rangeMin=Name to one param and rangeMax=Name to another to edit them as one min/max range bar.")
+                Text(model.effectKind != .fractal ? "Declared by // @param pragmas. Controls update after a successful compile; values then drive the running effect immediately." : "Declared by // @param pragmas; sliders regenerate as you type. Values drive the running shader immediately. Add rangeMin=Name to one param and rangeMax=Name to another to edit them as one min/max range bar.")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
-                if model.effectKind == .surface {
+                switch model.effectKind {
+                case .surface:
                     SurfaceEffectParameters(appModel: appModel)
-                } else {
+                case .atmosphere:
+                    // Only the scene's atmosphere has sliders; another one
+                    // may be showing until this draft compiles.
+                    if (appModel.controlStateStore.display.surfaceEffect?.atmosphere
+                        ?? appModel.renderSettings.surfaceEffect.atmosphere)?.id == model.formulaID {
+                        AtmosphereEffectParameters(appModel: appModel)
+                    } else {
+                        Text("This atmosphere is not the scene's yet. Its parameters appear once it compiles.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                case .filter:
+                    StudioFilterParameters(appModel: appModel, draft: { model.currentDraft() }, filterID: model.formulaID)
+                case .fractal, .spaceWarp:
                     FormulaParamsEditor(cache: appModel.controlStateStore)
                 }
             }
@@ -577,7 +595,7 @@ private struct FormulaEditorContent: View {
     private func metalDifferenceRow(_ left: String, _ right: String, _ leftDetail: String, _ rightDetail: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(left)
+                Text(left.localizedDisplay)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Text(leftDetail)
@@ -588,7 +606,7 @@ private struct FormulaEditorContent: View {
                 .foregroundStyle(.tertiary)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 2) {
-                Text(right)
+                Text(right.localizedDisplay)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.cyan)
                 Text(rightDetail)

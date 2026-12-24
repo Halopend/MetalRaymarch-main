@@ -202,7 +202,7 @@ struct HierarchyRail: View {
         .buttonStyle(.plain)
         .id(node.id)
         .accessibilityLabel(node.title)
-        .navigationActivityBadge(for: node.target)
+        .navigationActivityBadge(for: node)
         .accessibilityAddTraits(isDestination ? .isSelected : (showsChildren ? .isHeader : []))
     }
 }

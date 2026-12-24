@@ -69,7 +69,7 @@ struct FormulaBatchInvalidationTests {
         #expect(batchBefore.floatNodeByFormulaIndex[0]?.range == 0.0...2.0)
         #expect(batchBefore.floatNodeByFormulaIndex[1] == nil)
         #expect(batchBefore.allNodes.map(\.name) == ["Alpha", "Flag"])
-        #expect(batchBefore.boolNodes.count == 1)
+        #expect(batchBefore.discreteNodes.count == 1)
 
         // Live edit: SAME id, new param set (renamed slot 0 with a new range,
         // plus a brand-new slot 1).
@@ -86,7 +86,7 @@ struct FormulaBatchInvalidationTests {
         let batchAfter = ParameterNodeRegistry.shared.formulaBatch(for: .custom)
         #expect(batchAfter.floatNodeByFormulaIndex[0]?.range == 0.5...4.0)
         #expect(batchAfter.floatNodeByFormulaIndex[1] != nil)
-        #expect(batchAfter.boolNodes.isEmpty)
+        #expect(batchAfter.discreteNodes.isEmpty)
         #expect(batchAfter.floatNodeByFormulaIndex[2]?.range == -1...1)
     }
 

@@ -36,6 +36,33 @@ struct FormulaPragmaParserTests {
         #expect(param.isHidden == nil)
     }
 
+    @Test("Named choices attach to their parameter, survive a rewrite and never break the slider")
+    func choices() {
+        let source = """
+        // @param 0 "Symmetry" default=5 min=3 max=7 step=1
+        // @choice 0 "A4 [3,3,3]" value=3
+        // @choice 0 "Say \\"H4\\"" value=5
+        // @choice 0 "Out of range" value=9
+        // @choice 0 "Twice" value=5
+        // @choice 4 "No such parameter" value=1
+        // @choice nonsense
+        // @param 1 "Alone" default=0 min=0 max=1 step=1
+        // @choice 1 "Only one" value=1
+        """
+        let result = FormulaPragmaParser.parse(source)
+        #expect(result.params.map(\.name) == ["Symmetry", "Alone"])
+        #expect(result.params[0].choices == [.init(label: "A4 [3,3,3]", value: 3), .init(label: "Say \"H4\"", value: 5)])
+        #expect(!result.params[0].isContinuous)
+        #expect(result.params[0].settled(3.9) == 3)
+        #expect(result.params[0].settled(4.1) == 5)
+        #expect(result.params[1].choices == nil && result.params[1].isContinuous)
+        #expect(result.diagnostics.count == 4)
+        #expect(result.diagnostics.allSatisfy { $0.severity == .warning })
+        let reread = FormulaPragmaParser.parse(FormulaPragmaParser.pragmaLines(for: result.params))
+        #expect(reread.params[0].choices == result.params[0].choices)
+        #expect(reread.diagnostics.isEmpty)
+    }
+
     @Test("bool and hidden flags, key order freedom, and XYZ-suffix names")
     func flagsAndKeyOrder() {
         let source = """

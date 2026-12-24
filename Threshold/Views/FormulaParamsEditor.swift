@@ -90,6 +90,9 @@ struct FormulaParamsEditor: View {
     }
 
     private var editorSections: [FormulaParameterSection] {
+        if cache.fractalType == .custom, let layout = cache.customFormulaLayout, !layout.named.isEmpty {
+            return sections(from: layout)
+        }
         guard cache.fractalType == .theliPseudoKleinian else {
             return [FormulaParameterSection(id: "parameters", title: nil, groups: cachedGroups)]
         }
@@ -111,6 +114,25 @@ struct FormulaParamsEditor: View {
             if !groups.isEmpty {
                 sections.append(FormulaParameterSection(id: title, title: title, groups: groups))
             }
+        }
+        if !remaining.isEmpty {
+            sections.append(FormulaParameterSection(id: "additional", title: "Additional Parameters", groups: remaining))
+        }
+        return sections
+    }
+
+    /// The formula's own sections, each in source order. A set edited as one
+    /// (an XYZ triplet, a min/max pair) sits where its first control is.
+    private func sections(from layout: EffectControlLayout) -> [FormulaParameterSection] {
+        var remaining = cachedGroups
+        var sections: [FormulaParameterSection] = layout.sections.compactMap { section in
+            var groups: [ParameterNodeGroup] = []
+            for index in section.items.flatMap(\.indices) {
+                guard let id = parameterBatch.nodeByFormulaIndex[index]?.id,
+                      let position = remaining.firstIndex(where: { $0.nodes.contains { $0.id == id } }) else { continue }
+                groups.append(remaining.remove(at: position))
+            }
+            return groups.isEmpty ? nil : FormulaParameterSection(id: section.id, title: section.title, groups: groups)
         }
         if !remaining.isEmpty {
             sections.append(FormulaParameterSection(id: "additional", title: "Additional Parameters", groups: remaining))
@@ -366,6 +388,18 @@ private struct ParameterNodeRow: View {
                 .controlSize(.mini)
             }
             .frame(height: 32)
+        }
+
+        if node.kind == .choice {
+            HStack(spacing: 8) {
+                Image(systemName: node.icon).font(.caption).frame(width: 16)
+                EffectChoiceRow(name: node.name, choices: node.choices, value: Binding(
+                    get: { node.readValue(cache) },
+                    set: { value in
+                        cache.dispatchParameterOperation(ParameterOperation(
+                            targetID: node.id, source: .slider, value: value, frameIndex: operationFrameIndex))
+                    }))
+            }
         }
 
         if node.kind == .scalar {
@@ -664,7 +698,7 @@ private struct TripletRow: View {
                     .foregroundStyle(.purple)
                     .frame(width: 16)
 
-                Text(displayTitle ?? triplet.display.title)
+                Text((displayTitle ?? triplet.display.title).localizedDisplay)
                     .font(.subheadline)
                     .lineLimit(1)
 

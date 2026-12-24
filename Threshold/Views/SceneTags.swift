@@ -185,19 +185,6 @@ enum SceneTagging {
     }
 }
 
-struct SceneFormulaMenuToggle: View {
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Toggle(isOn: $isOn) {
-            Text("Show Formula in Fractal Type Menu")
-            Text("List this scene’s embedded formula for reuse. The scene always loads its own copy.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-}
-
 /// Platform gate editor. Binds `platformVisibility` rather than overloading the
 /// user's tag list with a reserved tag.
 struct VisionProAvailabilityToggle: View {

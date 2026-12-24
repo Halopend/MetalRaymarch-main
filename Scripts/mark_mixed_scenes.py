@@ -30,7 +30,7 @@ if not root.is_dir():
 
 changed = 0
 unmarked = []
-for path in sorted(p for p in root.rglob("*") if p.suffix.lower() in (".thresh", ".threshscene", ".threshmp")):
+for path in sorted(p for p in root.rglob("*") if p.suffix.lower() in (".thresh", ".threshx", ".threshscene", ".threshmp")):
     contents = path.read_bytes()
     if contents.startswith(b"THRSCN"):
         sys.exit(f"{path.name} uses the old private envelope; convert it first with "

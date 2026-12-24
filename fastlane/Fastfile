@@ -89,3 +89,49 @@ desc "Upload the Apple Vision Pro listing"
 lane :listing_visionos do
   upload_listing("xros", "visionos")
 end
+
+PREVIEW_VIDEOS = {
+  "ios" => { "IPHONE_67" => "iPhone-preview.mp4", "IPAD_PRO_3GEN_129" => "iPad-preview.mp4" },
+  "osx" => { "DESKTOP" => "Mac-preview.mp4" }
+}
+
+desc "Upload the App Store preview videos (iPhone, iPad, Mac) to every language of the version being prepared"
+desc "Only lists what it would do unless you pass upload:true. Never replaces or deletes an existing preview."
+desc "Options: only:IPHONE_67|IPAD_PRO_3GEN_129|DESKTOP  languages:en-US,en-CA"
+lane :previews do |options|
+  asc_key
+  folder = File.expand_path("../Sources/Marketing/Previews", FastlaneCore::FastlaneFolder.path)
+  app = Spaceship::ConnectAPI::App.find(APP_ID) or UI.user_error!("No app #{APP_ID} in App Store Connect")
+  only = options[:only]&.split(",")
+  languages = options[:languages]&.split(",")
+  jobs = []
+  PREVIEW_VIDEOS.each do |platform, videos|
+    videos = videos.select { |type, _| only.nil? || only.include?(type) }
+    next if videos.empty?
+    version = app.get_edit_app_store_version(platform: Spaceship::ConnectAPI::Platform.map(platform))
+    next UI.important("#{platform}: no version in 'Prepare for Submission', skipped") unless version
+    UI.message("#{platform}: version #{version.version_string} (#{version.app_store_state})")
+    version.get_app_store_version_localizations.sort_by(&:locale).each do |localization|
+      next if languages && !languages.include?(localization.locale)
+      sets = localization.get_app_preview_sets
+      videos.each do |type, file|
+        path = File.join(folder, file)
+        UI.user_error!("Missing #{path}") unless File.exist?(path)
+        set = sets.find { |s| s.preview_type == type }
+        count = set&.app_previews&.length || 0
+        if count > 0
+          UI.important("#{localization.locale} #{type}: already has #{count} preview(s), left alone")
+        else
+          UI.message("#{localization.locale} #{type}: #{file}")
+          jobs << [localization, set, type, path]
+        end
+      end
+    end
+  end
+  next UI.important("Dry run: #{jobs.length} upload(s) planned. Add upload:true to send them.") unless options[:upload]
+  jobs.each do |localization, set, type, path|
+    set ||= localization.create_app_preview_set(attributes: { previewType: type })
+    set.upload_preview(path: path, wait_for_processing: false)
+    UI.success("#{localization.locale} #{type}: uploaded, Apple is processing it")
+  end
+end

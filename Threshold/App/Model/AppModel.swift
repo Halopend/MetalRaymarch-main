@@ -88,6 +88,38 @@ final class HandTrackingState {
 enum ExternalFileImportPayload {
     case preset(FractalPreset)
     case animation(AnimationScene)
+    /// A `.threshfx` that changes part of the current scene instead of opening
+    /// one: a surface effect, atmosphere, filter or space warp. (A fractal
+    /// `.threshfx` opens as a scene built around it, so it is a `.preset`.)
+    case effect(EmbeddedFormula)
+}
+
+extension ExternalFileImportRequest {
+    /// The effect a `.threshfx` request carries, whichever payload it rides in.
+    /// Nil for scenes and animations, including ones that embed a formula.
+    var importedEffect: EmbeddedFormula? {
+        switch payload {
+        case .effect(let formula): return formula
+        case .preset(let preset):
+            return ThresholdExportFormat(fileExtension: fileExtension)?.category == .formula
+                ? preset.embeddedFormula : nil
+        case .animation: return nil
+        }
+    }
+}
+
+/// Progress of the import the open-file sheet is confirming.
+enum ExternalImportStatus: Equatable {
+    /// The effect is compiling before anything is saved.
+    case working(UUID)
+    /// The import failed; nothing was saved. The sheet shows the message.
+    case failed(UUID, String)
+
+    var requestID: UUID {
+        switch self {
+        case .working(let id), .failed(let id, _): return id
+        }
+    }
 }
 
 struct ExternalFileImportRequest: Identifiable {
@@ -140,12 +172,21 @@ class AppModel {
     static let formulaEditorWindowID = "FormulaEditorWindow"
 
     /// User-authored `.threshfx` files in the store's Formulas/ folder.
-    @ObservationIgnored lazy var formulaLibrary = FormulaLibraryStore()
+    @ObservationIgnored lazy var formulaLibrary: FormulaLibraryStore = {
+        let store = FormulaLibraryStore()
+        store.onEntriesChanged = { [weak self] in self?.retryUnresolvedReferences() }
+        return store
+    }()
+    /// What the open scene names that this device does not have: formulas or
+    /// effects a managed scene references and neither the app nor the library
+    /// holds. Empty for a scene that opened whole.
+    var openSceneMissing: [FormulaReference] = []
+    @ObservationIgnored var effectCatalogCache: EffectCatalogCache?
     /// Filesystem-derived folder/category snapshot of the active store. Drives
     /// folder-derived categories in the browse UI (see `LibraryIndex`).
     @ObservationIgnored lazy var library = LibraryStore()
     /// Formula handed to the editor window on open (nil = start a new one).
-    /// One-shot payload consumed by Metal DE Studio when its window appears.
+    /// One-shot payload consumed by Metal Studio when its window appears.
     /// Built-in formulas are opened for inspection first; an edit or explicit
     /// compile turns the draft into a custom formula without changing the
     /// rendered fractal merely because the Studio window was opened.
@@ -395,6 +436,11 @@ class AppModel {
 
     /// What Bake Parameters did for the last drawn frame. Shown on the Acceleration page.
     @ObservationIgnored nonisolated(unsafe) var shaderBakeState: ShaderBakeState = .off
+
+    /// Presses of an effect's Bake button. The render loop bakes the values
+    /// it is drawing when this changes, without waiting for them to settle.
+    nonisolated let shaderBakeRequests = Atomic<UInt64>(0)
+    nonisolated func requestShaderBake() { shaderBakeRequests.add(1, ordering: .relaxed) }
     
     nonisolated let renderSettings = RenderSettings()
     nonisolated let parameterPipeline = ParameterPipeline()
@@ -491,6 +537,9 @@ class AppModel {
     let errorReporter = ErrorReporter()
 
     var pendingExternalImport: ExternalFileImportRequest?
+    /// Compile progress or failure of `pendingExternalImport`, for its sheet.
+    var externalImportStatus: ExternalImportStatus?
+    @ObservationIgnored var externalEffectImportTask: Task<Void, Never>?
     /// Non-nil while an externally opened Threshold file is being read and
     /// decoded. External scenes can be large enough that synchronous parsing
     /// looks like an application hang, so ContentView presents a progress
@@ -543,9 +592,12 @@ class AppModel {
     @ObservationIgnored var editingScene: EditingSceneContext?
     /// Tests set this to stand in for a scene being in Edit Mode or not.
     @ObservationIgnored var keepsSceneEditsOverride: Bool?
-    /// The scene being edited on iPhone, iPad and Vision Pro, remembered
-    /// across launches. Its changes are kept until saved or discarded; every
-    /// other scene opens as saved. Not used on the Mac, which always keeps.
+    /// Whether changes to scenes outside Edit Mode are kept too, as the Mac
+    /// does. Tests set it to stand in for either kind of device.
+    @ObservationIgnored var keepsSceneEditsInBackground = SceneEditMode.keepsEditsInBackground
+    /// The scene in Edit Mode, remembered across launches. Its changes are
+    /// kept until saved or discarded. Every other scene opens as saved, unless
+    /// changes are kept in the background.
     var sceneEditModeID: UUID? = SceneEditMode.storedSceneID() {
         didSet { SceneEditMode.store(sceneEditModeID) }
     }
@@ -563,7 +615,7 @@ class AppModel {
     var isSceneEditsReviewPresented = false
     /// How many mounted views can present that list.
     @ObservationIgnored var sceneEditsReviewHosts = 0
-    /// Edit Mode on iPhone, iPad and Vision Pro: leaving an edited scene asks
+    /// Edit Mode: leaving an edited scene asks
     /// to save it. Set while that question is showing (AppModel+SceneEditPreview.swift).
     var sceneLeavePrompt: SceneLeavePrompt?
     /// The scene edits shown side by side with their saved state, outside the review list.
@@ -636,7 +688,7 @@ class AppModel {
                     // and we can apply the preset.
                     if let queued = queuedPreset,
                        pendingPresetForActivation?.id == queued.id,
-                       queued.embeddedFormula?.shortHash == formula?.shortHash {
+                       queued.embeddedFormula?.shortIdentityHash == formula?.shortIdentityHash {
                         let navigationRequest = pendingPresetSceneNavigationRequest
                         pendingPresetForActivation = nil
                         pendingPresetSceneNavigationRequest = nil
@@ -885,6 +937,7 @@ class AppModel {
         refreshMenuInteractionState()
         
         // Add built-in presets if this is first launch
+        presetManager.storageCatalog = { [weak self] in self?.storageEffectCatalog ?? .shipped }
         presetManager.addBuiltInPresetsIfNeeded()
         
         // Device/user preferences are the base layer. Restore them BEFORE the
@@ -896,10 +949,37 @@ class AppModel {
 
         // Restore last scene/session state if available. If it carries an
         // embedded formula, install it so custom scenes survive app relaunch.
-        let restoredPreset = presetManager.restoreLastState(to: renderSettings)
+        // A linked scene left open follows its effects across launches too,
+        // as when it is opened: an app update can bring a newer built-in.
+        // The library is not read yet, so only what ships with the app
+        // applies here. The session snapshot carries its formula and effects
+        // in full, so there is normally nothing left to resolve; anything it
+        // names that is missing gets a stand-in, and the library is read so
+        // the scene can take it up once found.
+        let launchCatalog = EffectCatalog.shipped
+        var missingAtLaunch: [FormulaReference] = []
+        var restoredPreset = presetManager.restoreLastState(to: renderSettings) {
+            let resolution = $0.resolved(in: launchCatalog)
+            missingAtLaunch = resolution.missing
+            return resolution.scene
+        }
+        if !missingAtLaunch.isEmpty {
+            openSceneMissing = missingAtLaunch
+            _ = formulaLibrary
+        }
         if let formula = restoredPreset?.embeddedFormula {
             if formula.effectKind == .spaceWarp {
                 installSpaceWarp(formula)
+            } else if renderSettings.fractalType == .custom, let reason = Self.validationFailure(of: formula) {
+                // The session is already applied, so a formula this build
+                // refuses (a retired scene function) would leave a custom
+                // scene with no shader. Start from the default scene instead.
+                let fallback = PresetManager.mandelboxDefaultPreset()
+                fallback.apply(to: renderSettings, scope: .session)
+                restoredPreset = fallback
+                errorReporter.report(.preset(.importFailed(
+                    String(localized: "Your last scene could not be reopened: \(reason)")
+                )))
             } else {
                 installEmbeddedFormulaIfNeeded(formula)
             }
@@ -909,9 +989,9 @@ class AppModel {
         // other scene-only lane) as edited. Prefer the target saved with the
         // session; if it belongs to a different formula, or none was saved,
         // reset returns to the session as restored.
-        if let savedTarget = presetManager.restoreLastResetTarget(),
+        if let savedTarget = (presetManager.restoreLastResetTarget().map { $0.resolved(in: launchCatalog).scene }),
            savedTarget.fractalType == renderSettings.fractalType,
-           savedTarget.embeddedFormula?.shortHash == restoredPreset?.embeddedFormula?.shortHash {
+           savedTarget.embeddedFormula?.shortIdentityHash == restoredPreset?.embeddedFormula?.shortIdentityHash {
             activeResetPreset = savedTarget
         } else {
             activeResetPreset = FractalPreset.fromSettings(
@@ -989,12 +1069,17 @@ class AppModel {
         } else {
             // Resume a tracked scene from the same snapshot used for edits.
             // Saving an eased or music-driven frame would create an edit at relaunch.
-            if let current = checkpointPendingSceneEdits() {
-                presetManager.saveLastState(current)
-            } else {
-                presetManager.saveLastState(from: renderSettings, embeddedFormula: activeEmbeddedFormula)
-            }
-            presetManager.saveLastResetTarget(activeResetPreset)
+            // The snapshot has no file name to say whether the scene embeds
+            // its effects, so it carries that itself for the next launch.
+            var snapshot = checkpointPendingSceneEdits()
+                ?? FractalPreset.fromSettings(renderSettings, name: "__lastState__", embeddedFormula: activeEmbeddedFormula)
+            snapshot.embedsEffects = openSceneEmbedsEffects
+            snapshot.fileIsSelfContained = openSceneIsSelfContained
+            presetManager.saveLastState(snapshot)
+            var target = activeResetPreset
+            target?.embedsEffects = openSceneEmbedsEffects
+            target?.fileIsSelfContained = openSceneIsSelfContained
+            presetManager.saveLastResetTarget(target)
         }
         // Scene/session state is already checkpointed above. Flush only
         // user-originated debounced writes; a blanket save of the live renderer
@@ -1019,6 +1104,8 @@ class AppModel {
         // Snapshot the CURRENT store's data + take a safety backup before re-pointing.
         let oldPresets = presetManager.presets
         let oldScenes = animationManager?.userScenes ?? []
+        // Scenes name their formulas by id, so the library goes with them.
+        let oldFormulas = formulaLibrary.entries.map(\.formula)
         presetManager.backupCurrentPresetsNow()
         animationManager?.backupCurrentScenesNow()
 
@@ -1031,6 +1118,9 @@ class AppModel {
             guard let self else { return }
             await self.presetManager.loadPresetsNow()
             await self.animationManager?.reloadUserScenesFromStoreNow()
+            // Before any scene is written: a reference must find its formula
+            // in the store it lands in.
+            self.formulaLibrary.adopt(oldFormulas)
 
             let mergedPresets = BackupMerge.newestWins(
                 local: oldPresets, cloud: self.presetManager.presets, timestamp: { $0.updatedAt })
@@ -1082,6 +1172,7 @@ class AppModel {
     /// Re-mirror both stores from disk (used on app foreground so a file deleted or
     /// added in the store folder while the app was backgrounded reflects on return).
     func reloadStoresFromDisk() {
+        formulaLibrary.reload()
         presetManager.loadPresets()
         animationManager?.reloadUserScenesFromStore()
     }
@@ -1141,7 +1232,7 @@ class AppModel {
     /// controls inside the inspector dismiss it through this seam.
     var dismissAnimationEditorHandler: (() -> Void)?
 
-    /// Native presentation edge for Metal DE Studio. On iPad this is owned by
+    /// Native presentation edge for Metal Studio. On iPad this is owned by
     /// the renderer root so the underlying controls can be removed first.
     var openFormulaEditorHandler: (() -> Void)?
 
@@ -1284,16 +1375,23 @@ class AppModel {
     /// Nudge `spaceWarpStrength` up so the loaded warp is visible.
     @MainActor
     func installSpaceWarp(_ warp: EmbeddedFormula) {
-        Task { @MainActor in
-            let result = await installEmbeddedFormulaIfNeededAndWait(warp)
-            guard result != .failed else { return }
-            renderSettings.withSceneReplacement {
-                if renderSettings.fractalType == .custom { renderSettings.fractalType = .mandelbox }
-                if renderSettings.spaceWarpStrength <= 0 { renderSettings.spaceWarpStrength = 0.6 }
-                renderSettings.selectFormulaShader(warp)
-            }
-            controlStateStore.loadFromSettings()
+        Task { @MainActor in _ = await applySpaceWarp(warp) }
+    }
+
+    /// `installSpaceWarp`, awaited: false when the warp failed to validate or
+    /// compile (already reported) or was superseded, and nothing changed.
+    @MainActor
+    @discardableResult
+    func applySpaceWarp(_ warp: EmbeddedFormula) async -> Bool {
+        let result = await installEmbeddedFormulaIfNeededAndWait(warp)
+        guard result != .failed, !Task.isCancelled else { return false }
+        renderSettings.withSceneReplacement {
+            if renderSettings.fractalType == .custom { renderSettings.fractalType = .mandelbox }
+            if renderSettings.spaceWarpStrength <= 0 { renderSettings.spaceWarpStrength = 0.6 }
+            renderSettings.selectFormulaShader(warp)
         }
+        controlStateStore.loadFromSettings()
+        return true
     }
 
     /// Toggle scene playback without opening a separate player window.
@@ -1388,7 +1486,7 @@ class AppModel {
             }
         case .toggleAnimationPlayback:
             toggleAnimationPlayback()
-        case .toggleRadialMenu, .dismissRadialMenu, .resetViewport,
+        case .toggleRadialMenu, .dismissRadialMenu, .resetViewport, .centerViewport,
              .selectRoute:
             revealMenuWindowForSpatialNavigation()
         case nil:
@@ -1493,6 +1591,8 @@ class AppModel {
                 openAnimationEditorHandler?()
             case .resetViewport:
                 viewportCommandHandler?(.resetViewport)
+            case .centerViewport:
+                centerView()
             }
         }
 
@@ -1518,6 +1618,10 @@ class AppModel {
         }
     }
 
+    private static func validationFailure(of formula: EmbeddedFormula) -> String? {
+        do { try formula.validate(); return nil } catch { return error.localizedDescription }
+    }
+
     /// Switch to a built-in fractal through one canonical side-effect path.
     /// App Intents and the in-app picker both use this so formula layers,
     /// gesture defaults, reset state, and cached UI cannot drift apart.
@@ -1539,6 +1643,7 @@ class AppModel {
         }
         rememberActiveResetPresetFromCurrent()
         controlStateStore.loadFromSettings()
+        refreshMissingContent()
     }
 
     func rememberActiveResetPreset(_ preset: FractalPreset) {

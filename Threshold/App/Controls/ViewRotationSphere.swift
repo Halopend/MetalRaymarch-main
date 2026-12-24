@@ -9,6 +9,8 @@ import AppKit
 struct ViewRotationDrag {
     let rolling: Bool
     var mode: RenderSettings.OrbitMode = .origin
+    /// Unsnapped turn so far. Snapping rounds this, so small drags add up to a step.
+    var free: simd_quatf?
     private var previous: SIMD2<Float>
 
     init(start: SIMD2<Float>) {
@@ -44,11 +46,22 @@ struct ViewRotationDrag {
         let roll = vertical > 1e-5 ? atan2(-y.x, y.y) : atan2(x.y, x.x)
         return SIMD3(pitch, yaw, roll) * (180 / .pi)
     }
+
+    /// Nearest orientation whose pitch, yaw and roll are multiples of `step` degrees.
+    static func snapped(_ rotation: simd_quatf, step: Float) -> simd_quatf {
+        let angles = (degrees(rotation) / step).rounded(.toNearestOrAwayFromZero) * step * (.pi / 180)
+        let snapped = simd_quatf(angle: angles.z, axis: SIMD3(0, 0, 1))
+            * simd_quatf(angle: angles.x, axis: SIMD3(1, 0, 0))
+            * simd_quatf(angle: angles.y, axis: SIMD3(0, 1, 0))
+        return simd_dot(snapped.vector, rotation.vector) < 0 ? -snapped : snapped
+    }
 }
 
 struct ViewRotationSphere: View {
     @Environment(AppModel.self) private var appModel
     @State private var drag: ViewRotationDrag?
+    @AppStorage("View.rotationSnapEnabled") private var snaps = false
+    @AppStorage("View.rotationSnapDegrees") private var snapDegrees = 15
 
     private let side = ViewControlDrag.side
     private let radius: CGFloat = 46
@@ -162,7 +175,13 @@ struct ViewRotationSphere: View {
         let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
         state.mode = flags.contains(.option) ? .inPlace : .origin
         #endif
-        let delta = state.delta(to: position(value.location))
+        var delta = state.delta(to: position(value.location))
+        if snaps, snapDegrees > 0 {
+            let current = appModel.controlStateStore.liveWorldRotation
+            let free = (delta * (state.free ?? current)).normalized
+            state.free = free
+            delta = (ViewRotationDrag.snapped(free, step: Float(snapDegrees)) * current.inverse).normalized
+        }
         drag = state
         appModel.controlStateStore.liveWorldRotation = appModel.renderSettings.rotateView(by: delta, mode: state.mode)
     }

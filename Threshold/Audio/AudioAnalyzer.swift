@@ -333,7 +333,7 @@ class AudioAnalyzer {
         guard generation == captureTransitionGeneration else { return false }
         guard hasPermission else {
             #if os(macOS)
-            errorMessage = "Microphone access denied. Enable Threshold in System Settings -> Privacy & Security -> Microphone. If you recently changed the bundle identifier, macOS treats it as a new app and you must re-enable access."
+            errorMessage = String(localized: "Microphone access denied. Enable Threshold in System Settings → Privacy & Security → Microphone.")
             #else
             errorMessage = String(localized: "Microphone access denied. Enable in Settings.")
             #endif

@@ -156,10 +156,13 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
     // identically for every estimator (MapUnified), so the setting behaves the
     // same on every fractal type.
     let scaleCorrectedBubbleRadius = platform.safetyBubbleRadiusMeters / max(effectiveScale, 0.001)
-    let scaleCorrectedFadeWidth = settings.safetyBubbleFadeWidth / max(effectiveScale, 0.001)
+    // The fade carves past the radius, so it narrows with a small bubble (below
+    // half a meter) and a radius of 0 carves nothing at all.
+    let bubbleFadeScale = min(max(platform.safetyBubbleRadiusMeters, 0) / 0.5, 1)
+    let scaleCorrectedFadeWidth = settings.safetyBubbleFadeWidth * bubbleFadeScale / max(effectiveScale, 0.001)
 
     let safetyBubbleEnabled: Int32 = settings.safetyBubbleEnabled ? 1 : 0
-    let safetyBubbleStrength: Float = settings.safetyBubbleStrength
+    let safetyBubbleStrength: Float = platform.safetyBubbleRadiusMeters > 0 ? settings.safetyBubbleStrength : 0
 
     let sphereProjectionBlend: Float = settings.sphereProjectionEnabled ? settings.sphereProjectionBlend : 0
 
@@ -234,5 +237,6 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
                     sceneFields: packedSceneFields(primitives: settings.scenePrimitives),
                     boundingShapeCenter: platform.boundingShapeCenter,
                     atmosphereEffect: settings.surfaceEffect.atmosphereUniforms,
-                    foldSeams: settings.foldSeams.uniforms)
+                    foldSeams: settings.foldSeams.uniforms,
+                    marchHeatmapEnabled: MarchHeatmapSwitch.isEnabled ? 1 : 0)
 }

@@ -210,7 +210,7 @@ extension ContentView {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .accessibilityLabel("Edit formula")
-                .help("Open Distance Estimator Studio")
+                .help("Open Metal Studio")
                 #endif
             }
 
@@ -259,6 +259,7 @@ extension ContentView {
 
     private var fractalFormulaContent: some View {
         VStack(spacing: 12) {
+            MissingContentNotice(missing: appModel.missingContentShown)
             // One row: title, the editor, then the formula that is loaded.
             let activeCustom = cache.fractalType == .custom ? appModel.activeEmbeddedFormula : nil
             HStack(spacing: 8) {
@@ -290,7 +291,7 @@ extension ContentView {
                 .controlSize(.small)
                 .fixedSize()
                 .layoutPriority(1)
-                .help("Open the Metal DE Studio")
+                .help("Open Metal Studio")
                 Spacer(minLength: 4)
                 Text(activeCustom?.name ?? cache.fractalType.displayName)
                     .font(.caption.weight(.semibold))
@@ -312,10 +313,7 @@ extension ContentView {
 
             FractalFormulaGrid(
                 cache: cache,
-                presetManager: appModel.presetManager,
-                animationManager: appModel.animationManager,
                 formulaLibrary: appModel.formulaLibrary,
-                activeEmbeddedFormula: appModel.activeEmbeddedFormula,
                 onAdd: formulaAddAction
             )
         }
@@ -352,7 +350,7 @@ extension ContentView {
         editing formula: EmbeddedFormula? = nil,
         activatesImmediately: Bool = true
     ) {
-        // M4: the DE Studio's draft pipeline is fractal-only
+        // M4: Metal Studio's draft pipeline is fractal-only
         // (`FormulaEditorModel.currentDraft()` hardcodes `.fractal` and the
         // compile path registers `.custom` fractal descriptors) — seeding it
         // with a space-warp payload used to re-register the warp as the
@@ -361,7 +359,7 @@ extension ContentView {
         // editor; the Transformations rail edits warp instances instead.
         if let formula, formula.effectKind == .spaceWarp {
             appModel.errorReporter.report(
-                .preset(.importFailed(String(localized: "Space warps are edited in Transformations, not in the Metal DE Studio."))))
+                .preset(.importFailed(String(localized: "Metal Studio cannot edit a space warp yet. Change its .threshfx file and import it again."))))
             return
         }
         appModel.formulaEditorSeed = formula.map {
@@ -615,6 +613,19 @@ extension ContentView {
             ViewMovementPad()
             VStack(spacing: 10) {
                 ViewRotationSphere()
+                HStack {
+                    Toggle("Snap Rotation", isOn: $rotationSnaps)
+                    Spacer()
+                    Picker("Snap increment", selection: $rotationSnapDegrees) {
+                        ForEach([15, 30, 45, 60, 90], id: \.self) { Text("\($0)°").tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .disabled(!rotationSnaps)
+                    .help("Rotation turns in steps of this angle.")
+                }
+                .font(.caption)
+                .controlSize(.small)
                 Divider()
                 HStack {
                     Label("Zoom", systemImage: AppIcons.magnifyingglass).font(.caption)
@@ -640,6 +651,15 @@ extension ContentView {
                         .foregroundStyle(.secondary)
                     #endif
                     Spacer()
+                    Button {
+                        appModel.centerView()
+                    } label: {
+                        Label("Centre View", systemImage: "scope")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Squares the view to the shape's nearest axis and centres it, keeping depth and zoom.")
                     Button {
                         appModel.renderSettings.resetDetailTransform()
                         cache.liveWorldRotation = appModel.renderSettings.worldRotation
@@ -792,6 +812,12 @@ extension ContentView {
                             help: "Compiles settled values directly into the shader as constants. After an edit, a value has to hold still before it is baked again. Until then the renderer reads live values, or uses an earlier bake whose values still match. Off uses the original uniform reads and floating-point rounding.",
                             status: AnyView(ShaderBakeStatusLabel(appModel: appModel))) { v in
                     baking.write(cache, v)
+                }
+
+                accelToggleCompact("Raymarch Heatmap",
+                            isOn: MarchHeatmapSwitch.shared.enabled,
+                            help: "Shows how many steps each ray took to converge instead of the image. Blue is few steps and red is most of the Max Ray Steps budget. White rays ran out of steps. Black rays never marched. Not saved with the scene.") { v in
+                    MarchHeatmapSwitch.shared.enabled = v
                 }
             }
           }

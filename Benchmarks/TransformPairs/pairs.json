@@ -1,0 +1,99 @@
+{
+ "defaults": {
+  "size": "1920x1080",
+  "frames": 240,
+  "warmup": 800,
+  "png": true,
+  "waitLiterals": true
+ },
+ "pairs": [
+  {
+   "name": "menger-4",
+   "job": {
+    "qc": {
+     "safetyBubbleEnabled": 1
+    }
+   },
+   "a": "fixtures/menger-4-a-formula.thresh",
+   "b": "fixtures/menger-4-b-transforms.thresh",
+   "note": "Formula at 4 iterations against Sphere + four-op group at 4 passes, plus the one-op distance correction (sphere radius 0.801980).",
+   "path": "general group path",
+   "caveats": [
+    "March tuning (FractalModelType.deMarchProfile): A marches with the Menger profile, over-relaxation cap 1.6 (Smart Advance lead up to 2.8); B with the construction-primitive profile, cap 1.2 (lead up to 1.6). Hit threshold scale 1.0 and start distance 0.05 are the same on both sides.",
+    "Hit position: a hit on a warped primitive (B) is interpolated along the ray (refineHit in SceneWithCache); a formula's hit (A) is taken where the march stopped.",
+    "Normals and shadows are the same on both sides: three probes at full depth for the normal, and the Simple surface effect of these fixtures marches no shadows."
+   ]
+  },
+  {
+   "name": "menger-6",
+   "job": {
+    "qc": {
+     "safetyBubbleEnabled": 1
+    }
+   },
+   "a": "fixtures/menger-6-a-formula.thresh",
+   "b": "fixtures/menger-6-b-transforms.thresh",
+   "note": "Formula at 6 iterations against Sphere + four-op group at 6 passes, plus the one-op distance correction (sphere radius 0.800220).",
+   "path": "general group path",
+   "caveats": [
+    "March tuning (FractalModelType.deMarchProfile): A marches with the Menger profile, over-relaxation cap 1.6 (Smart Advance lead up to 2.8); B with the construction-primitive profile, cap 1.2 (lead up to 1.6). Hit threshold scale 1.0 and start distance 0.05 are the same on both sides.",
+    "Hit position: a hit on a warped primitive (B) is interpolated along the ray (refineHit in SceneWithCache); a formula's hit (A) is taken where the march stopped.",
+    "Normals and shadows are the same on both sides: three probes at full depth for the normal, and the Simple surface effect of these fixtures marches no shadows."
+   ]
+  },
+  {
+   "name": "menger-8",
+   "job": {
+    "qc": {
+     "safetyBubbleEnabled": 1
+    }
+   },
+   "a": "fixtures/menger-8-a-formula.thresh",
+   "b": "fixtures/menger-8-b-transforms.thresh",
+   "note": "Formula at 8 iterations against Sphere + four-op group at 8 passes, plus the one-op distance correction (sphere radius 0.800024).",
+   "path": "general group path",
+   "caveats": [
+    "March tuning (FractalModelType.deMarchProfile): A marches with the Menger profile, over-relaxation cap 1.6 (Smart Advance lead up to 2.8); B with the construction-primitive profile, cap 1.2 (lead up to 1.6). Hit threshold scale 1.0 and start distance 0.05 are the same on both sides.",
+    "Hit position: a hit on a warped primitive (B) is interpolated along the ray (refineHit in SceneWithCache); a formula's hit (A) is taken where the march stopped.",
+    "Normals and shadows are the same on both sides: three probes at full depth for the normal, and the Simple surface effect of these fixtures marches no shadows."
+   ]
+  },
+  {
+   "name": "mandelbox-10",
+   "job": {
+    "qc": {
+     "safetyBubbleEnabled": 0
+    }
+   },
+   "a": "fixtures/mandelbox-10-a-formula.thresh",
+   "b": "fixtures/mandelbox-10-b-transforms.thresh",
+   "note": "Formula at 10 iterations, scale 2.8, against Sphere + Box Fold / Sphere Fold / Scale recurrence group at 10 passes. The stack takes the hand-written three-op fast path.",
+   "path": "hand-written fast path",
+   "caveats": [
+    "March tuning (FractalModelType.deMarchProfile): A marches with the Mandelbox profile, over-relaxation cap 1.6 (Smart Advance lead up to 2.8); B with the construction-primitive profile, cap 1.2 (lead up to 1.6). Hit threshold scale 1.0 and start distance 0.05 are the same on both sides.",
+    "Normals: A reads its normal from the formula's analytic Jacobian, with no extra distance evaluations (GetNormal, Color.h). That path is left wherever a world field (safety bubble, scene primitive, hand) reaches the hit; this pair runs with the bubble off, as its scene files author it, and has none of the others, so it holds for every hit. B takes three finite-difference probes, each a full walk of the stack.",
+    "Shadows: A's shadow marches evaluate the formula at 4 of 10 iterations (ReducedSecondaryIterations in Color.h, applied by FragmentRaymarch.h); B's run all 10 passes of the stack. `--set shadows=false` takes shadow marches out of both sides.",
+    "Hit position: a hit on a warped primitive (B) is interpolated along the ray (refineHit in SceneWithCache); a formula's hit (A) is taken where the march stopped.",
+    "The group takes transformBoxSphereScaleGroupFast, a walker written for exactly this three-op group. The ratio is the cost of a specialised group, not of the general walker."
+   ]
+  },
+  {
+   "name": "mandelbulb-8",
+   "job": {
+    "qc": {
+     "safetyBubbleEnabled": 0
+    }
+   },
+   "a": "fixtures/mandelbulb-8-a-formula.thresh",
+   "b": "fixtures/mandelbulb-8-b-transforms.thresh",
+   "note": "Formula at 8 iterations, power 8, against Bulb Seed + one Mandelbulb Step at 8 passes.",
+   "path": "general group path",
+   "caveats": [
+    "March tuning (FractalModelType.deMarchProfile): A marches with the Mandelbulb profile, over-relaxation cap 1.1 (Smart Advance lead up to 1.3); B with the construction-primitive profile, cap 1.2 (lead up to 1.6). A accepts a hit at 0.25 of the standard threshold and starts 0.005 from the camera; B at 1.0 and 0.05. A has to march closer to the surface than B.",
+    "Normals: A reads its normal from the formula's analytic Jacobian, with no extra distance evaluations (GetNormal, Color.h). That path is left wherever a world field (safety bubble, scene primitive, hand) reaches the hit; this pair runs with the bubble off, as its scene files author it, and has none of the others, so it holds for every hit. B takes three finite-difference probes, each a full walk of the stack.",
+    "Shadows: A's shadow marches evaluate the formula at 3 of 8 iterations (ReducedSecondaryIterations in Color.h, applied by FragmentRaymarch.h); B's run all 8 passes of the stack. `--set shadows=false` takes shadow marches out of both sides.",
+    "Hit position: a hit on a warped primitive (B) is interpolated along the ray (refineHit in SceneWithCache); a formula's hit (A) is taken where the march stopped."
+   ]
+  }
+ ]
+}

@@ -34,18 +34,18 @@ struct ExampleSceneDecodeTests {
     }
 
     /// Every Examples subfolder that ships scene/music presets. Mirrors the
-    /// PresetManager bundle scan (Scenes + Mixed + Custom Scene Example), plus
+    /// PresetManager bundle scan (Scenes + Mixed), plus
     /// "Music Presets", where the shipped music-reactive examples live.
-    private static let sceneDirs = ["Scenes", "Mixed", "Custom Scene Example", "Music Presets"]
+    private static let sceneDirs = ["Scenes", "Mixed", "Music Presets"]
 
     private static func files(withExtension ext: String, in subdir: String) -> [URL] {
         let dir = examplesDir.appendingPathComponent(subdir)
-        let urls = (try? FileManager.default.contentsOfDirectory(
-            at: dir,
-            includingPropertiesForKeys: nil
-        )) ?? []
+        let urls = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+        // A scene is a `.thresh` (references only) or a `.threshx` (carries
+        // its own formula and effects): asking for one asks for both.
+        let wanted: Set<String> = ext == "thresh" ? ["thresh", "threshx"] : [ext]
         return urls
-            .filter { $0.pathExtension.lowercased() == ext }
+            .filter { wanted.contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
@@ -85,46 +85,31 @@ struct ExampleSceneDecodeTests {
     }
 
     @MainActor
-    @Test("Menger Sponge loads as a Sphere with an editable six-pass fold")
-    func mengerSpongeFromSphere() throws {
-        let url = Self.examplesDir.appendingPathComponent("Scenes/Menger Sponge.thresh")
+    @Test("Menger Sponge loads as the built-in Menger formula with no transforms")
+    func mengerSpongeIsNative() throws {
+        let url = Self.examplesDir.appendingPathComponent("Scenes/Menger_Sponge_74E75FBE.thresh")
         let preset = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: Self.iso8601Decoder())
         let settings = RenderSettings()
         settings.withPersistenceSuppressed { preset.apply(to: settings) }
-        #expect(preset.embeddedFormula?.bundledConstructionPrimitiveKind == .sphere)
-        #expect(settings.fractalType == .constructionPrimitive)
-        #expect(settings.formulaParams.params.0 == Float(FractalPrimitiveKind.sphere.selector))
-
-        let stack = settings.spaceWarpStack
-        try #require(stack.map(\.kind) == [.mengerFold, .scale, .translate, .planeFold, .scale])
-        #expect(stack.allSatisfy { $0.isEnabled })
-        let group = try #require(stack[0].groupID)
-        #expect(stack.prefix(4).allSatisfy {
-            $0.groupID == group && $0.effectiveGroupIterations == 6 && $0.effectiveGroupMode == .repeatOutput
-        })
-        #expect(stack.prefix(4).map(\.strength) == [1, 3, 1, 1])
-        #expect(stack[2].axis == SIMD3<Float>(-2, -2, -2))
-        #expect(stack[3].axis == SIMD3<Float>(0, 0, 1) && stack[3].p1 == -1)
-
-        // Six scales give 729. Native Menger accumulates d = 3d + 1, giving 1093.
-        // Feedback scales the point by 1 + s and the distance divisor by 1 + |s|.
-        let correction = stack[4]
-        #expect(correction.groupID != nil && correction.groupID != group)
-        #expect(correction.effectiveGroupIterations == 1 && correction.effectiveGroupMode == .mandelboxRecurrence)
-        let radius = settings.formulaParams.params.1
-        #expect(abs(radius - (1 + correction.strength)) < 1e-6)
-        #expect(abs(729 * (1 + abs(correction.strength)) / radius - 1093) < 0.001)
+        // The built-in formula is several times faster than a Sphere with a
+        // fold group (Benchmarks/TransformPairs), so the scene uses it.
+        #expect(preset.embeddedFormula == nil)
+        #expect(settings.fractalType == .menger)
+        #expect(settings.fractalIterations == 6)
+        #expect(settings.spaceWarpStack.isEmpty)
+        let params = settings.formulaParams.params
+        #expect(params.0 == 3 && params.1 == 1 && params.2 == 1 && params.3 == 1)
     }
 
     private func clowningAround() throws -> FractalPreset {
-        let url = Self.examplesDir.appendingPathComponent("Scenes/Clowning_Around_066CA100.thresh")
+        let url = Self.examplesDir.appendingPathComponent("Scenes/Clowning_Around_066CA100.threshx")
         return try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: Self.iso8601Decoder())
     }
 
     @Test("No two bundled scenes share an ID; the app would keep only one")
     func bundledSceneIDsAreUnique() throws {
         let files = FileManager.default.enumerator(at: Self.examplesDir, includingPropertiesForKeys: nil)?
-            .compactMap { $0 as? URL }.filter { $0.pathExtension == "thresh" } ?? []
+            .compactMap { $0 as? URL }.filter { ["thresh", "threshx"].contains($0.pathExtension) } ?? []
         #expect(files.count > 50)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -153,7 +138,6 @@ struct ExampleSceneDecodeTests {
     func clowningAroundDE() throws {
         let preset = try clowningAround()
         let de = try #require(preset.embeddedFormula)
-        #expect(preset.showFormulaInFractalMenu == false)
         #expect(preset.fractalType == .custom)
         #expect(preset.maxRaySteps == 88)
         #expect(preset.sceneState?.geometry.fractalType == .custom)
@@ -179,7 +163,6 @@ struct ExampleSceneDecodeTests {
         var old = bundled
         old.updatedAt = old.createdAt
         old.embeddedFormula = nil
-        old.showFormulaInFractalMenu = nil
         old.fractalType = .kleinian
         old.sceneState?.geometry.fractalType = .kleinian
         old.maxRaySteps = 68
@@ -194,7 +177,6 @@ struct ExampleSceneDecodeTests {
         old.sceneState?.space.warpStack = stack
         let updated = try #require(PresetManager.upgradingClowningAround(old, from: bundled))
         #expect(updated.embeddedFormula == bundled.embeddedFormula)
-        #expect(updated.showFormulaInFractalMenu == false)
         #expect(updated.spaceWarpOps?.isEmpty == true)
         #expect(updated.sceneState == bundled.sceneState)
         #expect(updated.audioReactiveConfig == bundled.audioReactiveConfig)

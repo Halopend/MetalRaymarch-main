@@ -256,6 +256,10 @@ typedef struct
 {
     vector_float3 spotLightPosition;  // Precomputed spotlight world position
     float lightIntensity;             // BLENDED intensity (mode base × vibrance/softness scale)
+    // Scene Lights (these three fill what was padding; the layout is unchanged).
+    float spotSize;                   // 0…1: how large surface effects draw the spotlight's reflection
+    float spotWarmth;                 // -1 cool … 1 warm; 0 = white
+    float sunStrength;                // 1 = as before; already folded into sunDiffuseScale
     vector_float3 sunDir;             // Blended sun direction (soft ↔ sharp by vibrance/softness)
     float sunDiffuseScale;            // Blended sun diffuse scale
     float specPower;                  // mix(20, 110, saturate(1 - lightingSoftness))
@@ -277,7 +281,8 @@ typedef struct {
 typedef struct {
     FormulaParams parameters;
     int mode; // 0: none, 1: bundled Iteration Glow (static), 2: external atmosphere shader
-    int _atmospherePad[3];
+    int fullSteps; // 1: every ray starts cold, so its step count covers the open space too (MarchGuide)
+    int _atmospherePad[2];
 } AtmosphereEffectUniforms;
 
 // Glowing fold seams (Coloring > Mapping): emission along the creases the
@@ -513,6 +518,11 @@ typedef struct
     AtmosphereEffectUniforms atmosphereEffect;
 
     FoldSeamUniforms foldSeams;
+
+    // 1 = diagnostic view: the fragment shader outputs the primary march's
+    // distance-evaluation count as a heatmap instead of the shaded image.
+    // Appended last so no other field's offset or bake word moves.
+    int marchHeatmapEnabled;
 } Uniforms;
 
 typedef struct

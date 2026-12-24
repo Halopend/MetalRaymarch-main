@@ -543,7 +543,7 @@ struct ConvolutionEffect: LightingEffect {
 
     private static func parse(_ text: String, size: Int, symmetric: Bool) -> ParsedKernel {
         guard supportedKernelSizes.contains(size) else {
-            return ParsedKernel(error: "Choose an odd kernel size from 1×1 to \(maxKernelDimension)×\(maxKernelDimension).")
+            return ParsedKernel(error: String(localized: "Choose an odd kernel size from 1×1 to \(maxKernelDimension)×\(maxKernelDimension)."))
         }
 
         let tokens = text.split { character in
@@ -1623,7 +1623,7 @@ struct PostFilterLayer: Codable, Equatable, Sendable, Identifiable {
             return effect.mode == .differenceOfGaussians
                 ? String(localized: "Difference of Gaussians")
                 : String(localized: "Convolution")
-        case .custom(let settings): return settings.effect.name
+        case .custom(let settings): return settings.effect.name.localizedDisplay
         }
     }
 
@@ -1696,6 +1696,13 @@ extension Array where Element == PostFilterLayer {
         firstIndex { $0.kind == kind && $0.isActive } ?? firstIndex { $0.kind == kind }
     }
 
+    /// The primary layer of `kind` is hidden. The single-filter fields have no
+    /// notion of hidden, so files write that filter as switched off for app
+    /// versions that read only those fields.
+    func hidesPrimary(_ kind: PostFilterLayer.Kind) -> Bool {
+        primaryIndex(of: kind).map { !self[$0].isVisible } ?? false
+    }
+
     /// The stack a scene saved before layers existed describes.
     static func legacy(edge: EdgeDetectionEffect, convolution: ConvolutionEffect) -> [PostFilterLayer] {
         var layers: [PostFilterLayer] = []
@@ -1736,7 +1743,8 @@ struct CustomFilterSettings: Codable, Equatable, Sendable {
         return values
     }
 
-    var isActive: Bool { amount > Self.activationEpsilon }
+    /// A bare reference has nothing to draw until it is resolved.
+    var isActive: Bool { amount > Self.activationEpsilon && !effect.isReference }
 
     func value(at index: Int) -> Float { values.indices.contains(index) ? values[index] : 0 }
 

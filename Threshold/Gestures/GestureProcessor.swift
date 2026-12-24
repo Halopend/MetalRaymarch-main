@@ -544,7 +544,7 @@ private extension AppCommand {
         case .toggleRadialMenu, .selectRoute:
             return true
         case .openAnimationEditor, .dismissRadialMenu,
-             .resetViewport, .toggleAnimationPlayback:
+             .resetViewport, .centerViewport, .toggleAnimationPlayback:
             return false
         }
     }

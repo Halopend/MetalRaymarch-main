@@ -393,6 +393,7 @@ extension ContentView {
         VStack(alignment: .leading, spacing: 10) {
             let layers = cache.lighting.filterLayers
             let activeCount = layers.activeLayers.count
+            MissingContentNotice(missing: appModel.missingContentShown.filter { $0.kind == .filter })
             HStack {
                 Text(activeCount == 0
                      ? String(localized: "No layers change the image.")
@@ -400,6 +401,19 @@ extension ContentView {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
+                // Writing a new filter sits beside Add Layer, not inside it.
+                #if os(macOS) || os(iOS)
+                Button(EffectActionLabel.new(.filter), systemImage: "hammer") {
+                    var draft = BundledFilterEffects.posterize
+                    draft.id = "user.filter.\(UUID().uuidString.lowercased())"
+                    draft.name = String(localized: "New Filter")
+                    addFilterLayer(.custom(CustomFilterSettings(effect: draft)))
+                    openFilterStudio(draft)
+                }
+                .controlSize(.small)
+                .disabled(layers.count >= PostFilterLayer.maximumCount)
+                .help("Write a new filter in Metal Studio and add it as a layer")
+                #endif
                 addFilterLayerMenu
                     .disabled(layers.count >= PostFilterLayer.maximumCount)
             }
@@ -413,6 +427,7 @@ extension ContentView {
             }
         }
         .environment(\.sliderSensitivityEnabled, false)
+        .importsSceneContent($filterImportRequest)
     }
 
     private var addFilterLayerMenu: some View {
@@ -435,18 +450,11 @@ extension ContentView {
             }
             Section("Written in Metal") {
                 ForEach(availableCustomFilters, id: \.id) { effect in
-                    Button(effect.name) { addFilterLayer(.custom(CustomFilterSettings(effect: effect))) }
+                    Button(effect.name.localizedDisplay) { addFilterLayer(.custom(CustomFilterSettings(effect: effect))) }
                 }
-                Button("Import .threshfx…", systemImage: "square.and.arrow.down") { isImportingFilter = true }
-                #if os(macOS) || os(iOS)
-                Button("New Filter…", systemImage: "plus") {
-                    var draft = BundledFilterEffects.posterize
-                    draft.id = "user.filter.\(UUID().uuidString.lowercased())"
-                    draft.name = String(localized: "New Filter")
-                    addFilterLayer(.custom(CustomFilterSettings(effect: draft)))
-                    openFilterStudio(draft)
-                }
-                #endif
+                // Import here; New is the button beside this menu; Edit and
+                // Export are on each layer's card, since they act on its filter.
+                Button(EffectActionLabel.importFile, systemImage: "square.and.arrow.down") { isImportingFilter = true }
             }
         } label: {
             Label("Add Layer", systemImage: "plus")
@@ -454,20 +462,14 @@ extension ContentView {
         .fixedSize()
     }
 
-    /// The bundled filters, then the library's, without repeats.
+    /// Every filter this device manages: built-in, shipped with the app as
+    /// a formula file, then the library's, without repeats.
     private var availableCustomFilters: [EmbeddedFormula] {
-        let library = appModel.formulaLibrary.entries.map(\.formula).filter { $0.effectKind == .filter }
-        var seen = Set<String>()
-        return (BundledFilterEffects.all + library).filter { seen.insert($0.id).inserted }
+        appModel.effectCatalog.all(of: .filter)
     }
 
     func openFilterStudio(_ effect: EmbeddedFormula) {
-        appModel.formulaEditorSeed = FormulaEditorSeed(formula: effect, activatesImmediately: false)
-        #if os(macOS)
-        openWindow(id: AppModel.formulaEditorWindowID)
-        #elseif os(iOS)
-        appModel.openFormulaEditorHandler?()
-        #endif
+        openMetalStudio(editing: effect, appModel: appModel, openWindow: openWindow)
     }
 
     private func addFilterLayer(_ filter: PostFilterLayer.Filter) {
@@ -485,6 +487,10 @@ extension ContentView {
 
     private func filterLayerCard(_ layer: PostFilterLayer, index: Int, count: Int) -> some View {
         let expanded = expandedFilterLayerIDs.contains(layer.id)
+        // A filter only the open scene has: dashed, like such a formula's card.
+        let sceneOnly = layer.custom.map(\.effect).flatMap {
+            $0.isUnresolved || appModel.effectCatalog.equivalent(of: $0) != nil ? nil : $0
+        }
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Button {
@@ -500,11 +506,13 @@ extension ContentView {
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 4)
+                        if let sceneOnly { SceneCopyBadge(item: sceneOnly) }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(layer.displayName)
+                .help(sceneOnly == nil ? "" : String(localized: "This filter comes from the open scene. Import it to your library from the layer’s menu."))
                 .accessibilityValue(expanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
                 Button {
                     editFilterLayers { $0[index].isVisible.toggle() }
@@ -531,6 +539,9 @@ extension ContentView {
                         }
                     }
                     .disabled(count >= PostFilterLayer.maximumCount)
+                    if let sceneOnly {
+                        Button("Import to Library", systemImage: "square.and.arrow.down") { filterImportRequest = sceneOnly }
+                    }
                     Divider()
                     Button("Delete", systemImage: "trash", role: .destructive) {
                         editFilterLayers { $0.remove(at: index) }
@@ -567,10 +578,21 @@ extension ContentView {
                     }
                 }
                 .disabled(!layer.isVisible)
+                // Editing and exporting the Metal do not need the layer shown.
+                if case .custom(let settings) = layer.filter {
+                    customFilterActions(settings)
+                }
             }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.indigo.opacity(layer.isActive ? 0.10 : 0.04)))
+        .overlay {
+            if sceneOnly != nil {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                    .allowsHitTesting(false)
+            }
+        }
         .opacity(layer.isVisible ? 1 : 0.6)
     }
 
@@ -701,36 +723,8 @@ extension ContentView {
                 .font(.caption2).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        EffectSliderRow(
-            icon: "circle.lefthalf.filled", label: "Amount",
-            value: Binding(get: { filterLayerIndex(id).flatMap { cache.lighting.filterLayers[$0].custom?.amount } ?? 0 },
-                           set: { value in stageCustomFilter(id) { $0.amount = value } }),
-            range: 0...1, enabled: .constant(true),
-            onChanged: { cache.commitFilterLayers() },
-            showToggle: false, allowsRangeOverride: false
-        )
-        ForEach(settings.effect.params.filter { $0.isHidden != true }) { parameter in
-            if parameter.isBool == true {
-                Toggle(parameter.name.localizedDisplay, isOn: Binding(
-                    get: { (filterLayerIndex(id).flatMap { cache.lighting.filterLayers[$0].custom?.value(at: parameter.index) } ?? 0) >= 0.5 },
-                    set: { on in
-                        stageCustomFilter(id) { $0.setValue(on ? 1 : 0, at: parameter.index) }
-                        cache.commitFilterLayers()
-                    }))
-                    .font(.subheadline)
-            } else if parameter.min < parameter.max {
-                EffectSliderRow(
-                    icon: "slider.horizontal.3", label: parameter.name.localizedDisplay,
-                    value: Binding(
-                        get: { filterLayerIndex(id).flatMap { cache.lighting.filterLayers[$0].custom?.value(at: parameter.index) } ?? parameter.default },
-                        set: { value in stageCustomFilter(id) { $0.setValue(value, at: parameter.index) } }),
-                    range: parameter.min...parameter.max, enabled: .constant(true),
-                    onChanged: { cache.commitFilterLayers() },
-                    showToggle: false, allowsRangeOverride: false,
-                    step: parameter.step >= 1 && parameter.step.rounded() == parameter.step ? parameter.step : nil
-                )
-            }
-        }
+        EffectUpdateNotice(appModel: appModel, effect: settings.effect)
+        CustomFilterParameters(cache: cache, layerID: id)
         if settings.effect.id == LightingConfig.kaleidoscopeEffectID {
             Button("Reset Centre", systemImage: "scope") {
                 stageCustomFilter(id) { $0.resetValues(at: LightingConfig.kaleidoscopeCentreIndices) }
@@ -740,10 +734,18 @@ extension ContentView {
             .disabled(settings.isAtDefault(LightingConfig.kaleidoscopeCentreIndices))
             .help("Move the kaleidoscope's centre back to the middle of the image.")
         }
-        #if os(macOS) || os(iOS)
-        Button("Edit in Studio…", systemImage: "pencil") { openFilterStudio(settings.effect) }
-            .controlSize(.small)
-        #endif
+    }
+
+    private func customFilterActions(_ settings: CustomFilterSettings) -> some View {
+        HStack(spacing: 8) {
+            #if os(macOS) || os(iOS)
+            Button(EffectActionLabel.edit, systemImage: "pencil") { openFilterStudio(settings.effect) }
+            #endif
+            EffectExportButton(effect: settings.effect) { message in
+                appModel.errorReporter.report(.preset(.exportFailed(message)))
+            }
+        }
+        .controlSize(.small)
     }
 
 }

@@ -1089,132 +1089,236 @@ FORCE_INLINE SpaceTransform transformBoxSphereScaleGroupFast(
 // path uses only this. `spaceWarpStackApply` / `spaceWarpStackDEScale` are the
 // point-only / divisor-only forms the normal probes still need.
 //
-FORCE_INLINE float3 spaceWarpStackApply(float3 p, FractalParams params) {
-    float3 stackOrigin = p;
-    int n = min(params.spaceWarpCount, kMaxSpaceWarpOps);
-    for (int i = 0; i < n; ) {
-        SpaceWarpOp first = bakedWarpOp(params.spaceWarpOps, i);
-        int groupLength = first.groupControl & kSpaceWarpGroupLengthMask;
-        int iterations = min(
-            (first.groupControl >> kSpaceWarpGroupIterationShift) & kSpaceWarpGroupIterationMask,
-            kMaxSpaceWarpGroupIterations);
-        bool addOriginFeedback =
-            (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0;
-        if (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) {
-            groupLength = min(groupLength, n - i);
-            float3 groupOrigin = p;
-            if (isBoxSphereScaleGroup(params.spaceWarpOps, i, groupLength)) {
-                p = applyBoxSphereScaleGroupFast(
-                    p, groupOrigin, params.spaceWarpOps, i, iterations,
-                    addOriginFeedback);
-            } else {
-                for (int iteration = 0; iteration < iterations; ++iteration) {
-                    for (int j = 0; j < groupLength; ++j) {
-                        p = applyWarpOp(p, groupOrigin, bakedWarpOp(params.spaceWarpOps, i + j));
-                    }
-                    if (addOriginFeedback) p += groupOrigin;
-                }
-            }
-            i += groupLength;
-        } else {
-            p = applyWarpOp(p, stackOrigin, first);
-            ++i;
-        }
+// ── Walking the stack one entry at a time ───────────────────────────────────
+// An entry is a lone op or a whole group. Each walker below has a `...Entry`
+// function that runs the entry starting at op `i` and returns the index of the
+// next one, and two ways to walk:
+//
+//   * the dynamic loop, `for (i = 0; i < n; ) i = entry(i)`;
+//   * a `...Baked` function that names every possible start index, 0 to 7, as
+//     a literal, used when the pipeline bakes the stack's structure.
+//
+// A pipeline that bakes the stack's words as literals needs every op index to
+// be a compile-time constant: only then does bakedWarpOp's switch fold to the
+// op's literals, the type switch to its one live case, and each group loop to
+// a fixed count. The dynamic loop's stride is read from the table, so the
+// compiler cannot count its trips and does not unroll it; only the first
+// entry, at the known index 0, is specialised. A Menger group followed by any
+// second entry measured 9x slower than the group alone (15.5 ms against
+// 1.77 ms at 1080p, same picture, same march steps), and 1.77 ms with the
+// literal indices.
+//
+// The `...Baked` functions are NOT inlined, on purpose. Their eight copies of
+// the entry are dead weight until a pipeline is specialised, and inlined into
+// every distance evaluation they took the offline shader compile from 17 s to
+// 336 s. As functions they exist once. They read everything they fold on from
+// function constants, not from their arguments, so they specialise all the
+// same. Unbaked pipelines never call them, nor do stacks of one entry
+// (warpStackUsesBakedWalk).
+FORCE_INLINE bool warpStackStructureBaked() {
+    // Op 0's group word and the op count: the words that shape the walk.
+    return is_function_constant_defined(FC_UNIFORM_WORD_251)
+        && is_function_constant_defined(FC_UNIFORM_WORD_308);
+}
+// The op count as the baked walkers see it: the literal, whatever was passed.
+FORCE_INLINE int warpStackBakedCount(int count) {
+    return min(bakedWarpCount(count), kMaxSpaceWarpOps);
+}
+// Whether the baked walk is worth its call: true when the structure is baked
+// and the stack goes on past its first entry. A stack of one entry is already
+// specialised by the dynamic loop, inline, and the call measured 0.6 ms a
+// frame slower there (1.77 ms to 2.37 ms). Every term is a literal once the
+// structure is baked, so this folds to a constant.
+FORCE_INLINE bool warpStackUsesBakedWalk(constant SpaceWarpOp* ops, int count) {
+    if (!warpStackStructureBaked()) return false;
+    SpaceWarpOp first = bakedWarpOp(ops, 0);
+    int groupLength = first.groupControl & kSpaceWarpGroupLengthMask;
+    int iterations = (first.groupControl >> kSpaceWarpGroupIterationShift) & kSpaceWarpGroupIterationMask;
+    int firstEntryLength = (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) ? groupLength : 1;
+    return firstEntryLength < warpStackBakedCount(count);
+}
+static_assert(kMaxSpaceWarpOps == 8, "WARP_STACK_WALK_BAKED lists one step per op slot");
+#define WARP_STACK_WALK_STEP(k, n, ENTRY) if (next == (k) && (k) < (n)) next = ENTRY(k);
+#define WARP_STACK_WALK_BAKED(n, ENTRY)                                        \
+    {                                                                          \
+        int next = 0;                                                          \
+        WARP_STACK_WALK_STEP(0, n, ENTRY) WARP_STACK_WALK_STEP(1, n, ENTRY)    \
+        WARP_STACK_WALK_STEP(2, n, ENTRY) WARP_STACK_WALK_STEP(3, n, ENTRY)    \
+        WARP_STACK_WALK_STEP(4, n, ENTRY) WARP_STACK_WALK_STEP(5, n, ENTRY)    \
+        WARP_STACK_WALK_STEP(6, n, ENTRY) WARP_STACK_WALK_STEP(7, n, ENTRY)    \
     }
+
+FORCE_INLINE int spaceWarpStackApplyEntry(const int i, const int n, float3 stackOrigin,
+                                          constant SpaceWarpOp* ops, thread float3& p) {
+    SpaceWarpOp first = bakedWarpOp(ops, i);
+    int groupLength = first.groupControl & kSpaceWarpGroupLengthMask;
+    int iterations = min(
+        (first.groupControl >> kSpaceWarpGroupIterationShift) & kSpaceWarpGroupIterationMask,
+        kMaxSpaceWarpGroupIterations);
+    bool addOriginFeedback =
+        (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0;
+    if (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) {
+        groupLength = min(groupLength, n - i);
+        float3 groupOrigin = p;
+        if (isBoxSphereScaleGroup(ops, i, groupLength)) {
+            p = applyBoxSphereScaleGroupFast(
+                p, groupOrigin, ops, i, iterations,
+                addOriginFeedback);
+        } else {
+            for (int iteration = 0; iteration < iterations; ++iteration) {
+                for (int j = 0; j < groupLength; ++j) {
+                    p = applyWarpOp(p, groupOrigin, bakedWarpOp(ops, i + j));
+                }
+                if (addOriginFeedback) p += groupOrigin;
+            }
+        }
+        return i + groupLength;
+    }
+    p = applyWarpOp(p, stackOrigin, first);
+    return i + 1;
+}
+__attribute__((noinline))
+float3 spaceWarpStackApplyBaked(float3 p, constant SpaceWarpOp* ops, int count) {
+    float3 stackOrigin = p;
+    int n = warpStackBakedCount(count);
+#define WARP_STACK_ENTRY(k) spaceWarpStackApplyEntry(k, n, stackOrigin, ops, p)
+    WARP_STACK_WALK_BAKED(n, WARP_STACK_ENTRY)
+#undef WARP_STACK_ENTRY
     return p;
 }
+FORCE_INLINE float3 spaceWarpStackApply(float3 p, FractalParams params) {
+    if (warpStackUsesBakedWalk(params.spaceWarpOps, params.spaceWarpCount))
+        return spaceWarpStackApplyBaked(p, params.spaceWarpOps, params.spaceWarpCount);
+    float3 stackOrigin = p;
+    int n = min(params.spaceWarpCount, kMaxSpaceWarpOps);
+    for (int i = 0; i < n; )
+        i = spaceWarpStackApplyEntry(i, n, stackOrigin, params.spaceWarpOps, p);
+    return p;
+}
+FORCE_INLINE int spaceWarpStackDEScaleEntry(const int i, const int n, float3 stackOrigin,
+                                            constant SpaceWarpOp* ops, thread float3& pt,
+                                            thread float& scale) {
+    SpaceWarpOp first = bakedWarpOp(ops, i);
+    int groupLength = first.groupControl & kSpaceWarpGroupLengthMask;
+    int iterations = min(
+        (first.groupControl >> kSpaceWarpGroupIterationShift) & kSpaceWarpGroupIterationMask,
+        kMaxSpaceWarpGroupIterations);
+    bool addOriginFeedback =
+        (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0;
+    if (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) {
+        groupLength = min(groupLength, n - i);
+        float3 groupOrigin = pt;
+        float groupOriginScale = scale;
+        if (isBoxSphereScaleGroup(ops, i, groupLength)) {
+            SpaceTransform fast = transformBoxSphereScaleGroupFast(
+                pt, scale, groupOrigin, groupOriginScale,
+                ops, i, iterations, addOriginFeedback);
+            pt = fast.point;
+            scale = fast.deScale;
+        } else {
+            for (int iteration = 0; iteration < iterations; ++iteration) {
+                for (int j = 0; j < groupLength; ++j) {
+                    SpaceWarpOp op = bakedWarpOp(ops, i + j);
+                    SpaceTransform sample = { pt, scale };
+                    sample = transformWarpOp(sample, groupOrigin, groupOriginScale, op);
+                    pt = sample.point;
+                    scale = sample.deScale;
+                }
+                if (addOriginFeedback) {
+                    pt += groupOrigin;
+                    scale += groupOriginScale;
+                }
+            }
+        }
+        return i + groupLength;
+    }
+    SpaceTransform sample = { pt, scale };
+    sample = transformWarpOp(sample, stackOrigin, 1.0f, first);
+    pt = sample.point;
+    scale = sample.deScale;
+    return i + 1;
+}
+__attribute__((noinline))
+float spaceWarpStackDEScaleBaked(float3 p, constant SpaceWarpOp* ops, int count) {
+    float scale = 1.0f;
+    float3 stackOrigin = p;
+    float3 pt = p;
+    int n = warpStackBakedCount(count);
+#define WARP_STACK_ENTRY(k) spaceWarpStackDEScaleEntry(k, n, stackOrigin, ops, pt, scale)
+    WARP_STACK_WALK_BAKED(n, WARP_STACK_ENTRY)
+#undef WARP_STACK_ENTRY
+    return scale;
+}
 FORCE_INLINE float spaceWarpStackDEScale(float3 p, FractalParams params) {
+    if (warpStackUsesBakedWalk(params.spaceWarpOps, params.spaceWarpCount))
+        return spaceWarpStackDEScaleBaked(p, params.spaceWarpOps, params.spaceWarpCount);
     float scale = 1.0f;
     float3 stackOrigin = p;
     float3 pt = p;
     int n = min(params.spaceWarpCount, kMaxSpaceWarpOps);
-    for (int i = 0; i < n; ) {
-        SpaceWarpOp first = bakedWarpOp(params.spaceWarpOps, i);
-        int groupLength = first.groupControl & kSpaceWarpGroupLengthMask;
-        int iterations = min(
-            (first.groupControl >> kSpaceWarpGroupIterationShift) & kSpaceWarpGroupIterationMask,
-            kMaxSpaceWarpGroupIterations);
-        bool addOriginFeedback =
-            (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0;
-        if (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) {
-            groupLength = min(groupLength, n - i);
-            float3 groupOrigin = pt;
-            float groupOriginScale = scale;
-            if (isBoxSphereScaleGroup(params.spaceWarpOps, i, groupLength)) {
-                SpaceTransform fast = transformBoxSphereScaleGroupFast(
-                    pt, scale, groupOrigin, groupOriginScale,
-                    params.spaceWarpOps, i, iterations, addOriginFeedback);
-                pt = fast.point;
-                scale = fast.deScale;
-            } else {
-                for (int iteration = 0; iteration < iterations; ++iteration) {
-                    for (int j = 0; j < groupLength; ++j) {
-                        SpaceWarpOp op = bakedWarpOp(params.spaceWarpOps, i + j);
-                        SpaceTransform sample = { pt, scale };
-                        sample = transformWarpOp(sample, groupOrigin, groupOriginScale, op);
-                        pt = sample.point;
-                        scale = sample.deScale;
-                    }
-                    if (addOriginFeedback) {
-                        pt += groupOrigin;
-                        scale += groupOriginScale;
-                    }
-                }
-            }
-            i += groupLength;
-        } else {
-            SpaceTransform sample = { pt, scale };
-            sample = transformWarpOp(sample, stackOrigin, 1.0f, first);
-            pt = sample.point;
-            scale = sample.deScale;
-            ++i;
-        }
-    }
+    for (int i = 0; i < n; )
+        i = spaceWarpStackDEScaleEntry(i, n, stackOrigin, params.spaceWarpOps, pt, scale);
     return scale;
 }
 // Fused sweep: ONE walk of the op chain producing the warped point AND the DE
 // divisor in lockstep — replaces a separate DEScale-walk + point-walk (which ran
 // applyWarpOp over the whole chain twice per DE evaluation).
+FORCE_INLINE int spaceWarpStackTransformEntry(const int i, const int n, float3 stackOrigin,
+                                              constant SpaceWarpOp* ops, thread SpaceTransform& r) {
+    SpaceWarpOp first = bakedWarpOp(ops, i);
+    int groupLength = first.groupControl & kSpaceWarpGroupLengthMask;
+    int iterations = min(
+        (first.groupControl >> kSpaceWarpGroupIterationShift) & kSpaceWarpGroupIterationMask,
+        kMaxSpaceWarpGroupIterations);
+    bool addOriginFeedback =
+        (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0;
+    if (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) {
+        groupLength = min(groupLength, n - i);
+        float3 groupOrigin = r.point;
+        float groupOriginScale = r.deScale;
+        if (isBoxSphereScaleGroup(ops, i, groupLength)) {
+            r = transformBoxSphereScaleGroupFast(
+                r.point, r.deScale, groupOrigin, groupOriginScale,
+                ops, i, iterations, addOriginFeedback);
+        } else {
+            for (int iteration = 0; iteration < iterations; ++iteration) {
+                for (int j = 0; j < groupLength; ++j) {
+                    SpaceWarpOp op = bakedWarpOp(ops, i + j);
+                    r = transformWarpOp(r, groupOrigin, groupOriginScale, op);
+                }
+                if (addOriginFeedback) {
+                    r.point += groupOrigin;
+                    r.deScale += groupOriginScale;
+                }
+            }
+        }
+        return i + groupLength;
+    }
+    r = transformWarpOp(r, stackOrigin, 1.0f, first);
+    return i + 1;
+}
+__attribute__((noinline))
+SpaceTransform spaceWarpStackTransformBaked(float3 p, constant SpaceWarpOp* ops, int count) {
+    SpaceTransform r;
+    r.point = p;
+    r.deScale = 1.0f;
+    float3 stackOrigin = p;
+    int n = warpStackBakedCount(count);
+#define WARP_STACK_ENTRY(k) spaceWarpStackTransformEntry(k, n, stackOrigin, ops, r)
+    WARP_STACK_WALK_BAKED(n, WARP_STACK_ENTRY)
+#undef WARP_STACK_ENTRY
+    return r;
+}
 FORCE_INLINE SpaceTransform spaceWarpStackTransform(float3 p, FractalParams params) {
+    if (warpStackUsesBakedWalk(params.spaceWarpOps, params.spaceWarpCount))
+        return spaceWarpStackTransformBaked(p, params.spaceWarpOps, params.spaceWarpCount);
     SpaceTransform r;
     r.point = p;
     r.deScale = 1.0f;
     float3 stackOrigin = p;
     int n = min(params.spaceWarpCount, kMaxSpaceWarpOps);
-    for (int i = 0; i < n; ) {
-        SpaceWarpOp first = bakedWarpOp(params.spaceWarpOps, i);
-        int groupLength = first.groupControl & kSpaceWarpGroupLengthMask;
-        int iterations = min(
-            (first.groupControl >> kSpaceWarpGroupIterationShift) & kSpaceWarpGroupIterationMask,
-            kMaxSpaceWarpGroupIterations);
-        bool addOriginFeedback =
-            (first.groupControl & kSpaceWarpGroupMandelboxFeedback) != 0;
-        if (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) {
-            groupLength = min(groupLength, n - i);
-            float3 groupOrigin = r.point;
-            float groupOriginScale = r.deScale;
-            if (isBoxSphereScaleGroup(params.spaceWarpOps, i, groupLength)) {
-                r = transformBoxSphereScaleGroupFast(
-                    r.point, r.deScale, groupOrigin, groupOriginScale,
-                    params.spaceWarpOps, i, iterations, addOriginFeedback);
-            } else {
-                for (int iteration = 0; iteration < iterations; ++iteration) {
-                    for (int j = 0; j < groupLength; ++j) {
-                        SpaceWarpOp op = bakedWarpOp(params.spaceWarpOps, i + j);
-                        r = transformWarpOp(r, groupOrigin, groupOriginScale, op);
-                    }
-                    if (addOriginFeedback) {
-                        r.point += groupOrigin;
-                        r.deScale += groupOriginScale;
-                    }
-                }
-            }
-            i += groupLength;
-        } else {
-            r = transformWarpOp(r, stackOrigin, 1.0f, first);
-            ++i;
-        }
-    }
+    for (int i = 0; i < n; )
+        i = spaceWarpStackTransformEntry(i, n, stackOrigin, params.spaceWarpOps, r);
     return r;
 }
 

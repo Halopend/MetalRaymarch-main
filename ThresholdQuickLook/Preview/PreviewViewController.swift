@@ -90,8 +90,9 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
         /// main thread, even when awaited from this @MainActor controller.
         nonisolated static func build(for url: URL) async -> PreviewPayload {
             if let scene = Self.interactiveScene(for: url) {
-                // Custom-DE pipeline compile ("can take a second or two").
-                _ = HeadlessRenderer.shared?.prewarm(formula: scene.formula)
+                // Custom pipeline compile (can take tens of seconds), for the
+                // same formula + surface effect the view's first frame draws.
+                HeadlessRenderer.shared?.prewarm(snapshot: scene.settings.snapshot(), formula: scene.formula)
                 return PreviewPayload(scene: scene, staticImage: nil)
             }
             let cg = ThresholdPreviewRender.image(for: url, pixelSize: CGSize(width: 1024, height: 1024))
@@ -107,9 +108,10 @@ final class PreviewViewController: NSViewController, QLPreviewingController {
             default: return nil
             }
             guard HeadlessRenderer.shared != nil,
-                  let data = try? Data(contentsOf: url),
-                  let preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: ThresholdPreviewRender.decoder),
-                  !(preset.fractalType == .custom && preset.embeddedFormula == nil) else { return nil }
+                  let opened = ThresholdPreviewRender.openScene(at: url),
+                  !opened.missing.contains(where: { $0.kind == .fractal || $0.kind == .spaceWarp }),
+                  !(opened.scene.fractalType == .custom && opened.scene.embeddedFormula == nil) else { return nil }
+            let preset = opened.scene
             let settings = RenderSettings()
             preset.apply(to: settings)
             return InteractiveScene(settings: settings, formula: preset.embeddedFormula)

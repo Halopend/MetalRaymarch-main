@@ -243,7 +243,8 @@ struct SceneFileCodecTests {
         settings.fractalScale = 3.25
         var preset = FractalPreset.fromSettings(settings, name: "Codec preset \(UUID())")
         preset.tags = ["Compression", "Test"]
-        let presetURL = try #require(PresetManager.exportPresetFile(preset))
+        let presetURL = try PresetManager.exportPresetFile(preset, catalog: .shipped)
+        #expect(presetURL.pathExtension == "threshx")
         defer { try? FileManager.default.removeItem(at: presetURL) }
         let presetData = try Data(contentsOf: presetURL)
         #expect(SceneFileCodec.isGzip(presetData))

@@ -333,6 +333,10 @@ struct TransformThumbnail: View {
     let source: TransformPreviewSource
     var side: CGFloat = 72
     var live = false
+    /// A transform already in the scene rests on its icon, as its catalog tile
+    /// does. The grid takes over under the pointer, while expanded, and while
+    /// one of the card's sliders is using it as a companion.
+    var icon: String?
     @State private var lastRender = 0.0
     @State private var grid: TransformGroupGrid?
     @State private var failed = false
@@ -349,6 +353,7 @@ struct TransformThumbnail: View {
 
     var body: some View {
         let expanded = selection.active == id
+        let resting = icon != nil && !expanded && hoverStart == nil && activeGrid.isEmpty
         ZStack {
             if let grid {
                 Button {
@@ -363,6 +368,10 @@ struct TransformThumbnail: View {
                 } label: {
                     thumbnail(grid, expanded: expanded)
                         .background(TransformPlotBackground())
+                        .opacity(resting ? 0 : 1)
+                        .background { if let icon { TransformIconFace(icon: icon, side: side) } }
+                        .animation(reduceMotion ? nil : .easeInOut(duration: TransformIconFace.fade), value: resting)
+                        .contentShape(Rectangle())
                         .overlay {
                             if expanded || hoverStart != nil {
                                 RoundedRectangle(cornerRadius: 9)
@@ -382,6 +391,8 @@ struct TransformThumbnail: View {
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("Preview unavailable")
                     .help("Preview unavailable")
+            } else if let icon {
+                TransformIconFace(icon: icon, side: side).clipShape(RoundedRectangle(cornerRadius: 9))
             } else {
                 ProgressView().controlSize(.small)
             }
@@ -409,9 +420,81 @@ struct TransformThumbnail: View {
     private func thumbnail(_ grid: TransformGroupGrid, expanded: Bool) -> some View {
         if let hoverStart, !expanded, !reduceMotion, !grid.unchanged {
             TimelineView(.animation(minimumInterval: 1.0 / 30)) { tick in
-                // Play the guide's deformation at double speed for a quick glance.
-                let elapsed = max(0, tick.date.timeIntervalSince(hoverStart))
-                TransformGroupPlot(grid: grid, progress: TransformGuideArt.gridProgress(at: elapsed * 2))
+                TransformGroupPlot(grid: grid, progress: TransformIconFace.gridProgress(
+                    at: tick.date.timeIntervalSince(hoverStart), afterIcon: icon != nil))
+            }
+        } else {
+            TransformGroupPlot(grid: grid, progress: 1)
+        }
+    }
+}
+
+/// The resting face shared by catalog tiles and the transforms in the scene.
+struct TransformIconFace: View {
+    /// The icon fades out over the grid at rest, then the grid deforms.
+    static let fade = 0.3
+    let icon: String
+    let side: CGFloat
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.quaternary)
+            Image(systemName: icon)
+                .font(.system(size: side * 0.38))
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// How far the grid has deformed, `seconds` into a hover. The guide's
+    /// deformation plays at double speed for a quick glance, and waits for the
+    /// icon to be gone where there is one.
+    static func gridProgress(at seconds: Double, afterIcon: Bool) -> Double {
+        TransformGuideArt.gridProgress(at: max(0, seconds - (afterIcon ? fade : 0)) * 2)
+    }
+}
+
+/// A catalog tile rests on its icon. The sampled grid replaces it under the
+/// pointer and while selected. Clicks belong to the enclosing tile.
+struct TransformIconPreview: View {
+    let icon: String
+    let source: TransformPreviewSource
+    let hovering: Bool
+    let selected: Bool
+    var side: CGFloat = 64
+    @State private var grid: TransformGroupGrid?
+    @State private var hoverStart: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // Keep the icon until the samples arrive, so the fade never shows an empty tile.
+        let shown = hovering || selected ? grid : nil
+        ZStack {
+            TransformIconFace(icon: icon, side: side)
+            if let shown {
+                plot(shown)
+                    .background(TransformPlotBackground())
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .animation(reduceMotion ? nil : .easeInOut(duration: TransformIconFace.fade), value: shown != nil)
+        .task(id: source) {
+            let result = await TransformGroupPreviewRenderer.shared.grid(for: source)
+            guard !Task.isCancelled else { return }
+            grid = result
+        }
+        .onChange(of: hovering) { _, inside in hoverStart = inside ? Date() : nil }
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func plot(_ grid: TransformGroupGrid) -> some View {
+        if let hoverStart, !reduceMotion, !grid.unchanged {
+            TimelineView(.animation(minimumInterval: 1.0 / 30)) { tick in
+                TransformGroupPlot(grid: grid, progress: TransformIconFace.gridProgress(
+                    at: tick.date.timeIntervalSince(hoverStart), afterIcon: true))
             }
         } else {
             TransformGroupPlot(grid: grid, progress: 1)

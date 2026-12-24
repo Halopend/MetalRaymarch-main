@@ -151,6 +151,11 @@ struct ControlFinderDestinationTests {
 
         let fog = ControlFinderDestination.results(matching: "fog", on: .visionOS)
         #expect(fog.contains { $0.target == .route(.look(.atmosphere)) })
+        #expect(fog.first { $0.id == "look.Atmosphere" }?.pathComponents == ["Style", "Effects", "Atmosphere"])
+        #expect(ControlFinderDestination.catalog.first { $0.id == "control.\(ControlCatalog.fog.id)" }?.pathComponents
+                == ["Style", "Effects", "Atmosphere"])
+        #expect(ControlFinderDestination.catalog.first { $0.id == "control.\(ControlCatalog.pulseSpeed.id)" }?.target
+                == .route(.look(.colorCycling)))
 
         let metrics = ControlFinderDestination.results(matching: "fps gpu", on: .macOS)
         #expect(metrics.first?.id == "quality.Metrics")

@@ -369,7 +369,7 @@ struct FirstLaunchWindowView: View {
                 IntroTipRow(
                     icon: AppIcons.function,
                     title: "How the shape is rendered",
-                    detail: "Distance estimators and SDFs tell the renderer how far a point is from geometry. Rays advance through those distances until they converge on a surface. Open Metal DE Studio to create or edit a formula."
+                    detail: "Distance estimators and SDFs tell the renderer how far a point is from geometry. Rays advance through those distances until they converge on a surface. Open Metal Studio to create or edit a formula."
                 )
                 fileFormatShareSection
 
@@ -411,7 +411,7 @@ struct FirstLaunchWindowView: View {
                 IntroTipRow(
                     icon: AppIcons.function,
                     title: "SDFs, fractals, and formulas",
-                    detail: "Distance estimators and signed distance fields (SDFs) describe how far a point is from geometry. Rays advance through those distances until they converge on a surface. Combine fractals with SDF primitives, then use Metal DE Studio to create or edit a formula."
+                    detail: "Distance estimators and signed distance fields (SDFs) describe how far a point is from geometry. Rays advance through those distances until they converge on a surface. Combine fractals with SDF primitives, then use Metal Studio to create or edit a formula."
                 )
                 fileFormatShareSection
                 IntroTipRow(
@@ -514,7 +514,7 @@ struct FirstLaunchWindowView: View {
     private func fileFormatDescription(for format: ThresholdExportFormat) -> String {
         switch format {
         case .scenePreset:
-            return String(localized: "A JSON scene document with render settings and optional audio mappings. It can also include a custom Metal distance estimator in its embeddedFormula field, keeping the scene and the formula that defines its geometry together in one shareable file.")
+            return String(localized: "A JSON scene document with render settings and optional audio mappings. It names the formula and effects it uses, and the app and your library supply them, so the file stays small. A scene exported for sharing is saved as .threshx instead, with its Metal formula and effects inside one self-contained file.")
         case .animationScene:
             return String(localized: "A JSON animation scene containing its keyframe sequence and the scene state needed to load and play it in Threshold.")
         case .customFormula:

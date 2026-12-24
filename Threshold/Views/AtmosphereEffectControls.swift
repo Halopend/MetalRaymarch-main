@@ -5,50 +5,50 @@ import SwiftUI
 /// shader alongside the surface effect, so a change can take a moment.
 struct AtmosphereEffectControls: View {
     let appModel: AppModel
-    @Environment(\.openWindow) private var openWindow
     @State private var isCompiling = false
     @State private var errorMessage: String?
+    @State private var importRequest: EmbeddedFormula?
     @State private var selectionTask: Task<Void, Never>?
 
     private var config: SurfaceEffectConfig { appModel.renderSettings.surfaceEffect }
     private var current: EmbeddedFormula? { appModel.controlStateStore.display.surfaceEffect?.atmosphere ?? config.atmosphere }
 
     private var available: [EmbeddedFormula] {
-        let library = appModel.formulaLibrary.entries.map(\.formula).filter { $0.effectKind == .atmosphere }
-        var seen = Set<String>()
-        return (BundledAtmosphereEffects.all + library).filter { seen.insert($0.id).inserted }
+        appModel.effectCatalog.all(of: .atmosphere)
     }
 
     var body: some View {
+        let sceneOnly = appModel.openSceneContent(of: .atmosphere)
+        // The managed one in use, under whatever id the scene has it.
+        let usedID = current.flatMap { appModel.effectCatalog.equivalent(of: $0)?.id }
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Custom Atmosphere").font(.subheadline.weight(.medium))
-                Spacer()
-                #if os(macOS) || os(iOS)
-                Menu {
-                    Button("New Atmosphere…", systemImage: "plus") {
-                        var draft = BundledAtmosphereEffects.heightFog
-                        draft.id = "user.atmosphere.\(UUID().uuidString.lowercased())"
-                        draft.name = String(localized: "New Atmosphere")
-                        select(draft)
-                        edit(draft)
-                    }
-                    if let current {
-                        Button("Edit in Studio…", systemImage: "pencil") { edit(current) }
-                    }
-                } label: {
-                    Label("Atmosphere Actions", systemImage: "ellipsis").labelStyle(.iconOnly)
-                }
-                .menuIndicator(.hidden)
-                .controlSize(.small)
-                .fixedSize()
-                #endif
+                Label("Custom Atmosphere", systemImage: "cloud.fog").font(.headline)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Spacer(minLength: 8)
+                // In the header, so it is in view and the controls below stay put.
+                if isCompiling { compilingIndicator }
+                EffectActionsMenu(appModel: appModel, kind: .atmosphere, current: current, makeDraft: {
+                    var draft = BundledAtmosphereEffects.heightFog
+                    draft.id = "user.atmosphere.\(UUID().uuidString.lowercased())"
+                    draft.name = String(localized: "New Atmosphere")
+                    // The scene shows the draft while it is being written.
+                    select(draft)
+                    return draft
+                }, onError: { errorMessage = $0 })
+                .disabled(isCompiling)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    chip(String(localized: "None"), icon: "circle.slash", selected: current == nil) { select(nil) }
+                    EffectChip(name: String(localized: "None"), icon: "circle.slash", isSelected: current == nil) { select(nil) }
                     ForEach(available, id: \.id) { effect in
-                        chip(effect.name, icon: "cloud.fog", selected: current?.id == effect.id) { select(effect) }
+                        EffectChip(name: effect.name.localizedDisplay, icon: "cloud.fog", isSelected: usedID == effect.id) { select(effect) }
+                    }
+                    if let own = sceneOnly {
+                        EffectChip(name: own.name.localizedDisplay, icon: "link",
+                                   isSelected: current?.isSameCode(as: own) == true, sceneContent: own,
+                                   onImport: { importRequest = own }) { select(own) }
                     }
                 }
                 .padding(.vertical, 1)
@@ -60,44 +60,32 @@ struct AtmosphereEffectControls: View {
                         .font(.caption2).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                ForEach(current.params.filter { $0.isHidden != true && $0.min < $0.max }) { parameter in
-                    EffectSliderRow(
-                        icon: "slider.horizontal.3", label: parameter.name.localizedDisplay,
-                        value: Binding(get: { config.atmosphereValue(at: parameter.index) },
-                                       set: { value in update { $0.setAtmosphereValue(value, at: parameter.index) } }),
-                        range: parameter.min...parameter.max, enabled: .constant(true),
-                        onChanged: {
-                            // Re-anchor music on a routed parameter, as other sliders do.
-                            if current.id == BundledAtmosphereEffects.iterationGlowID, parameter.index == 0 {
-                                appModel.controlStateStore.pushEffectParam(ParameterTargetID.Effect.iterationGlowIntensity,
-                                                                           value: config.atmosphereValue(at: 0))
-                            }
-                        }, showToggle: false, allowsRangeOverride: false,
-                        step: parameter.step >= 1 && parameter.step.rounded() == parameter.step ? parameter.step : nil)
-                }
+                EffectUpdateNotice(appModel: appModel, effect: current)
+                AtmosphereEffectParameters(appModel: appModel)
             } else {
-                Text("Runs after fog and glow, with each ray's direction and distance. Write your own in Atmosphere Studio.")
+                Text("Runs after fog and glow, with each ray's direction and distance. Write your own in Metal Studio.")
                     .font(.caption2).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if isCompiling { ProgressView("Compiling atmosphere…").font(.caption) }
             if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(.red) }
         }
+        .importsSceneContent($importRequest)
         .onDisappear { selectionTask?.cancel() }
     }
 
-    private func chip(_ name: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(name, systemImage: icon)
-                .font(.subheadline)
-                .lineLimit(1)
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .frame(minHeight: 32)
-                .background(Capsule().fill(selected ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.12)))
-                .overlay(Capsule().strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 1))
+    /// The spinner with its text, or the spinner alone where the header is narrow.
+    private var compilingIndicator: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Compiling atmosphere…")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            ProgressView().controlSize(.small)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Compiling atmosphere…")
     }
 
     private func select(_ effect: EmbeddedFormula?) {
@@ -115,22 +103,5 @@ struct AtmosphereEffectControls: View {
             default: errorMessage = String(localized: "Open the renderer to apply this atmosphere.")
             }
         }
-    }
-
-    /// Parameter edits are uniforms: no recompile.
-    private func update(_ change: (inout SurfaceEffectConfig) -> Void) {
-        var next = config
-        change(&next)
-        appModel.renderSettings.surfaceEffect = next
-        appModel.controlStateStore.display.surfaceEffect = next
-    }
-
-    private func edit(_ effect: EmbeddedFormula) {
-        appModel.formulaEditorSeed = FormulaEditorSeed(formula: effect, activatesImmediately: false)
-        #if os(macOS)
-        openWindow(id: AppModel.formulaEditorWindowID)
-        #elseif os(iOS)
-        appModel.openFormulaEditorHandler?()
-        #endif
     }
 }

@@ -177,7 +177,7 @@ extension ContentView {
             for descriptor in section.descriptors where seen.insert(descriptor.controlID.rawValue).inserted {
                 items.append(QuickToggleCandidate(
                     id: descriptor.controlID.rawValue,
-                    name: descriptor.name,
+                    name: descriptor.name.localizedDisplay,
                     icon: descriptor.icon
                 ))
             }
@@ -285,7 +285,7 @@ extension ContentView {
             Image(systemName: descriptor.icon)
                 .font(.title3)
                 .symbolRenderingMode(.hierarchical)
-            Text(descriptor.name)
+            Text(descriptor.name.localizedDisplay)
                 .font(.caption)
                 .fontWeight(.medium)
                 .multilineTextAlignment(.center)
@@ -323,11 +323,11 @@ extension ContentView {
         }
         .disabled(!available)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(descriptor.name)
+        .accessibilityLabel(descriptor.name.localizedDisplay)
         .accessibilityValue(on ? "On" : "Off")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { access.writeToggle(!on, to: descriptor.controlID) }
-        .help(home != nil ? String(localized: "\(descriptor.name) — long-press to open its controls") : descriptor.name)
+        .help(home != nil ? String(localized: "\(descriptor.name.localizedDisplay) — long-press to open its controls") : descriptor.name.localizedDisplay)
 
         if let home {
             return AnyView(tile.accessibilityAction(named: Text("Open controls")) {
@@ -837,16 +837,19 @@ extension ContentView {
                             name: "Export",
                             embeddedFormula: appModel.activeEmbeddedFormula
                         )
-                        exportOffMain({ PresetManager.exportPresetFile(preset) }) { url in
+                        appModel.exportSceneFile(preset, asShown: true) { url in
                             exportShareItem = ExportShareItem(url: url)
                         }
                     } label: {
-                        Label("Export Scene (.thresh)", systemImage: AppIcons.docBadgeArrowUp)
+                        Label("Export Scene (.threshx)", systemImage: AppIcons.docBadgeArrowUp)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(themeColor)
                 }
+                Text("An exported scene carries its formula and effects, so it opens anywhere. Scenes in your library that use only your library and the app are saved as smaller .thresh files.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                 let hasMusicMappings = !(appModel.renderSettings.musicReactiveMappings.isEmpty)
                 if hasMusicMappings {
@@ -859,11 +862,11 @@ extension ContentView {
                         )
                         preset.musicReactiveMappings = appModel.renderSettings.musicReactiveMappings
                         let musicPreset = preset
-                        exportOffMain({ PresetManager.exportPresetFile(musicPreset) }) { url in
+                        appModel.exportSceneFile(musicPreset, asShown: true) { url in
                             exportShareItem = ExportShareItem(url: url)
                         }
                     } label: {
-                        Label("Export Music-Reactive Scene (.thresh)", systemImage: AppIcons.musicNoteList)
+                        Label("Export Music-Reactive Scene (.threshx)", systemImage: AppIcons.musicNoteList)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
@@ -879,7 +882,7 @@ extension ContentView {
                         .font(.headline)
                     Spacer()
                 }
-                Text("Export saved scenes. Audio mappings stay inside the .thresh file.")
+                Text("Export saved scenes. Audio mappings stay inside the scene file.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -896,7 +899,8 @@ extension ContentView {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(preset.name).font(.subheadline.weight(.medium))
                                 HStack(spacing: 6) {
-                                    Text(".\(ThresholdExportFormat.scenePreset.ext)")
+                                    // Every export is self-contained.
+                                    Text(verbatim: ".\(ThresholdExportFormat.embeddedSceneExt)")
                                     if hasMusic {
                                         Label("Music", systemImage: AppIcons.musicNote)
                                     }
@@ -909,7 +913,7 @@ extension ContentView {
                             }
                             Spacer()
                             Button {
-                                exportOffMain({ PresetManager.exportPresetFile(preset) }) { url in
+                                appModel.exportSceneFile(preset) { url in
                                     exportShareItem = ExportShareItem(url: url)
                                 }
                             } label: {
@@ -1025,6 +1029,10 @@ extension ContentView {
                     // Single source of truth shared with the export writers.
                     ForEach(ThresholdExportFormat.allCases, id: \.ext) { format in
                         formatRow(ext: ".\(format.ext)", desc: format.summary)
+                        if format == .scenePreset {
+                            formatRow(ext: ".\(ThresholdExportFormat.embeddedSceneExt)",
+                                      desc: String(localized: "Self-contained scene (formula and effects included)"))
+                        }
                     }
                 }
             }

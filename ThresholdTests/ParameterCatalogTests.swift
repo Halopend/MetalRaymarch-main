@@ -51,7 +51,7 @@ struct ParameterCatalogTests {
         ControlCatalog.boundSpaceDepth, ControlCatalog.boundSpaceHeight,
         ControlCatalog.boundAmbientStrength,
         ControlCatalog.sphericalInversionRadius, ControlCatalog.sphereProjectionBlend,
-        ControlCatalog.sphereProjectionRadius, ControlCatalog.deIterationMismatch,
+        ControlCatalog.sphereProjectionRadius,
         ControlCatalog.platformRadius
     ])
     func domainSetterRanges(_ spec: ControlSpec) throws {

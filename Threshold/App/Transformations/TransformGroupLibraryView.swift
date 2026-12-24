@@ -56,12 +56,13 @@ struct TransformLibraryView: View {
             }
         }
         .onDisappear { menuActions.end() }
+        .onChange(of: showSaved) { _, _ in previews.close() }
         .alert("Delete “\(pendingDeletion?.name ?? "")”?", isPresented: Binding(
             get: { pendingDeletion != nil },
             set: { if !$0 { pendingDeletion = nil } }
         ), presenting: pendingDeletion) { group in
             Button("Delete", role: .destructive) {
-                if !library.delete(group.id) { error = "Couldn’t delete this group." }
+                if !library.delete(group.id) { error = String(localized: "Couldn’t delete this group.") }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
@@ -130,7 +131,7 @@ struct TransformLibraryView: View {
             }
             Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
         }
-        if draft == nil {
+        if draft == nil && showSaved {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     tabs
@@ -142,10 +143,9 @@ struct TransformLibraryView: View {
                     previewHint
                 }
             }
-            .onChange(of: showSaved) { _, _ in previews.close() }
         }
         if draft == nil && !showSaved {
-            catalog
+            catalog.tabs($showSaved)
         } else if library.loadFailed {
             ContentUnavailableView("Can’t Open Saved Groups", systemImage: "exclamationmark.triangle",
                                    description: Text("The saved data has been left intact."))
@@ -167,14 +167,7 @@ struct TransformLibraryView: View {
         }
     }
 
-    private var tabs: some View {
-        Picker("Library", selection: $showSaved) {
-            Text("Transforms").tag(false)
-            Text("Saved Groups").tag(true)
-        }
-        .labelsHidden()
-        .pickerStyle(.segmented)
-    }
+    private var tabs: some View { TransformLibraryTabs(showSaved: $showSaved) }
 
     private var previewHint: some View {
         Text("Select a grid to preview").font(.caption).foregroundStyle(.secondary)
@@ -249,5 +242,19 @@ struct TransformLibraryView: View {
             TransformGroupSummary(steps: group.steps)
         }
         .font(.callout)
+    }
+}
+
+/// The catalog draws the same tabs beside its search field.
+struct TransformLibraryTabs: View {
+    @Binding var showSaved: Bool
+
+    var body: some View {
+        Picker("Library", selection: $showSaved) {
+            Text("Transforms").tag(false)
+            Text("Saved Groups").tag(true)
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
     }
 }

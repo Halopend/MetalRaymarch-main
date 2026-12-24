@@ -9,6 +9,10 @@ has to be listed by hand. This script lists it: it collects `title:` and
 missing as manual keys. It never removes or changes an existing entry.
 
 Run from the repository root:  python3 Scripts/collect_display_keys.py
+
+With --check it writes nothing and fails when a key is missing from the
+catalog, or when any String Catalog has text without a translation in every
+language of TRANSLATIONS. CI runs it, so new text ships translated.
 """
 import json
 import pathlib
@@ -21,6 +25,9 @@ import xcstrings_format  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "Threshold" / "Resources" / "Localizable.xcstrings"
 SOURCES = ROOT / "Threshold"
+# Languages every translatable entry must have. en-CA only holds spelling
+# differences, so it is not required.
+TRANSLATIONS = ["fr-CA"]
 
 # Text used as an identifier in code or in saved files, and shown translated.
 FIXED = [
@@ -49,6 +56,23 @@ NAMED_TABLES = [
     ("App/Catalog/FractalTypeDescriptor.swift", DISPLAY_NAME),
     ("App/Catalog/FractalTypeDescriptor.swift", SUMMARY),
 ]
+# Bundled effects and primitives: names, descriptions and parameter names, plus
+# the onboarding rows, which look their text up from a String.
+DESCRIPTION = re.compile(r'\b(?:formulaDescription:|description =)\s*"((?:[^"\\]|\\.)+)"')
+PARAMETER = re.compile(r'FormulaParamDescriptor\(index: \d+, name:\s*"((?:[^"\\]|\\.)+)"')
+PRAGMA = re.compile(r'^\s*// @param \d+ "([^"]+)"', re.M)
+# Control names in effect source, in Swift or in a bundled .threshfx file
+# (JSON, so the quotes are escaped): parameters, choices, sections and groups.
+ANNOTATION = re.compile(r'// @(?:param\s+\d+|choice\s+\d+|section|group)\s+\\?"([^"\\]+)\\?"')
+EFFECT_NAME = re.compile(r'\bid:[^\n]*, name:\s*"((?:[^"\\]|\\.)+)"')
+DETAIL = re.compile(r'\bdetail:\s*"((?:[^"\\]|\\.)+)"')
+NAMED_TABLES += [
+    ("Formulas/EmbeddedFormula.swift", DESCRIPTION),
+    ("App/Onboarding/FirstLaunchWindowView.swift", DETAIL),
+] + [(path, pattern)
+     for path in ("Parameters/SurfaceEffectConfig.swift", "Rendering/CustomFilterPipelines.swift",
+                  "Formulas/BundledFilterEffects.swift")
+     for pattern in (DESCRIPTION, PARAMETER, PRAGMA, EFFECT_NAME)]
 RAW_VALUE_TITLES = [
     "App/Navigation/NavigationDestinations.swift",
     "Views/FractalGridView.swift",
@@ -83,10 +107,44 @@ def collect():
         keys.update(m.group(1) for m in FAMILY.finditer(text))
     for label in {"Axis"} | {m.group(1) for m in AXIS_LABEL.finditer(model)}:
         keys.update(f"{label} {axis}" for axis in "XYZ")
+    for path in list(SOURCES.rglob("*.swift")) + list(SOURCES.rglob("*.threshfx")):
+        keys.update(m.group(1) for m in ANNOTATION.finditer(path.read_text(encoding="utf-8")))
+    # A formula file that ships with the app is listed in the pickers under
+    # its own name, description and category, and a control declared in its
+    # `params` list instead of its source is shown by that name.
+    for path in SOURCES.rglob("*.threshfx"):
+        document = json.loads(path.read_text(encoding="utf-8"))
+        effect = document.get("effect") or document.get("formula") or {}
+        for field in ("name", "description", "formulaDescription", "category"):
+            if isinstance(effect.get(field), str) and effect[field].strip():
+                keys.add(effect[field])
+        keys.update(p["name"] for p in effect.get("params") or [] if p.get("name"))
     return keys
 
 
+def check():
+    """Report missing keys and untranslated text; return the process exit code."""
+    problems = []
+    strings = json.loads(CATALOG.read_text(encoding="utf-8"))["strings"]
+    problems += [f"{CATALOG.name}: no entry for {key!r}"
+                 for key in sorted(collect()) if key not in strings]
+    for catalog in sorted(SOURCES.rglob("*.xcstrings")):
+        for key, entry in json.loads(catalog.read_text(encoding="utf-8"))["strings"].items():
+            if entry.get("shouldTranslate", True) is False or entry.get("extractionState") == "stale":
+                continue
+            for language in TRANSLATIONS:
+                text = json.dumps(entry.get("localizations", {}).get(language, {}))
+                if '"value"' not in text or '"state": "new"' in text or '"needs_review"' in text:
+                    problems.append(f"{catalog.name}: {key!r} has no {language} translation")
+    for line in problems:
+        print(line)
+    print(f"{len(problems)} localization problems" if problems else "Localization is complete")
+    return 1 if problems else 0
+
+
 def main():
+    if "--check" in sys.argv[1:]:
+        sys.exit(check())
     catalog = {"sourceLanguage": "en", "strings": {}, "version": "1.0"}
     if CATALOG.exists():
         catalog = json.loads(CATALOG.read_text(encoding="utf-8"))

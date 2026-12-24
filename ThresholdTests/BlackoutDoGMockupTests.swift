@@ -92,7 +92,11 @@ struct BlackoutDoGMockupTests {
             .appendingPathComponent("Threshold/Examples/Scenes/\(sceneName).thresh")
         let url = try #require(bundled ?? (FileManager.default.fileExists(atPath: source.path) ? source : nil),
                                "\(sceneName).thresh is neither in the app bundle nor next to the tests")
-        return try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: JSONDecoder())
+        // A bundled scene names its effects; the app supplies them on opening.
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: decoder)
+            .resolved(in: .shipped).scene
     }
 
     static var head: SIMD3<Float> {

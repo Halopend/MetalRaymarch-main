@@ -40,6 +40,14 @@ final class MarchGuide {
     static let warmCaptures = benchmarkMode == "capture"
     static let compositorEnabled = benchmarkMode != "off"
 
+    /// Whether rays may skip the stretch the last frame found open. Not while
+    /// the scene's atmosphere needs the whole step count (Full Step Glow), and
+    /// not under spherical inversion, which bends the eye rays per pixel, so a
+    /// ray's direction no longer identifies the cell it wrote.
+    static func allowsSkip(_ uniforms: Uniforms) -> Bool {
+        uniforms.atmosphereEffect.fullSteps == 0 && uniforms.sphericalInversionMode == 0
+    }
+
     /// Words after each pyramid: the camera clearance, then the overflow flag.
     private static let trailingWords = 2
 
@@ -144,10 +152,8 @@ final class MarchGuide {
 
         var params = baseParams(extentCells: extentCells)
 
-        // Spherical inversion bends the eye rays per pixel, so a ray's direction
-        // no longer identifies the cell it wrote.
         guard Self.readsAllowed, !buffers.isEmpty,
-              uniforms.sphericalInversionMode == 0,
+              Self.allowsSkip(uniforms),
               let written, written.right == nil,
               Self.sameGeometry(written.left.uniforms, uniforms),
               Self.bandCovers(recorded: written.left.uniforms, reading: uniforms) else {
@@ -237,8 +243,7 @@ final class MarchGuide {
             guard Self.readsAllowed, !buffers.isEmpty, let written,
                   (written.right == nil) == (frame.right == nil) else { return nil }
             func readable(_ then: WrittenEye, _ now: WrittenEye) -> Bool {
-                // Spherical inversion bends the eye rays per pixel (see beginFrame).
-                now.uniforms.sphericalInversionMode == 0
+                Self.allowsSkip(now.uniforms)
                     && Self.sameGeometry(then.uniforms, now.uniforms, ignoringHands: true)
                     && Self.bandCovers(recorded: then.uniforms, reading: now.uniforms)
             }
@@ -479,7 +484,7 @@ final class MarchGuide {
         "floorPlane", "floorCenterRadius",
         "surfaceEffect", "precomputedLighting", "precomputedAudio", "precomputedFog", "colorScheme",
         "benchAblate", "passthroughBackground", "boundingFogEnabled", "boundingShadowDepth",
-        "boundAmbientStrength", "atmosphereEffect", "foldSeams",
+        "boundAmbientStrength", "atmosphereEffect", "foldSeams", "marchHeatmapEnabled",
     ]
 
     /// True when `a` and `b` agree on every field in `geometryFields`. Compared

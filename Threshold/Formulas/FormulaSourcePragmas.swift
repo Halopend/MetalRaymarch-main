@@ -77,11 +77,20 @@ enum FormulaPragmaParser {
         var params: [Int: FormulaParamDescriptor] = [:]
         var diagnostics: [FormulaPragmaDiagnostic] = []
         var hasPragmas = false
+        var choices: [(line: Int, index: Int, choice: FormulaParamChoice)] = []
 
         let lines = source.components(separatedBy: "\n")
         for (offset, rawLine) in lines.enumerated() {
             let lineNumber = offset + 1
-            guard let body = pragmaBody(of: rawLine) else { continue }
+            if let body = directiveBody("@choice", of: rawLine) {
+                if let (index, choice) = parseChoice(body) {
+                    choices.append((lineNumber, index, choice))
+                } else {
+                    diagnostics.append(.init(line: lineNumber, severity: .warning, message: String(localized: "Expected a parameter index, a quoted label and a value, e.g. // @choice 0 \"Name\" value=1. This line is ignored.")))
+                }
+                continue
+            }
+            guard let body = directiveBody("@param", of: rawLine) else { continue }
             hasPragmas = true
 
             switch parsePragmaBody(body) {
@@ -92,13 +101,13 @@ enum FormulaPragmaParser {
                 if params[descriptor.index] != nil {
                     diagnostics.append(.init(
                         line: lineNumber, severity: .error,
-                        message: "Duplicate @param index \(descriptor.index); this line is ignored."))
+                        message: String(localized: "Duplicate @param index \(descriptor.index); this line is ignored.")))
                     continue
                 }
                 if descriptor.default < descriptor.min || descriptor.default > descriptor.max {
                     diagnostics.append(.init(
                         line: lineNumber, severity: .warning,
-                        message: "default=\(format(descriptor.default)) is outside min…max; clamped."))
+                        message: String(localized: "default=\(format(descriptor.default)) is outside min…max; clamped.")))
                     descriptor = FormulaParamDescriptor(
                         index: descriptor.index, name: descriptor.name,
                         default: Swift.min(Swift.max(descriptor.default, descriptor.min), descriptor.max),
@@ -113,6 +122,8 @@ enum FormulaPragmaParser {
             }
         }
 
+        diagnostics += attach(choices, to: &params)
+
         return FormulaPragmaParseResult(
             params: params.values.sorted { $0.index < $1.index },
             diagnostics: diagnostics,
@@ -120,12 +131,41 @@ enum FormulaPragmaParser {
         )
     }
 
-    /// Returns the text after `// @param` when the line is a pragma attempt.
+    /// Gives each parameter the named values declared for it, in source order.
+    /// What can't be used is skipped with a warning and leaves a slider: a
+    /// source must read the same way in a build that knows no choices.
+    private static func attach(_ choices: [(line: Int, index: Int, choice: FormulaParamChoice)],
+                               to params: inout [Int: FormulaParamDescriptor]) -> [FormulaPragmaDiagnostic] {
+        var diagnostics: [FormulaPragmaDiagnostic] = []
+        var usable: [Int: [FormulaParamChoice]] = [:]
+        for (line, index, choice) in choices {
+            guard let param = params[index], param.isBool != true, param.isHidden != true,
+                  (param.min...param.max).contains(choice.value),
+                  !usable[index, default: []].contains(where: { $0.value == choice.value }) else {
+                diagnostics.append(.init(line: line, severity: .warning, message: String(localized: "Choice “\(choice.label)” is ignored: @param \(index) must be a visible slider, and each value must be in its range and used once.")))
+                continue
+            }
+            usable[index, default: []].append(choice)
+        }
+        for (index, list) in usable where list.count >= 2 { params[index]?.choices = list }
+        return diagnostics
+    }
+
+    /// `<index> "Label" value=<number>`.
+    private static func parseChoice(_ body: Substring) -> (Int, FormulaParamChoice)? {
+        let pattern = #/\s*(\d+)\s+"((?:[^"\\]|\\.)+)"\s+value=(\S+)\s*/#
+        guard let match = body.wholeMatch(of: pattern), let index = Int(match.1),
+              let value = Float(match.3), value.isFinite else { return nil }
+        let label = match.2.replacing(#/\\(.)/#) { String($0.1) }
+        return (index, FormulaParamChoice(label: String(label), value: value))
+    }
+
+    /// Returns the text after `// @param` (or another `keyword`) when the line is a pragma attempt.
     /// The token match is WORD-BOUNDED: a prose line like `// @params: see
     /// below` shares the `@param` prefix but is not a pragma (the previous
     /// prefix match hard-failed it → `.blockedByParseIssues`, and on legacy
     /// payloads flipped `hasPragmas` → empty slider UI).
-    private static func pragmaBody(of line: String) -> Substring? {
+    private static func directiveBody(_ keyword: String, of line: String) -> Substring? {
         var trimmed = Substring(line)
         while let first = trimmed.first, first == " " || first == "\t" {
             trimmed = trimmed.dropFirst()
@@ -135,8 +175,8 @@ enum FormulaPragmaParser {
         while let first = comment.first, first == " " || first == "\t" {
             comment = comment.dropFirst()
         }
-        guard comment.hasPrefix("@param") else { return nil }
-        let afterToken = comment.dropFirst("@param".count)
+        guard comment.hasPrefix(keyword) else { return nil }
+        let afterToken = comment.dropFirst(keyword.count)
         // Word boundary: `@param` must be followed by whitespace or EOL, so
         // `@params` / `@paramX` prose is not a pragma attempt.
         if let next = afterToken.first, next != " ", next != "\t" { return nil }
@@ -165,7 +205,7 @@ enum FormulaPragmaParser {
             scanner = scanner.dropFirst()
         }
         guard let index = Int(indexText) else {
-            return .failure(#"Expected a parameter index after @param, e.g. // @param 0 "Name" default=1 min=0 max=2"#)
+            return .failure(String(localized: "Expected a parameter index after @param, e.g. // @param 0 \"Name\" default=1 min=0 max=2"))
         }
         guard index >= 0, index <= maxParamIndex else {
             return .failure(String(localized: "Parameter index \(index) is out of range 0…\(maxParamIndex)."))
@@ -226,7 +266,7 @@ enum FormulaPragmaParser {
                     warnings.append(String(localized: "Trailing text ignored: “\(trailing)”"))
                     break
                 }
-                return .failure("Unexpected text “\(scanner.prefix(12))…” — expected key=value pairs or the bool/hidden flags.")
+                return .failure(String(localized: "Unexpected text “\(String(scanner.prefix(12)))…” — expected key=value pairs or the bool/hidden flags."))
             }
             var token = ""
             while let ch = scanner.first, ch.isLetter || ch.isNumber || ch == "_" {
@@ -243,7 +283,7 @@ enum FormulaPragmaParser {
                 switch token {
                 case "default", "min", "max", "step":
                     guard let value = Float(valueText), value.isFinite else {
-                        return .failure("\(token)=\(valueText) is not a finite number.")
+                        return .failure(String(localized: "\(token)=\(valueText) is not a finite number."))
                     }
                     switch token {
                     case "default": defaultValue = value
@@ -285,11 +325,11 @@ enum FormulaPragmaParser {
             }
         }
 
-        guard let defaultValue else { return .failure("Missing default=<value>.") }
-        guard let minValue else { return .failure("Missing min=<value>.") }
-        guard let maxValue else { return .failure("Missing max=<value>.") }
+        guard let defaultValue else { return .failure(String(localized: "Missing default=<value>.")) }
+        guard let minValue else { return .failure(String(localized: "Missing min=<value>.")) }
+        guard let maxValue else { return .failure(String(localized: "Missing max=<value>.")) }
         guard minValue < maxValue else {
-            return .failure("min must be strictly less than max (got min=\(format(minValue)) max=\(format(maxValue))).")
+            return .failure(String(localized: "min must be strictly less than max (got min=\(format(minValue)) max=\(format(maxValue)))."))
         }
         if let stepValue, stepValue <= 0 {
             return .failure(String(localized: "step must be positive."))
@@ -354,36 +394,6 @@ enum FormulaPragmaParser {
         }
     }
 
-    // MARK: - Scene functions (shader contract 3)
-
-    /// A scene-function draft defines one fixed entry point, so its stem is
-    /// that name as soon as the source defines it.
-    static func deriveSceneFunctionStem(from source: String) -> FormulaStemDerivation {
-        let nonCode = #"//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*""#
-        let code = source.replacingOccurrences(of: nonCode, with: " ", options: .regularExpression)
-        let pattern = #"\bfloat\s+"# + EmbeddedFormula.sceneFunctionName + #"\s*\([^;{}]*\)\s*\{"#
-        guard code.range(of: pattern, options: .regularExpression) != nil else { return .missing }
-        return .derived(EmbeddedFormula.sceneFunctionName)
-    }
-
-    /// Reads the optional `// @bounds <radius>` and `// @stepScale <fraction>`
-    /// lines of a scene function. A missing or unusable value keeps `fallback`'s.
-    static func sceneFunctionOptions(in source: String,
-                                     fallback: FormulaSceneFunctionOptions) -> FormulaSceneFunctionOptions {
-        func value(_ name: String) -> Float? {
-            let pattern = #"(?m)^[ \t]*//[ \t]*@"# + name + #"[ \t]+([-+0-9.eE]+)[ \t]*$"#
-            guard let regex = try? NSRegularExpression(pattern: pattern),
-                  let match = regex.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
-                  let range = Range(match.range(at: 1), in: source),
-                  let parsed = Float(source[range]), parsed.isFinite else { return nil }
-            return parsed
-        }
-        var options = fallback
-        if let bounds = value("bounds"), bounds > 0 { options.boundsRadius = bounds }
-        if let stepScale = value("stepScale"), stepScale > 0, stepScale <= 1 { options.stepScale = stepScale }
-        return options
-    }
-
     // MARK: - Serialization
 
     /// Render a params array back into pragma lines — used to seed the editor
@@ -404,6 +414,9 @@ enum FormulaPragmaParser {
                 }
                 if let group = param.rangeGroup, !group.isEmpty, !group.contains(" "), let role = param.rangeRole {
                     line += role == .lower ? " rangeMin=\(group)" : " rangeMax=\(group)"
+                }
+                for choice in param.choices ?? [] {
+                    line += "\n// @choice \(param.index) \"\(Self.escape(choice.label))\" value=\(format(choice.value))"
                 }
                 return line
             }

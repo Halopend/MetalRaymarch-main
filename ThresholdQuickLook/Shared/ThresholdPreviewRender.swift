@@ -18,10 +18,13 @@ enum ThresholdPreviewRender {
 
     /// Best-effort CGImage for `url`, sized to fit within `pixelSize` (device
     /// pixels). Never throws — returns an image or nil.
-    static func image(for url: URL, pixelSize: CGSize) -> CGImage? {
+    ///
+    /// `compileBudget`: seconds to wait for a scene's custom shader to compile
+    /// before falling back to the info card (nil waits for the compile).
+    static func image(for url: URL, pixelSize: CGSize, compileBudget: TimeInterval? = nil) -> CGImage? {
         switch DocumentKind(url: url) {
         case .scene, .musicPreset:
-            return renderScene(url: url, pixelSize: pixelSize)
+            return renderScene(url: url, pixelSize: pixelSize, compileBudget: compileBudget)
         case .animation, .musicAnimation:
             return animationCard(url: url, pixelSize: pixelSize)
         case .formula:
@@ -34,17 +37,35 @@ enum ThresholdPreviewRender {
 
     // MARK: - Scene / music preset (FractalPreset, live render)
 
-    private static func renderScene(url: URL, pixelSize: CGSize) -> CGImage? {
+    /// A scene file as it opens here: a `.threshx` is used as it is, and
+    /// anything else resolves what it references against what ships with the
+    /// app. The extensions cannot read the user's library, so a scene that
+    /// names a library formula comes back with it in `missing`.
+    static func openScene(at url: URL) -> SceneResolution? {
         guard let data = try? Data(contentsOf: url),
-              let preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder) else {
+              var preset = try? SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder) else { return nil }
+        preset.fileIsSelfContained = url.pathExtension.lowercased() == "threshx"
+        return preset.resolved(in: .shipped)
+    }
+
+    private static func renderScene(url: URL, pixelSize: CGSize, compileBudget: TimeInterval?) -> CGImage? {
+        guard let opened = openScene(at: url) else {
             return infoCard(title: url.deletingPathExtension().lastPathComponent,
                             subtitle: "Threshold Scene", pixelSize: pixelSize)
         }
-        if let cg = HeadlessRenderer.shared?.render(preset: preset, pixelSize: pixelSize) {
+        let preset = opened.scene
+        // A missing formula would draw as its stand-in, which is not the
+        // scene: show the card instead. A missing effect draws the default.
+        if opened.missing.contains(where: { $0.kind == .fractal || $0.kind == .spaceWarp }) {
+            let name = preset.name.isEmpty ? url.deletingPathExtension().lastPathComponent : preset.name
+            return infoCard(title: name, subtitle: "Threshold Scene", pixelSize: pixelSize)
+        }
+        if let cg = HeadlessRenderer.shared?.render(preset: preset, pixelSize: pixelSize,
+                                                    compileBudget: compileBudget) {
             return cg
         }
-        // Custom-formula scenes (embedded Metal, M3) & any render miss fall back
-        // to a card.
+        // A render miss, or a custom shader still compiling when the budget
+        // ran out, falls back to a card.
         let name = preset.name.isEmpty ? url.deletingPathExtension().lastPathComponent : preset.name
         return infoCard(title: name, subtitle: "Threshold Scene", pixelSize: pixelSize)
     }
@@ -121,6 +142,7 @@ enum ThresholdPreviewRender {
         init(url: URL) {
             switch url.pathExtension.lowercased() {
             case "thresh":      self = .scene
+        case "threshx":     self = .scene
             case "threshscene": self = .scene
             case "threshmp":    self = .musicPreset
             case "threshanim":  self = .animation

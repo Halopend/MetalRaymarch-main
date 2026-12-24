@@ -81,5 +81,8 @@ xcrun -sdk macosx swiftc -Onone -g -target arm64-apple-macos26.0 \
 echo "==> rendering all bundled scenes"
 cd "$REPO"
 # Optional first argument: alternate scenes directory (default: bundled examples).
+# Scenes reference the formulas that ship with the app; outside an app bundle
+# the tool reads them from the source folder.
+THRESHOLD_BUNDLED_FORMULAS="${THRESHOLD_BUNDLED_FORMULAS:-$REPO/Threshold/Examples/Formulas}" \
 THRESHOLD_QL_METALLIB="$BUILD/shaders.metallib" "$BUILD/render-check" "${1:-Threshold/Examples/Scenes}"
 echo "==> render check PASSED"

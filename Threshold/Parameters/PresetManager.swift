@@ -27,14 +27,25 @@ enum ThresholdExportFormat: CaseIterable, Sendable {
     case animationScene
     case customFormula
 
-    /// Canonical filename extension without the leading dot. This is the ONLY
-    /// extension written on export.
+    /// Canonical filename extension without the leading dot. The only
+    /// extension written on export, apart from `variantExtensions`.
     var ext: String {
         switch self {
         case .scenePreset: return "thresh"
         case .animationScene: return "threshanim"
         case .customFormula: return "threshfx"
         }
+    }
+
+    /// A self-contained scene, with every formula and effect it uses in
+    /// full, is written with this extension. A plain `.thresh` scene holds
+    /// references only and uses what the app and the library manage.
+    static let embeddedSceneExt = "threshx"
+
+    /// Extensions this build also writes for the format, each saying
+    /// something about the file that the canonical one does not.
+    var variantExtensions: [String] {
+        self == .scenePreset ? [Self.embeddedSceneExt] : []
     }
 
     /// Extensions from earlier releases that still decode to this format.
@@ -49,7 +60,7 @@ enum ThresholdExportFormat: CaseIterable, Sendable {
 
     /// Canonical extension first, then legacy aliases — for directory scans,
     /// prune, decode, and UTI matching.
-    var readableExtensions: [String] { [ext] + legacyExtensions }
+    var readableExtensions: [String] { [ext] + variantExtensions + legacyExtensions }
 
     /// One-line description shown in the export tab's format reference.
     var summary: String {
@@ -196,6 +207,9 @@ class PresetManager {
     private let saveDebounceNanoseconds: UInt64 = 250_000_000
 
     @ObservationIgnored private let documents = SceneDocumentStore<FractalPreset>()
+    /// What this device manages, for deciding how a scene is stored. The app
+    /// supplies the library as well; alone, the manager knows what ships.
+    @ObservationIgnored var storageCatalog: @MainActor () -> EffectCatalog = { .shipped }
 
     private typealias PresetScanRequest = LibraryScanRequest<FractalPreset>
     private typealias PresetScanResult = LibraryScanResult<FractalPreset>
@@ -230,7 +244,8 @@ class PresetManager {
     
     /// URL for the presets directory in the app's documents
     private var presetsDirectory: URL {
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let documentsPath = StorageLocation.testHostRoot
+            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let presetsPath = documentsPath.appendingPathComponent("FractalPresets", isDirectory: true)
         
         // Create directory if it doesn't exist
@@ -338,7 +353,6 @@ class PresetManager {
               let formula = bundled.embeddedFormula else { return nil }
         var updated = stored
         updated.embeddedFormula = formula
-        updated.showFormulaInFractalMenu = bundled.showFormulaInFractalMenu
         updated.fractalType = .custom
         updated.sceneState?.geometry.fractalType = .custom
         // The built-in Kleinian used an 88-step floor when loading this scene.
@@ -653,6 +667,41 @@ class PresetManager {
     /// Await outstanding filesystem mutations before an explicit reconciliation.
     func waitForPendingFileOperations() async { await documents.waitForPendingOperations() }
 
+    /// The form a scene takes in the library: references only or everything
+    /// in full, by what it holds (`FractalPreset.storedForm`). Every save
+    /// goes through here.
+    ///
+    /// A record read from a file and never opened (a rating tapped on its
+    /// card, an import) is first taken as it would open against what this
+    /// device manages, so it is decided on the same footing as an open one.
+    /// `asShown` is for a scene built from what the view shows now: it has
+    /// been through that already, and anything it holds that differs from
+    /// the managed version (a formula edited in Metal Studio and not saved
+    /// to the library) is the user's and must be written, not replaced.
+    func stored(_ preset: FractalPreset, asShown: Bool = false) -> FractalPreset {
+        let catalog = storageCatalog()
+        return (asShown ? preset : preset.resolved(in: catalog).scene).storedForm(in: catalog)
+    }
+
+    /// A file from before references carries its own copy of each formula
+    /// and effect. The first save that stores it as references drops those
+    /// copies; when one of them is not the code the catalog manages under
+    /// that id, the file is kept once in Backups so that copy is not lost.
+    ///
+    /// Backups are always on this device, so this also works while the
+    /// store is still being found: the record is then written from memory.
+    private func keepReplacedCopy(of previous: FractalPreset?, storedAs stored: FractalPreset) {
+        guard let previous, !stored.carriesMetal else { return }
+        let catalog = storageCatalog()
+        let differs = previous.slots.contains { item in
+            guard !item.isUnresolved, let managed = catalog.managed(item.effectKind, id: item.id) else { return false }
+            return !managed.isSameCode(as: item)
+        }
+        if differs { documents.keepCopy(of: previous, root: storeRoot, inBackupFolder: Self.replacedCopiesFolder) }
+    }
+
+    nonisolated static let replacedCopiesFolder = "Replaced Scene Copies"
+
     /// Persist a single preset, queueing it while the active root resolves.
     private func persist(_ preset: FractalPreset) -> PresetSaveResult {
         guard let root = storeRoot else {
@@ -678,7 +727,13 @@ class PresetManager {
         if !pendingRootWrites.isEmpty {
             invalidatePresetReloadForLocalMutation()
             let pending = pendingRootWrites
-            for (id, preset) in pending {
+            for (id, queued) in pending {
+                // Queued before the store was there: decide its form now that
+                // the library beside it can be read.
+                let preset = stored(queued)
+                // The file this replaces was not readable when the save was
+                // queued, so its own copies are checked now.
+                keepReplacedCopy(of: documents.existingRecord(for: preset, root: root), storedAs: preset)
                 if documents.save(preset, root: root) {
                     pendingRootWrites.removeValue(forKey: id)
                 }
@@ -980,11 +1035,19 @@ class PresetManager {
         // every debounced edit. FractalPreset is a value graph, so the copy
         // into the detached task is the transfer.
         let presets = self.presets
+        // A backup has to stand on its own: a reference is no use once the
+        // library formula it names is gone. Each scene is written with what
+        // it uses in full where this device has it.
+        let catalog = storageCatalog()
         Task.detached(priority: .utility) { [weak self] in
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            guard let data = try? encoder.encode(presets) else { return }
+            // The blob has no file name per scene to say which are
+            // self-contained, so each says so itself, as session snapshots do.
+            encoder.userInfo[.sceneSnapshot] = true
+            let standalone = presets.map { $0.resolved(in: catalog).scene }
+            guard let data = try? encoder.encode(standalone) else { return }
             await self?.documents.backup(data: data)
         }
     }
@@ -1063,6 +1126,7 @@ class PresetManager {
                     embeddedFormula: EmbeddedFormula? = nil) -> PresetSaveResult {
         var preset = FractalPreset.fromSettings(settings, name: name, embeddedFormula: embeddedFormula)
         preset.platformVisibility = .forNewScene
+        preset = stored(preset, asShown: true)
         presets.insert(preset, at: 0) // Add to beginning (newest first)
         let result = persist(preset)
         if case .failed = result {
@@ -1086,9 +1150,12 @@ class PresetManager {
     /// Persist metadata edited from a scene card (for example its explicit
     /// visionOS Mixed-immersion opt-in). If the catalog item is currently only
     /// a bundle/placeholder value, this creates the user's editable store copy.
+    ///
+    /// Pass `asShown` when `preset` was built from what the view shows now
+    /// (see `stored(_:asShown:)`).
     @discardableResult
-    func updatePreset(_ preset: FractalPreset) -> PresetSaveResult {
-        var updated = preset
+    func updatePreset(_ preset: FractalPreset, asShown: Bool = false) -> PresetSaveResult {
+        var updated = stored(preset, asShown: asShown)
         updated.tags = SceneTagging.normalized(updated.tags)
         updated.updatedAt = Date()
 
@@ -1100,6 +1167,7 @@ class PresetManager {
             presets.insert(updated, at: 0)
         }
 
+        keepReplacedCopy(of: previous, storedAs: updated)
         let result = persist(updated)
         if case .failed = result {
             if let existingIndex, let previous {
@@ -1178,16 +1246,36 @@ class PresetManager {
     /// inside the file, so it no longer changes the extension.
     /// Nonisolated: encoding + the temp-file write can take tens of ms for
     /// large presets — call it off the main actor (see `exportOffMain`).
-    nonisolated static func exportPresetFile(_ preset: FractalPreset) -> URL? {
-        SceneDocumentStore<FractalPreset>.export(preset)
+    ///
+    /// An exported scene is always self-contained (`.threshx`): every formula
+    /// and effect it uses is written in full from `catalog`, so it opens
+    /// anywhere. Throws `SceneExportError` when something it names is not on
+    /// this device, and never writes a partial file.
+    nonisolated static func exportPresetFile(_ preset: FractalPreset, catalog: EffectCatalog) throws -> URL {
+        try writeExportFile(preset.selfContained(in: catalog))
+    }
+
+    /// Writes a scene already made self-contained (`selfContained(in:)`) as
+    /// a `.threshx` in the temporary folder. Refuses one that still names
+    /// something, so an export never holds a bare reference.
+    nonisolated static func writeExportFile(_ scene: FractalPreset) throws -> URL {
+        let unresolved = scene.unresolvedReferences
+        guard unresolved.isEmpty else { throw SceneExportError.missing(unresolved) }
+        guard let url = SceneDocumentStore<FractalPreset>.export(
+            scene, fileExtension: ThresholdExportFormat.embeddedSceneExt) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return url
     }
 
     func decodePreset(from url: URL) throws -> FractalPreset { try documents.decode(from: url) }
 
     @discardableResult
-    func importPreset(_ preset: FractalPreset) -> PresetSaveResult {
+    func importPreset(_ imported: FractalPreset) -> PresetSaveResult {
+        let preset = stored(imported)
         let existingIndex = presets.firstIndex(where: { $0.id == preset.id })
         let previous = existingIndex.map { presets[$0] }
+        keepReplacedCopy(of: previous, storedAs: preset)
         if let existingIndex {
             // Keep the file's own merge clock instead of stamping `now`:
             // stamping let an OLDER re-imported export win the newest-wins
@@ -1251,8 +1339,8 @@ extension PresetManager {
         //
         // Classification lives inside each file (`mixedModeScene`,
         // `platformVisibility`), never in the folder name, so there is nothing
-        // to sniff for here. Bundled examples use the canonical `.thresh`;
-        // legacy aliases are still recognised.
+        // to sniff for here. A bundled `.thresh` holds references to what
+        // ships with the app; a `.threshx` carries its own formula.
         let sceneExtensions = Set(ThresholdExportFormat.scenePreset.readableExtensions)
         var urls: [URL] = []
         if let resourcePath = Bundle.main.resourcePath {
@@ -1276,7 +1364,9 @@ extension PresetManager {
         for url in allURLs {
             do {
                 let data = try Data(contentsOf: url)
-                presets.append(try SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder))
+                var preset = try SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder)
+                preset.adoptFileExtension(url.pathExtension)
+                presets.append(preset)
             } catch {
                 print("⚠️ DefaultPresets: failed to decode \(url.lastPathComponent) — \(error)")
             }
@@ -1333,6 +1423,7 @@ extension PresetManager {
         do {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
+            encoder.userInfo[.sceneSnapshot] = true
             let data = try encoder.encode(preset)
             try data.write(to: lastStateFileURL, options: .atomic)
             print("💾 Last state saved")
@@ -1356,6 +1447,7 @@ extension PresetManager {
         do {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
+            encoder.userInfo[.sceneSnapshot] = true
             try encoder.encode(preset).write(to: lastResetTargetFileURL, options: .atomic)
         } catch {
             print("Failed to save reset target: \(error)")
@@ -1375,7 +1467,8 @@ extension PresetManager {
     /// (for example embedded custom formulas) alongside render settings.
     /// When no saved state exists, loads and returns the default Mandelbox preset.
     @discardableResult
-    func restoreLastState(to settings: RenderSettings) -> FractalPreset? {
+    func restoreLastState(to settings: RenderSettings,
+                          preparing prepare: (FractalPreset) -> FractalPreset = { $0 }) -> FractalPreset? {
         guard FileManager.default.fileExists(atPath: lastStateFileURL.path) else {
             print("ℹ️ No last state found - loading Mandelbox default")
             let defaultPreset = PresetManager.mandelboxDefaultPreset()
@@ -1387,7 +1480,7 @@ extension PresetManager {
             let data = try Data(contentsOf: lastStateFileURL)
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            let preset = try SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder)
+            let preset = prepare(try SceneFileCodec.decode(FractalPreset.self, from: data, decoder: decoder))
             preset.apply(to: settings, scope: .session)
             print("✅ Last state restored")
             return preset

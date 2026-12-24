@@ -180,7 +180,7 @@ private struct ThresholdiOSRootView: View {
         switch appModel.navigationStore.activate(node.target) {
         case .openAnimationEditor:
             presentAnimationEditor()
-        case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport,
+        case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport, .centerViewport,
              .toggleAnimationPlayback, .selectRoute:
             setControlsVisible(true)
         }
@@ -506,6 +506,9 @@ private struct ThresholdiOSRootView: View {
             presentAnimationEditor()
         case .resetViewport:
             appModel.viewportCommandHandler?(.resetViewport)
+            dismissRadialMenu()
+        case .centerViewport:
+            appModel.centerView()
             dismissRadialMenu()
         case .dismissRadialMenu, .toggleRadialMenu:
             dismissRadialMenu()

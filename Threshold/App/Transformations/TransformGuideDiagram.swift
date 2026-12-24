@@ -2392,8 +2392,8 @@ enum TransformGuideArt {
             canvas.ctx.draw(Text(text).font(font).foregroundColor(color),
                             at: CGPoint(x: x, y: y), anchor: .trailing)
         }
-        cell("Start", w - 50, 33, .secondary)
-        cell("Result", w - 9, 33, .secondary)
+        cell(String(localized: "Start"), w - 50, 33, .secondary)
+        cell(String(localized: "Result"), w - 9, 33, .secondary)
         for (i, axis) in ["X", "Y", "Z"].enumerated() {
             let y = 63.0 + Double(i) * 30
             cell(axis, w - 85, y, .secondary)

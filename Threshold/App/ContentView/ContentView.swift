@@ -30,9 +30,13 @@ struct ContentView: View {
     /// panel lives in a separate window, so moving the pointer into it ended
     /// the panel's hover, hid the panel, and took the sheet down with it.
     let hostsSceneEditsReview: Bool
+    /// The detached Mac controls window puts the workspace tabs in its title
+    /// bar, beside the stoplights, and drops the card around the controls.
+    let dockInTitleBar: Bool
 
     init(showsOuterNavigation: Bool = true, handlesStorageChoice: Bool = true,
-         hostsSceneEditsReview: Bool = true) {
+         hostsSceneEditsReview: Bool = true, dockInTitleBar: Bool = false) {
+        self.dockInTitleBar = dockInTitleBar
         self.showsOuterNavigation = showsOuterNavigation
         self.handlesStorageChoice = handlesStorageChoice
         self.hostsSceneEditsReview = hostsSceneEditsReview
@@ -72,6 +76,8 @@ struct ContentView: View {
     /// Width of the Quality page, for its one- or two-column layout.
     @State var qualityPageWidth: CGFloat = 0
     @AppStorage("RadialMenu.enabled") var radialMenuEnabled = false
+    @AppStorage("View.rotationSnapEnabled") var rotationSnaps = false
+    @AppStorage("View.rotationSnapDegrees") var rotationSnapDegrees = 15
     @AppStorage(SceneListDensity.defaultsKey) var sceneListDensity = SceneListDensity.platformDefault
     @AppStorage("ContentView.showPerformanceInMenu") var showPerformanceInMenu: Bool = false
     @AppStorage("ContentView.showFPSInHUD") var showFPSInHUD: Bool = false
@@ -91,6 +97,7 @@ struct ContentView: View {
     @State var filterLayerReorder = FilterLayerReorderState()
     /// The Post Processing "Import .threshfx…" file picker.
     @State var isImportingFilter = false
+    @State var filterImportRequest: EmbeddedFormula?
     @State private var newSceneDraft: FractalPreset?
     @State private var createdSceneToLoad: FractalPreset?
     @State private var isConfirmingResetReplacement = false
@@ -545,6 +552,7 @@ struct ContentView: View {
         }
         .sheet(item: $newSceneDraft, onDismiss: finishNewSceneEditor) { draft in
             StaticSceneSettingsView(preset: draft, presetManager: appModel.presetManager,
+                                    effectCatalog: { appModel.effectCatalog },
                                     onCreated: { createdSceneToLoad = $0 })
         }
         .alert("Replace the reset point?", isPresented: $isConfirmingResetReplacement) {
@@ -578,34 +586,8 @@ struct ContentView: View {
         }
         // Post Processing › Add Layer › Import .threshfx…: a filter file opens
         // like any other, and a filter lands as a new layer.
-        .fileImporter(isPresented: $isImportingFilter,
-                      allowedContentTypes: [UTType(filenameExtension: "threshfx") ?? .json]) { result in
-            if case .success(let url) = result { appModel.openExternalFile(url) }
-        }
-        // Edit Mode on iPhone, iPad and Vision Pro: leaving an edited scene
-        // asks whether to save it (AppModel.openLibraryScene).
-        .alert("Save Changes?", isPresented: Binding(
-            get: { hostsSceneEditsReview && appModel.sceneLeavePrompt != nil },
-            set: { if !$0 { appModel.sceneLeavePrompt = nil } }
-        ), presenting: appModel.sceneLeavePrompt) { prompt in
-            Button("Save") { appModel.leaveEditedScene(prompt.id, saving: true, to: prompt.destination) }
-            Button("Discard", role: .destructive) {
-                appModel.leaveEditedScene(prompt.id, saving: false, to: prompt.destination)
-            }
-            Button("Preview…") {
-                appModel.sceneEditPreview = SceneEditPreviewRequest(id: prompt.id, destination: prompt.destination)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { prompt in
-            Text("“\(prompt.edit.source.name)” has unsaved changes. Save them before opening “\(prompt.destination.name)”?")
-        }
-        .sheet(item: Binding(
-            get: { hostsSceneEditsReview ? appModel.sceneEditPreview : nil },
-            set: { appModel.sceneEditPreview = $0 }
-        )) { request in
-            SceneEditPreviewSheet(request: request)
-                .environment(appModel)
-        }
+        .threshFXImporter(isPresented: $isImportingFilter, appModel: appModel)
+        .modifier(SceneEditModePrompts(isHost: hostsSceneEditsReview))
         .onAppear { if hostsSceneEditsReview { appModel.sceneEditsReviewHosts += 1 } }
         .onDisappear { if hostsSceneEditsReview { appModel.sceneEditsReviewHosts -= 1 } }
         .sheet(item: $appModel.pendingExternalImport) { request in
@@ -621,7 +603,10 @@ struct ContentView: View {
                     cancelExternalFileImport(request)
                 }
             )
-            .presentationDetents([.height(390), .height(460)])
+            .environment(appModel)
+            // A `.threshfx` also explains its kind, which needs more room.
+            .presentationDetents(request.importedEffect != nil
+                                 ? [.large] : [.height(390), .height(460)])
             .presentationDragIndicator(.hidden)
             .interactiveDismissDisabled()
         }
@@ -676,7 +661,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private var menuSurfaceBackground: some View {
-        if usesSliderFocusPresentation || panelBackground.replacesSystemSurface {
+        if usesSliderFocusPresentation || panelBackground.replacesSystemSurface || dockInTitleBar {
             // The host panel (or visionOS glass) owns the continuous background,
             // so slider focus can fade the entire surface together.
             Color.clear
@@ -695,7 +680,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private var menuSurfaceBorder: some View {
-        if !usesCompactWorkspaceLayout && !usesSliderFocusPresentation {
+        if !usesCompactWorkspaceLayout && !usesSliderFocusPresentation && !dockInTitleBar {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(menuSurfaceStroke, lineWidth: 1)
         }
@@ -772,6 +757,10 @@ struct ContentView: View {
         newSceneDraft = FractalGridView.newScenePreset(from: appModel.renderSettings,
                                                        pipeline: appModel.parameterPipeline,
                                                        embeddedFormula: appModel.activeEmbeddedFormula)
+        // A new scene made from one the user chose to embed starts embedded
+        // too. Only that choice is carried: whether a scene came from a
+        // self-contained file is no reason to embed a new one.
+        newSceneDraft?.embedsEffects = appModel.openSceneEmbedsEffects
     }
 
     /// Closing the editor without saving must leave the original scene active.
@@ -837,6 +826,10 @@ struct ContentView: View {
             }
         case .animation:
             appModel.navigationStore.select(.animationLibrary)
+        case .effect:
+            // An effect changes the scene on screen; the sheet already says
+            // where its controls are, so the current page stays.
+            break
         }
     }
     
@@ -929,12 +922,15 @@ struct ContentView: View {
         // below an otherwise full-height controls column.
         .padding(.vertical, usesCompactWorkspaceLayout ? 0 : 10)
         .frame(minWidth: immersiveLayoutMinimumWidth, minHeight: immersiveLayoutMinimumHeight)
+        #if os(macOS)
+        .toolbar { if dockInTitleBar && showsOuterNavigation { titleBarDock } }
+        #endif
     }
 
     private var regularWorkspaceLayout: some View {
         VStack(spacing: 10) {
 #if os(macOS) || os(iOS)
-            if showsOuterNavigation {
+            if showsOuterNavigation && !dockInTitleBar {
                 HStack(spacing: 0) {
                     topDockOrnament
                     Spacer(minLength: 0)
@@ -1030,7 +1026,7 @@ struct ContentView: View {
 
                 Spacer(minLength: 8)
 
-                compactUtilityButton("Find", systemImage: AppIcons.magnifyingglass) {
+                compactUtilityButton(String(localized: "Find"), systemImage: AppIcons.magnifyingglass) {
                     presentControlFinder()
                 }
             }
@@ -1059,7 +1055,7 @@ struct ContentView: View {
                                     title: node.title,
                                     systemImage: node.systemImage,
                                     isSelected: isNavigationNodeSelected(node),
-                                    isActive: cache.showsActivityDot(for: node.target)
+                                    isActive: cache.showsActivityDot(for: node)
                                 ) { activateNavigationNode(node) }
                             }
                         }
@@ -1074,7 +1070,7 @@ struct ContentView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(activeWorkspaceNavigationNodes) { node in
-                    let isActive = cache.showsActivityDot(for: node.target)
+                    let isActive = cache.showsActivityDot(for: node)
                     Button {
                         withMotionSensitiveAnimation(.easeInOut(duration: 0.16)) {
                             activateNavigationNode(node)
@@ -1229,7 +1225,7 @@ struct ContentView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .navigationActivityBadge(for: node.target)
+            .navigationActivityBadge(for: node)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
     }
@@ -1296,7 +1292,7 @@ struct ContentView: View {
                                 title: node.title,
                                 systemImage: node.systemImage,
                                 isSelected: isNavigationNodeSelected(node),
-                                isActive: cache.showsActivityDot(for: node.target),
+                                isActive: cache.showsActivityDot(for: node),
                                 fillsGridCell: true
                             ) { activateNavigationNode(node) }
                         }
@@ -1314,7 +1310,7 @@ struct ContentView: View {
                                     title: node.title,
                                     systemImage: node.systemImage,
                                     isSelected: isNavigationNodeSelected(node),
-                                    isActive: cache.showsActivityDot(for: node.target)
+                                    isActive: cache.showsActivityDot(for: node)
                                 ) { activateNavigationNode(node) }
                             }
                         }
@@ -1329,7 +1325,7 @@ struct ContentView: View {
                                     title: node.title,
                                     systemImage: node.systemImage,
                                     isSelected: isNavigationNodeSelected(node),
-                                    isActive: cache.showsActivityDot(for: node.target)
+                                    isActive: cache.showsActivityDot(for: node)
                                 ) { activateNavigationNode(node) }
                             }
                         }
@@ -1442,24 +1438,46 @@ struct ContentView: View {
     /// which is about the renderer rather than the scene, sits apart on the
     /// right beside Find.
     private var macTopDockBar: some View {
-        let roots = navigationHierarchy.workspaceRoots
-        let isQuality: (NavigationHierarchy.Node) -> Bool = { node in
+        HStack(spacing: 8) {
+            workspaceTrack
+            Spacer(minLength: 10)
+            trailingDockButtons
+                .padding(.trailing, 6)
+        }
+    }
+
+    /// The same two halves as window toolbar items, so AppKit lines them up
+    /// with the stoplights and keeps them clickable.
+    @ToolbarContentBuilder
+    private var titleBarDock: some ToolbarContent {
+        ToolbarItem(placement: .navigation) { workspaceTrack }
+            .sharedBackgroundVisibility(.hidden)
+        ToolbarSpacer(.flexible)
+        ToolbarItem(placement: .primaryAction) { trailingDockButtons }
+            .sharedBackgroundVisibility(.hidden)
+    }
+
+    private var isQualityNode: (NavigationHierarchy.Node) -> Bool {
+        { node in
             if case .workspace(.quality) = node.target { return true }
             return false
         }
-        return HStack(spacing: 8) {
-            HStack(spacing: 2) {
-                ForEach(roots.filter { !isQuality($0) }) { node in
-                    workspaceSegment(node)
-                }
+    }
+
+    private var workspaceTrack: some View {
+        HStack(spacing: 2) {
+            ForEach(navigationHierarchy.workspaceRoots.filter { !isQualityNode($0) }) { node in
+                workspaceSegment(node)
             }
-            .padding(3)
-            .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.secondary.opacity(0.12)))
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
+            .fill(Color.secondary.opacity(0.12)))
+    }
 
-            Spacer(minLength: 10)
-
-            ForEach(roots.filter(isQuality)) { node in
+    private var trailingDockButtons: some View {
+        HStack(spacing: 8) {
+            ForEach(navigationHierarchy.workspaceRoots.filter(isQualityNode)) { node in
                 qualityDockButton(node)
             }
 
@@ -1473,7 +1491,6 @@ struct ContentView: View {
             .foregroundStyle(.secondary)
             .help("Find any control or setting (⌘K)")
             .accessibilityLabel("Find controls")
-            .padding(.trailing, 6)
         }
     }
 
@@ -1503,7 +1520,7 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(isActive ? .primary : .secondary)
-            .navigationActivityBadge(for: node.target)
+            .navigationActivityBadge(for: node)
             .accessibilityAddTraits(isActive ? .isSelected : [])
         }
     }
@@ -1543,7 +1560,7 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(isActive ? .primary : .secondary)
-            .navigationActivityBadge(for: node.target)
+            .navigationActivityBadge(for: node)
             .accessibilityAddTraits(isActive ? .isSelected : [])
         }
     }
@@ -1635,7 +1652,7 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(isActive ? .primary : .secondary)
-            .navigationActivityBadge(for: node.target)
+            .navigationActivityBadge(for: node)
             .accessibilityAddTraits(isActive ? .isSelected : [])
         }
     }
@@ -1918,7 +1935,7 @@ struct ContentView: View {
             countBadge(activeMusicPermutationCount, color: .green)
         case .shape where cache.isSphericalInversionActive:
             dotBadge(color: .indigo)
-        case .explore where SceneEditMode.isPerScene && appModel.sceneEditModeID != nil:
+        case .explore where appModel.sceneEditModeID != nil:
             // A scene is in Edit Mode: its changes are being kept.
             dotBadge(color: .orange)
         default:
@@ -1947,6 +1964,8 @@ struct ContentView: View {
                 isSelected: !node.isBranch && isNavigationNodeSelected(node),
                 pinControl: node.isBranch ? nil : pinnedRailControl(for: node.target),
                 disclosure: node.isBranch ? isOpen : nil,
+                // Once open, the sub-pages show their own dots.
+                isActive: !isOpen && cache.showsActivityDot(for: node),
                 // Nested rows are narrower; the indent rule stands in for the icon.
                 showsIcon: depth == 0
             ) {
@@ -1971,9 +1990,8 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func railButton(title: String, systemImage: String, isSelected: Bool, emphasis: Color? = nil, pinControl: AppRoute? = nil, disclosure: Bool? = nil, showsIcon: Bool = true, action: @escaping () -> Void) -> some View {
+    private func railButton(title: String, systemImage: String, isSelected: Bool, emphasis: Color? = nil, pinControl: AppRoute? = nil, disclosure: Bool? = nil, isActive: Bool = false, showsIcon: Bool = true, action: @escaping () -> Void) -> some View {
         let isPinned = pinControl.map { pinnedRailControls.contains($0) } ?? false
-        let isActive = cache.showsActivityDot(for: pinControl.map(AppNavigationTarget.route))
 
         HStack(spacing: 2) {
             Button(action: action) {
@@ -2123,7 +2141,7 @@ struct ContentView: View {
         switch appModel.navigationStore.activate(node.target) {
         case .openAnimationEditor:
             openAnimationEditor()
-        case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport,
+        case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport, .centerViewport,
              .toggleAnimationPlayback, .selectRoute: break
         }
     }
@@ -2190,7 +2208,7 @@ struct ContentView: View {
         withMotionSensitiveAnimation(.easeInOut(duration: 0.2)) {
             switch destination.activate(in: appModel.navigationStore) {
             case .openAnimationEditor: openAnimationEditor()
-            case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport,
+            case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport, .centerViewport,
                  .toggleAnimationPlayback, .selectRoute: break
             }
         }
@@ -2230,7 +2248,7 @@ struct ContentView: View {
                 animateTabContent
             case .look(.color), .look(.lighting), .look(.mapping), .look(.grading):
                 coloringTabContent
-            case .look(.motion), .look(.colorCycling), .look(.surface), .look(.atmosphere):
+            case .look(.motion), .look(.surface), .look(.lights), .look(.atmosphere), .look(.colorCycling):
                 effectsTabContent
             case .input, .look(.reactive):
                 MusicTabContent(cache: cache,

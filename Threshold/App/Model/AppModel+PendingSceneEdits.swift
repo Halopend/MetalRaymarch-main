@@ -24,9 +24,10 @@ struct PendingSceneRestore {
 /// Pending scene edits: kept in memory while the app runs, backed up now and
 /// then in case it ends unexpectedly, and offered for saving or discarding.
 ///
-/// Edits are only kept for a scene in Edit Mode (on the Mac, every scene).
-/// Outside it a change to a scene is temporary: opening the scene again, or
-/// relaunching, shows it as saved.
+/// Edits are kept for the scene in Edit Mode and, on the Mac, for every other
+/// scene in the background (see `SceneEditMode`). Otherwise a change to a
+/// scene is temporary: opening the scene again, or relaunching, shows it as
+/// saved.
 extension AppModel {
 
     /// How often the open scene is checked for edits and the backup refreshed.
@@ -95,6 +96,12 @@ extension AppModel {
     /// has some, otherwise the scene itself.
     func prepareSceneOpen(_ preset: FractalPreset, options: StaticSceneLoadOptions) -> FractalPreset {
         leaveCurrentScene()
+        // Where changes are kept in the background, moving to another scene
+        // ends Edit Mode quietly: the changes just captured stay kept.
+        if keepsSceneEditsInBackground, let editing = sceneEditModeID, editing != preset.id,
+           !options.contains(.externalPreview) {
+            sceneEditModeID = nil
+        }
         sceneOpeningSource = preset
         pendingSceneRestore = nil
         if BenchmarkMode.isActive || options.contains(.externalPreview) { return preset }
@@ -154,7 +161,10 @@ extension AppModel {
         let library = libraryScene(id) ?? edit.source
         // On a device with its own view, the edited camera updates that view.
         let saved = library.storing(edit.edited, from: .current)
-        switch presetManager.updatePreset(saved) {
+        // The open scene is saved as the view shows it, so a formula or effect
+        // edited in Metal Studio is kept. Edits kept from earlier are a
+        // snapshot, and follow what is managed as they would on reopening.
+        switch presetManager.updatePreset(saved, asShown: editingScene?.source.id == id) {
         case .saved, .queuedForStorage:
             pendingSceneEdits.discard(id)
             // Saving ends the edit; the scene is then as saved again.
@@ -189,7 +199,10 @@ extension AppModel {
 
     /// A scene saved elsewhere (Edit Scene, a rating) may now match its kept
     /// edits, or the live view. Only identical content clears anything.
-    func sceneWasSaved(_ preset: FractalPreset) {
+    func sceneWasSaved(_ stored: FractalPreset) {
+        // The library holds a scene as references; snapshots hold what those
+        // resolve to. Compare like with like.
+        let preset = stored.resolved(in: effectCatalog).scene
         // Snapshots are in this device's view, so compare against that view.
         let shown = preset.resolved(for: .current)
         if let edit = pendingSceneEdits.entry(for: preset.id),
@@ -293,6 +306,8 @@ extension AppModel {
         }, save: { saveSceneEdits($0) })
         switch result {
         case .quit(let baseline):
+            // Edit Mode ends with the changes, as Save and Discard end it.
+            if let id = sceneEditModeID, pendingSceneEdits.entry(for: id) == nil { sceneEditModeID = nil }
             if let baseline {
                 // Inactive/background notifications may checkpoint again after
                 // this reply. Never restore a discarded draft on next launch.

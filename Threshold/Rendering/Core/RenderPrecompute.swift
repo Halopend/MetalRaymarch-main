@@ -127,11 +127,7 @@ enum RenderPrecompute {
         scale.w = abs(scale.w)
 
         let absScalem1 = abs(settings.fractalScale - 1.0)
-        // absScalePow is the Mandelbox DE normalization, kept at the UNBIASED iteration
-        // count. deIterationMismatch now biases the *geometry fold loop* (FC_FRACTAL_ITERATIONS)
-        // instead of this term, so the geometry under-folds RELATIVE to its normalization —
-        // the faithful recreation of the "Accidental Sphere Projection" (the earlier δ-on-this-term
-        // form never reproduced the look). See Context/ACCIDENTAL_SPHERE_PROJECTION.md.
+        // Normalize the Mandelbox DE using the same iteration count as the fold loop.
         let absScalePow = pow(max(abs(settings.fractalScale), 1e-6),
                               Float(1 - settings.fractalIterations))
         let sphereRadiusSq = settings.sphereRadius * settings.sphereRadius
@@ -163,6 +159,16 @@ enum RenderPrecompute {
     static let sunDirSoft = SIMD3<Float>(0.3235, 0.0924, 0.2773)
     static let sunDirSharp = SIMD3<Float>(0.7420, 0.2119, 0.6360)
 
+    /// The camera's axes in model space, without the model's scale: turns a
+    /// camera-frame direction into a model-frame one.
+    static func cameraRotation(inverseModelView m: simd_float4x4) -> simd_float3x3 {
+        func axis(_ c: SIMD4<Float>, _ fallback: SIMD3<Float>) -> SIMD3<Float> {
+            let v = SIMD3<Float>(c.x, c.y, c.z), length = simd_length(v)
+            return length > 1e-12 && length.isFinite ? v / length : fallback
+        }
+        return simd_float3x3(axis(m.columns.0, SIMD3(1, 0, 0)), axis(m.columns.1, SIMD3(0, 1, 0)), axis(m.columns.2, SIMD3(0, 0, 1)))
+    }
+
     /// Precompute lighting parameters (eliminates per-pixel `CameraPath` trig
     /// and the per-pixel vibrance/softness sun blend, which are frame-uniform).
     static func makePrecomputedLighting(time: Float,
@@ -176,15 +182,22 @@ enum RenderPrecompute {
                                         lightingSoftness: Float = 0,
                                         spotlightBrightness: Float = 1,
                                         lightMotionSpeed: Float = 1,
-                                        simpleAmbientFill: Float = 0.16) -> PrecomputedLighting {
+                                        simpleAmbientFill: Float = 0.16,
+                                        lights: SceneLights = SceneLights(),
+                                        cameraToModel: simd_float3x3? = nil) -> PrecomputedLighting {
         let gTime = time * lightMotionSpeed * 0.01 + 15.00
 
-        let spotLightPosition: SIMD3<Float>
+        var spotLightPosition: SIMD3<Float>
         let lightIntensity: Float
 
         switch lightingMode {
         case .staticLight, .simple:
-            spotLightPosition = SIMD3<Float>(2.0, 1.5, 2.0)
+            // Unmoved, it is exactly where it always was; moved, it keeps that distance.
+            let home = SIMD3<Float>(2.0, 1.5, 2.0)
+            spotLightPosition = lights.spotAzimuth == SceneLights.defaultSpotAzimuth
+                && lights.spotElevation == SceneLights.defaultSpotElevation
+                ? home
+                : SceneLights.direction(azimuth: lights.spotAzimuth, elevation: lights.spotElevation) * simd_length(home)
             lightIntensity = 1.0
         case .audioReactive:
             // Enhanced: use per-band data for richer light animation
@@ -237,11 +250,27 @@ enum RenderPrecompute {
         let intensityScale = intensityScaleNew + (1.0 - intensityScaleNew) * clampedSoftness
         let specPower: Float = 20.0 + (110.0 - 20.0) * (1.0 - clampedSoftness)
 
+        // Scene Lights: the sun keeps the length the blend gave it (standard
+        // shading softens with it) and takes its direction from the sliders.
+        var sunDirection = sunDir
+        if lights.sunAzimuth != SceneLights.defaultSunAzimuth || lights.sunElevation != SceneLights.defaultSunElevation {
+            sunDirection = SceneLights.direction(azimuth: lights.sunAzimuth, elevation: lights.sunElevation) * simd_length(sunDir)
+        }
+        // A light that follows the camera is set in the camera's frame
+        // (azimuth 0 behind the viewer) and turned into the model's.
+        if let cameraToModel {
+            if lights.spotFollowsCamera { spotLightPosition = cameraToModel * spotLightPosition }
+            if lights.sunFollowsCamera { sunDirection = cameraToModel * sunDirection }
+        }
+
         return PrecomputedLighting(
             spotLightPosition: spotLightPosition,
             lightIntensity: lightIntensity * intensityScale * spotlightBrightness,
-            sunDir: sunDir,
-            sunDiffuseScale: sunDiffuseScale,
+            spotSize: lights.spotSize,
+            spotWarmth: lights.spotWarmth,
+            sunStrength: lights.sunStrength,
+            sunDir: sunDirection,
+            sunDiffuseScale: sunDiffuseScale * lights.sunStrength,
             specPower: specPower,
             surfaceLighting: SIMD2<Float>(lightingMode == .simple ? 1 : 0, simpleAmbientFill)
         )
@@ -317,6 +346,27 @@ final class ConeMarchingSwitch {
             Self.isEnabled = enabled
             UserDefaults.standard.set(enabled, forKey: Self.defaultsKey)
         }
+    }
+}
+
+
+/// Raymarch Heatmap diagnostic view: the renderer draws how many distance
+/// evaluations each pixel's primary ray made instead of the shaded image.
+/// Not saved, so a launch never opens on the heatmap. The render thread
+/// reads the plain `isEnabled` mirror.
+@Observable
+final class MarchHeatmapSwitch {
+    @MainActor static let shared = MarchHeatmapSwitch()
+
+    /// Render-thread mirror; written only from the main thread. A benchmark
+    /// run can start with it on (THRESHOLD_BENCHMARK_MARCH_HEATMAP=1) so the
+    /// harness can capture heatmap PNGs.
+    nonisolated(unsafe) static var isEnabled: Bool =
+        ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK"] == "1"
+            && ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_MARCH_HEATMAP"] == "1"
+
+    var enabled: Bool = MarchHeatmapSwitch.isEnabled {
+        didSet { Self.isEnabled = enabled }
     }
 }
 

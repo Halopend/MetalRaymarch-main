@@ -54,14 +54,12 @@ final class FormulaEditorModel {
     // MARK: - Draft state (observable)
 
     var effectKind: EffectKind { loadedDefinition?.effectKind ?? .fractal }
-    var studioTitle: String {
-        switch effectKind {
-        case .surface: String(localized: "Surface Effect Studio")
-        case .filter: String(localized: "Filter Studio")
-        case .atmosphere: String(localized: "Atmosphere Studio")
-        default: String(localized: "Metal DE Studio")
-        }
-    }
+    /// The editor has one name whatever it is editing; the kind qualifies it.
+    static var studioName: String { String(localized: "Metal Studio") }
+    /// What is being written: "Surface Effect", "Filter", …
+    var studioSubtitle: String { effectKind.displayName }
+    /// For a title bar with room for one line only.
+    var studioTitle: String { String(localized: "\(Self.studioName): \(studioSubtitle)") }
     private(set) var formulaID: String
     private(set) var name: String
     private(set) var source: String
@@ -89,6 +87,11 @@ final class FormulaEditorModel {
     /// Called on the instant path with each re-registered draft. Production
     /// wires `ControlStateStore.noteCustomFormulaDefinitionChanged`.
     var definitionChangedHandler: @MainActor (EmbeddedFormula) -> Void
+    /// Called when a save filed the draft under another id than it had (the
+    /// user's own version of a formula the app ships): the old id, then the
+    /// formula as saved. Production moves the open scene's copy to that id,
+    /// so the scene names the library's file.
+    var identityChangedHandler: @MainActor (String, EmbeddedFormula) -> Void = { _, _ in }
     var compileDebounce: Duration = .milliseconds(900)
 
     private let library: FormulaLibraryStore?
@@ -223,36 +226,6 @@ final class FormulaEditorModel {
         activate()
     }
 
-    /// Starter source for the scene-function contract: one distance estimate,
-    /// drawn by the tiled compute raymarcher.
-    static let newSceneFunctionTemplate = """
-    // @param 0 "Power" default=8 min=2 max=12 step=0.1
-    // @bounds 1.5
-    // @stepScale 0.95
-
-    // Scene function: the only thing to write is the distance estimate.
-    // `params` holds the parameter slots declared above. @bounds is the radius
-    // of a sphere around the origin that contains the shape; @stepScale times
-    // the returned distance must never step past the surface.
-    float sceneDE(float3 p, constant float *params, int iterations, float time) {
-        const float power = params[0];
-        float3 z = p;
-        float dr = 1.0;
-        float r = length(z);
-        for (int i = 0; i < iterations; ++i) {
-            r = length(z);
-            if (r > 2.0 || r < 1e-5) break;
-            const float theta = atan2(length(z.xy), z.z) * power;
-            const float phi = atan2(z.y, z.x) * power;
-            const float rPow = pow(r, power - 1.0);
-            dr = rPow * power * dr + 1.0;
-            z = rPow * r * float3(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta)) + p;
-        }
-        r = length(z);
-        return max(0.5 * log(max(r, 1e-5)) * r / dr, 1e-5);
-    }
-    """
-
     /// Starter source for a primitive: one distance to a solid. The
     /// `// @primitive` line is what makes it a primitive (see
     /// `EmbeddedFormula.isUserPrimitive`); the two DE functions stay as written.
@@ -318,27 +291,6 @@ final class FormulaEditorModel {
     /// Reset to a fresh primitive draft and activate it.
     func startNewPrimitiveDraft() {
         load(Self.newPrimitiveDraft())
-        setAutomaticallyCompilesEdits(true)
-        activate()
-    }
-
-    /// Reset to a fresh scene-function draft and activate it. Mac and iPad
-    /// only: the visionOS renderer has no tiled path.
-    func startNewSceneFunctionDraft() {
-        load(EmbeddedFormula(
-            schemaVersion: EmbeddedFormula.currentSchemaVersion,
-            kind: .fractal,
-            id: "user.\(UUID().uuidString.lowercased())",
-            name: String(localized: "New Scene Function"),
-            category: "My Formulas",
-            functionStem: EmbeddedFormula.sceneFunctionName,
-            metalSource: Self.newSceneFunctionTemplate,
-            params: [],
-            defaultIterations: 8,
-            supportedEffectTagsRaw: [],
-            shaderContract: FormulaShaderContract(
-                version: FormulaShaderContract.sceneFunctionVersion,
-                sceneFunction: FormulaSceneFunctionOptions())))
         setAutomaticallyCompilesEdits(true)
         activate()
     }
@@ -451,9 +403,13 @@ final class FormulaEditorModel {
         let parsed = FormulaPragmaParser.parse(source)
         parsedParams = parsed.params
         pragmaDiagnostics = parsed.diagnostics
-        stemDerivation = loadedDefinition?.usesSceneFunctionContract == true
-            ? FormulaPragmaParser.deriveSceneFunctionStem(from: source)
-            : FormulaPragmaParser.deriveFunctionStem(from: source, kind: effectKind)
+        // Section and group lines that cannot be used, as warnings. Fractal
+        // and space-warp controls don't read them.
+        if effectKind == .surface || effectKind == .atmosphere || effectKind == .filter {
+            pragmaDiagnostics = (pragmaDiagnostics + EffectControlLayout.parse(source, params: parsed.params).diagnostics)
+                .sorted { $0.line < $1.line }
+        }
+        stemDerivation = FormulaPragmaParser.deriveFunctionStem(from: source, kind: effectKind)
     }
 
     /// The draft as it stands. The stem falls back to a placeholder while the
@@ -470,11 +426,6 @@ final class FormulaEditorModel {
         draft.functionStem = stemDerivation.stem ?? "PendingStem"
         draft.metalSource = source
         draft.params = parsedParams
-        if draft.usesSceneFunctionContract {
-            let loadedOptions = draft.sceneFunctionOptions
-            draft.shaderContract?.sceneFunction = FormulaPragmaParser.sceneFunctionOptions(
-                in: source, fallback: loadedOptions)
-        }
         return draft
     }
 
@@ -567,13 +518,12 @@ final class FormulaEditorModel {
             status = .compileFailed
         case .compileFailed(let error):
             let rawLog = (error as NSError).localizedDescription
-            // Surface effects and scene functions compile behind a `#line 1`
+            // Surface, filter and atmosphere effects compile behind a `#line 1`
             // with their own file name, so their log lines are already the
             // user's line numbers.
             let userFileName: String? = draft.effectKind == .surface ? "surface_effect.metal"
                 : draft.effectKind == .filter ? CustomFilterPipelines.userSourceFileName
-                : draft.effectKind == .atmosphere ? CustomShaderCompiler.atmosphereUserSourceFileName
-                : draft.usesSceneFunctionContract ? TiledRaymarchCompiler.userSourceFileName : nil
+                : draft.effectKind == .atmosphere ? CustomShaderCompiler.atmosphereUserSourceFileName : nil
             let log = userFileName.map { rawLog.replacingOccurrences(of: "\($0):", with: "program_source:") } ?? rawLog
             let startLine = userFileName != nil ? 1 : CustomShaderCompiler.fractalUserSourceStartLine(
                 fractal: draft, spaceWarp: nil)
@@ -598,7 +548,15 @@ final class FormulaEditorModel {
     @discardableResult
     func save() throws -> FormulaLibraryEntry? {
         guard let library else { return nil }
-        let entry = try library.save(currentDraft())
+        let draft = currentDraft()
+        let entry = try library.save(draft)
+        if entry.formula.id != draft.id {
+            // Go on as the saved formula, or every later save would be filed
+            // as another new one.
+            formulaID = entry.formula.id
+            loadedDefinition?.id = entry.formula.id
+            identityChangedHandler(draft.id, entry.formula)
+        }
         savedEntry = entry
         isDirty = false
         saveErrorMessage = nil

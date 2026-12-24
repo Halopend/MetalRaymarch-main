@@ -10,6 +10,7 @@
 //  create → save → rename → reload lifecycle.
 //
 
+import CryptoKit
 import Foundation
 import Observation
 
@@ -30,15 +31,21 @@ struct FormulaLibraryEntry: Identifiable, Equatable, @unchecked Sendable {
 
 extension EmbeddedFormula {
     /// Warps, surfaces and construction primitives have their own controls.
+    /// Nor does what stands in for a missing formula: it is not content.
     var canAppearInFractalMenu: Bool {
-        effectKind == .fractal && !isBundledConstructionPrimitive && !isUserPrimitive
+        effectKind == .fractal && !isBundledConstructionPrimitive && !isUserPrimitive && !isUnresolved
     }
 }
 
 /// Listing a scene's DE leaves the definition in the document that owns it.
 enum EffectProvenance: Equatable {
+    /// Ships with the app as a formula file: managed like a built-in, with
+    /// no file of the user's behind it.
+    case bundled
     case library(URL)
-    case embedded
+    /// Carried by the open scene only: usable there, offered nowhere else
+    /// until the user imports it to the library.
+    case openScene
 
     var isLibrary: Bool {
         if case .library = self { return true }
@@ -50,23 +57,44 @@ enum EffectProvenance: Equatable {
 struct EffectPickerEntry: Identifiable, Equatable {
     let formula: EmbeddedFormula
     let provenance: EffectProvenance
+    /// For the open scene's row: the library's formula of the same identity
+    /// when its code differs, which this row stands in for.
+    var libraryVersion: EmbeddedFormula? = nil
+    /// For the open scene's row: the app ships other code under this
+    /// identity, listed beside it.
+    var differsFromBuiltIn = false
 
-    var id: String { formula.shortHash }
+    /// Where the row comes from, so two files holding the same code stay two
+    /// rows and the scene's row is never mistaken for a file's.
+    var id: String {
+        switch provenance {
+        case .bundled: return "bundled|\(formula.id)"
+        case .library(let url): return url.path
+        case .openScene: return "openScene"
+        }
+    }
     var isLibrary: Bool { provenance.isLibrary }
+    /// Managed content, the app's or the library's, as against a copy only
+    /// the open scene carries.
+    var isManaged: Bool { provenance != .openScene }
 
     /// Caption telling the user where this effect comes from.
     var provenanceLabel: String {
         switch provenance {
+        case .bundled: return String(localized: "Built-in")
         case .library: return String(localized: "Library")
-        case .embedded: return String(localized: "Embedded")
+        case .openScene:
+            if differsFromBuiltIn { return String(localized: "This Scene, differs from built-in") }
+            return libraryVersion == nil ? String(localized: "This Scene")
+                : String(localized: "This Scene, differs from library")
         }
     }
 
-    /// Embedded entries use a link to distinguish them from standalone files.
+    /// A scene's own formula wears a link, unlike a standalone file.
     var provenanceIcon: String {
         switch provenance {
-        case .library: return formula.effectKind.icon
-        case .embedded: return "link"
+        case .bundled, .library: return formula.effectKind.icon
+        case .openScene: return "link"
         }
     }
 }
@@ -80,7 +108,8 @@ struct EffectPickerSection: Identifiable, Equatable {
     var title: String { kind.librarySectionTitle }
 }
 
-/// Builds the picker from library files and visible scenes that opt in.
+/// Builds the picker from library files, plus the open scene's own formula
+/// while it is not in the library.
 enum EffectPickerCatalog {
 
     /// Reusable rows: every library `.threshfx` file.
@@ -88,19 +117,44 @@ enum EffectPickerCatalog {
         entries.map { EffectPickerEntry(formula: $0.formula, provenance: .library($0.url)) }
     }
 
-    /// Prefer a standalone library copy and list shared scene sources only once.
-    static func menuEntries(library: [FormulaLibraryEntry], presets: [FractalPreset],
-                            animations: [AnimationScene]) -> [EffectPickerEntry] {
-        var entries = libraryEntries(library)
-        var seen = Set(entries.map(\.id))
-        func add(_ formula: EmbeddedFormula?) {
-            guard let formula, formula.canAppearInFractalMenu,
-                  seen.insert(formula.shortHash).inserted else { return }
-            entries.append(EffectPickerEntry(formula: formula, provenance: .embedded))
+    /// One row per formula: the library, plus the formula the open scene
+    /// carries when the library does not hold the same code. Code is compared
+    /// without comments or spacing, so a copy that only reads differently is
+    /// the library's row. A scene copy whose code really differs from the
+    /// library formula of the same identity takes that row's place; what the
+    /// app ships is always offered, so there the copy is a second row. Other
+    /// scenes' formulas are never listed: a formula reaches other scenes only
+    /// by being imported to the library.
+    ///
+    /// Formulas that ship with the app come first and are rows like the
+    /// library's. A library file is still listed under an id the app ships,
+    /// after the app's row: the app's version is the one scenes resolve to.
+    ///
+    /// `active` is the open scene's formula, in use or not.
+    static func menuEntries(bundled: [EmbeddedFormula] = [], library: [FormulaLibraryEntry],
+                            active: EmbeddedFormula?) -> [EffectPickerEntry] {
+        var entries = bundled.filter(\.canAppearInFractalMenu)
+            .map { EffectPickerEntry(formula: $0, provenance: .bundled) } + libraryEntries(library)
+        guard let active, active.canAppearInFractalMenu else { return entries }
+        guard !entries.contains(where: { $0.formula.isSameCode(as: active) }) else { return entries }
+        if let index = entries.firstIndex(where: { $0.isLibrary && $0.formula.id == active.id }) {
+            entries[index] = EffectPickerEntry(formula: active, provenance: .openScene,
+                                               libraryVersion: entries[index].formula)
+        } else {
+            entries.append(EffectPickerEntry(formula: active, provenance: .openScene,
+                                             differsFromBuiltIn: entries.contains { $0.formula.id == active.id }))
         }
-        for preset in presets where preset.showFormulaInFractalMenu == true { add(preset.embeddedFormula) }
-        for animation in animations where animation.showFormulaInFractalMenu == true { add(animation.embeddedFormula) }
         return entries
+    }
+
+    /// The one row that stands for the formula in use: of those with its code,
+    /// the scene's own, else the one of the same identity, else the first.
+    static func selectedEntryID(in entries: [EffectPickerEntry], active: EmbeddedFormula?) -> String? {
+        guard let active else { return nil }
+        let matching = entries.filter { $0.formula.isSameCode(as: active) }
+        return (matching.first { !$0.isManaged }
+            ?? matching.first { $0.formula.id == active.id }
+            ?? matching.first)?.id
     }
 
     /// Kinds present, in a stable display order, each with its entries sorted
@@ -122,12 +176,6 @@ enum EffectPickerCatalog {
             )
         }
     }
-
-    /// An embedded effect may be listed without a standalone library file.
-    static func isEmbeddedOnly(hash: String?, libraryHashes: Set<String>) -> Bool {
-        guard let hash else { return false }
-        return !libraryHashes.contains(hash)
-    }
 }
 
 @MainActor
@@ -139,7 +187,9 @@ final class FormulaLibraryStore {
     /// still a distinct library entry, unlike the shortHash dedupe used for
     /// scene-embedded discovery). Corrupt or non-decoding files are skipped,
     /// never fatal.
-    private(set) var entries: [FormulaLibraryEntry] = []
+    private(set) var entries: [FormulaLibraryEntry] = [] { didSet { entriesRevision &+= 1 } }
+    /// Counts changes to `entries`, for whatever is built from them once.
+    @ObservationIgnored private(set) var entriesRevision = 0
 
     // nonisolated(unsafe): only written once during MainActor init and read
     // in deinit for removal — no concurrent access is possible.
@@ -157,6 +207,26 @@ final class FormulaLibraryStore {
     /// fast path: before the first apply, `entries` is not yet disk truth, so
     /// `save` falls back to a synchronous rescan to locate overwrite targets.
     @ObservationIgnored private var initialScanApplied = false
+    /// Files a scan found but could not read because iCloud has not brought
+    /// them down yet. Their download is requested and the scan repeats.
+    @ObservationIgnored private var pendingDownloads = 0
+    @ObservationIgnored private var downloadRetries = 0
+    @ObservationIgnored private var downloadRetryTask: Task<Void, Never>?
+    /// Called after `entries` changes, so an open scene that names a formula
+    /// that was missing can take it up.
+    @ObservationIgnored var onEntriesChanged: (@MainActor () -> Void)?
+
+    /// A scan of the active store has applied, so `entries` is what was on
+    /// disk then.
+    var hasScanned: Bool { initialScanApplied && entriesRoot == formulasDirectory }
+
+    /// Whether `entries` is the whole library of the active store: false
+    /// while the store is unresolved, its first scan has not applied, or a
+    /// formula is still downloading. A formula absent meanwhile is not known
+    /// to be missing.
+    var isComplete: Bool {
+        formulasDirectory != nil && initialScanApplied && entriesRoot == formulasDirectory && pendingDownloads == 0
+    }
 
     init(storage: StorageLocation = .shared,
          scan: @escaping @Sendable (URL) async -> [FormulaLibraryEntry] = FormulaLibraryStore.scanOffMain) {
@@ -209,8 +279,42 @@ final class FormulaLibraryStore {
         let scan = self.scan
         scanTask = Task { [weak self] in
             let scanned = await scan(dir)
+            let pending = await Task.detached(priority: .utility) { Self.requestDownloads(in: dir) }.value
             guard !Task.isCancelled else { return }
-            self?.apply(scanned, generation: generation, directory: dir)
+            self?.apply(scanned, generation: generation, directory: dir, pendingDownloads: pending)
+        }
+    }
+
+    /// Asks iCloud for every formula file that is not on this device yet and
+    /// returns how many there are. The scan skips such files rather than
+    /// block on them, so without this a formula made on another device would
+    /// never arrive here.
+    private nonisolated static func requestDownloads(in dir: URL) -> Int {
+        let keys: [URLResourceKey] = [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+        guard let enumerator = FileManager.default.enumerator(
+            at: dir, includingPropertiesForKeys: keys, options: [.skipsPackageDescendants]) else { return 0 }
+        var count = 0
+        for case let url as URL in enumerator {
+            let name = url.lastPathComponent.lowercased()
+            // A file not yet downloaded can be listed as `.Name.threshfx.icloud`.
+            guard name.hasSuffix(".threshfx") || name.hasSuffix(".threshfx.icloud") else { continue }
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            guard values?.isUbiquitousItem == true else { continue }
+            let status = values?.ubiquitousItemDownloadingStatus
+            if status == .current || status == .downloaded { continue }
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+            count += 1
+        }
+        return count
+    }
+
+    /// Returns once a scan of the active store has applied, or there is no
+    /// scan left to wait for. A scan replaced by a later one is not the end
+    /// of the wait.
+    func waitUntilScanned() async {
+        while !(initialScanApplied && entriesRoot == formulasDirectory), let task = scanTask {
+            await task.value
+            if scanTask == nil { break }
         }
     }
 
@@ -236,7 +340,9 @@ final class FormulaLibraryStore {
             return
         }
         entries = Self.scanFormulaLibrary(directory: dir)
+        pendingDownloads = Self.requestDownloads(in: dir)
         initialScanApplied = true
+        onEntriesChanged?()
     }
 
     /// Awaits the most recently scheduled async scan (no-op when none is
@@ -245,11 +351,25 @@ final class FormulaLibraryStore {
         await scanTask?.value
     }
 
-    private func apply(_ scanned: [FormulaLibraryEntry], generation: UInt64, directory: URL) {
+    private func apply(_ scanned: [FormulaLibraryEntry], generation: UInt64, directory: URL,
+                       pendingDownloads pending: Int = 0) {
         guard generation == scanGeneration, directory == formulasDirectory else { return }
         entries = scanned
         entriesRoot = directory
         initialScanApplied = true
+        pendingDownloads = pending
+        onEntriesChanged?()
+        // Look again while downloads are on their way: a few times here, and
+        // after that whenever the stores are reloaded.
+        downloadRetryTask?.cancel()
+        if pending == 0 { downloadRetries = 0; return }
+        guard downloadRetries < 24 else { return }
+        downloadRetries += 1
+        downloadRetryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            self?.reload()
+        }
     }
 
     /// Full scan of `dir`: enumerate `.threshfx` files, skip un-hydrated
@@ -310,8 +430,19 @@ final class FormulaLibraryStore {
 
     /// Persist `formula` as a new library file (or overwrite the file already
     /// holding this formula id). Returns the saved entry.
+    ///
+    /// What stands in for a missing formula is never saved. A formula under
+    /// an id the app ships whose code or controls differ is saved as the
+    /// user's own, under another id (`libraryForm(of:)`). The entry returned
+    /// holds the formula as saved: a caller that goes on using the formula
+    /// (the editor, the open scene) uses that one, so the scene names the
+    /// library's file and the next save lands on it.
     @discardableResult
-    func save(_ formula: EmbeddedFormula) throws -> FormulaLibraryEntry {
+    func save(_ original: EmbeddedFormula) throws -> FormulaLibraryEntry {
+        guard !original.isUnresolved else {
+            throw EmbeddedFormula.ValidationError.unresolvedReference(original.name)
+        }
+        let formula = Self.libraryForm(of: original)
         guard let dir = formulasDirectory else {
             throw CocoaError(.fileNoSuchFile)
         }
@@ -331,6 +462,31 @@ final class FormulaLibraryStore {
         upsert(FormulaLibraryEntry(url: url, formula: formula))
         return entries.first { $0.formula.id == formula.id }
             ?? FormulaLibraryEntry(url: url, formula: formula)
+    }
+
+    /// `formula` under the id the library files it under. That is its own id,
+    /// except for one under an id the app ships whose code or controls
+    /// differ: the app's version is what every scene resolves that id to, so
+    /// a file under it would be hidden by it. Such a formula becomes the
+    /// user's own under an id made from the shipped id and its code, so the
+    /// same code always lands on the same file (a second import, a storage
+    /// switch) instead of adding a copy each time.
+    nonisolated static func libraryForm(of original: EmbeddedFormula,
+                                        shipped: EffectCatalog = .shipped) -> EmbeddedFormula {
+        guard !original.isUnresolved,
+              let managed = shipped.managed(original.effectKind, id: original.id),
+              !managed.isSameVersion(as: original) else { return original }
+        var formula = original
+        formula.id = variantID(of: original)
+        return formula
+    }
+
+    /// The identity of the user's own variant of `original`, the same for the
+    /// same code.
+    nonisolated static func variantID(of original: EmbeddedFormula) -> String {
+        let seed = "\(original.effectKind.rawValue)|\(original.id)|\(original.codeFingerprint)"
+        let digest = SHA256.hash(data: Data(seed.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "user.\(digest.prefix(32))"
     }
 
     /// Rename the entry's display name; the file moves to match.
@@ -362,9 +518,14 @@ final class FormulaLibraryStore {
 
     func delete(_ entry: FormulaLibraryEntry) throws {
         try requireActiveEntry(entry)
-        try FileManager.default.removeItem(at: entry.url)
+        // Scenes may reference this formula and hold no copy of it, so it
+        // goes to the Trash where the system has one, to be put back if a
+        // scene turns out to need it.
+        do { try FileManager.default.trashItem(at: entry.url, resultingItemURL: nil) }
+        catch { try FileManager.default.removeItem(at: entry.url) }
         if !initialScanApplied { reloadNow(); return }
         entries.removeAll { $0.url == entry.url }
+        onEntriesChanged?()
         // If a same-id duplicate file survives elsewhere (post-hydration
         // dupes), it must now surface as the id's representative — let the
         // off-main scan reconcile it instead of decoding synchronously.
@@ -379,6 +540,21 @@ final class FormulaLibraryStore {
         entries.removeAll { $0.formula.id == entry.formula.id || $0.url == entry.url }
         entries.append(entry)
         entries.sort { $0.formula.name.localizedCaseInsensitiveCompare($1.formula.name) == .orderedAscending }
+        onEntriesChanged?()
+    }
+
+    /// Brings formulas from another store into this one when the stores are
+    /// switched: scenes that move over name their formulas by id, and would
+    /// find nothing here otherwise. A formula this store already has is kept,
+    /// under the id it would be filed under, so switching back and forth
+    /// adds nothing twice.
+    func adopt(_ formulas: [EmbeddedFormula]) {
+        if !initialScanApplied || entriesRoot != formulasDirectory { reloadNow() }
+        for formula in formulas.map({ Self.libraryForm(of: $0) }) where !entries.contains(where: {
+            $0.formula.id == formula.id && $0.formula.effectKind == formula.effectKind
+        }) {
+            _ = try? save(formula)
+        }
     }
 
     // MARK: - Helpers

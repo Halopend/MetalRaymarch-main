@@ -37,6 +37,18 @@ Upload the Mac listing
 
 Upload the Apple Vision Pro listing
 
+### previews
+
+```sh
+[bundle exec] fastlane previews
+```
+
+Upload the App Store preview videos (iPhone, iPad, Mac) to every language of the version being prepared
+
+Only lists what it would do unless you pass upload:true. Never replaces or deletes an existing preview.
+
+Options: only:IPHONE_67|IPAD_PRO_3GEN_129|DESKTOP  languages:en-US,en-CA
+
 ----
 
 This README.md is auto-generated and will be re-generated every time [_fastlane_](https://fastlane.tools) is run.

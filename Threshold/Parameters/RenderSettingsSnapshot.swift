@@ -31,6 +31,8 @@ struct ShaderParameterDrivers: Equatable, Sendable {
     var animatesFogColor = false
     var animatesPalette = false
     var animatesSpotlight = false
+    /// The sun follows the camera, so its direction changes with every turn.
+    var animatesSun = false
     var animatesRail = false
     var polarRotation: FormulaPolarRotation?
     var juliaDrift = false
@@ -219,7 +221,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
     /// The identity the compositor renderer draws a frame with. Shared with
     /// the visionOS launch prewarm so both build the same cache key.
     static func mainPass(for settings: RenderSettingsSnapshot) -> FragmentPipelineIdentity {
-        let iterations = max(0, settings.fractalIterations + Int(settings.deIterationMismatch.rounded()))
+        let iterations = settings.fractalIterations
         return FragmentPipelineIdentity(settings: settings, iterations: iterations,
                                         neon: settings.colorSchemeParams.neonIntensity > 0)
     }

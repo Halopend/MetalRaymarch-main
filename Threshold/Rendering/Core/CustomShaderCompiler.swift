@@ -25,11 +25,13 @@ import Foundation
 @preconcurrency import Metal
 
 /// Errors that can occur while compiling an embedded formula.
-enum CustomShaderCompilerError: Error, CustomStringConvertible {
+enum CustomShaderCompilerError: LocalizedError, CustomStringConvertible {
+    // Banners and the import sheet read `localizedDescription`.
+    var errorDescription: String? { description }
+
     case missingDispatchMarker(String)
     case metalCompileFailed(formula: String, detail: String)
     case libraryUnavailable
-    case sceneFunctionNotSupported(String)
 
     var description: String {
         switch self {
@@ -39,8 +41,6 @@ enum CustomShaderCompilerError: Error, CustomStringConvertible {
             return String(localized: "Custom shader '\(name)' failed to compile: \(detail)")
         case .libraryUnavailable:
             return String(localized: "Custom shader library is unavailable (compiler not initialised).")
-        case .sceneFunctionNotSupported(let name):
-            return String(localized: "'\(name)' uses the scene-function contract, which this renderer cannot draw. It renders in the Mac and iPad viewport.")
         }
     }
 }
@@ -273,12 +273,6 @@ actor CustomShaderCompiler {
     /// markers keep their built-in defaults).
     static func synthesizeSource(fractal: EmbeddedFormula?, spaceWarp: EmbeddedFormula?, profile: Profile = .full, surface: EmbeddedFormula? = nil,
                                  atmosphere: EmbeddedFormula? = nil) throws -> String {
-        // A scene function has no DE_<stem> pair to dispatch to; the tiled
-        // raymarcher compiles it (TiledRaymarchCompiler). Fail here with a
-        // clear reason instead of a compile log about missing functions.
-        if let fractal, fractal.usesSceneFunctionContract {
-            throw CustomShaderCompilerError.sceneFunctionNotSupported(fractal.name)
-        }
         // The pieces preceding the user's DE source come from ONE helper shared
         // with `fractalUserSourceStartLine`, so compile-log line mapping can
         // never drift from the actual layout.
@@ -326,8 +320,16 @@ actor CustomShaderCompiler {
         if profile == .fragment { pieces.append("#define THRESHOLD_FRAGMENT_ONLY 1") }
         pieces.append(suffix)
 
-        return pieces.joined(separator: "\n\n")
+        let source = pieces.joined(separator: "\n\n")
+        return softInlineExperiment ? source.replacingOccurrences(of: forcedInlineDefine, with: "#define FORCE_INLINE inline") : source
     }
+
+    /// Experiment (THRESHOLD_SHADER_SOFT_INLINE=1): compile runtime shaders with
+    /// plain `inline` helpers and leave inlining to Metal's optimizer. Forced
+    /// inlining is most of the source-compile time; this measures what it buys
+    /// in frame time. Off unless the variable is set.
+    private static let forcedInlineDefine = "#define FORCE_INLINE inline __attribute__((always_inline))"
+    private static let softInlineExperiment = ProcessInfo.processInfo.environment["THRESHOLD_SHADER_SOFT_INLINE"] == "1"
 
     /// Every synthesized piece that precedes the embedded fractal source, in
     /// exact emission order. `synthesizeSource` consumes this directly;

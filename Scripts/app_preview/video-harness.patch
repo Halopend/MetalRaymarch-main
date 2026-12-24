@@ -1,0 +1,203 @@
+diff --git a/Threshold/Analytics/MacBenchmarkHarness.swift b/Threshold/Analytics/MacBenchmarkHarness.swift
+index 3859c0c3..c61ed25c 100644
+--- a/Threshold/Analytics/MacBenchmarkHarness.swift
++++ b/Threshold/Analytics/MacBenchmarkHarness.swift
+@@ -508,7 +508,9 @@ enum MacBenchmarkHarness {
+         defer { BenchmarkManager.shared.collectIterations = false }
+ 
+         let env = ProcessInfo.processInfo.environment
+-        if let animationName = env["THRESHOLD_BENCHMARK_ANIMATION"],
++        if let videoPlan = env["THRESHOLD_VIDEO_PLAN"] {
++            await runVideo(path: videoPlan, appModel: appModel, renderer: renderer, settings: settings)
++        } else if let animationName = env["THRESHOLD_BENCHMARK_ANIMATION"],
+            !animationName.isEmpty {
+             await runAnimationLoopMode(
+                 name: animationName,
+@@ -525,6 +527,140 @@ enum MacBenchmarkHarness {
+         exit(0)
+     }
+ 
++    // MARK: - Video mode (deterministic, music-driven footage)
++
++    struct VideoKey: Decodable {
++        var f: Double                 // frame within the shot
++        var yaw: Float?; var pitch: Float?; var roll: Float?   // degrees from the scene's pose
++        var zoom: Float?              // multiplier on the scene's detail scale
++        var pos: [Float]?             // offset on the scene's position
++        var p: [String: Float]?       // offsets on formula parameters
++        var scale: Float?             // offset on fractalScale
++    }
++    struct VideoShot: Decodable {
++        var name: String; var scene: String
++        var audioFrame: Int           // where in the soundtrack the shot starts
++        var frames: Int
++        var preroll: Int?             // frames evaluated (not drawn) before the shot
++        var phase: Double?            // extra seconds on the scene clock
++        var keys: [VideoKey]?
++        var music: Float?             // multiplier on the audio features
++        var qc: [String: Float]?
++    }
++    struct VideoPlan: Decodable {
++        var fps: Double; var width: Int; var height: Int; var supersample: Int
++        var ffmpeg: String; var outDir: String
++        var audio: [[Float]]          // per frame: bass, mid, treble, onset, overall
++        var shots: [VideoShot]
++    }
++
++    private static func runVideo(path: String, appModel: AppModel, renderer: ViewportRenderer, settings: RenderSettings) async {
++        let plan: VideoPlan
++        do { plan = try JSONDecoder().decode(VideoPlan.self, from: Data(contentsOf: URL(fileURLWithPath: path))) }
++        catch { log("FATAL video plan: \(error)"); return }
++        BenchmarkManager.shared.collectIterations = false
++        let presets = benchmarkPresetCatalog(appModel.presetManager)
++        let w = plan.width * plan.supersample, h = plan.height * plan.supersample
++        let dt = 1.0 / plan.fps
++        for shot in plan.shots {
++            guard let preset = resolvePreset(named: shot.scene, in: presets) else { log("FATAL no scene \(shot.scene)"); continue }
++            for attempt in 0..<3 {
++                appModel.loadStaticScene(preset)
++                await appModel.staticSceneLoadTask?.value
++                if appModel.activeResetPreset?.id == preset.id { break }
++                log("retry load \(shot.scene) \(attempt)")
++                try? await Task.sleep(for: .seconds(1))
++            }
++            guard appModel.activeResetPreset?.id == preset.id else { log("FATAL did not apply \(shot.scene)"); continue }
++            try? await Task.sleep(for: .seconds(1))
++            applyQCOverride((shot.qc ?? [:]).map { ($0.key, $0.value) }, to: settings)
++            for _ in 0..<1200 { settings.interpolateToTargets(deltaTime: 1.0 / 60.0) }
++            settings.resetSceneAnimationPhases()
++            let baseRotation = settings.worldRotation, baseZoom = settings.detailScale
++            let basePosition = settings.position, baseParams = settings.formulaParams, baseScale = settings.fractalScale
++            let evaluator = SceneFrameEvaluator()
++            // Compile the specialized pipeline before the first drawn frame.
++            let deadline = CACurrentMediaTime() + 90
++            repeat {
++                _ = renderer.renderBenchmarkFrame(appModel: appModel, width: 320, height: 640)
++                if appModel.isUsingSpecializedPipeline { break }
++                try? await Task.sleep(for: .milliseconds(50))
++            } while CACurrentMediaTime() < deadline
++            log("shot \(shot.name) scene=\(shot.scene) specialized=\(appModel.isUsingSpecializedPipeline) music=\(settings.fractalAudioReactiveEnabled)")
++
++            let process = Process(), pipe = Pipe()
++            process.executableURL = URL(fileURLWithPath: plan.ffmpeg)
++            process.arguments = ["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "\(w)x\(h)", "-r", "\(plan.fps)",
++                                 "-i", "-", "-vf", "scale=\(plan.width):\(plan.height):flags=area", "-c:v", "libx264", "-preset", "fast",
++                                 "-crf", "8", "-pix_fmt", "yuv444p", "\(plan.outDir)/\(shot.name).mkv"]
++            process.standardInput = pipe
++            do { try process.run() } catch { log("FATAL ffmpeg \(error)"); return }
++
++            let preroll = shot.preroll ?? 30
++            let start = 1000.0 + (shot.phase ?? 0)
++            let keys = (shot.keys ?? []).sorted { $0.f < $1.f }
++            func value(_ f: Double, _ get: (VideoKey) -> Float?) -> Float? {
++                let ks = keys.compactMap { k in get(k).map { (k.f, $0) } }
++                guard let first = ks.first, let last = ks.last else { return nil }
++                if f <= first.0 { return first.1 }
++                if f >= last.0 { return last.1 }
++                for i in 1..<ks.count where f <= ks[i].0 {
++                    let t = Float((f - ks[i-1].0) / max(ks[i].0 - ks[i-1].0, 0.001))
++                    let e = t * t * (3 - 2 * t)
++                    return ks[i-1].1 + (ks[i].1 - ks[i-1].1) * e
++                }
++                return last.1
++            }
++            // The extra phase runs through the real evaluator so every clock agrees.
++            let phaseFrames = Int((shot.phase ?? 0) * plan.fps)
++            for i in (-preroll - phaseFrames)..<shot.frames {
++                let f = Double(max(i, 0))
++                if !keys.isEmpty {
++                    let r = Float.pi / 180
++                    let q = simd_quatf(angle: (value(f) { $0.yaw } ?? 0) * r, axis: [0, 1, 0])
++                        * simd_quatf(angle: (value(f) { $0.pitch } ?? 0) * r, axis: [1, 0, 0])
++                        * simd_quatf(angle: (value(f) { $0.roll } ?? 0) * r, axis: [0, 0, 1])
++                    let rotation = simd_normalize(q * baseRotation)
++                    settings.worldRotation = rotation; settings.targetWorldRotation = rotation
++                    let zoom = baseZoom * (value(f) { $0.zoom } ?? 1)
++                    settings.detailScale = zoom; settings.targetDetailScale = zoom
++                    if keys.contains(where: { $0.pos != nil }) {
++                        let o = SIMD3<Float>(value(f) { $0.pos?[0] } ?? 0, value(f) { $0.pos?[1] } ?? 0, value(f) { $0.pos?[2] } ?? 0)
++                        settings.position = basePosition + o; settings.targetPosition = basePosition + o
++                    }
++                    var ids = Set<String>(); keys.forEach { ids.formUnion(($0.p ?? [:]).keys) }
++                    if !ids.isEmpty {
++                        var fp = settings.formulaParams
++                        for id in ids { if let n = Int(id) {
++                            FormulaCatalog.setParam(&fp, index: n, value: FormulaCatalog.getParam(baseParams, index: n) + (value(f) { $0.p?[id] } ?? 0)) } }
++                        settings.formulaParams = fp
++                    }
++                    if let s = value(f, { $0.scale }) { settings.fractalScale = baseScale + s }
++                }
++                let a = min(max(shot.audioFrame + i, 0), plan.audio.count - 1)
++                let v = plan.audio[a].map { min(1, $0 * (shot.music ?? 1)) }
++                let t = start + Double(i) * dt
++                let snap = AudioFeatureSnapshot(timestamp: t, contributions: [],
++                    mixed: AudioFeatures(bass: v[0], mid: v[1], treble: v[2], onset: v[3], overall: v[4]),
++                    provenance: .unknown, isActive: true)
++                let frame = evaluator.evaluate(SceneFrameInput(timestamp: t), settings: settings,
++                                               pipeline: appModel.parameterPipeline, audio: snap)
++                guard i >= 0 else { continue }
++                let ok: Bool = autoreleasepool {
++                    guard let data = renderer.captureVideoFrame(appModel: appModel, width: w, height: h, frame: frame,
++                                                                time: Float((shot.phase ?? 0) + 5 + Double(i) * dt)) else { return false }
++                    do { try pipe.fileHandleForWriting.write(contentsOf: data) } catch { return false }
++                    return true
++                }
++                if !ok { log("FATAL frame \(i) of \(shot.name)"); break }
++                if i % 10 == 0 { await Task.yield() }
++            }
++            try? pipe.fileHandleForWriting.close()
++            process.waitUntilExit()
++            log("shot \(shot.name) done status=\(process.terminationStatus)")
++        }
++    }
++
+     // MARK: - Plan mode (one launch, scene × config matrix)
+ 
+     private static func benchmarkPresetCatalog(_ manager: PresetManager) -> [FractalPreset] {
+diff --git a/Threshold/Rendering/RaymarchRenderView.swift b/Threshold/Rendering/RaymarchRenderView.swift
+index 157db02b..9c9a1ff2 100644
+--- a/Threshold/Rendering/RaymarchRenderView.swift
++++ b/Threshold/Rendering/RaymarchRenderView.swift
+@@ -938,6 +938,25 @@ final class ViewportRenderer {
+     /// used by `captureBenchmarkBytes` so PNG regression captures are
+     /// phase-deterministic. Always nil outside the harness.
+     private var benchFixedTime: Float?
++    /// Video capture: the already evaluated frame to draw, and its clock.
++    var videoFrame: EvaluatedSceneFrame?
++    var videoTime: Float?
++    private var videoTexture: MTLTexture?
++    func captureVideoFrame(appModel: AppModel, width: Int, height: Int, frame: EvaluatedSceneFrame, time: Float) -> Data? {
++        if videoTexture?.width != width || videoTexture?.height != height {
++            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: colorPixelFormat, width: width, height: height, mipmapped: false)
++            d.usage = [.renderTarget, .shaderRead]
++            d.storageMode = .shared
++            videoTexture = device.makeTexture(descriptor: d)
++        }
++        guard let color = videoTexture else { return nil }
++        videoFrame = frame; videoTime = time
++        defer { videoFrame = nil; videoTime = nil }
++        marchGuide.invalidate()
++        guard renderUpscaleBenchmarkFrame(appModel: appModel, width: width, height: height, mode: .off, scale: 1,
++                                          capture: color, passWaitDeadline: CACurrentMediaTime() + 30) != nil else { return nil }
++        return Self.benchReadBGRA8(color)
++    }
+     private var benchUpscaleOutput: MTLTexture?
+ 
+     /// During a pinned-time capture, also pin the CPU-accumulated color-cycle
+@@ -2532,6 +2551,7 @@ final class ViewportRenderer {
+         let deltaTime = max(1.0 / 240.0, min(now - lastFrameTime, 1.0 / 15.0))
+         lastFrameTime = now
+ 
++        if let videoFrame { evaluatedFrame = videoFrame; return videoFrame }
+         let settings = appModel.renderSettings
+         applyViewportInput(appModel: appModel, settings: settings, deltaTime: deltaTime)
+         let frame: EvaluatedSceneFrame
+@@ -2580,7 +2600,7 @@ final class ViewportRenderer {
+         // benchFixedTime pins animation time for the harness's PNG-capture frame so
+         // visual-regression diffs are deterministic (color cycles/warps otherwise
+         // land at a run-dependent phase). nil in normal use and for perf frames.
+-        let effectiveElapsed = benchFixedTime ?? Float(max(0, frame.timestamp - startTime))
++        let effectiveElapsed = videoTime ?? benchFixedTime ?? Float(max(0, frame.timestamp - startTime))
+         var uniforms = makeUniforms(settings: snapshot,
+                                     jitterPixels: jitterPixels,
+                                     elapsedTime: effectiveElapsed,

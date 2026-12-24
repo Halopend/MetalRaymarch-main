@@ -40,6 +40,11 @@ SHARED_SOURCES = [
   "Threshold/Parameters/GradientColorSystem.swift",
   "Threshold/Parameters/QualityPreset.swift",
   "Threshold/Formulas/EmbeddedFormula.swift",
+  # --- resolving a scene's references against what ships with the app ---
+  "Threshold/Formulas/EffectLinking.swift",
+  "Threshold/Formulas/BundledFormulaLibrary.swift",
+  "Threshold/Formulas/BundledFilterEffects.swift",
+  "Threshold/Formulas/FormulaSourcePragmas.swift",
   "Threshold/Parameters/Config/AudioReactiveConfig.swift",
   "Threshold/Parameters/Config/ColorConfig.swift",
   "Threshold/Parameters/Config/DisplayConfig.swift",
@@ -224,6 +229,15 @@ EXTS.each do |e|
   cphase.symbol_dst_subfolder_spec = :resources
   cphase.dst_path = "Formulas"
   cphase.add_file_reference(catref, true)
+  # The formula files the bundled scenes reference (a folder reference, so a
+  # formula added later is copied without touching the project). They land in
+  # Contents/Resources/Formulas/Formulas; BundledFormulaLibrary searches the
+  # that folder and the type folders inside it.
+  fref = grp.new_reference("Threshold/Examples/Formulas", :project)
+  fref.source_tree = "SOURCE_ROOT"
+  fref.path = "Threshold/Examples/Formulas"
+  fref.last_known_file_type = "folder"
+  cphase.add_file_reference(fref, true)
 
   # Embed into host + depend on it.
   appex_ref = target.product_reference

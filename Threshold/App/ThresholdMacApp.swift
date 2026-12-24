@@ -86,6 +86,7 @@ struct ThresholdMacApp: App {
         .restorationBehavior(isHeadlessTestHost ? .disabled : .automatic)
         .defaultSize(width: 1040, height: 820)
         .windowResizability(.contentMinSize)
+        .windowToolbarStyle(.unified(showsTitle: false))
 
         // A real utility window backs every Animation Editor affordance in the
         // control panel. Previously those buttons called openWindow(id:) for an
@@ -116,7 +117,7 @@ struct ThresholdMacApp: App {
         // Live formula editor: its own window so the fractal viewport stays
         // visible while typing — sliders regenerate per keystroke, the shader
         // swaps in a debounce later.
-        Window("Formula Editor", id: AppModel.formulaEditorWindowID) {
+        Window("Metal Studio", id: AppModel.formulaEditorWindowID) {
             FormulaEditorWindowView()
                 .environment(appModel)
         }
@@ -184,7 +185,8 @@ private struct ThresholdControlsWindowView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            ContentView(handlesStorageChoice: false, hostsSceneEditsReview: false)
+            ContentView(handlesStorageChoice: false, hostsSceneEditsReview: false,
+                        dockInTitleBar: true)
 
             ViewportChromeShortcutMonitor {
                 // Recording mode is owned by the render window's root view;
@@ -197,6 +199,8 @@ private struct ThresholdControlsWindowView: View {
             .allowsHitTesting(false)
         }
         .frame(minWidth: 980, minHeight: 576)
+        .background { StoplightSlideIn() }
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .modifier(ControlsWindowBackground(seeThrough: panelBackground.replacesSystemSurface))
         .onAppear {
             // A Window-menu request (or an in-flight open request) must not
@@ -229,10 +233,9 @@ private struct ThresholdControlsWindowView: View {
     }
 }
 
-/// The detached controls window's background. System: the standard window
-/// and title bar. Custom or Glass: a clear window, so a see-through fill or
-/// glass shows what is behind it, with that same surface carried up under
-/// the title bar; otherwise the title bar would be an empty clear strip.
+/// The detached controls window's background, carried up under the title bar
+/// so the tabs there sit on the same surface as the controls. Custom or Glass
+/// also clears the window, so a see-through fill shows what is behind it.
 private struct ControlsWindowBackground: ViewModifier {
     let seeThrough: Bool
 
@@ -244,7 +247,40 @@ private struct ControlsWindowBackground: ViewModifier {
                 .containerBackground(Color.clear, for: .window)
         } else {
             content
-                .controlPanelSurface(in: Rectangle(), system: Color(nsColor: .windowBackgroundColor))
+                .controlPanelSurface(in: Rectangle(), system: Color(nsColor: .windowBackgroundColor),
+                                     extendsUnder: .top)
+        }
+    }
+}
+
+/// When the controls window opens, slides the stoplights from their usual
+/// title-bar corner down into the tab row.
+private struct StoplightSlideIn: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { SlideView(frame: .zero) }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class SlideView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+            // Next turn of the run loop: the toolbar has placed the buttons.
+            DispatchQueue.main.async {
+                let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+                let buttons = kinds.compactMap { window.standardWindowButton($0) }
+                let homes = buttons.map(\.frame.origin)
+                for (button, home) in zip(buttons, homes) {
+                    button.setFrameOrigin(NSPoint(x: home.x - 11, y: home.y + 12))
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    NSAnimationContext.runAnimationGroup { animation in
+                        animation.duration = 0.35
+                        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                        for (button, home) in zip(buttons, homes) {
+                            button.animator().setFrameOrigin(home)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -814,6 +850,7 @@ private struct ThresholdMacRootView: View {
             PendingSceneEditsView()
                 .environment(appModel)
         }
+        .modifier(SceneEditModePrompts())
         .onAppear { appModel.sceneEditsReviewHosts += 1 }
         .onDisappear { appModel.sceneEditsReviewHosts -= 1 }
         .sheet(isPresented: $showStorageChoice) {
@@ -998,7 +1035,7 @@ private struct ThresholdMacRootView: View {
                     appModel.animationManager?.currentScene = appModel.animationManager?.scenes.first
                 }
                 openWindow(id: AppModel.animationEditorWindowID)
-            case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport,
+            case nil, .toggleRadialMenu, .dismissRadialMenu, .resetViewport, .centerViewport,
                  .toggleAnimationPlayback, .selectRoute: break
             }
         }
@@ -1198,6 +1235,9 @@ private struct ThresholdMacRootView: View {
             openWindow(id: AppModel.animationEditorWindowID)
         case .resetViewport:
             appModel.viewportCommandHandler?(.resetViewport)
+            hideRadialTabs(animated: true)
+        case .centerViewport:
+            appModel.centerView()
             hideRadialTabs(animated: true)
         case .toggleAnimationPlayback:
             appModel.toggleAnimationPlayback()

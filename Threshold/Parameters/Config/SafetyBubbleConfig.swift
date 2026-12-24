@@ -110,7 +110,7 @@ struct SafetyBubbleConfig: Codable, Equatable, Sendable {
     static let defaultStrength: Float = 0.25
 
     var enabled: Bool = SafetyBubbleConfig.defaultEnabled
-    var radius: Float = 1.8        // 0.05 - 2.5 meters
+    var radius: Float = 1.8        // 0 - 2.5 meters, 0 = no bubble
     var shape: Float = 0.0         // 0...1 = legacy sphere/cube morph, 2...6 = discrete presets
     var fadeEnabled: Bool = true
     var fadeWidth: Float = 0.1     // 0.0 - 1.0

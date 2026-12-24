@@ -91,6 +91,9 @@
 //                                          =capture: also warm-start the PNG capture
 //                                          (cold by default, so the image does not
 //                                          depend on the frames before it).
+//    THRESHOLD_BENCHMARK_MARCH_HEATMAP=1   render the Raymarch Heatmap view (steps
+//                                          per ray as colour) instead of the image,
+//                                          for PNG captures.
 //    THRESHOLD_BENCHMARK_ALL_STEPS=1       also count the primary-march steps of rays
 //                                          that miss, and log steps per ray over all
 //                                          pixels. Adds an atomic per pixel: for
@@ -99,6 +102,9 @@
 //                                          also bake FC_CONE_COVERAGE_AA (not baked
 //                                          in shipped pipelines: rounding-level
 //                                          image change, see RaymarchRenderView).
+//    THRESHOLD_BENCHMARK_ACTIVITY=0        do not hold the latency-critical activity
+//                                          assertion a benchmark run takes by default
+//                                          (for measuring what it changes).
 //    THRESHOLD_BENCHMARK_FRACTAL_ITERATIONS=24
 //                                          force every animation keyframe to the
 //                                          same DE iteration cost for cache A/Bs.
@@ -167,6 +173,11 @@ enum MacBenchmarkHarness {
         var convolution: ConvolutionEffect?
         var orbitDeg: Float?
         var waitLiterals: Bool?
+        #if DEBUG
+        /// Name of an earlier job in the same launch whose capture this job's
+        /// capture is compared with (both need `png`). Internal pair benchmarks.
+        var compareTo: String?
+        #endif
     }
 
     struct BenchPlan: Decodable {
@@ -199,6 +210,9 @@ enum MacBenchmarkHarness {
         /// Model rotation per frame, in degrees; nil = a still camera.
         var orbitDeg: Float?
         var waitLiterals: Bool
+        #if DEBUG
+        var compareTo: String? = nil
+        #endif
     }
 
     struct BenchJobConfigEcho: Codable {
@@ -247,7 +261,128 @@ enum MacBenchmarkHarness {
         /// Measured frames drawn with the parameter-literal pipeline.
         var literalFrames: Int? = nil
         var png: String?
+        #if DEBUG
+        /// This job's capture against the `compareTo` job's capture.
+        var pixelDiff: BenchPixelDiff? = nil
+        #endif
     }
+
+    #if DEBUG
+    /// Difference between two captures of one launch, over the colour channels
+    /// of the sRGB 8-bit pixels the PNGs hold. Deltas are in 0...255 steps.
+    struct BenchPixelDiff: Codable {
+        var comparedTo: String
+        var pixels: Int
+        /// Pixels where any channel differs at all.
+        var differingPixels: Int
+        /// Pixels where some channel differs by more than 16 steps.
+        var pixelsOver16: Int
+        var maxChannelDelta: Int
+        /// Mean absolute channel difference over every pixel and channel.
+        var meanAbsDelta: Double
+        // The same comparison after a box filter: each capture is averaged over
+        // blockSize x blockSize pixel blocks first, so texture finer than a
+        // block (sub-pixel detail sampled at slightly different depths)
+        // cancels and what is left is shape, lighting and shadow.
+        var blockSize: Int
+        var blocks: Int
+        /// Blocks whose mean differs by more than 8 / 16 steps in some channel.
+        var blocksOver8: Int
+        var blocksOver16: Int
+        /// Mean absolute difference of the block means, over blocks and channels.
+        var meanBlockDelta: Double
+        /// Largest difference between two block means, in any channel.
+        var maxBlockDelta: Double
+        /// Blocks that show something in either capture: the block mean is
+        /// more than `backgroundTolerance` steps, in some channel, from every
+        /// corner block of its own capture (the background), or the two
+        /// captures differ there by more than that. The denominator for a
+        /// verdict on the shape; `blocks` counts the empty background too.
+        var shapeBlocks: Int
+        var backgroundTolerance: Double
+    }
+
+    private static let pixelDiffBlockSize = 8
+    private static let pixelDiffBackgroundTolerance = 4.0
+
+    /// Captures kept for a later job's `compareTo`, by job name.
+    private static var keptCaptures: [String: (bytes: Data, width: Int, height: Int, bytesPerRow: Int)] = [:]
+    /// Job names some job of the running plan compares against.
+    private static var compareTargets: Set<String> = []
+
+    private static func pixelDiff(_ a: Data, _ b: Data, width: Int, height: Int,
+                                  bytesPerRow: Int, comparedTo: String) -> BenchPixelDiff? {
+        guard a.count == b.count, bytesPerRow >= width * 4, a.count >= bytesPerRow * height else { return nil }
+        var differing = 0, over16 = 0, maxDelta = 0
+        var sum: UInt64 = 0
+        let block = pixelDiffBlockSize
+        let blocksWide = (width + block - 1) / block, blocksHigh = (height + block - 1) / block
+        // Channel sums per block, for each capture.
+        var sumsA = [Int](repeating: 0, count: blocksWide * blocksHigh * 3)
+        var sumsB = sumsA
+        a.withUnsafeBytes { (pa: UnsafeRawBufferPointer) in
+            b.withUnsafeBytes { (pb: UnsafeRawBufferPointer) in
+                for y in 0..<height {
+                    var i = y * bytesPerRow
+                    let blockRow = (y / block) * blocksWide
+                    for x in 0..<width {
+                        let k = (blockRow + x / block) * 3
+                        sumsA[k] += Int(pa[i]); sumsA[k + 1] += Int(pa[i + 1]); sumsA[k + 2] += Int(pa[i + 2])
+                        sumsB[k] += Int(pb[i]); sumsB[k + 1] += Int(pb[i + 1]); sumsB[k + 2] += Int(pb[i + 2])
+                        // BGRX: the fourth byte is not colour.
+                        let d0 = abs(Int(pa[i]) - Int(pb[i]))
+                        let d1 = abs(Int(pa[i + 1]) - Int(pb[i + 1]))
+                        let d2 = abs(Int(pa[i + 2]) - Int(pb[i + 2]))
+                        let m = max(d0, max(d1, d2))
+                        if m > 0 { differing += 1 }
+                        if m > 16 { over16 += 1 }
+                        if m > maxDelta { maxDelta = m }
+                        sum += UInt64(d0 + d1 + d2)
+                        i += 4
+                    }
+                }
+            }
+        }
+        // The background of a capture is what its four corner blocks show.
+        func blockMean(_ sums: [Int], _ bx: Int, _ by: Int) -> SIMD3<Double> {
+            let count = Double(min(block, height - by * block) * min(block, width - bx * block))
+            let k = (by * blocksWide + bx) * 3
+            return SIMD3(Double(sums[k]), Double(sums[k + 1]), Double(sums[k + 2])) / count
+        }
+        let cornerBlocks = [(0, 0), (blocksWide - 1, 0), (0, blocksHigh - 1), (blocksWide - 1, blocksHigh - 1)]
+        let cornersA = cornerBlocks.map { blockMean(sumsA, $0.0, $0.1) }
+        let cornersB = cornerBlocks.map { blockMean(sumsB, $0.0, $0.1) }
+        func offBackground(_ mean: SIMD3<Double>, _ corners: [SIMD3<Double>]) -> Double {
+            corners.map { simd_reduce_max(simd_abs(mean - $0)) }.min() ?? 0
+        }
+        let tolerance = pixelDiffBackgroundTolerance
+        var blocksOver8 = 0, blocksOver16 = 0, shapeBlocks = 0
+        var blockDeltaSum = 0.0, maxBlockDelta = 0.0
+        for by in 0..<blocksHigh {
+            for bx in 0..<blocksWide {
+                let meanA = blockMean(sumsA, bx, by), meanB = blockMean(sumsB, bx, by)
+                let delta = simd_abs(meanA - meanB)
+                let worst = simd_reduce_max(delta)
+                blockDeltaSum += simd_reduce_add(delta)
+                if worst > 8 { blocksOver8 += 1 }
+                if worst > 16 { blocksOver16 += 1 }
+                maxBlockDelta = max(maxBlockDelta, worst)
+                if worst > tolerance || offBackground(meanA, cornersA) > tolerance
+                    || offBackground(meanB, cornersB) > tolerance { shapeBlocks += 1 }
+            }
+        }
+        let pixels = width * height
+        let blocks = blocksWide * blocksHigh
+        return BenchPixelDiff(comparedTo: comparedTo, pixels: pixels, differingPixels: differing,
+                              pixelsOver16: over16, maxChannelDelta: maxDelta,
+                              meanAbsDelta: pixels > 0 ? Double(sum) / Double(pixels * 3) : 0,
+                              blockSize: block, blocks: blocks,
+                              blocksOver8: blocksOver8, blocksOver16: blocksOver16,
+                              meanBlockDelta: blocks > 0 ? blockDeltaSum / Double(blocks * 3) : 0,
+                              maxBlockDelta: maxBlockDelta,
+                              shapeBlocks: shapeBlocks, backgroundTolerance: tolerance)
+    }
+    #endif
 
     struct AnimationLoopRecord: Codable {
         var loop: Int
@@ -314,7 +449,6 @@ enum MacBenchmarkHarness {
             case "spaceWarpEnabled":             if v == 0 { settings.spaceWarpStack = [] }
             // Not a QualityConfig field, but riding the same override hook:
             // legacy DE mismatch δ for headless A/B captures.
-            case "deIterationMismatch":          settings.deIterationMismatch = v
             default: log("  WARN unknown QC override key '\(key)' — skipped")
             }
         }
@@ -443,6 +577,9 @@ enum MacBenchmarkHarness {
                     convolution: spec.convolution ?? d?.convolution ?? EnvJobAxes.current.convolution,
                     orbitDeg: spec.orbitDeg ?? d?.orbitDeg ?? EnvJobAxes.current.orbitDeg,
                     waitLiterals: spec.waitLiterals ?? d?.waitLiterals ?? EnvJobAxes.current.waitLiterals))
+                #if DEBUG
+                out[out.count - 1].compareTo = spec.compareTo
+                #endif
             }
         }
         return out
@@ -461,6 +598,18 @@ enum MacBenchmarkHarness {
         await appModel.presetManager.loadPresetsNow()
 
         guard let device = MTLCreateSystemDefaultDevice() else { log("FATAL no Metal device"); exit(2) }
+
+        // A benchmark launch has no window, so the system may treat it as an
+        // idle background app part-way through a long plan. Declare the whole
+        // run as latency-critical work the user asked for; the assertion ends
+        // with the process. THRESHOLD_BENCHMARK_ACTIVITY=0 leaves it out.
+        var benchmarkActivity: NSObjectProtocol?
+        if ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_ACTIVITY"] != "0" {
+            benchmarkActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiated, .latencyCritical], reason: "Threshold benchmark run")
+        }
+        defer { if let benchmarkActivity { ProcessInfo.processInfo.endActivity(benchmarkActivity) } }
+        log("activity assertion \(benchmarkActivity == nil ? "off" : "held")")
 
         // The shipping Mac and iOS view draws into rgba16Float; the harness
         // kept the 8-bit target its baselines were recorded with. "f16" times
@@ -737,6 +886,10 @@ enum MacBenchmarkHarness {
         let jobs = resolveJobs(plan, allScenes: allSceneNames)
         guard !jobs.isEmpty else { log("FATAL plan has no runnable jobs"); exit(4) }
         log("plan \(path): \(jobs.count) job(s), out=\(outPath)")
+        #if DEBUG
+        compareTargets = Set(jobs.compactMap { $0.compareTo })
+        keptCaptures = [:]
+        #endif
 
         var results: [BenchJobResult] = []
         var lastLoadedScene: String?
@@ -1071,6 +1224,12 @@ enum MacBenchmarkHarness {
         }
 
         var pngPath: String?
+        #if DEBUG
+        var pixelDiffResult: BenchPixelDiff?
+        if let other = job.compareTo, pngDir == nil {
+            log("  WARN compareTo '\(other)' needs png on job '\(job.name)'")
+        }
+        #endif
         if let dir = pngDir {
             // Pin the phase accumulators again right before capture (they resume
             // integrating during the measurement frames).
@@ -1088,10 +1247,32 @@ enum MacBenchmarkHarness {
                 } else {
                     log("  PNG write FAILED for '\(job.name)'")
                 }
+                #if DEBUG
+                if compareTargets.contains(job.name) {
+                    keptCaptures[job.name] = (cap.bytes, job.width, job.height, cap.bytesPerRow)
+                }
+                if let other = job.compareTo {
+                    if let kept = keptCaptures[other], kept.width == job.width, kept.height == job.height,
+                       kept.bytesPerRow == cap.bytesPerRow,
+                       let diff = pixelDiff(cap.bytes, kept.bytes, width: job.width, height: job.height,
+                                            bytesPerRow: cap.bytesPerRow, comparedTo: other) {
+                        pixelDiffResult = diff
+                        log("  pixel diff vs '\(other)': \(diff.differingPixels)/\(diff.pixels) px differ, "
+                            + "\(diff.pixelsOver16) by more than 16, max channel delta \(diff.maxChannelDelta), "
+                            + String(format: "mean abs delta %.4f", diff.meanAbsDelta))
+                        log("  block diff (\(diff.blockSize)x\(diff.blockSize) means): \(diff.blocksOver16)/\(diff.blocks) blocks "
+                            + "off by more than 16, \(diff.blocksOver8) by more than 8, "
+                            + String(format: "mean %.4f, max %.2f", diff.meanBlockDelta, diff.maxBlockDelta)
+                            + "; \(diff.shapeBlocks) blocks are not background in at least one")
+                    } else {
+                        log("  WARN compareTo '\(other)': no capture of the same size from an earlier job")
+                    }
+                }
+                #endif
             } else { log("  PNG capture FAILED for '\(job.name)'") }
         }
 
-        return BenchJobResult(
+        let measuredResult = BenchJobResult(
             name: job.name,
             scene: job.scene,
             config: BenchJobConfigEcho(
@@ -1112,6 +1293,13 @@ enum MacBenchmarkHarness {
             frameMs: recordsFrameTimes ? gpu : nil,
             literalFrames: literalFrames,
             png: pngPath)
+        #if DEBUG
+        var result = measuredResult
+        result.pixelDiff = pixelDiffResult
+        return result
+        #else
+        return measuredResult
+        #endif
     }
 
     private static func resolvePreset(named name: String, in all: [FractalPreset]) -> FractalPreset? {

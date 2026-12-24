@@ -138,10 +138,11 @@ struct EffectLayersTests {
         #expect(lighting.modulators.active(for: .glow)?.speed == EffectModulator.speedRange.upperBound)
     }
 
-    @Test func mergedPagesRedirectToEffects() {
-        #expect(!VisualizationsRailSection.allCases.contains(.surface))
-        #expect(!VisualizationsRailSection.allCases.contains(.colorCycling))
-        #expect(VisualizationsRailSection.atmosphere.title == String(localized: "Effects"))
+    @Test func effectsPagesKeepTheirStoredNames() {
+        #expect(VisualizationsRailSection.effectsPages.allSatisfy {
+            VisualizationsRailSection.allCases.contains($0) && $0.parentTitle == VisualizationsRailSection.effectsTitle
+        })
+        #expect(AppRoute.route(withStableID: "look.Atmosphere") == .look(.atmosphere))
         #expect(AppRoute.route(withStableID: "look.Surface Effects") == .look(.surface))
         #expect(AppRoute.route(withStableID: "look.Color Cycling") == .look(.colorCycling))
     }
@@ -154,7 +155,7 @@ struct ThreshFXFormatTests {
         .appendingPathComponent("Threshold/Examples/Formulas")
 
     private func files() throws -> [URL] {
-        try FileManager.default.contentsOfDirectory(at: examples, includingPropertiesForKeys: nil)
+        (FileManager.default.enumerator(at: examples, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? [])
             .filter { $0.pathExtension == "threshfx" }
     }
 
@@ -184,7 +185,7 @@ struct ThreshFXFormatTests {
 
     @Test func paramsDeclaredInTheSourceAreNotRepeated() throws {
         let surface = try EmbeddedFormulaContainer.decode(
-            fromContainerAt: examples.appendingPathComponent("Simple Surface.threshfx")).formula
+            fromContainerAt: examples.appendingPathComponent("Surface/Simple Surface.threshfx")).formula
         let data = try EmbeddedFormulaContainer(formula: surface).encode()
         let effect = try #require((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["effect"] as? [String: Any])
         #expect(effect["entry"] as? String == "Surface_\(surface.functionStem)")

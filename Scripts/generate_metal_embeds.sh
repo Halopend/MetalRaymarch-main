@@ -95,10 +95,6 @@ PYHASH
 
     emit_block "shadersMetal"               "Threshold/Rendering/Shaders.metal"
 
-    # Engine half of the scene-function raymarcher; compiled on its own by
-    # TiledRaymarchCompiler, never as part of Shaders.metal.
-    emit_block "tiledRaymarcherH"           "Threshold/Rendering/Shaders/Tiled/TiledRaymarcher.h"
-
     cat <<'FOOTER'
 }
 FOOTER

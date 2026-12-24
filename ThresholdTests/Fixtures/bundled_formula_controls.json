@@ -1,0 +1,52 @@
+{
+  "fractal|com.puppypower.threshold.embedded.pseudoknightyan" : [
+    {
+      "default" : 0.485771,
+      "index" : 0,
+      "max" : 2,
+      "min" : -2,
+      "name" : "CSize X",
+      "step" : 0.001
+    },
+    {
+      "default" : 0.8034414,
+      "index" : 1,
+      "max" : 2,
+      "min" : -2,
+      "name" : "CSize Y",
+      "step" : 0.001
+    },
+    {
+      "default" : 1.062872,
+      "index" : 2,
+      "max" : 2,
+      "min" : -2,
+      "name" : "CSize Z",
+      "step" : 0.001
+    },
+    {
+      "default" : 0.70968,
+      "index" : 3,
+      "max" : 2,
+      "min" : -2,
+      "name" : "Size",
+      "step" : 0.001
+    },
+    {
+      "default" : 1,
+      "index" : 4,
+      "max" : 10,
+      "min" : 0,
+      "name" : "DEfactor",
+      "step" : 0.01
+    },
+    {
+      "default" : 0.8412322,
+      "index" : 5,
+      "max" : 2,
+      "min" : -2,
+      "name" : "TwiddleRXY",
+      "step" : 0.001
+    }
+  ]
+}

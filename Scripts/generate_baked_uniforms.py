@@ -22,13 +22,20 @@ def value_reader(field, name):
             *assignments(field, "    "), "    return value;", "}", ""]
 
 
-def record_reader(array, name):
+def record_reader(array, name, in_march_loops=True):
     # Indexing a uniform table is common in a DE loop. When the pipeline has
     # no baked components in this table, keep its single indexed load.
     constants = [f"is_function_constant_defined(FC_UNIFORM_WORD_{FC_BASE + leaf.word_index})"
                  for leaf in eligible(array)]
     predicate = " ||\n        ".join(constants)
-    lines = [f"FORCE_INLINE {array.metal_type} {name}(constant {array.metal_type}* table, int index) {{",
+    # The two march-loop tables are plain `inline`, not FORCE_INLINE: until a
+    # pipeline is specialized none of the function-constant tests below can
+    # fold, so each forced copy is the whole switch, and the march loops hold
+    # a few hundred of them. That alone was a third of the runtime compile of
+    # a custom-formula shader. After specialization the body folds to a load
+    # or a few constants.
+    inline = "inline" if in_march_loops else "FORCE_INLINE"
+    lines = [f"{inline} {array.metal_type} {name}(constant {array.metal_type}* table, int index) {{",
              f"    {array.metal_type} value = table[index];",
              f"    if (!({predicate})) return value;",
              "    switch (index) {"]
@@ -69,7 +76,7 @@ def generate():
             lines += value_reader(field, "bakedUniform_" + field.name)
             if field.name == "colorScheme":
                 stops = next(child for child in field.children if child.name == "gradientStops")
-                lines += record_reader(stops, "bakedGradientStop")
+                lines += record_reader(stops, "bakedGradientStop", in_march_loops=False)
     lines += ["#undef BAKE_WORD", "#define SCENE_PARAM(u, field) bakedUniform_##field((u).field)", "#endif", ""]
     return "\n".join(lines)
 

@@ -1,11 +1,63 @@
 import Foundation
 import Metal
 import simd
+import Foundation
+import simd
 import Testing
 @testable import Threshold
 
 @Suite("Simple lighting and web scene compatibility")
 struct SimpleLightingTests {
+    /// Unmoved lights are exactly what they were; the sliders move them at the
+    /// same distance and length, and a light that follows the camera turns with it.
+    @Test func sceneLightsPlaceTheSpotAndSun() {
+        func lighting(_ lights: SceneLights, camera: simd_float3x3? = nil) -> PrecomputedLighting {
+            RenderPrecompute.makePrecomputedLighting(time: 3, lightingMode: .staticLight, audioLevel: 0,
+                                                     vibrance: 0.4, lightingSoftness: 0.3,
+                                                     lights: lights, cameraToModel: camera)
+        }
+        let before = RenderPrecompute.makePrecomputedLighting(time: 3, lightingMode: .staticLight, audioLevel: 0,
+                                                              vibrance: 0.4, lightingSoftness: 0.3)
+        let unmoved = lighting(SceneLights(), camera: simd_float3x3(diagonal: SIMD3(1, 1, 1)))
+        #expect(unmoved.spotLightPosition == SIMD3<Float>(2, 1.5, 2))
+        #expect(unmoved.sunDir == before.sunDir)
+        #expect(unmoved.sunDiffuseScale == before.sunDiffuseScale)
+        #expect(unmoved.lightIntensity == before.lightIntensity)
+        #expect(unmoved.spotWarmth == 0 && unmoved.sunStrength == 1)
+        // The default angles describe those same directions.
+        let home = SIMD3<Float>(2, 1.5, 2)
+        let spot = SceneLights.direction(azimuth: SceneLights.defaultSpotAzimuth, elevation: SceneLights.defaultSpotElevation)
+        #expect(simd_distance(spot, simd_normalize(home)) < 1e-4)
+        let sun = SceneLights.direction(azimuth: SceneLights.defaultSunAzimuth, elevation: SceneLights.defaultSunElevation)
+        #expect(simd_distance(sun, simd_normalize(RenderPrecompute.sunDirSharp)) < 1e-4)
+
+        var lights = SceneLights()
+        lights.spotAzimuth = 90; lights.spotElevation = 0
+        lights.sunAzimuth = 0; lights.sunElevation = 90; lights.sunStrength = 2
+        let moved = lighting(lights)
+        #expect(simd_distance(moved.spotLightPosition, SIMD3<Float>(simd_length(home), 0, 0)) < 1e-3)
+        #expect(simd_distance(simd_normalize(moved.sunDir), SIMD3<Float>(0, 1, 0)) < 1e-4)
+        #expect(abs(simd_length(moved.sunDir) - simd_length(before.sunDir)) < 1e-5)
+        #expect(abs(moved.sunDiffuseScale - before.sunDiffuseScale * 2) < 1e-6)
+
+        // Camera turned a quarter turn about Y: its right is the model's -Z.
+        let quarter = simd_float3x3(SIMD3<Float>(0, 0, -1), SIMD3<Float>(0, 1, 0), SIMD3<Float>(1, 0, 0))
+        #expect(lighting(lights, camera: quarter).spotLightPosition == moved.spotLightPosition)
+        lights.spotFollowsCamera = true; lights.sunFollowsCamera = true
+        let following = lighting(lights, camera: quarter)
+        #expect(simd_distance(following.spotLightPosition, SIMD3<Float>(0, 0, -simd_length(home))) < 1e-3)
+        #expect(simd_distance(simd_normalize(following.sunDir), SIMD3<Float>(0, 1, 0)) < 1e-4)
+
+        // Saved with the scene; out-of-range values are brought back in.
+        lights.spotSize = 7; lights.sunStrength = .nan
+        #expect(lights.clamped.spotSize == 1 && lights.clamped.sunStrength == 1)
+        var display = SceneDisplayState()
+        display.lights = lights.clamped
+        let decoded = try? JSONDecoder().decode(SceneDisplayState.self, from: JSONEncoder().encode(display))
+        #expect(decoded?.lights == lights.clamped)
+        #expect((try? JSONDecoder().decode(SceneDisplayState.self, from: Data("{}".utf8)))?.lights == SceneLights())
+    }
+
     @Test func modeAndUniformsRemainCompatible() throws {
         #expect(try JSONDecoder().decode(LightingMode.self, from: Data("\"simple\"".utf8)) == .simple)
         #expect(try JSONDecoder().decode(LightingMode.self, from: Data("\"static\"".utf8)) == .staticLight)

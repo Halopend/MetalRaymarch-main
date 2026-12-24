@@ -18,8 +18,17 @@ extension ContentView {
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 12) {
                     switch currentRoute {
-                    case .look(.atmosphere), .look(.surface), .look(.colorCycling):
-                        effectsPageContent
+                    case .look(.surface):
+                        sceneShadersContent
+                    case .look(.lights):
+                        lightAnimationContent
+                    case .look(.atmosphere):
+                        dynamicPresetDisclosure
+                        atmosphereContent
+                    case .look(.colorCycling):
+                        dynamicPresetDisclosure
+                        colorCycleBanner
+                        sceneColorCycleContent
                     case .look(.motion):
                         // A zoom that runs by itself is motion, so it sits
                         // here with rotation and the rail, not on View.
@@ -47,13 +56,38 @@ extension ContentView {
             range: range, enabled: .constant(true), onChanged: {}, showToggle: false, allowsRangeOverride: false)
     }
 
+    private func surfaceLightingToggle(_ title: LocalizedStringKey, keyPath: WritableKeyPath<DisplayConfig, Bool>) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { cache.display[keyPath: keyPath] },
+            set: { value in
+                cache.display[keyPath: keyPath] = value
+                var config = appModel.renderSettings.displayConfig
+                config[keyPath: keyPath] = value
+                appModel.renderSettings.displayConfig = config
+            }))
+            .font(.subheadline)
+    }
+
     private var selectedLightAnimation: LightingMode {
         cache.display.lightingMode == .simple ? .staticLight : cache.display.lightingMode
     }
 
-    private var surfaceEffectsContent: some View {
+    /// The two effects written in Metal that compile into the scene shader:
+    /// the surface effect colours each hit, the custom atmosphere colours the
+    /// air along each ray. They sit together because they are made, imported
+    /// and compiled the same way.
+    private var sceneShadersContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             SurfaceEffectsControls(appModel: appModel)
+            AtmosphereEffectControls(appModel: appModel)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .moduleCard(.blue)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var lightAnimationContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Label("Light Animation", systemImage: "lightbulb")
@@ -89,9 +123,28 @@ extension ContentView {
                 surfaceLightingSlider("Spotlight Brightness", keyPath: \.spotlightBrightness, range: 0...3)
                 if selectedLightAnimation != .staticLight {
                     surfaceLightingSlider("Movement Speed", keyPath: \.lightMotionSpeed, range: 0...3)
+                } else {
+                    surfaceLightingSlider("Spotlight Direction", keyPath: \.scene.lights.spotAzimuth, range: -180...180)
+                    surfaceLightingSlider("Spotlight Height", keyPath: \.scene.lights.spotElevation, range: -90...90)
                 }
+                surfaceLightingSlider("Spotlight Warmth", keyPath: \.scene.lights.spotWarmth, range: -1...1)
+                surfaceLightingSlider("Spotlight Size", keyPath: \.scene.lights.spotSize, range: 0...1)
+                Text("Size is how large shiny surface effects such as Metallic show the spotlight. Standard shading ignores it.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                surfaceLightingToggle("Spotlight Follows Camera", keyPath: \.scene.lights.spotFollowsCamera)
+                Divider()
+                Label("Sun", systemImage: "sun.max")
+                    .font(.headline)
+                surfaceLightingSlider("Sun Direction", keyPath: \.scene.lights.sunAzimuth, range: -180...180)
+                surfaceLightingSlider("Sun Height", keyPath: \.scene.lights.sunElevation, range: -90...90)
+                surfaceLightingSlider("Sun Strength", keyPath: \.scene.lights.sunStrength, range: 0...3)
+                surfaceLightingToggle("Sun Follows Camera", keyPath: \.scene.lights.sunFollowsCamera)
+                Text("A light that follows the camera stays where it is on screen as you turn. Otherwise it stays with the scene.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if appModel.renderSettings.surfaceEffect.effect?.sourceHash == BundledSurfaceEffects.simple.sourceHash {
-                    Text("Simple uses a fixed light. Choose Standard above to see moving and audio-reactive lights.")
+                    Text("Simple uses a fixed light. Choose Standard on the Shaders page to see moving and audio-reactive lights.")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -102,33 +155,7 @@ extension ContentView {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - Effects page (Surface + Atmosphere + Color Cycling)
-
-    /// One page for everything that colours and lights the hit surface, the
-    /// air around it and the scene's colours. Colour cycling has no page of
-    /// its own: each value that can cycle carries a cycle button whose popover
-    /// holds that cycle's controls.
-    private var effectsPageContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            dynamicPresetDisclosure
-            colorCycleBanner
-            effectsSectionHeader("Surface")
-            surfaceEffectsContent
-            effectsSectionHeader("Atmosphere")
-            atmosphereContent
-            effectsSectionHeader("Scene Color")
-            sceneColorCycleContent
-        }
-    }
-
-    private func effectsSectionHeader(_ title: LocalizedStringKey) -> some View {
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .textCase(.uppercase)
-            .foregroundStyle(.secondary)
-            .padding(.top, 6)
-            .accessibilityAddTraits(.isHeader)
-    }
+    // MARK: - Color cycling
 
     private struct ActiveColorCycle: Identifiable {
         let id: String
@@ -185,7 +212,7 @@ extension ContentView {
             CatalogSliderRow(spec: ControlCatalog.lightVariationRate, cache: cache,
                              label: "Cycle Speed", icon: "tortoise.fill",
                              valueFormat: { "\(Int(($0 * 100).rounded()))%" })
-            Text("Tap a cycle button to animate that value. Cycle Speed scales every colour cycle together; 0% holds the colours steady.")
+            Text("Tap a cycle button to animate that value. Fog, Glow and Bloom have theirs on the Atmosphere page. Cycle Speed scales every colour cycle together; 0% holds the colours steady.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -239,8 +266,6 @@ extension ContentView {
                     enabled: cacheBinding(\.lighting.bloomEffect.enabled), showToggle: true,
                     musicTargetID: ParameterTargetID.Effect.bloom, pairedColor: cacheBinding(\.lighting.bloomEffect.color))
             } popover: { modulatorControls(.bloom) }
-            Divider().padding(.vertical, 4)
-            AtmosphereEffectControls(appModel: appModel)
         }
         .moduleCard(.orange)
     }
@@ -483,6 +508,8 @@ extension ContentView {
         .moduleCard(.indigo)
     }
 
+    /// Presets set fog, glow and bloom together with the colour cycles, so
+    /// both of those pages offer them.
     private var dynamicPresetDisclosure: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Dynamic Presets", systemImage: AppIcons.sparkles)

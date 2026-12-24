@@ -24,7 +24,17 @@ extension AppModel {
     ) {
         // Keep the outgoing scene's edits, and reopen this one as it was left
         // if it has kept edits. Must run before the animation is cleared below.
-        let preset = prepareSceneOpen(preset, options: options)
+        // A scene opens with what it references resolved against what this
+        // device manages; kept edits are a snapshot, so they resolve the
+        // same way. What cannot be found is noted and stands in until it can.
+        let catalog = effectCatalog
+        let firstResolution = prepareSceneOpen(preset.resolved(in: catalog).scene, options: options)
+            .resolved(in: catalog)
+        let preset = firstResolution.scene
+        // Reset returns to the baseline, so it follows the same versions.
+        resolvePendingSceneRestore(in: catalog)
+        let libraryWasUnread = !firstResolution.missing.isEmpty && !formulaLibrary.hasScanned
+        if !libraryWasUnread { noteMissingContent(firstResolution.missing) }
         if manualSceneNavigationRequest == nil {
             manualStaticSceneNavigationCursor = nil
         }
@@ -46,6 +56,22 @@ extension AppModel {
             guard let self else { return }
             defer {
                 if self.staticSceneLoadGeneration == generation { self.staticSceneLoadTask = nil }
+            }
+            var preset = preset
+            if libraryWasUnread {
+                // Something the scene names was not found, and the library
+                // had not been read. Wait for it and look again before a
+                // stand-in is installed or anything is reported missing.
+                await formulaLibrary.waitUntilScanned()
+                guard !Task.isCancelled, staticSceneLoadGeneration == generation else { return }
+                let catalog = effectCatalog
+                let again = preset.resolved(in: catalog)
+                preset = again.scene
+                if sceneOpeningSource?.id == preset.id {
+                    sceneOpeningSource = sceneOpeningSource?.resolved(in: catalog).scene
+                }
+                resolvePendingSceneRestore(in: catalog)
+                noteMissingContent(again.missing)
             }
             customSceneDiagnostic("🔬 [CSDiag] AppModel.loadStaticScene source=\(source) name='\(preset.name)' ft=\(preset.fractalType.rawValue) embeddedFormula=\(preset.embeddedFormula?.name ?? "nil")")
             if let formula = preset.embeddedFormula {
@@ -91,6 +117,16 @@ extension AppModel {
                 loadGeneration: generation
             )
         }
+    }
+
+    /// Reset returns to a reopened scene's baseline, so the baseline resolves
+    /// against the same catalog as the scene.
+    @MainActor
+    private func resolvePendingSceneRestore(in catalog: EffectCatalog) {
+        guard let restore = pendingSceneRestore else { return }
+        pendingSceneRestore = PendingSceneRestore(
+            source: restore.source,
+            baseline: restore.baseline.carryingMetadata(from: restore.source).resolved(in: catalog).scene)
     }
 
     /// Wait for `activateEmbeddedFormulaHandler` to bind, then apply the
@@ -287,6 +323,9 @@ extension AppModel {
             saveLastState()
         }
         controlStateStore.loadFromSettings()
+        // The scene is in place: what it shows stand-ins for is now read
+        // from it, also for a load that waited for the renderer.
+        refreshMissingContent(force: true)
         if options.contains(.closeExternalSheet) {
             clearExternalPreview(restorePreviewedState: false)
             pendingExternalImport = nil

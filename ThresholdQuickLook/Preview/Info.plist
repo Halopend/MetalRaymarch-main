@@ -61,6 +61,7 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>thresh</string>
+					<string>threshx</string>
 					<string>threshscene</string>
 				</array>
 				<key>public.mime-type</key>

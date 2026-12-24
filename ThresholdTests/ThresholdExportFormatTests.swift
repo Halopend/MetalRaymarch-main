@@ -41,6 +41,7 @@ struct ThresholdExportFormatTests {
         #expect(ThresholdExportFormat(fileExtension: "threshscene") == .scenePreset)
         #expect(ThresholdExportFormat(fileExtension: ".threshmp") == .scenePreset)
         #expect(ThresholdExportFormat(fileExtension: "thresh") == .scenePreset)
+        #expect(ThresholdExportFormat(fileExtension: "ThreshX") == .scenePreset)
         #expect(ThresholdExportFormat(fileExtension: "THRESHFX") == .customFormula)
         #expect(ThresholdExportFormat(fileExtension: ".ThreshAnim") == .animationScene)
         #expect(ThresholdExportFormat(fileExtension: "threshanimv") == .animationScene)
@@ -57,7 +58,7 @@ struct ThresholdExportFormatTests {
 
     @Test("extensions(in:) returns canonical + legacy for scans and prune")
     func extensionsByCategory() {
-        #expect(ThresholdExportFormat.extensions(in: .preset) == ["thresh", "threshscene", "threshmp"])
+        #expect(ThresholdExportFormat.extensions(in: .preset) == ["thresh", "threshx", "threshscene", "threshmp"])
         #expect(ThresholdExportFormat.extensions(in: .animation) == ["threshanim", "threshanimv"])
         #expect(ThresholdExportFormat.extensions(in: .formula) == ["threshfx"])
     }

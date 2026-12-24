@@ -68,6 +68,7 @@ static_assert(__builtin_offsetof(Uniforms, sceneFields) == 1808, "Regenerate bak
 static_assert(__builtin_offsetof(Uniforms, boundingShapeCenter) == 2080, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(Uniforms, atmosphereEffect) == 2096, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(Uniforms, foldSeams) == 2288, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(Uniforms, marchHeatmapEnabled) == 2320, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, enabled) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, radius) == 4, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(HandFieldParams, strength) == 8, "Regenerate baked Uniforms layout");
@@ -113,6 +114,9 @@ static_assert(__builtin_offsetof(SurfaceEffectUniforms, shadows) == 184, "Regene
 static_assert(__builtin_offsetof(SurfaceEffectUniforms, sunDirection) == 192, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(PrecomputedLighting, spotLightPosition) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(PrecomputedLighting, lightIntensity) == 16, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(PrecomputedLighting, spotSize) == 20, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(PrecomputedLighting, spotWarmth) == 24, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(PrecomputedLighting, sunStrength) == 28, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(PrecomputedLighting, sunDir) == 32, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(PrecomputedLighting, sunDiffuseScale) == 48, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(PrecomputedLighting, specPower) == 52, "Regenerate baked Uniforms layout");
@@ -176,7 +180,8 @@ static_assert(__builtin_offsetof(ScenePrimitiveGPU, positionScale) == 0, "Regene
 static_assert(__builtin_offsetof(ScenePrimitiveGPU, dimensionsKind) == 16, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(AtmosphereEffectUniforms, parameters) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(AtmosphereEffectUniforms, mode) == 176, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(AtmosphereEffectUniforms, _atmospherePad) == 180, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(AtmosphereEffectUniforms, fullSteps) == 180, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(AtmosphereEffectUniforms, _atmospherePad) == 184, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(FoldSeamUniforms, color) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(FoldSeamUniforms, intensity) == 16, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(FoldSeamUniforms, sharpness) == 20, "Regenerate baked Uniforms layout");
@@ -385,6 +390,9 @@ constant uint FC_UNIFORM_WORD_436 [[function_constant(436)]]; // precomputedLigh
 constant uint FC_UNIFORM_WORD_437 [[function_constant(437)]]; // precomputedLighting.spotLightPosition.y
 constant uint FC_UNIFORM_WORD_438 [[function_constant(438)]]; // precomputedLighting.spotLightPosition.z
 constant uint FC_UNIFORM_WORD_440 [[function_constant(440)]]; // precomputedLighting.lightIntensity
+constant uint FC_UNIFORM_WORD_441 [[function_constant(441)]]; // precomputedLighting.spotSize
+constant uint FC_UNIFORM_WORD_442 [[function_constant(442)]]; // precomputedLighting.spotWarmth
+constant uint FC_UNIFORM_WORD_443 [[function_constant(443)]]; // precomputedLighting.sunStrength
 constant uint FC_UNIFORM_WORD_444 [[function_constant(444)]]; // precomputedLighting.sunDir.x
 constant uint FC_UNIFORM_WORD_445 [[function_constant(445)]]; // precomputedLighting.sunDir.y
 constant uint FC_UNIFORM_WORD_446 [[function_constant(446)]]; // precomputedLighting.sunDir.z
@@ -590,6 +598,7 @@ constant uint FC_UNIFORM_WORD_689 [[function_constant(689)]]; // atmosphereEffec
 constant uint FC_UNIFORM_WORD_690 [[function_constant(690)]]; // atmosphereEffect.parameters.rotMatrix2[2].z
 constant uint FC_UNIFORM_WORD_692 [[function_constant(692)]]; // atmosphereEffect.parameters.rotationFlags
 constant uint FC_UNIFORM_WORD_696 [[function_constant(696)]]; // atmosphereEffect.mode
+constant uint FC_UNIFORM_WORD_697 [[function_constant(697)]]; // atmosphereEffect.fullSteps
 constant uint FC_UNIFORM_WORD_700 [[function_constant(700)]]; // foldSeams.color.x
 constant uint FC_UNIFORM_WORD_701 [[function_constant(701)]]; // foldSeams.color.y
 constant uint FC_UNIFORM_WORD_702 [[function_constant(702)]]; // foldSeams.color.z
@@ -773,7 +782,7 @@ FORCE_INLINE float3 bakedUniform_spaceWarpAxis(float3 value) {
     return value;
 }
 
-FORCE_INLINE SpaceWarpOp bakedWarpOp(constant SpaceWarpOp* table, int index) {
+inline SpaceWarpOp bakedWarpOp(constant SpaceWarpOp* table, int index) {
     SpaceWarpOp value = table[index];
     if (!(is_function_constant_defined(FC_UNIFORM_WORD_244) ||
         is_function_constant_defined(FC_UNIFORM_WORD_245) ||
@@ -1081,6 +1090,9 @@ FORCE_INLINE PrecomputedLighting bakedUniform_precomputedLighting(PrecomputedLig
     BAKE_WORD(value.spotLightPosition.y, float, 437);
     BAKE_WORD(value.spotLightPosition.z, float, 438);
     BAKE_WORD(value.lightIntensity, float, 440);
+    BAKE_WORD(value.spotSize, float, 441);
+    BAKE_WORD(value.spotWarmth, float, 442);
+    BAKE_WORD(value.sunStrength, float, 443);
     BAKE_WORD(value.sunDir.x, float, 444);
     BAKE_WORD(value.sunDir.y, float, 445);
     BAKE_WORD(value.sunDir.z, float, 446);
@@ -1320,7 +1332,7 @@ FORCE_INLINE float4x4 bakedUniform_modelToBoundSpaceMatrix(float4x4 value) {
     return value;
 }
 
-FORCE_INLINE ScenePrimitiveGPU bakedScenePrimitive(constant ScenePrimitiveGPU* table, int index) {
+inline ScenePrimitiveGPU bakedScenePrimitive(constant ScenePrimitiveGPU* table, int index) {
     ScenePrimitiveGPU value = table[index];
     if (!(is_function_constant_defined(FC_UNIFORM_WORD_580) ||
         is_function_constant_defined(FC_UNIFORM_WORD_581) ||
@@ -1520,6 +1532,7 @@ FORCE_INLINE AtmosphereEffectUniforms bakedUniform_atmosphereEffect(AtmosphereEf
     BAKE_WORD(value.parameters.rotMatrix2[2].z, float, 690);
     BAKE_WORD(value.parameters.rotationFlags, uint, 692);
     BAKE_WORD(value.mode, int, 696);
+    BAKE_WORD(value.fullSteps, int, 697);
     return value;
 }
 
@@ -1530,6 +1543,10 @@ FORCE_INLINE FoldSeamUniforms bakedUniform_foldSeams(FoldSeamUniforms value) {
     BAKE_WORD(value.intensity, float, 704);
     BAKE_WORD(value.sharpness, float, 705);
     BAKE_WORD(value.depth, int, 706);
+    return value;
+}
+
+FORCE_INLINE int bakedUniform_marchHeatmapEnabled(int value) {
     return value;
 }
 

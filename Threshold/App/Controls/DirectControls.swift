@@ -73,7 +73,7 @@ private struct DirectControlFocus: ViewModifier {
 }
 
 extension View {
-    fileprivate func directControlFocus(isEditing: Bool) -> some View {
+    func directControlFocus(isEditing: Bool) -> some View {
         modifier(DirectControlFocus(isEditing: isEditing))
     }
 }

@@ -191,7 +191,9 @@ struct NavigationHierarchy: Sendable {
                 lookLeaf(.lighting),
             ]),
             lookLeaf(.mapping),
-            lookLeaf(.atmosphere),
+            branch(id: "branch.look.effects", title: VisualizationsRailSection.effectsTitle,
+                   systemImage: "wand.and.stars",
+                   children: VisualizationsRailSection.effectsPages.map { lookLeaf($0) }),
             lookLeaf(.grading),
         ]
         let music = availability.musicSections.map { section in
