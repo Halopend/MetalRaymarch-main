@@ -72,6 +72,17 @@ struct EffectControlLayoutTests {
         #expect(!result.layout.usesTabs)
     }
 
+    /// A pad can span part of its parameters' ranges.
+    @Test func padsCanSpanPartOfARange() {
+        let result = layout("""
+        // @param 0 "A" default=1 min=-10 max=30
+        // @param 1 "B" default=1 min=-10 max=30
+        // @group "Part" pad x=0 y=1 x-range=0:4 y-range=5:2
+        """)
+        #expect(result.diagnostics.count == 1)
+        #expect(result.layout.sections.flatMap(\.items) == [.pad(.init(title: "Part", x: 0, y: 1, gradient: .none, xRange: 0...4))])
+    }
+
     /// The built-in Metallic: four tabs, three pads, one colour, every control placed once.
     @Test func metallicIsSectioned() {
         let metallic = BundledSurfaceEffects.metallic

@@ -27,7 +27,8 @@
           "min": -5.0,
           "max": 15.0,
           "step": 0.01,
-          "bundle": "fractalCore"
+          "bundle": "fractalCore",
+          "sliderMin": 0.05
         },
         {
           "index": 1,
@@ -45,8 +46,14 @@
           "min": -5.0,
           "max": 8.0,
           "step": 0.01,
-          "bundle": "fractalCore"
+          "bundle": "fractalCore",
+          "sliderMin": 0.01
         }
+      ],
+      "layout": [
+        "@group \"Fold Shape\" pad x=1 y=2 x-range=0:4 y-range=0.01:2",
+        "@section \"Advanced\"",
+        "@param 0"
       ]
     },
     {
@@ -70,7 +77,10 @@
           "default": 4.0,
           "min": 1.0,
           "max": 64.0,
-          "step": 1.0
+          "step": 1.0,
+          "label": "Escape Radius",
+          "sliderMin": 2,
+          "sliderMax": 16
         },
         {
           "index": 2,
@@ -78,7 +88,8 @@
           "default": 1.0,
           "min": 0.01,
           "max": 4.0,
-          "step": 0.1
+          "step": 0.1,
+          "label": "Step Scale"
         },
         {
           "index": 4,
@@ -86,7 +97,8 @@
           "default": 0,
           "min": -3.14,
           "max": 3.14,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Polar Rotation"
         },
         {
           "index": 8,
@@ -103,7 +115,8 @@
           "default": 0.2,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Julia C X"
         },
         {
           "index": 10,
@@ -111,7 +124,8 @@
           "default": -0.15,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Julia C Y"
         },
         {
           "index": 11,
@@ -119,8 +133,21 @@
           "default": 0.35,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Julia C Z"
         }
+      ],
+      "layout": [
+        "@param 0",
+        "@section \"Julia\"",
+        "@param 8",
+        "@param 9",
+        "@param 10",
+        "@param 11",
+        "@param 4",
+        "@section \"Advanced\"",
+        "@param 1",
+        "@param 2"
       ]
     },
     {
@@ -144,7 +171,8 @@
           "default": 1.0,
           "min": 0.0,
           "max": 4.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Offset X"
         },
         {
           "index": 2,
@@ -152,7 +180,8 @@
           "default": 1.0,
           "min": 0.0,
           "max": 4.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Offset Y"
         },
         {
           "index": 3,
@@ -160,7 +189,8 @@
           "default": 1.0,
           "min": 0.0,
           "max": 4.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Offset Z"
         }
       ]
     },
@@ -177,7 +207,8 @@
           "default": -0.2,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "C Real"
         },
         {
           "index": 1,
@@ -185,7 +216,8 @@
           "default": 0.8,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "C Imaginary I"
         },
         {
           "index": 2,
@@ -193,7 +225,8 @@
           "default": 0,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "C Imaginary J"
         },
         {
           "index": 3,
@@ -201,7 +234,8 @@
           "default": 0,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Slice Tilt"
         },
         {
           "index": 4,
@@ -209,8 +243,17 @@
           "default": 10.0,
           "min": 1.0,
           "max": 100.0,
-          "step": 1.0
+          "step": 1.0,
+          "label": "Escape Radius Squared",
+          "sliderMin": 4
         }
+      ],
+      "layout": [
+        "@group \"Julia Constant\" pad x=0 y=1",
+        "@param 2",
+        "@param 3",
+        "@section \"Advanced\"",
+        "@param 4"
       ]
     },
     {
@@ -234,7 +277,8 @@
           "default": 1.0,
           "min": 0.0,
           "max": 4.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Offset X"
         },
         {
           "index": 2,
@@ -242,7 +286,8 @@
           "default": 0,
           "min": 0.0,
           "max": 4.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Offset Y"
         },
         {
           "index": 3,
@@ -250,7 +295,8 @@
           "default": 0,
           "min": 0.0,
           "max": 4.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Offset Z"
         }
       ]
     },
@@ -275,7 +321,8 @@
           "default": 1.0,
           "min": 0.0,
           "max": 4.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Offset X"
         },
         {
           "index": 2,
@@ -283,7 +330,8 @@
           "default": 1.0,
           "min": 0.0,
           "max": 4.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Offset Y"
         },
         {
           "index": 3,
@@ -291,12 +339,13 @@
           "default": 1.0,
           "min": 0.0,
           "max": 4.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Offset Z"
         },
         {
           "index": 4,
           "name": "Spherify",
-          "default": 0,
+          "default": 1,
           "min": 0,
           "max": 1,
           "step": 1,
@@ -317,7 +366,8 @@
           "default": 1.0,
           "min": 0.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Sphere Fold"
         },
         {
           "index": 1,
@@ -325,7 +375,8 @@
           "default": 1.0,
           "min": 0.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Box Size X"
         },
         {
           "index": 2,
@@ -333,7 +384,8 @@
           "default": 1.0,
           "min": 0.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Box Size Y"
         },
         {
           "index": 3,
@@ -341,7 +393,8 @@
           "default": 1.0,
           "min": 0.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Box Size Z"
         },
         {
           "index": 4,
@@ -349,7 +402,8 @@
           "default": 0.0,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Julia X"
         },
         {
           "index": 5,
@@ -357,7 +411,8 @@
           "default": 0.0,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Julia Y"
         },
         {
           "index": 6,
@@ -365,7 +420,8 @@
           "default": 0.0,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Julia Z"
         },
         {
           "index": 7,
@@ -373,7 +429,8 @@
           "default": 0.0,
           "min": 0.0,
           "max": 0.1,
-          "step": 0.001
+          "step": 0.001,
+          "label": "Distance Offset"
         },
         {
           "index": 8,
@@ -381,7 +438,8 @@
           "default": 0.0,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Offset X"
         },
         {
           "index": 9,
@@ -389,7 +447,8 @@
           "default": 0.0,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Offset Y"
         },
         {
           "index": 10,
@@ -397,7 +456,8 @@
           "default": 0.0,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Offset Z"
         },
         {
           "index": 11,
@@ -405,7 +465,8 @@
           "default": 2.0,
           "min": 0.0,
           "max": 20.0,
-          "step": 1.0
+          "step": 1.0,
+          "label": "Menger Iterations"
         },
         {
           "index": 12,
@@ -413,7 +474,9 @@
           "default": 3.0,
           "min": 0.0,
           "max": 4.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Menger Scale",
+          "sliderMin": 1.05
         },
         {
           "index": 13,
@@ -421,7 +484,8 @@
           "default": 1.0,
           "min": 0.0,
           "max": 2.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Menger Offset X"
         },
         {
           "index": 14,
@@ -429,7 +493,8 @@
           "default": 1.0,
           "min": 0.0,
           "max": 2.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Menger Offset Y"
         },
         {
           "index": 15,
@@ -437,8 +502,30 @@
           "default": 1.0,
           "min": 0.0,
           "max": 2.0,
-          "step": 0.05
+          "step": 0.05,
+          "label": "Menger Offset Z"
         }
+      ],
+      "layout": [
+        "@section \"Fold\"",
+        "@param 0",
+        "@param 1",
+        "@param 2",
+        "@param 3",
+        "@param 4",
+        "@param 5",
+        "@param 6",
+        "@section \"Base Shape\"",
+        "@param 8",
+        "@param 9",
+        "@param 10",
+        "@param 11",
+        "@param 12",
+        "@param 13",
+        "@param 14",
+        "@param 15",
+        "@section \"Advanced\"",
+        "@param 7"
       ]
     },
     {
@@ -454,7 +541,10 @@
           "default": -0.3252,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Fold Min X",
+          "rangeGroup": "Fold Box",
+          "rangeRole": "min"
         },
         {
           "index": 1,
@@ -462,7 +552,10 @@
           "default": -0.7862,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Fold Min Y",
+          "rangeGroup": "Fold Box",
+          "rangeRole": "min"
         },
         {
           "index": 2,
@@ -470,7 +563,10 @@
           "default": -0.0948,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Fold Min Z",
+          "rangeGroup": "Fold Box",
+          "rangeRole": "min"
         },
         {
           "index": 3,
@@ -478,7 +574,8 @@
           "default": 0.69,
           "min": 0.01,
           "max": 3.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Sphere Fold"
         },
         {
           "index": 4,
@@ -486,7 +583,10 @@
           "default": 0.35,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Fold Max X",
+          "rangeGroup": "Fold Box",
+          "rangeRole": "max"
         },
         {
           "index": 5,
@@ -494,7 +594,10 @@
           "default": 1.0,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Fold Max Y",
+          "rangeGroup": "Fold Box",
+          "rangeRole": "max"
         },
         {
           "index": 6,
@@ -502,7 +605,10 @@
           "default": 1.22,
           "min": -2.0,
           "max": 2.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Fold Max Z",
+          "rangeGroup": "Fold Box",
+          "rangeRole": "max"
         },
         {
           "index": 7,
@@ -510,7 +616,8 @@
           "default": 0.84,
           "min": 0.01,
           "max": 4.0,
-          "step": 0.01
+          "step": 0.01,
+          "label": "Cylinder Radius"
         },
         {
           "index": 13,
@@ -521,6 +628,18 @@
           "step": 1,
           "isBool": true
         }
+      ],
+      "layout": [
+        "@param 0",
+        "@param 1",
+        "@param 2",
+        "@param 4",
+        "@param 5",
+        "@param 6",
+        "@param 3",
+        "@param 7",
+        "@section \"Advanced\"",
+        "@param 13"
       ]
     }
   ]

@@ -331,7 +331,7 @@ enum MusicReactiveTarget: String, CaseIterable, Codable, Sendable {
 
     func displayName(for fractalType: FractalModelType) -> String {
         if let desc = formulaDescriptor(for: fractalType) {
-            return desc.name.localizedDisplay
+            return desc.displayName.localizedDisplay
         }
         return displayName
     }

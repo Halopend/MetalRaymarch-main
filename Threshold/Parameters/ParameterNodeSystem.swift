@@ -27,6 +27,8 @@ struct ParameterNode: Sendable, Identifiable {
     var countStep: Float? = nil
     /// The named values of a `.choice` node, in menu order.
     var choices: [FormulaParamChoice] = []
+    /// The slider's travel, where it is narrower than `range`.
+    var sliderRange: ClosedRange<Float>? = nil
     let spec: ControlSpec
     let group: ParameterGroup?
     let isGestureMappable: Bool
@@ -450,7 +452,7 @@ final class ParameterNodeRegistry: Sendable {
         let isDiscrete = !param.isContinuous
         let spec = ControlSpec(
             id: ParameterTargetID.formula(fractalType: type, formulaIndex: index, name: param.name),
-            name: Self.displayLabel(for: param.name),
+            name: param.label ?? Self.displayLabel(for: param.name),
             icon: Self.icon(for: param.name),
             range: param.min...param.max,
             defaultValue: param.default,
@@ -459,6 +461,7 @@ final class ParameterNodeRegistry: Sendable {
         return ParameterNode(
             countStep: param.step >= 1 && param.step.rounded() == param.step ? param.step : nil,
             choices: param.choices ?? [],
+            sliderRange: param.sliderRange,
             spec: spec, group: group, isGestureMappable: !isDiscrete,
             kind: param.isBool == true ? .toggle : isDiscrete ? .choice : .scalar,
             ui: UIBinding(

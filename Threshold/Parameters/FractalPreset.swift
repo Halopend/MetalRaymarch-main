@@ -1140,13 +1140,7 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         // Restore formula params for all types (unified path). AUTHORITATIVE:
         // a scene without values means the type's defaults — never the previous
         // scene's parameters.
-        var fp = fractalType.defaultFormulaParams()
-        if let vals = formulaParamValues {
-            for i in 0..<min(16, vals.count) {
-                FormulaCatalog.setParam(&fp, index: i, value: vals[i])
-            }
-        }
-        settings.formulaParams = fp
+        settings.formulaParams = fractalType.savedFormulaParams(formulaParamValues)
         
         // Also set target values for gesture-controlled parameters
         // This ensures smooth transitions when loading presets

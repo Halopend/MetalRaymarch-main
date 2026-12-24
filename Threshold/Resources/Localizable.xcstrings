@@ -35899,6 +35899,248 @@
           }
         }
       }
+    },
+    "Base Shape" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forme de base"
+          }
+        }
+      }
+    },
+    "Box Size" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taille de la boîte"
+          }
+        }
+      }
+    },
+    "C Imaginary I" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C imaginaire I"
+          }
+        }
+      }
+    },
+    "C Imaginary J" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C imaginaire J"
+          }
+        }
+      }
+    },
+    "C Real" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C réel"
+          }
+        }
+      }
+    },
+    "Cylinder Radius" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rayon du cylindre"
+          }
+        }
+      }
+    },
+    "Escape Radius" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rayon d’échappement"
+          }
+        }
+      }
+    },
+    "Escape Radius Squared" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rayon d’échappement au carré"
+          }
+        }
+      }
+    },
+    "Fold Box" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boîte de pliage"
+          }
+        }
+      }
+    },
+    "Fold Max" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pli max."
+          }
+        }
+      }
+    },
+    "Fold Max X" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pli max. X"
+          }
+        }
+      }
+    },
+    "Fold Max Y" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pli max. Y"
+          }
+        }
+      }
+    },
+    "Fold Max Z" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pli max. Z"
+          }
+        }
+      }
+    },
+    "Fold Min" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pli min."
+          }
+        }
+      }
+    },
+    "Fold Min X" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pli min. X"
+          }
+        }
+      }
+    },
+    "Fold Min Y" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pli min. Y"
+          }
+        }
+      }
+    },
+    "Fold Min Z" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pli min. Z"
+          }
+        }
+      }
+    },
+    "Fold Shape" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forme du pli"
+          }
+        }
+      }
+    },
+    "Julia Constant" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Constante de Julia"
+          }
+        }
+      }
+    },
+    "Slice Tilt" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inclinaison de la coupe"
+          }
+        }
+      }
+    },
+    "Step Scale" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échelle de pas"
+          }
+        }
+      }
+    },
+    "%@ needs two numbers such as 0:4, the lower one first; the pad spans the whole range." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ exige deux nombres, comme 0:4, le plus petit en premier; le pad couvre toute la plage."
+          }
+        }
+      },
+      "extractionState" : "manual"
     }
   },
   "version" : "1.1"

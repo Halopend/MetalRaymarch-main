@@ -19,6 +19,9 @@ struct ParameterNodeGroup: Identifiable {
     let nodes: [ParameterNode]
     /// Set when the group is a min/max pair edited on range bars.
     var range: ParameterRangeGroup? = nil
+    /// A 2D pad over two of the parameters, or a colour well over three. The
+    /// rows stay below it: they carry the music, gesture and range tools.
+    var control: EffectControlLayout.Item? = nil
 }
 
 /// A min/max pair from `FormulaRangeDetector`: one bar, or three for XYZ.
@@ -31,12 +34,13 @@ struct ParameterRangeGroup {
 private struct FormulaParameterSection: Identifiable {
     let id: String
     let title: String?
-    let groups: [ParameterNodeGroup]
+    var groups: [ParameterNodeGroup]
 }
 
 struct FormulaParamsEditor: View {
     @Bindable var cache: ControlStateStore
     @State private var cachedGroups: [ParameterNodeGroup] = []
+    @State private var selectedSection = ""
 
     private var descriptor: FormulaDescriptor? {
         FormulaCatalog.shared.descriptor(for: cache.fractalType)
@@ -89,69 +93,108 @@ struct FormulaParamsEditor: View {
         return groups
     }
 
-    private var editorSections: [FormulaParameterSection] {
-        if cache.fractalType == .custom, let layout = cache.customFormulaLayout, !layout.named.isEmpty {
-            return sections(from: layout)
-        }
-        guard cache.fractalType == .theliPseudoKleinian else {
-            return [FormulaParameterSection(id: "parameters", title: nil, groups: cachedGroups)]
-        }
-
-        let layout: [(String, [Int])] = [
-            ("Shape", [0]),
-            ("Box Fold", [1, 2, 3]),
-            ("Julia Offset", [4, 5, 6]),
-            ("Distance Estimate", [7]),
-            ("Base Shape Position", [8, 9, 10]),
-            ("Menger Base", [11, 12, 13, 14, 15])
-        ]
-        var remaining = cachedGroups
-        var sections: [FormulaParameterSection] = []
-        for (title, indices) in layout {
-            let nodeIDs = Set(indices.compactMap { parameterBatch.floatNodeByFormulaIndex[$0]?.id })
-            let groups = remaining.filter { group in group.nodes.contains { nodeIDs.contains($0.id) } }
-            remaining.removeAll { group in groups.contains { $0.id == group.id } }
-            if !groups.isEmpty {
-                sections.append(FormulaParameterSection(id: title, title: title, groups: groups))
-            }
-        }
-        if !remaining.isEmpty {
-            sections.append(FormulaParameterSection(id: "additional", title: "Additional Parameters", groups: remaining))
-        }
-        return sections
+    /// The formula's own layout: its source's lines for a custom formula, its
+    /// catalog entry's for a built-in one.
+    private var layout: EffectControlLayout? {
+        cache.fractalType == .custom ? cache.customFormulaLayout : descriptor?.controlLayout
     }
 
-    /// The formula's own sections, each in source order. A set edited as one
-    /// (an XYZ triplet, a min/max pair) sits where its first control is.
-    private func sections(from layout: EffectControlLayout) -> [FormulaParameterSection] {
+    /// The controls in layout order. A set edited as one (an XYZ triplet, a
+    /// min/max pair) sits where its first control is.
+    private var editorSections: [FormulaParameterSection] {
+        guard let layout else {
+            return [FormulaParameterSection(id: "", title: nil, groups: cachedGroups)]
+        }
         var remaining = cachedGroups
+        func take(_ indices: [Int]) -> [ParameterNodeGroup] {
+            let ids = Set(indices.compactMap { parameterBatch.nodeByFormulaIndex[$0]?.id })
+            let taken = remaining.filter { $0.nodes.contains { ids.contains($0.id) } }
+            remaining.removeAll { group in taken.contains { $0.id == group.id } }
+            return taken
+        }
         var sections: [FormulaParameterSection] = layout.sections.compactMap { section in
-            var groups: [ParameterNodeGroup] = []
-            for index in section.items.flatMap(\.indices) {
-                guard let id = parameterBatch.nodeByFormulaIndex[index]?.id,
-                      let position = remaining.firstIndex(where: { $0.nodes.contains { $0.id == id } }) else { continue }
-                groups.append(remaining.remove(at: position))
+            let groups = section.items.flatMap { item -> [ParameterNodeGroup] in
+                var taken = take(item.indices)
+                if case .parameter = item { return taken }
+                guard !taken.isEmpty else { return [] }
+                // Plain rows join the control that edits them in one box.
+                if taken.allSatisfy({ $0.triplet == nil && $0.range == nil }) {
+                    return [ParameterNodeGroup(id: item.id, triplet: nil, nodes: taken.flatMap(\.nodes), control: item)]
+                }
+                taken[0].control = item
+                return taken
             }
             return groups.isEmpty ? nil : FormulaParameterSection(id: section.id, title: section.title, groups: groups)
         }
         if !remaining.isEmpty {
-            sections.append(FormulaParameterSection(id: "additional", title: "Additional Parameters", groups: remaining))
+            if sections.isEmpty { sections.append(FormulaParameterSection(id: "", title: nil, groups: [])) }
+            sections[sections.count - 1].groups += remaining
         }
         return sections
     }
 
-    private func displayName(for node: ParameterNode) -> String? {
-        guard cache.fractalType == .theliPseudoKleinian else { return nil }
-        let names = [
-            "Size", "Box Size X", "Box Size Y", "Box Size Z",
-            "Julia X", "Julia Y", "Julia Z", "Distance Offset",
-            "Offset X", "Offset Y", "Offset Z", "Menger Iterations",
-            "Menger Scale", "Menger Offset X", "Menger Offset Y", "Menger Offset Z"
-        ]
-        guard let index = names.indices.first(where: {
-            parameterBatch.floatNodeByFormulaIndex[$0]?.id == node.id
-        }) else { return nil }
-        return names[index]
+    /// What an XYZ set is called: the words its rows share ("Offset X", "Y"
+    /// and "Z"), else its section's or its pad's name.
+    private func title(of group: ParameterNodeGroup, in section: FormulaParameterSection) -> String? {
+        let prefixes = Set(group.nodes.map { FormulaTripletDetector.axisSplit($0.name)?.prefix })
+        if prefixes.count == 1, let shared = prefixes.first, let shared { return shared }
+        if case .pad(let pad)? = group.control { return pad.title }
+        return section.title
+    }
+
+    private func value(at index: Int) -> Binding<Float> {
+        Binding(
+            get: { parameterBatch.nodeByFormulaIndex[index]?.readValue(cache) ?? 0 },
+            set: { value in
+                guard let node = parameterBatch.nodeByFormulaIndex[index] else { return }
+                cache.dispatchParameterOperation(ParameterOperation(
+                    targetID: node.id, source: .slider, value: value,
+                    frameIndex: UInt64(Date().timeIntervalSince1970 * 1000)
+                ))
+            }
+        )
+    }
+
+    /// The pad or colour well at the top of a group's box.
+    @ViewBuilder private func control(for group: ParameterNodeGroup) -> some View {
+        let params = descriptor?.params ?? []
+        switch group.control {
+        case .pad(let pad)?:
+            if let x = params.first(where: { $0.index == pad.x }), let y = params.first(where: { $0.index == pad.y }) {
+                EffectPadControl(title: pad.title, gradient: pad.gradient, flipY: pad.flipY,
+                                 x: x.onPad(spanning: pad.xRange), y: y.onPad(spanning: pad.yRange),
+                                 xValue: value(at: pad.x), yValue: value(at: pad.y),
+                                 showsTitle: group.triplet == nil, showsFields: false)
+            }
+        case .color(let color)?:
+            EffectColorControl(title: color.title, red: value(at: color.red), green: value(at: color.green),
+                               blue: value(at: color.blue))
+        case .parameter?, nil:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder private func rows(of section: FormulaParameterSection) -> some View {
+        ForEach(section.groups) { group in
+            VStack(spacing: 6) {
+                if let triplet = group.triplet {
+                    TripletRow(cache: cache, triplet: triplet, displayTitle: title(of: group, in: section))
+                }
+                control(for: group)
+                if let range = group.range {
+                    ParameterRangeRows(cache: cache, range: range)
+                } else {
+                    ForEach(group.nodes) { node in
+                        ParameterNodeRow(cache: cache, node: node).id(node.id)
+                        if node.id == "formula.1.0.Power" {
+                            PowerQuickPicker(cache: cache, node: node)
+                        }
+                    }
+                }
+            }
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
+        }
     }
 
     var body: some View {
@@ -188,52 +231,22 @@ struct FormulaParamsEditor: View {
                         .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
                 }
 
-                ForEach(editorSections) { section in
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let title = section.title, section.groups.count != 1 || section.groups.first?.triplet == nil {
-                            Text(title.localizedDisplay)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .padding(.top, 6)
-                        }
-                        ForEach(section.groups) { group in
-                            if let range = group.range {
-                                ParameterRangeRows(cache: cache, range: range)
-                                    .padding(8)
-                                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
-                            } else if let triplet = group.triplet {
-                                VStack(spacing: 6) {
-                                    TripletRow(cache: cache, triplet: triplet, displayTitle: section.title == "Menger Base" ? "Menger Offset" : section.title)
-
-                                    VStack(spacing: 6) {
-                                        ForEach(group.nodes) { node in
-                                            ParameterNodeRow(cache: cache, node: node, displayName: displayName(for: node))
-                                                .id(node.id)
-                                            if node.id == "formula.1.0.Power" {
-                                                PowerQuickPicker(cache: cache, node: node)
-                                            }
-                                        }
-                                    }
-                                    .padding(.top, 2)
-                                }
-                                .padding(8)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
-                            } else {
-                                VStack(spacing: 6) {
-                                    ForEach(group.nodes) { node in
-                                        ParameterNodeRow(cache: cache, node: node, displayName: displayName(for: node))
-                                            .id(node.id)
-
-                                        if node.id == "formula.1.0.Power" {
-                                            PowerQuickPicker(cache: cache, node: node)
-                                        }
-                                    }
-                                }
-                                .padding(8)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
-                            }
-                        }
-                    }
+                let sections = editorSections
+                let named = sections.filter { $0.title != nil }
+                ForEach(sections.filter { $0.title == nil }) { rows(of: $0) }
+                if named.count >= 2 {
+                    // Two or more sections are tabs, as in the effect panels.
+                    let current = named.first { $0.id == selectedSection } ?? named[0]
+                    LayoutSectionPicker(titles: named.map(\.id),
+                                        selection: Binding(get: { current.id }, set: { selectedSection = $0 }))
+                    rows(of: current)
+                } else if let only = named.first {
+                    Text((only.title ?? "").localizedDisplay)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 6)
+                    rows(of: only)
                 }
             }
             .padding(10)
@@ -313,7 +326,6 @@ private struct ParameterNodeRow: View {
     private var operationFrameIndex: UInt64 { UInt64(Date().timeIntervalSince1970 * 1000) }
     @Bindable var cache: ControlStateStore
     let node: ParameterNode
-    var displayName: String? = nil
 
     /// When true, shows the sensitivity slider instead of the parameter slider.
     @Environment(\.scrollProxy) private var scrollProxy
@@ -449,7 +461,7 @@ private struct ParameterNodeRow: View {
         HStack(spacing: 4) {
             EffectSliderRow(
                 icon: floatNode.icon,
-                label: displayName ?? floatNode.name,
+                label: floatNode.name,
                 value: Binding<Float>(
                     get: { floatNode.readValue(cache) },
                     set: { value in
@@ -463,7 +475,7 @@ private struct ParameterNodeRow: View {
                         )
                     }
                 ),
-                range: floatNode.range,
+                range: floatNode.sliderRange ?? floatNode.range,
                 enabled: .constant(true),
                 onChanged: {},
                 showToggle: false,

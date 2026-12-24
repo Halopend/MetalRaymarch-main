@@ -178,12 +178,9 @@ struct GeometryConfig: Codable, Sendable {
             if retired != .julia {
                 RetiredMandelbulbVariant.seedJuliaConstantIfUnset(&vals, type: fractalType)
             }
-            formulaParams = fractalType.defaultFormulaParams()
-            for i in 0..<min(16, vals.count) {
-                FormulaCatalog.setParam(&formulaParams, index: i, value: vals[i])
-            }
+            formulaParams = fractalType.savedFormulaParams(vals)
         } else {
-            formulaParams = fractalType.defaultFormulaParams()
+            formulaParams = fractalType.savedFormulaParams(nil)
         }
         switch retired {
         case .julia:

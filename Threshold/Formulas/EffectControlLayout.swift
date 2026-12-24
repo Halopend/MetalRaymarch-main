@@ -9,6 +9,7 @@
 //      // @group "Finish" pad x=1 y=0 gradient=metal
 //      // @group "Tint" color r=4 g=5 b=6
 //      // @group "Centre" pad x=3 y=4 flip-y
+//      // @group "Fold" pad x=0 y=1 x-range=0:4 y-range=0:2
 //
 //  A section is a larger set of loosely related controls: with two or more,
 //  each is a tab. A group is a few controls so tightly tied they are edited as
@@ -42,6 +43,10 @@ struct EffectControlLayout: Equatable, Sendable {
         /// Up lowers `y`: for a value measured down from the top, like a
         /// position on the image.
         var flipY = false
+        /// The part of each parameter's range the pad spans, where the whole of
+        /// it is too coarse to drag; nil for all of it.
+        var xRange: ClosedRange<Float>? = nil
+        var yRange: ClosedRange<Float>? = nil
     }
 
     struct ColorGroup: Equatable, Sendable {
@@ -173,7 +178,17 @@ struct EffectControlLayout: Equatable, Sendable {
                             warn(line, String(localized: "Unknown pad gradient “\(name)”; drawn plain."))
                         }
                     }
-                    item = .pad(Pad(title: title, x: x, y: y, gradient: gradient, flipY: words.contains("flip-y")))
+                    func range(_ key: String) -> ClosedRange<Float>? {
+                        guard let text = values[key] else { return nil }
+                        let ends = text.split(separator: ":").compactMap { Float($0) }
+                        guard ends.count == 2, ends[0].isFinite, ends[1].isFinite, ends[0] < ends[1] else {
+                            warn(line, String(localized: "\(key) needs two numbers such as 0:4, the lower one first; the pad spans the whole range."))
+                            return nil
+                        }
+                        return ends[0]...ends[1]
+                    }
+                    item = .pad(Pad(title: title, x: x, y: y, gradient: gradient, flipY: words.contains("flip-y"),
+                                    xRange: range("x-range"), yRange: range("y-range")))
                 case "color", "colour":
                     guard let r = values["r"].flatMap(Int.init), let g = values["g"].flatMap(Int.init),
                           let b = values["b"].flatMap(Int.init) else {

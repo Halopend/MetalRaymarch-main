@@ -247,7 +247,7 @@ struct FractalTypeDescriptor: Sendable {
             rawValue: 14, displayName: "Menger Sphere", icon: "circle.grid.cross",
             category: "Kaleidoscopic IFS", codableString: "mengerSphere",
             summary: "Menger Sphere — menger folds with optional spherification.",
-            parameterDefaults: [3, 1, 1, 1],
+            parameterDefaults: [3, 1, 1, 1, 1],
             equation: "p_{n+1} = scale * blend_menger_sphere(p_n) + c"),
         .theliPseudoKleinian: Self(
             rawValue: 15, displayName: "Theli Pseudo Kleinian", icon: "cube",

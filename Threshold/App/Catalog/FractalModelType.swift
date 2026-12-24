@@ -69,6 +69,18 @@ enum FractalModelType: Int32, CaseIterable {
         FormulaCatalog.shared.buildParams(for: self)
     }
 
+    /// The parameters of a saved file: its own values, over the defaults files
+    /// were drawn with when they left one out. Menger Sphere started with
+    /// Spherify (4) off then.
+    func savedFormulaParams(_ values: [Float]?) -> FormulaParams {
+        var params = defaultFormulaParams()
+        if self == .mengerSphere { FormulaCatalog.setParam(&params, index: 4, value: 0) }
+        for (index, value) in (values ?? []).prefix(16).enumerated() {
+            FormulaCatalog.setParam(&params, index: index, value: value)
+        }
+        return params
+    }
+
     // ── DE MARCH PROFILE ──────────────────────────────────────────────────────
     // Numerical tuning for this formula's distance estimator. The march
     // shaders contain ZERO fractal-type logic — they clamp and scale with these

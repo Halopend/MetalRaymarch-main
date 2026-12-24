@@ -246,8 +246,17 @@ for you.
 
 A parameter that picks one of a few named values is drawn as a menu: add a
 `// @choice <index> "Label" value=<number>` line for each, two or more, within
-the parameter's range. `// @section "Name"` starts a headed section for the
-parameters after it. Builds that know neither show plain sliders.
+the parameter's range. `// @section "Name"` starts a section for the parameters
+after it: one is a heading, two or more are tabs. `// @group "Name" pad x=1 y=2`
+adds a 2D pad over two sliders; where their whole ranges are too coarse to drag,
+`x-range=0:4 y-range=0:2` sets the part the pad spans. Builds that know none of
+these show plain sliders.
+
+Built-in formulas use the same lines, in the `layout` list of their entry in
+`Threshold/Formulas/catalog.json`. There a parameter's `name` is part of the ID
+that saved music and gesture mappings use, so never change it: set `label` for
+the text people see. Likewise `min` and `max` scale music depth and gesture
+speed in saved scenes: set `sliderMin` and `sliderMax` to narrow only the slider.
 
 ## Contract and limits
 

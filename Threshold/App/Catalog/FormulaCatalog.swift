@@ -43,6 +43,28 @@ struct FormulaParamDescriptor: Codable, Identifiable, Sendable {
     /// Two or more named values make the parameter a picker instead of a
     /// slider. The stored value is still the one float in its slot.
     var choices: [FormulaParamChoice]?
+    /// The name people see, where `name` is not good display text. `name` is
+    /// part of the saved ID that music and gestures use, so it never changes.
+    var label: String?
+    /// The ends of the slider's travel, where part of `min...max` is not worth
+    /// offering. `min` and `max` stay what music depth, gesture speed and
+    /// limits are measured by, so narrowing a slider changes no saved scene.
+    var sliderMin: Float?
+    var sliderMax: Float?
+
+    var displayName: String { label ?? name }
+    var sliderRange: ClosedRange<Float> {
+        let lower = sliderMin ?? min, upper = sliderMax ?? max
+        return lower < upper ? lower...upper : min...max
+    }
+
+    /// This parameter as a pad shows it: under its display name, spanning
+    /// `range`, or its slider's travel.
+    func onPad(spanning range: ClosedRange<Float>?) -> FormulaParamDescriptor {
+        let range = range ?? sliderRange
+        return FormulaParamDescriptor(index: index, name: displayName, default: self.default,
+                                      min: range.lowerBound, max: range.upperBound, step: step)
+    }
 
     /// A slider: neither a switch nor a pick from named values. Only these
     /// are driven by music and gestures.
@@ -251,9 +273,17 @@ struct FormulaDescriptor: Codable, Identifiable, Sendable {
     let params: [FormulaParamDescriptor]
     /// Name(s) of the mathematician or artist who originated or popularized this formula.
     var author: String?
+    /// How the controls are laid out: the lines a custom formula writes as
+    /// comments in its source, such as `@section "Advanced"` and `@param 0`.
+    var layout: [String]?
+
+    /// `layout`, read by the same parser as a custom formula's source.
+    var controlLayout: EffectControlLayout? {
+        layout.map { EffectControlLayout.parse($0.map { "// " + $0 }.joined(separator: "\n"), params: params).layout }
+    }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, fractalType, category, description, params, author
+        case id, name, fractalType, category, description, params, author, layout
     }
 }
 
@@ -270,6 +300,7 @@ extension FormulaDescriptor {
         description = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
         params = try container.decode([FormulaParamDescriptor].self, forKey: .params)
         author = try container.decodeIfPresent(String.self, forKey: .author)
+        layout = try container.decodeIfPresent([String].self, forKey: .layout)
     }
 }
 

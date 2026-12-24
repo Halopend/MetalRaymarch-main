@@ -14,10 +14,6 @@ struct EffectControlLayoutView<Row: View>: View {
     var sceneColors: Binding<Bool>? = nil
     @ViewBuilder let row: (FormulaParamDescriptor) -> Row
     @State private var selectedSection: [String: String] = [:]
-    /// The width the tabs have to fit in; wide until measured.
-    @State private var width: CGFloat = 400
-    /// The room the tab titles need side by side.
-    @State private var tabsWidth: CGFloat = 0
 
     var body: some View {
         let layout = effect.controlLayout
@@ -25,36 +21,8 @@ struct EffectControlLayoutView<Row: View>: View {
         items(layout.leading)
         if layout.usesTabs {
             let current = named.first { $0.id == selectedSection[effect.id] } ?? named[0]
-            // Tabs where they fit; in a narrow panel (Metal Studio's side
-            // panel) the same choice as a menu, so the panel keeps its width.
-            let selection = Binding(get: { current.id }, set: { selectedSection[effect.id] = $0 })
-            // A segmented control draws its labels over each other rather
-            // than report that it doesn't fit, so the titles are measured.
-            // The width on offer is read from an empty row: the tabs' own
-            // row grows past it when they overflow, and would never switch.
-            VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(maxWidth: .infinity).frame(height: 0)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            Group {
-                if width >= tabsWidth {
-                    sectionPicker(named, selection).pickerStyle(.segmented)
-                } else {
-                    sectionPicker(named, selection).pickerStyle(.menu)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(alignment: .leading) {
-                HStack(spacing: 0) {
-                    ForEach(named) { section in
-                        Text((section.title ?? "").localizedDisplay).padding(.horizontal, 12)
-                    }
-                }
-                .fixedSize()
-                .hidden()
-                .accessibilityHidden(true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tabsWidth = $0 }
-            }
-            }
+            LayoutSectionPicker(titles: named.map(\.id),
+                                selection: Binding(get: { current.id }, set: { selectedSection[effect.id] = $0 }))
             items(current.items)
         } else {
             ForEach(named) { section in
@@ -65,15 +33,6 @@ struct EffectControlLayoutView<Row: View>: View {
                 items(section.items)
             }
         }
-    }
-
-    private func sectionPicker(_ sections: [EffectControlLayout.Section], _ selection: Binding<String>) -> some View {
-        Picker("Section", selection: selection) {
-            ForEach(sections) { section in
-                Text((section.title ?? "").localizedDisplay).tag(section.id)
-            }
-        }
-        .labelsHidden()
     }
 
     private func parameter(_ index: Int) -> FormulaParamDescriptor? {
@@ -93,7 +52,8 @@ struct EffectControlLayoutView<Row: View>: View {
                 }
             case .pad(let pad):
                 if let x = parameter(pad.x), let y = parameter(pad.y) {
-                    EffectPadControl(title: pad.title, gradient: pad.gradient, flipY: pad.flipY, x: x, y: y,
+                    EffectPadControl(title: pad.title, gradient: pad.gradient, flipY: pad.flipY,
+                                     x: x.onPad(spanning: pad.xRange), y: y.onPad(spanning: pad.yRange),
                                      xValue: value(pad.x), yValue: value(pad.y),
                                      xRangeKey: rangeKey(x), yRangeKey: rangeKey(y))
                 }
@@ -105,6 +65,56 @@ struct EffectControlLayoutView<Row: View>: View {
                 }
             }
         }
+    }
+}
+
+/// The sections of a layout as tabs where they fit; in a narrow panel (Metal
+/// Studio's side panel) the same choice as a menu, so the panel keeps its width.
+struct LayoutSectionPicker: View {
+    let titles: [String]
+    @Binding var selection: String
+    /// The width the tabs have to fit in; wide until measured.
+    @State private var width: CGFloat = 400
+    /// The room the tab titles need side by side.
+    @State private var tabsWidth: CGFloat = 0
+
+    var body: some View {
+        // A segmented control draws its labels over each other rather
+        // than report that it doesn't fit, so the titles are measured.
+        // The width on offer is read from an empty row: the tabs' own
+        // row grows past it when they overflow, and would never switch.
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(maxWidth: .infinity).frame(height: 0)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            Group {
+                if width >= tabsWidth {
+                    picker.pickerStyle(.segmented)
+                } else {
+                    picker.pickerStyle(.menu)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(alignment: .leading) {
+                HStack(spacing: 0) {
+                    ForEach(titles, id: \.self) { title in
+                        Text(title.localizedDisplay).padding(.horizontal, 12)
+                    }
+                }
+                .fixedSize()
+                .hidden()
+                .accessibilityHidden(true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tabsWidth = $0 }
+            }
+        }
+    }
+
+    private var picker: some View {
+        Picker("Section", selection: $selection) {
+            ForEach(titles, id: \.self) { title in
+                Text(title.localizedDisplay).tag(title)
+            }
+        }
+        .labelsHidden()
     }
 }
 
@@ -146,34 +156,43 @@ struct EffectPadControl: View {
     @Binding var yValue: Float
     var xRangeKey: String? = nil
     var yRangeKey: String? = nil
+    /// Off where the rows around the pad already name and edit both values.
+    var showsTitle = true
+    var showsFields = true
     private let side: CGFloat = 132
     /// Falls back to false when the system cancels the drag.
     @GestureState private var isDragging = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title.localizedDisplay).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            // Fields beside the pad, or under it in a narrow panel.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: 12) {
-                    pad
-                    VStack(alignment: .leading, spacing: 8) {
-                        field(x, $xValue, xRangeKey)
-                        field(y, $yValue, yRangeKey)
-                    }
-                    Spacer(minLength: 0)
-                }
+            if showsTitle {
+                Text(title.localizedDisplay).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            if showsFields { padWithFields } else { pad }
+        }
+        .padding(showsFields ? 8 : 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(showsFields ? 0.06 : 0)))
+        .directControlFocus(isEditing: isDragging)
+    }
+
+    /// Fields beside the pad, or under it in a narrow panel.
+    private var padWithFields: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 12) {
+                pad
                 VStack(alignment: .leading, spacing: 8) {
-                    pad
                     field(x, $xValue, xRangeKey)
                     field(y, $yValue, yRangeKey)
                 }
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                pad
+                field(x, $xValue, xRangeKey)
+                field(y, $yValue, yRangeKey)
             }
         }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
-        .directControlFocus(isEditing: isDragging)
     }
 
     private func fraction(_ value: Float, _ parameter: FormulaParamDescriptor) -> CGFloat {

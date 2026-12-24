@@ -1625,7 +1625,7 @@ final class RenderSettings: @unchecked Sendable {
                             parameterNodeID: nodeID,
                             formulaIndex: param.index,
                             display: GestureDisplayMetadata(
-                                title: param.name,
+                                title: param.displayName,
                                 subtitle: catDesc.name,
                                 icon: "slider.horizontal.3"
                             )

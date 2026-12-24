@@ -109,6 +109,21 @@ def collect():
         keys.update(f"{label} {axis}" for axis in "XYZ")
     for path in list(SOURCES.rglob("*.swift")) + list(SOURCES.rglob("*.threshfx")):
         keys.update(m.group(1) for m in ANNOTATION.finditer(path.read_text(encoding="utf-8")))
+    # Built-in formulas: the names their controls, sections and groups are shown
+    # by. An XYZ set is headed by the words its three labels share.
+    catalog = json.loads((SOURCES / "Formulas" / "catalog.json").read_text(encoding="utf-8"))
+    for formula in catalog["formulas"]:
+        keys.update(m.group(1) for line in formula.get("layout", [])
+                    for m in ANNOTATION.finditer("// " + line))
+        for p in formula["params"]:
+            if p.get("isHidden"):
+                continue
+            label = p.get("label") or p["name"]
+            keys.add(label)
+            if label.endswith(" X"):
+                keys.add(label[:-2])
+            if p.get("rangeGroup"):
+                keys.add(p["rangeGroup"])
     # A formula file that ships with the app is listed in the pickers under
     # its own name, description and category, and a control declared in its
     # `params` list instead of its source is shown by that name.

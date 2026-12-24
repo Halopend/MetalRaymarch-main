@@ -1371,7 +1371,7 @@ final class AnimationManager {
                             var legacyBaseline = SceneState()
                             legacyBaseline.quality.values = .legacyDefaults
                             legacyBaseline.geometry.fractalType = legacyFractalType
-                            legacyBaseline.geometry.formulaParams = legacyFractalType.defaultFormulaParams()
+                            legacyBaseline.geometry.formulaParams = legacyFractalType.savedFormulaParams(nil)
                             legacyBaseline.safetyBubble.enabled = false
                             legacyBaseline.handAttraction = settings.handAttractionConfig
                             legacyBaseline.apply(to: settings, includePerformance: false, scope: .scene)
