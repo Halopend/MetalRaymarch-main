@@ -55,6 +55,7 @@ struct TransformationLessonID: RawRepresentable, Hashable, Codable, Comparable {
         case .mandelbulbStep: slug = "mandelbulb-step"
         case .ringWrap: slug = "ring-wrap"
         case .rotate4D: slug = "rotate-4d"
+        case .mobius: slug = "mobius"
         }
         return TransformationLessonID(rawValue: "core.\(slug)")
     }
@@ -88,7 +89,7 @@ enum TransformationEquationCatalog {
         .coxeter, .planeFold, .mengerFold, .tiling,
         .scale, .offsetFold, .mandelboxStep, .icosahedralCut,
         .rotate, .translate, .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat,
-        .mandelbulbStep, .ringWrap, .rotate4D,
+        .mandelbulbStep, .ringWrap, .rotate4D, .mobius,
     ] as [SpaceWarpKind]).map { kind in TransformationEquationLesson(id: .core(kind), kind: kind) }
 }
 
@@ -168,7 +169,7 @@ enum TransformationEducationPath {
             subtitle: String(localized: "Work with radii, angles, shells, and logarithmic repetition."),
             kinds: [.sphereFold, .inversion, .shells, .compressionShells,
                     .kaleidoscope, .circle, .scaleRepeat, .spiralRepeat, .pinchBulge,
-                    .ringWrap],
+                    .ringWrap, .mobius],
             requiredToAdvance: 4
         ),
         .init(

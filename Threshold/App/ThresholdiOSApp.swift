@@ -43,6 +43,7 @@ private struct ThresholdiOSRootView: View {
     @AppStorage(SceneTagging.sidebarTagsDefaultsKey) private var sidebarTagsRaw = ""
     /// Counts taps on the artwork; the scene card fades when it changes.
     @State private var artworkTapCount = 0
+    @State private var sceneFeedback = SceneNavigationFeedbackPresentation()
 
     /// True once the startup work is done; the viewport may draw.
     @State private var isStartupWorkDone = false
@@ -285,6 +286,19 @@ private struct ThresholdiOSRootView: View {
         GeometryReader { proxy in
             let widths = inspectorColumnWidths(for: proxy.size)
             let safeAreaInsets = proxy.safeAreaInsets
+            let feedbackLayer = SceneNavigationFeedbackLayer(
+                presentation: sceneFeedback,
+                isPanelVisible: isShowingControls || radialMenu.isPresented,
+                isObscured: radialMenu.isPresented
+                    || isFormulaEditorPresented
+                    || isAnimationEditorPresented,
+                instruction: String(localized: "Three-finger swipe · Swipe card"),
+                // On the phone the card sits above the bottom bar, whether
+                // or not the bar is showing, so the two never overlap.
+                bottomPadding: isPhone && !usesSidebarPopouts
+                    ? HierarchyRail.barHeight + 4 + 12
+                    : max(24, safeAreaInsets.bottom + 12)
+            )
 
             ThresholdiOSRenderView(
                 appModel: appModel,
@@ -315,6 +329,7 @@ private struct ThresholdiOSRootView: View {
                         trailing: placement.isLeading ? safeAreaInsets.trailing + 12 : 0))
                 }
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: appModel.rendererStartupWarmupComplete)
+                .overlay(alignment: .bottom) { feedbackLayer }
                 .modifier(ThresholdiOSControlsPresentation(
                     isShowingControls: $isShowingControls,
                     isPhone: isPhone,
@@ -392,18 +407,7 @@ private struct ThresholdiOSRootView: View {
                     // iOS has no pin concept, so it always collapses.
                     setControlsVisible(false)
                 }
-                .sceneNavigationFeedbackOverlay(
-                    isObscured: radialMenu.isPresented
-                        || isFormulaEditorPresented
-                        || isAnimationEditorPresented,
-                    instruction: String(localized: "Three-finger swipe · Swipe card"),
-                    // On the phone the card sits above the bottom bar, whether
-                    // or not the bar is showing, so the two never overlap.
-                    bottomPadding: isPhone && !usesSidebarPopouts
-                        ? HierarchyRail.barHeight + 4 + 12
-                        : max(24, safeAreaInsets.bottom + 12),
-                    dismissalTrigger: artworkTapCount
-                )
+                .sceneNavigationFeedbackOverlay(feedbackLayer, dismissalTrigger: artworkTapCount)
                 .background {
                     WindowTapObserver { isOnArtwork in
                         if isOnArtwork { artworkTapCount += 1 }

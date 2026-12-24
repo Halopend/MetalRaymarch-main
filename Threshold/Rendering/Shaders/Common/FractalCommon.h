@@ -661,7 +661,12 @@ FORCE_INLINE float3 warpTranslate(float3 p, SpaceWarpOp op) {   // 21
 
 // The march needs point and distance divisor together. The two-argument
 // overloads below let point-only and divisor-only paths discard unused work.
-struct SpaceTransform { float3 point; float deScale; };
+// `curve` is the second term of the safe step. A step with a constant stretch
+// only needs the divisor: step = d / deScale. A Möbius step stretches more the
+// closer a point is to the one it sends to infinity, so its safe step depends
+// on the distance d itself: step = d / (deScale + d · curve). See warpMobius
+// and warpedDistance. It is zero for every other step.
+struct SpaceTransform { float3 point; float deScale; float curve = 0.0f; };
 
 FORCE_INLINE SpaceTransform warpVortex(float3 p, SpaceWarpOp op, float deScale) { // 22
     float t = length(p) / op.p1;
@@ -869,12 +874,101 @@ FORCE_INLINE SpaceTransform warpRotate4D(float3 p, float deScale, float originDE
     return {turned * op.p1, divisor};
 }
 
+// ── Möbius (30) ─────────────────────────────────────────────────────────────
+// The loxodromic Möbius map that keeps the sphere of radius R: a turn about the
+// op's axis n, then a slide along it. With y = p/R and a = k·n (|k| < 1),
+//   y' = ((1 + 2a·y + |y|²)·a + (1 − k²)·y) / |n + k·y|².
+// It fixes the poles ±R·n and moves everything else from −n toward +n.
+// strength = k, p1 = R, p2 = sin(twist/2) packed with a cosine ≥ 0.
+// The map is conformal, so its local stretch is exactly λ = (1 − k²)/|n + k·y|².
+// For any Möbius map |f(x) − f(z)| = √(λ(x)·λ(z))·|x − z|, and |n + k·z| falls by
+// at most |k|·ρ over a step of ρ, so the largest safe step for a distance d is
+// exactly d / (λ + d·c) with c = |k| / (R·|n + k·y|). Nothing is assumed about
+// the scene: the stack carries c beside the divisor (SpaceTransform.curve) and
+// the distance is applied where it is known (warpedDistance).
+// Through a chain the two terms compose as S' = S·λ and C' = C + S·c, where S
+// is the divisor accumulated before this step; a later step with stretch L
+// multiplies S and leaves C alone.
+// The axis is packed with length 1 + Step Safety. Safety scales c: 1 is the
+// exact bound, 0 ignores it (stretch only), above 1 steps shorter than needed.
+FORCE_INLINE SpaceTransform warpMobius(float3 p, float deScale, float curve, SpaceWarpOp op) { // 30
+    float k = clamp(op.strength, -0.95f, 0.95f);
+    float s = op.p2;
+    if (k == 0.0f && s == 0.0f) return {p, deScale, curve};
+    float3 packed = float3(op.axisX, op.axisY, op.axisZ);
+    float packedLength = length(packed);
+    float3 n = packed / packedLength;
+    float3 y = p / op.p1;
+    if (s != 0.0f) {
+        float3 side = cross(n, y);
+        y += side * (2.0f * s * sqrt(max(1.0f - s * s, 0.0f))) + cross(n, side) * (2.0f * s * s);
+    }
+    if (k == 0.0f) return {y * op.p1, deScale, curve};
+    float along = dot(n, y), y2 = dot(y, y);
+    float3 pole = n + k * y;
+    float pole2 = max(dot(pole, pole), 1e-12f);   // as a square it cannot round below zero
+    float keep = 1.0f - k * k;
+    float3 moved = (n * (k * (1.0f + 2.0f * k * along + y2)) + y * keep) / pole2;
+    float bend = (packedLength - 1.0f) * fabs(k) / (op.p1 * sqrt(pole2));
+    return {moved * op.p1, deScale * keep / pole2, curve + deScale * bend};
+}
+
+// ── General Möbius (30, two slots) ──────────────────────────────────────────
+// Every Möbius map of space is p ↦ t + s·Rot·J(p − c), with J the identity or
+// the inversion x ↦ R²·x/|x|². Twelve numbers, so the step spans two slots:
+// see SpaceWarpOp in ShaderTypes.h. Q carries the rotation and √|s| together,
+// and Q x Q* = |Q|²·x + 2·q × (w·x + q × x) needs no square root.
+// With r = |p − c| the stretch is λ = |s|·R²/r². A step of ρ takes r down to at
+// least r − ρ, so the image moves at most λ·ρ·r/(r − ρ) and the largest safe
+// step for a distance d is d / (λ + d/r): the curve term is 1/r, scaled by Step
+// Safety. It composes as in warpMobius.
+// Limit Stretch keeps Sphere Inversion's clamp on the factor (0.05…20) and
+// carries no curve term, so a converted Sphere Inversion steps as it did.
+FORCE_INLINE SpaceTransform warpMobiusGeneral(float3 p, float deScale, float curve,
+                                              SpaceWarpOp a, SpaceWarpOp b) {
+    float3 x = p - float3(a.axisX, a.axisY, a.axisZ);
+    float g = a.strength;   // not inverting: ±1
+    float bend = 0.0f;
+    if ((a.groupControl & kSpaceWarpMobiusInvert) != 0) {
+        float radius2 = fabs(a.strength);
+        float r2 = dot(x, x);
+        if ((a.groupControl & kSpaceWarpMobiusLimit) != 0) {
+            g = clamp(radius2 / max(r2, 1e-6f), 0.05f, 20.0f);   // as warpInversion
+        } else {
+            // Points at the centre go far away, in a fixed direction when r = 0.
+            float floor2 = max(1e-8f * radius2, 1e-12f);
+            if (r2 < floor2) {
+                x = r2 > 0.0f ? x * sqrt(floor2 / r2) : float3(sqrt(floor2), 0.0f, 0.0f);
+                r2 = floor2;
+            }
+            g = radius2 / r2;
+            bend = a.p1 * rsqrt(r2);
+        }
+        g = copysign(g, a.strength);
+    }
+    float3 q = float3(b.strength, b.p1, b.p2);
+    float w = a.p2;
+    float scale = dot(q, q) + w * w;
+    float3 turned = scale * x + 2.0f * cross(q, w * x + cross(q, x));
+    return {float3(b.axisX, b.axisY, b.axisZ) + g * turned,
+            deScale * max(fabs(g) * scale, 1e-6f), curve + deScale * bend};
+}
+// One slot is the loxodromic form, a head with its tail the general one. A
+// head without its tail, or a tail met on its own, does nothing.
+FORCE_INLINE SpaceTransform warpMobiusStep(float3 p, float deScale, float curve,
+                                           SpaceWarpOp op, SpaceWarpOp tail) {
+    const int wide = op.groupControl & (kSpaceWarpWideHead | kSpaceWarpWideTail);
+    if (wide == 0) return warpMobius(p, deScale, curve, op);
+    if (wide != kSpaceWarpWideHead || (tail.groupControl & kSpaceWarpWideTail) == 0) return {p, deScale, curve};
+    return warpMobiusGeneral(p, deScale, curve, op, tail);
+}
+
 // Dispatch discriminator. When the baked mask names exactly one warp kind, every
 // packed op is of that kind (the mask is a superset of the packed stack's
 // types), so the kind is a compile-time constant and the switches below fold to
 // their single live case with no per-op load or compare chain.
 FORCE_INLINE int warpOpType(SpaceWarpOp op) {
-    const int kinds = FC_WARP_TYPE_MASK_V & ((1 << kWarpTypeMaskGroupBit) - 1);
+    const int kinds = FC_WARP_TYPE_MASK_V & 0x7fffffff;   // every bit below kWarpTypeMaskGroupBit
     const bool sole = is_function_constant_defined(FC_WARP_TYPE_MASK) && popcount(kinds) == 1;
     return sole ? int(ctz(kinds)) : op.type;
 }
@@ -882,7 +976,9 @@ FORCE_INLINE int warpOpType(SpaceWarpOp op) {
 // Runtime dispatch (default path): a coherent switch over op.type. Unknown
 // discriminators FAIL CLOSED to identity: they previously fell into the twist
 // arm, so a newer build's stack rendered an unplanned Twist on an older install.
-FORCE_INLINE float3 applyWarpOp(float3 p, float3 stackOrigin, SpaceWarpOp op) {
+// `tail` is the next slot, for a step that spans two. Callers with one slot
+// pass the op itself (the three-argument overload below).
+FORCE_INLINE float3 applyWarpOp(float3 p, float3 stackOrigin, SpaceWarpOp op, SpaceWarpOp tail) {
     switch (warpOpType(op)) {
         default: return p;
         case 0: return WARP_HAS(0) ? warpTwist(p, op) : p;
@@ -915,7 +1011,11 @@ FORCE_INLINE float3 applyWarpOp(float3 p, float3 stackOrigin, SpaceWarpOp op) {
         case 27: return WARP_HAS(27) ? warpMandelbulbStep(p, stackOrigin, 1.0f, 1.0f, op).point : p;
         case 28: return WARP_HAS(28) ? warpRingWrap(p, op) : p;
         case 29: return WARP_HAS(29) ? warpRotate4D(p, 1.0f, 1.0f, op).point : p;
+        case 30: return WARP_HAS(30) ? warpMobiusStep(p, 1.0f, 0.0f, op, tail).point : p;
     }
+}
+FORCE_INLINE float3 applyWarpOp(float3 p, float3 stackOrigin, SpaceWarpOp op) {
+    return applyWarpOp(p, stackOrigin, op, op);
 }
 // Conservative DE divisor for one op (radial / scaling warps stretch distance;
 // twist/bend shears stretch it too — see warpTwistDEScale/warpBendDEScale).
@@ -942,11 +1042,13 @@ FORCE_INLINE float warpOpDEScale(float3 p, SpaceWarpOp op) {
 }
 // Update the accumulated DE divisor. Most transforms are multiplicative; the
 // Mandelbox recurrence has the standard derivative +1 term and is special-cased.
-FORCE_INLINE float warpOpDEUpdate(float3 p, float currentDE, float originDE, SpaceWarpOp op) {
+FORCE_INLINE float warpOpDEUpdate(float3 p, float currentDE, float originDE, SpaceWarpOp op, SpaceWarpOp tail) {
     if (WARP_HAS(17) && warpOpType(op) == 17) return warpMandelboxDEUpdate(p, currentDE, originDE, op);
     // The divisor does not depend on the origin point, only on its derivative.
     if (WARP_HAS(27) && warpOpType(op) == 27) return warpMandelbulbStep(p, p, currentDE, originDE, op).deScale;
     if (WARP_HAS(29) && warpOpType(op) == 29) return warpRotate4D(p, currentDE, originDE, op).deScale;
+    // Divisor only. The curve term travels with SpaceTransform (transformWarpOp).
+    if (WARP_HAS(30) && warpOpType(op) == 30) return warpMobiusStep(p, currentDE, 0.0f, op, tail).deScale;
     return currentDE * warpOpDEScale(p, op);
 }
 
@@ -991,9 +1093,12 @@ FORCE_INLINE SpaceTransform transformRadialWarpOp(SpaceTransform input,
 // carry geometry caches across arbitrary transforms. New operations can retain
 // the legacy pair of functions through the default adapter below, then opt into
 // a fused implementation when they have shared work worth eliminating.
-FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
+FORCE_INLINE float warpOpDEUpdate(float3 p, float currentDE, float originDE, SpaceWarpOp op) {
+    return warpOpDEUpdate(p, currentDE, originDE, op, op);
+}
+FORCE_INLINE SpaceTransform transformWarpOpCore(SpaceTransform input,
                                             float3 origin, float originDE,
-                                            SpaceWarpOp op) {
+                                            SpaceWarpOp op, SpaceWarpOp tail) {
     float3 p = input.point;
     SpaceTransform r = input;
     const int opType = warpOpType(op);
@@ -1084,6 +1189,7 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
         case 27: return WARP_HAS(27) ? warpMandelbulbStep(p, origin, input.deScale, originDE, op) : r;
         case 28: return WARP_HAS(28) ? warpRingWrap(p, op, r.deScale) : r;
         case 29: return WARP_HAS(29) ? warpRotate4D(p, input.deScale, originDE, op) : r;
+        case 30: return WARP_HAS(30) ? warpMobiusStep(p, input.deScale, input.curve, op, tail) : r;
         case 19:
             if (!WARP_HAS(19)) return r;
             r.deScale *= warpCompressionShellsDEScale(p, op);
@@ -1101,10 +1207,39 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
             return r;
         }
         default:
-            r.deScale = warpOpDEUpdate(p, input.deScale, originDE, op);
-            r.point = applyWarpOp(p, origin, op);
+            r.deScale = warpOpDEUpdate(p, input.deScale, originDE, op, tail);
+            r.point = applyWarpOp(p, origin, op, tail);
             return r;
     }
+}
+
+// Every step but Möbius leaves the curve term as it found it. Most of them
+// build a fresh result, so restore it here, once, for all of them.
+FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input, float3 origin, float originDE,
+                                            SpaceWarpOp op, SpaceWarpOp tail) {
+    SpaceTransform r = transformWarpOpCore(input, origin, originDE, op, tail);
+    if (WARP_HAS(30) && warpOpType(op) != 30) r.curve = input.curve;
+    return r;
+}
+FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
+                                            float3 origin, float originDE, SpaceWarpOp op) {
+    return transformWarpOp(input, origin, originDE, op, op);
+}
+
+// A step may span two slots. `warpOpSlots` is the stride past a lone step.
+// Inside a repeat group the stride stays one slot, so the baked walk unrolls
+// as before, and the tail slot runs as a step that does nothing.
+FORCE_INLINE int warpOpSlots(SpaceWarpOp op) {
+    return (WARP_HAS(30) && (op.groupControl & kSpaceWarpWideHead) != 0) ? 2 : 1;
+}
+FORCE_INLINE SpaceWarpOp warpOpTail(constant SpaceWarpOp* ops, int slot, int n, SpaceWarpOp head) {
+    if (!WARP_HAS(30) || (head.groupControl & kSpaceWarpWideHead) == 0 || slot + 1 >= n) return head;
+    return bakedWarpOp(ops, min(slot + 1, kMaxSpaceWarpOps - 1));
+}
+
+// The safe step for a distance `d` measured after the transforms in `w`.
+FORCE_INLINE float warpedDistance(float d, SpaceTransform w) {
+    return WARP_HAS(30) ? d / (w.deScale + max(d, 0.0f) * w.curve) : d / w.deScale;
 }
 
 // The deconstructed Mandelbox is the overwhelmingly common repeated group. Keep
@@ -1213,7 +1348,7 @@ FORCE_INLINE bool warpStackUsesBakedWalk(constant SpaceWarpOp* ops, int count) {
     SpaceWarpOp first = bakedWarpOp(ops, 0);
     int groupLength = first.groupControl & kSpaceWarpGroupLengthMask;
     int iterations = (first.groupControl >> kSpaceWarpGroupIterationShift) & kSpaceWarpGroupIterationMask;
-    int firstEntryLength = (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) ? groupLength : 1;
+    int firstEntryLength = (WARP_HAS_GROUPS && groupLength > 0 && iterations > 0) ? groupLength : warpOpSlots(first);
     return firstEntryLength < warpStackBakedCount(count);
 }
 static_assert(kMaxSpaceWarpOps == 8, "WARP_STACK_WALK_BAKED lists one step per op slot");
@@ -1246,15 +1381,16 @@ FORCE_INLINE int spaceWarpStackApplyEntry(const int i, const int n, float3 stack
         } else {
             for (int iteration = 0; iteration < iterations; ++iteration) {
                 for (int j = 0; j < groupLength; ++j) {
-                    p = applyWarpOp(p, groupOrigin, bakedWarpOp(ops, i + j));
+                    SpaceWarpOp op = bakedWarpOp(ops, i + j);
+                    p = applyWarpOp(p, groupOrigin, op, warpOpTail(ops, i + j, i + groupLength, op));
                 }
                 if (addOriginFeedback) p += groupOrigin;
             }
         }
         return i + groupLength;
     }
-    p = applyWarpOp(p, stackOrigin, first);
-    return i + 1;
+    p = applyWarpOp(p, stackOrigin, first, warpOpTail(ops, i, n, first));
+    return i + warpOpSlots(first);
 }
 __attribute__((noinline))
 float3 spaceWarpStackApplyBaked(float3 p, constant SpaceWarpOp* ops, int count) {
@@ -1299,7 +1435,8 @@ FORCE_INLINE int spaceWarpStackDEScaleEntry(const int i, const int n, float3 sta
                 for (int j = 0; j < groupLength; ++j) {
                     SpaceWarpOp op = bakedWarpOp(ops, i + j);
                     SpaceTransform sample = { pt, scale };
-                    sample = transformWarpOp(sample, groupOrigin, groupOriginScale, op);
+                    sample = transformWarpOp(sample, groupOrigin, groupOriginScale, op,
+                                             warpOpTail(ops, i + j, i + groupLength, op));
                     pt = sample.point;
                     scale = sample.deScale;
                 }
@@ -1312,10 +1449,10 @@ FORCE_INLINE int spaceWarpStackDEScaleEntry(const int i, const int n, float3 sta
         return i + groupLength;
     }
     SpaceTransform sample = { pt, scale };
-    sample = transformWarpOp(sample, stackOrigin, 1.0f, first);
+    sample = transformWarpOp(sample, stackOrigin, 1.0f, first, warpOpTail(ops, i, n, first));
     pt = sample.point;
     scale = sample.deScale;
-    return i + 1;
+    return i + warpOpSlots(first);
 }
 __attribute__((noinline))
 float spaceWarpStackDEScaleBaked(float3 p, constant SpaceWarpOp* ops, int count) {
@@ -1356,14 +1493,17 @@ FORCE_INLINE int spaceWarpStackTransformEntry(const int i, const int n, float3 s
         float3 groupOrigin = r.point;
         float groupOriginScale = r.deScale;
         if (isBoxSphereScaleGroup(ops, i, groupLength)) {
+            float curve = r.curve;
             r = transformBoxSphereScaleGroupFast(
                 r.point, r.deScale, groupOrigin, groupOriginScale,
                 ops, i, iterations, addOriginFeedback);
+            r.curve = curve;
         } else {
             for (int iteration = 0; iteration < iterations; ++iteration) {
                 for (int j = 0; j < groupLength; ++j) {
                     SpaceWarpOp op = bakedWarpOp(ops, i + j);
-                    r = transformWarpOp(r, groupOrigin, groupOriginScale, op);
+                    r = transformWarpOp(r, groupOrigin, groupOriginScale, op,
+                                        warpOpTail(ops, i + j, i + groupLength, op));
                 }
                 if (addOriginFeedback) {
                     r.point += groupOrigin;
@@ -1373,8 +1513,8 @@ FORCE_INLINE int spaceWarpStackTransformEntry(const int i, const int n, float3 s
         }
         return i + groupLength;
     }
-    r = transformWarpOp(r, stackOrigin, 1.0f, first);
-    return i + 1;
+    r = transformWarpOp(r, stackOrigin, 1.0f, first, warpOpTail(ops, i, n, first));
+    return i + warpOpSlots(first);
 }
 __attribute__((noinline))
 SpaceTransform spaceWarpStackTransformBaked(float3 p, constant SpaceWarpOp* ops, int count) {
@@ -2141,6 +2281,7 @@ FORCE_INLINE SpaceTransform applySpaceTransforms(float3 pos, int type, FractalPa
     // ONE fused warp sweep (point + DE divisor together) instead of a divisor-walk
     // followed by an identical point-walk — halves applyWarpOp on the hot path.
     SpaceTransform warp = applySpaceWarpTransform(r.point, params);
+    r.curve    = r.deScale * warp.curve;   // the projection's stretch comes first
     r.deScale *= warp.deScale;
     r.point    = warp.point;
     return r;
@@ -2172,12 +2313,12 @@ FORCE_INLINE float MapUnified(float3 pos, FractalParams params,
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
     SpaceTransform w = applySpaceTransforms(pos, type, params);
     if (type == FractalTypeMandelbox) {
-        float d = Map(w.point, params, iterations, false) / w.deScale;
+        float d = warpedDistance(Map(w.point, params, iterations, false), w);
         d = applyWorldFields(d, pos, params, applyBubble);
         return applyHandAttraction(d, pos, params);
     }
     int loopCount = is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations;
-    float d = FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)) / w.deScale;
+    float d = warpedDistance(FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)), w);
     d = applyWorldFields(d, pos, params, applyBubble);
     return applyHandAttraction(d, pos, params);
 }
@@ -2187,12 +2328,12 @@ FORCE_INLINE float MapDistOnlyUnified(float3 pos, FractalParams params,
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
     SpaceTransform w = applySpaceTransforms(pos, type, params);
     if (type == FractalTypeMandelbox) {
-        float d = MapDistOnly(w.point, params, iterations, false) / w.deScale;
+        float d = warpedDistance(MapDistOnly(w.point, params, iterations, false), w);
         d = applySafetyBubble(d, pos, params);
         return applyHandAttraction(d, pos, params);
     }
     int loopCount = is_function_constant_defined(FC_SHADOW_ITERATIONS) ? FC_SHADOW_ITERATIONS : iterations;
-    float d = FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)) / w.deScale;
+    float d = warpedDistance(FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)), w);
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
 }
@@ -2202,7 +2343,7 @@ FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params,
     int type = is_function_constant_defined(FC_FRACTAL_TYPE) ? FC_FRACTAL_TYPE : fractalType;
     SpaceTransform w = applySpaceTransforms(pos, type, params);
     if (type == FractalTypeMandelbox) {
-        float d = MapContinuous(w.point, params, fractionalIterations, false) / w.deScale;
+        float d = warpedDistance(MapContinuous(w.point, params, fractionalIterations, false), w);
         d = applySafetyBubble(d, pos, params);
         return applyHandAttraction(d, pos, params);
     }
@@ -2211,7 +2352,7 @@ FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params,
         FormulaEvaluationContext context = formulaContext(params);
         context.fractional = true;
         context.fractionalIterations = fractionalIterations;
-        float d = FractalDE_Dispatch(w.point, type, fp, max(int(fractionalIterations), 1), context) / w.deScale;
+        float d = warpedDistance(FractalDE_Dispatch(w.point, type, fp, max(int(fractionalIterations), 1), context), w);
         return applyHandAttraction(applySafetyBubble(d, pos, params), pos, params);
     }
 #endif
@@ -2222,7 +2363,7 @@ FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params,
     int loopCount = max(isMB
                         ? int(ceil(fractionalIterations))
                         : int(fractionalIterations), 1);
-    float d = FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)) / w.deScale;
+    float d = warpedDistance(FractalDE_Dispatch(w.point, type, fp, loopCount, formulaContext(params)), w);
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
 }

@@ -106,6 +106,43 @@ enum FractalDefaultsStore {
         )
     }
 
+    /// A blank scene around the current base shape: factory shape, view,
+    /// lighting and color, with no transforms, scene objects, effects or music.
+    /// Ignores defaults the user saved. Quality and the safety bubble belong to
+    /// the device and its user, so they keep their current values.
+    static func factoryScene(keepingShapeOf settings: RenderSettings, formula: EmbeddedFormula?) -> FractalPreset {
+        let current = SceneState(capturing: settings, settled: true)
+        let type = current.geometry.fractalType
+        let factory = makeFactoryDefaults(for: type)
+        let view = FormulaCatalog.shared.definition(for: type).metadata.defaultViewState
+
+        var state = SceneState()
+        state.geometry.fractalType = type
+        if type == .constructionPrimitive,
+           let primitive = FractalPrimitiveKind(
+            rawSelector: FormulaCatalog.getParam(current.geometry.formulaParams, index: 0)) {
+            state.geometry.formulaParams = primitive.bundledFormulaParams
+        } else {
+            state.geometry.formulaParams = deserializeFormulaParams(factory.formulaParamsData)
+                ?? type.defaultFormulaParams()
+        }
+        state.geometry.minDistance = factory.minDistance
+        state.geometry.foldingLimit = factory.foldingLimit
+        state.geometry.sphereRadius = factory.sphereRadius
+        state.geometry.fractalScale = factory.fractalScale
+        state.geometry.position = view.position
+        state.geometry.worldRotation = view.rotation
+        state.geometry.detailScale = view.detailScale
+        if let mode = factory.colorMappingModeRaw.flatMap(ColorMappingMode.init(rawValue:)) {
+            state.color.gradientState.gradient.mappingMode = mode
+        }
+        state.lighting = RenderSettings.initialLightingConfig()
+        state.quality = current.quality
+        state.safetyBubble = current.safetyBubble
+        return FractalPreset.fromState(state, name: "__typeDefault__", embeddedFormula: formula,
+                                       canonicalOnly: true)
+    }
+
     // MARK: - Apply / Save
 
     /// Apply stored defaults to a RenderSettings instance.

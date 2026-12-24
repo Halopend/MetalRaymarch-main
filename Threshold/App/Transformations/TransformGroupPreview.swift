@@ -112,7 +112,7 @@ actor TransformGroupPreviewRenderer {
         var space = SIMD3<Float>.zero
         switch source {
         case .stack(let steps):
-            guard !steps.isEmpty, steps.count <= Int(kMaxSpaceWarpOps),
+            guard !steps.isEmpty, steps.packedSlotTotal <= Int(kMaxSpaceWarpOps),
                   steps.allSatisfy({ SpaceWarpKind(rawValue: $0.type) != nil }) else { return nil }
             stack = cSpaceWarpStack(from: steps)
             if stack.count == 0 { return TransformGroupGrid(result: TransformGroupGrid.input) }

@@ -113,7 +113,8 @@ extension ContentView {
                                 cache: cache,
                                 formulaLibrary: appModel.formulaLibrary,
                                 onNewPrimitive: primitiveAddAction,
-                                onEditPrimitive: primitiveEditAction
+                                onEditPrimitive: primitiveEditAction,
+                                onResetAll: { appModel.resetSceneToFactoryDefaults() }
                             )
                         case .shape(.hands):
                             fractalHandsContent

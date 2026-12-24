@@ -1023,9 +1023,13 @@ struct FractalPreset: Codable, Identifiable, Sendable {
                   createdAt: createdAt, embeddedFormula: embeddedFormula)
     }
 
+    /// `canonicalOnly` restores `state` exactly. The flat compatibility fields
+    /// otherwise re-set each lighting effect, which marks the preset Custom.
     static func fromState(_ state: SceneState, name: String, id: UUID = UUID(),
-                          createdAt: Date = Date(), embeddedFormula: EmbeddedFormula? = nil) -> FractalPreset {
+                          createdAt: Date = Date(), embeddedFormula: EmbeddedFormula? = nil,
+                          canonicalOnly: Bool = false) -> FractalPreset {
         var preset = FractalPreset(id: id, name: name, createdAt: createdAt)
+        preset.appliesLegacyFlatFields = !canonicalOnly
         for field in Self.legacySceneFields { field.capture(&preset, state) }
 
         // Shape conversion and legacy migration are explicit; scalar domain

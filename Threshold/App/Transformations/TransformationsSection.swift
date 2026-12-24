@@ -39,6 +39,13 @@ struct TransformationsSection: View {
     // continuous slider writes deliberately invalidate neither one.
     @State private var refresh: Int = 0
     @State private var isCreatingGroup = false
+    /// Combine is being reviewed: the steps it concerns show as compact rows.
+    @State private var isCombining = false
+    /// Simplifications the user switched off in the review.
+    @State private var excludedSimplifications: Set<String> = []
+    /// Steps that Combine is folding together right now.
+    @State private var combiningIDs: Set<UUID> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var groupSelection: Set<UUID> = []
     @State private var expandedGroups: Set<UUID> = []
     @State private var transformSheet: TransformSheet?
@@ -295,6 +302,13 @@ struct TransformationsSection: View {
                     Text("Select a grid to preview")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+            }
+
+            if !ops.isEmpty {
+                CombineStepsBar(cache: cache, isReviewing: $isCombining, excluded: $excludedSimplifications,
+                                isBusy: !combiningIDs.isEmpty) { stack, rewritten, lostMappings in
+                    combine(into: stack, rewritten: rewritten, lostMappings: lostMappings)
                 }
             }
 
@@ -555,8 +569,30 @@ struct TransformationsSection: View {
     // MARK: - One op card
 
     @ViewBuilder
+    /// While Combine is being reviewed, a step it concerns shows as one compact
+    /// row that can be deselected; every other step keeps its full card.
     private func opCard(_ op: SpaceWarpOpValue, index: Int, isFirst: Bool, isLast: Bool,
                         insideGroup: Bool) -> some View {
+        CombineReviewCard(cache: cache, op: op, isReviewing: isCombining,
+                          excluded: excludedSimplifications,
+                          isFolding: combiningIDs.contains(op.id),
+                          toggle: { mark in
+                              withAnimation(.easeInOut(duration: 0.25)) {
+                                  if mark.perStep {
+                                      update(op.id) { $0.keepsSeparate = mark.selected ? true : nil }
+                                  } else if mark.selected {
+                                      excludedSimplifications.insert(mark.proposal)
+                                  } else {
+                                      excludedSimplifications.remove(mark.proposal)
+                                  }
+                              }
+                          }) {
+            fullOpCard(op, index: index, isFirst: isFirst, isLast: isLast, insideGroup: insideGroup)
+        }
+    }
+
+    private func fullOpCard(_ op: SpaceWarpOpValue, index: Int, isFirst: Bool, isLast: Bool,
+                            insideGroup: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             let order = opOrder(op, index: index, insideGroup: insideGroup)
             let actions = opHeaderActions(op, index: index, isFirst: isFirst,
@@ -599,10 +635,12 @@ struct TransformationsSection: View {
             }
         }
         .modifier(SliderCompanionScope())
+        .modifier(SkippedStepDimming(cache: cache, id: op.id))
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(
             groupSelection.contains(op.id) && !insideGroup
                 ? Color.indigo.opacity(0.15) : Color.primary.opacity(0.05)))
+        .modifier(CombineEdge(cache: cache, id: op.id))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(
             groupSelection.contains(op.id) && !insideGroup
                 ? Color.indigo.opacity(0.65) : Color.clear, lineWidth: 1))
@@ -620,6 +658,9 @@ struct TransformationsSection: View {
         let kind = op.kind
         let enabled = (liveOp(op.id) ?? op).isEffectivelyEnabled
         Group {
+            if (liveOp(op.id) ?? op).isGeneralMobius {
+                mobiusGeneralControls(op)
+            } else {
             if kind == .coxeter && !guideOperationIDs.contains(op.id) {
                 CoxeterEditor(op: liveOp(op.id) ?? op, update: coxeterUpdate(op.id))
             }
@@ -685,6 +726,10 @@ struct TransformationsSection: View {
                 }
             }
 
+            if kind == .mobius {
+                stepSafetyRow(op)
+            }
+
             if let toggle = kind.toggle {
                 HStack(spacing: 8) {
                     Label(toggle.label.localizedDisplay, systemImage: toggle.icon)
@@ -729,10 +774,195 @@ struct TransformationsSection: View {
                 axisRow(op, "\(kind.axisLabel) Y", "arrow.up.and.down", .axisY)
                 axisRow(op, "\(kind.axisLabel) Z", "arrow.up.left.and.arrow.down.right", .axisZ)
             }
+            }
         }
         .opacity(enabled ? 1.0 : 0.4)
         .disabled(!enabled)
 
+    }
+
+    private func mobiusValue(_ op: SpaceWarpOpValue) -> SpaceWarpMobiusValue {
+        (liveOp(op.id) ?? op).general ?? SpaceWarpMobiusValue()
+    }
+
+    // A combined value can lie outside the usual range; widen to hold it.
+    private func mobiusRow(_ op: SpaceWarpOpValue, _ label: String, _ icon: String,
+                           _ path: WritableKeyPath<SpaceWarpMobiusValue, Float>,
+                           _ range: ClosedRange<Float>) -> some View {
+        let current = mobiusValue(op)[keyPath: path]
+        let reach = max(abs(current), max(abs(range.lowerBound), abs(range.upperBound)))
+        let widened = (range.lowerBound < 0 ? -reach : range.lowerBound)...reach
+        return EffectSliderRow(
+            icon: icon, label: label,
+            value: Binding(get: { mobiusValue(op)[keyPath: path] },
+                           set: { v in update(op.id) { $0.general?[keyPath: path] = v } }),
+            range: widened,
+            enabled: .constant(true), onChanged: {}, showToggle: false,
+            valueFormat: { String(format: "%.2f", locale: .current, $0) },
+            allowsRangeOverride: false)
+    }
+
+    private func mobiusToggle(_ op: SpaceWarpOpValue, _ label: LocalizedStringKey, _ icon: String,
+                              _ path: WritableKeyPath<SpaceWarpMobiusValue, Bool>,
+                              help: LocalizedStringKey) -> some View {
+        HStack(spacing: 8) {
+            Label(label, systemImage: icon).font(.caption)
+            Spacer()
+            Toggle(label, isOn: Binding(
+                get: { mobiusValue(op)[keyPath: path] },
+                set: { v in
+                    update(op.id) { $0.general?[keyPath: path] = v }
+                    refresh &+= 1
+                }))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                #if os(macOS)
+                .controlSize(.small)
+                #endif
+        }
+        .help(help)
+    }
+
+    /// Edit a Möbius step by its source and sink: change them, then rebuild
+    /// the packed-form values from them.
+    private func setMobiusFixedPoints(_ op: SpaceWarpOpValue,
+                                      _ mutate: @escaping (inout SpaceWarpMobiusFixedPoints) -> Void) {
+        update(op.id) { step in
+            guard var value = step.general, var points = value.fixedPoints else { return }
+            mutate(&points)
+            // Points that describe no map (source on sink) keep the last good one.
+            if let rebuilt = SpaceWarpStackSimplifier.mobiusValue(fixedPoints: points) { value = rebuilt }
+            value.fixedPoints = points
+            step.general = value
+        }
+    }
+
+    private func mobiusPointRow(_ op: SpaceWarpOpValue, _ label: String, _ icon: String,
+                                _ path: WritableKeyPath<SpaceWarpMobiusFixedPoints, Float>,
+                                _ range: ClosedRange<Float>) -> some View {
+        let current = (mobiusValue(op).fixedPoints ?? SpaceWarpMobiusFixedPoints())[keyPath: path]
+        let reach = max(abs(current), max(abs(range.lowerBound), abs(range.upperBound)))
+        let widened = (range.lowerBound < 0 ? -reach : range.lowerBound)...reach
+        return EffectSliderRow(
+            icon: icon, label: label,
+            value: Binding(get: { (mobiusValue(op).fixedPoints ?? SpaceWarpMobiusFixedPoints())[keyPath: path] },
+                           set: { v in setMobiusFixedPoints(op) { $0[keyPath: path] = v } }),
+            range: widened,
+            enabled: .constant(true), onChanged: {}, showToggle: false,
+            valueFormat: { String(format: "%.2f", locale: .current, $0) },
+            allowsRangeOverride: false)
+    }
+
+    /// The editor of a general Möbius step. Two views of the same map:
+    /// by its source and sink, or by its pole (the packed form).
+    private func mobiusGeneralControls(_ op: SpaceWarpOpValue) -> some View {
+        let live = mobiusValue(op)
+        let available = SpaceWarpStackSimplifier.mobiusFixedPoints(of: live)
+        return Group {
+            Text("Uses two slots").font(.caption2).foregroundStyle(.secondary)
+            Picker("Show as", selection: Binding(
+                get: { live.fixedPoints != nil },
+                set: { byPoints in
+                    update(op.id) { step in
+                        guard var value = step.general else { return }
+                        if byPoints {
+                            // Changing the view never changes the map: the
+                            // points are found for display and attached. The
+                            // map is rebuilt from them only when one is edited.
+                            guard let points = SpaceWarpStackSimplifier.mobiusFixedPoints(of: value) else { return }
+                            value.fixedPoints = points
+                        } else {
+                            value.fixedPoints = nil
+                        }
+                        step.general = value
+                    }
+                    refresh &+= 1
+                })) {
+                Text("Source and Sink").tag(true)
+                Text("Pole").tag(false)
+            }
+            .pickerStyle(.segmented)
+            .disabled(available == nil)
+            .help("Source and Sink shows the two points space flows between. Pole shows the point sent to infinity and where infinity lands.")
+            if available == nil {
+                Text("This map has no source and sink form: it is a mirror image, a pure turn or slide, or its stretch is limited.")
+                    .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if live.fixedPoints != nil {
+                mobiusFixedPointControls(op)
+            } else {
+                mobiusPoleControls(op, live)
+            }
+        }
+    }
+
+    private func mobiusFixedPointControls(_ op: SpaceWarpOpValue) -> some View {
+        Group {
+            mobiusPointRow(op, "Source X", "arrow.left.and.right", \.source.x, -2...2)
+            mobiusPointRow(op, "Source Y", "arrow.up.and.down", \.source.y, -2...2)
+            mobiusPointRow(op, "Source Z", "arrow.up.left.and.arrow.down.right", \.source.z, -2...2)
+            mobiusPointRow(op, "Sink X", "arrow.left.and.right", \.sink.x, -2...2)
+            mobiusPointRow(op, "Sink Y", "arrow.up.and.down", \.sink.y, -2...2)
+            mobiusPointRow(op, "Sink Z", "arrow.up.left.and.arrow.down.right", \.sink.z, -2...2)
+            EffectSliderRow(
+                icon: "wind", label: "Flow",
+                value: Binding(get: { mobiusValue(op).fixedPoints?.flow ?? 1 },
+                               set: { v in setMobiusFixedPoints(op) { $0.flow = v } }),
+                range: 0.2...5,
+                enabled: .constant(true), onChanged: {}, showToggle: false,
+                valueFormat: { String(format: "%.2f", locale: .current, $0) },
+                allowsRangeOverride: false)
+                .help("How strongly space moves from the source to the sink. 1 is no movement; below 1 it runs the other way.")
+            AngleRingRow(icon: "arrow.triangle.2.circlepath", label: "Twist",
+                         degrees: Binding(get: { mobiusValue(op).fixedPoints?.twistDegrees ?? 0 },
+                                          set: { v in setMobiusFixedPoints(op) { $0.twistDegrees = v } }),
+                         range: -180...180)
+            stepSafetyRow(op)
+        }
+    }
+
+    private func mobiusPoleControls(_ op: SpaceWarpOpValue, _ live: SpaceWarpMobiusValue) -> some View {
+        Group {
+            mobiusToggle(op, "Inversion", "circle.dashed", \.inverts,
+                         help: "Turns space inside out through a sphere. Off leaves a turn, a scale and a move.")
+            if live.inverts {
+                mobiusRow(op, "Pole X", "arrow.left.and.right", \.centre.x, -2...2)
+                mobiusRow(op, "Pole Y", "arrow.up.and.down", \.centre.y, -2...2)
+                mobiusRow(op, "Pole Z", "arrow.up.left.and.arrow.down.right", \.centre.z, -2...2)
+                mobiusRow(op, "Radius", "circle", \.radius, 0.05...6)
+                mobiusToggle(op, "Limit Stretch", "arrow.up.and.down.square", \.limitsStretch,
+                             help: "Keeps the stretch between 0.05 and 20 times, as Sphere Inversion does. Off gives the true Möbius map and changes the picture near the sphere’s middle and far away.")
+            }
+            AngleRingRow(icon: "rotate.3d", label: "Angle",
+                         degrees: Binding(get: { mobiusValue(op).rotationDegrees },
+                                          set: { v in update(op.id) { $0.general?.rotationDegrees = v } }),
+                         range: -180...180)
+            AxisRotationRings(
+                icon: "move.3d", label: "Axis",
+                axis: Binding(get: { mobiusValue(op).rotationAxis },
+                              set: { v in update(op.id) { $0.general?.rotationAxis = v } }))
+            Group {
+                mobiusRow(op, "Scale", "arrow.up.left.and.arrow.down.right", \.scale, -3...3)
+                mobiusRow(op, live.inverts ? "Infinity Lands X" : "Offset X", "arrow.left.and.right", \.move.x, -2...2)
+                mobiusRow(op, live.inverts ? "Infinity Lands Y" : "Offset Y", "arrow.up.and.down", \.move.y, -2...2)
+                mobiusRow(op, live.inverts ? "Infinity Lands Z" : "Offset Z", "arrow.up.left.and.arrow.down.right", \.move.z, -2...2)
+                if live.inverts && !live.limitsStretch {
+                    stepSafetyRow(op)
+                }
+            }
+        }
+    }
+
+    private func stepSafetyRow(_ op: SpaceWarpOpValue) -> some View {
+        EffectSliderRow(
+            icon: "shield.lefthalf.filled", label: "Step Safety",
+            value: Binding(get: { (liveOp(op.id) ?? op).effectiveStepSafety },
+                           set: { value in update(op.id) { $0.stepSafety = value == 1 ? nil : value } }),
+            range: SpaceWarpOpValue.stepSafetyRange,
+            enabled: .constant(true), onChanged: {}, showToggle: false,
+            valueFormat: { String(format: "%.2f", locale: .current, $0) },
+            allowsRangeOverride: false)
+            .help("How carefully rays step through this transform. 1 is exactly safe. Lower is faster and can cut holes in the shape. Higher only costs speed.")
     }
 
     /// Min/max params of one op on a single range bar.
@@ -785,7 +1015,7 @@ struct TransformationsSection: View {
                 liveThumbnail(op.id)
             }
             VStack(alignment: .leading, spacing: 3) {
-                transformTitle(kind.displayName, tagline: revealed ? kind.tagline
+                transformTitle(kind.displayName, tagline: revealed ? op.displayTagline
                                : String(localized: "Complete its Learn lesson to edit this scene operation"))
                 opMusicBadge(op, index: index)
                 if revealed { skippedNote(op.id) }
@@ -1456,7 +1686,7 @@ struct TransformationsSection: View {
         // A scene can be replaced while the picker is open.
         let added = renderSettings.withSceneTransaction {
             let live = renderSettings.spaceWarpStack
-            guard live.count < Int(kMaxSpaceWarpOps) else { return false }
+            guard live.packedSlotTotal < Int(kMaxSpaceWarpOps) else { return false }
             cache.replaceSpaceWarpStack(live + [operation])
             return true
         }
@@ -1464,6 +1694,41 @@ struct TransformationsSection: View {
         expandedOperationIDs = [operation.id]
         refresh &+= 1
         return true
+    }
+
+    /// Play Combine: the replaced steps draw together, then fold into the
+    /// combined step. With Reduce Motion the stack just changes.
+    private func combine(into stack: [SpaceWarpOpValue], rewritten: Set<UUID>, lostMappings: Set<UUID>) {
+        func apply() {
+            // Remove the mappings first: the combined step keeps the first
+            // step's id, and a mapping must not follow it onto another kind.
+            if !lostMappings.isEmpty {
+                cache.setMusicReactiveMappings(
+                    cache.audioReactive.musicReactiveMappings.filter { !lostMappings.contains($0.id) })
+            }
+            cache.replaceSpaceWarpStack(stack)
+        }
+        guard !reduceMotion else {
+            apply()
+            isCombining = false
+            excludedSimplifications = []
+            refresh &+= 1
+            return
+        }
+        // The selected rows draw together, then fold down into the Möbius step.
+        withAnimation(.easeInOut(duration: 0.4)) { combiningIDs = rewritten }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(480))
+            withAnimation(.spring(duration: 0.6, bounce: 0.15)) {
+                apply()
+                combiningIDs = []
+                isCombining = false
+                excludedSimplifications = []
+            }
+            // Re-identify the rows once the motion has settled.
+            try? await Task.sleep(for: .milliseconds(700))
+            refresh &+= 1
+        }
     }
 
     private func delete(_ id: UUID) {
@@ -1947,6 +2212,323 @@ private struct LiveStackWork: View {
             .foregroundStyle(steps > 32 ? .orange : .secondary)
             .lineLimit(1)
             .help("Transform steps the renderer runs on every distance sample, after skipped steps")
+    }
+}
+
+/// A step the renderer leaves out at its current values is drawn greyed out.
+/// It stays fully usable: moving its slider off the identity value restores it.
+private struct SkippedStepDimming: ViewModifier {
+    let cache: ControlStateStore
+    let id: UUID
+
+    func body(content: Content) -> some View {
+        let _ = cache.spaceWarpPreviewRevision
+        let skipped = cache.spaceWarpStack.first(where: { $0.id == id }).map {
+            $0.isEffectivelyEnabled && SpaceWarpStackSimplifier.isSkipped($0)
+        } ?? false
+        content
+            .saturation(skipped ? 0 : 1)
+            .opacity(skipped ? 0.5 : 1)
+    }
+}
+
+/// A coloured edge on every step a simplification concerns, one colour per
+/// kind: solid with a tint when it is selected, dashed when the user left it
+/// out. Colour only: nothing changes until the user confirms the review.
+private struct CombineEdge: ViewModifier {
+    static let color = Color.teal
+    let cache: ControlStateStore
+    let id: UUID
+
+    static func color(_ kind: SpaceWarpStackSimplifier.SimplificationKind) -> Color {
+        switch kind {
+        case .closure: .teal
+        case .closedForm: .pink
+        case .repeated: .purple
+        case .doesNothing: .gray
+        }
+    }
+    static func name(_ kind: SpaceWarpStackSimplifier.SimplificationKind) -> String {
+        switch kind {
+        case .closure: String(localized: "Runs as one step")
+        case .closedForm: String(localized: "All passes in one step")
+        case .repeated: String(localized: "Twice equals once")
+        case .doesNothing: String(localized: "Does nothing")
+        }
+    }
+    /// What happens to a step, in words.
+    static func label(_ mark: SpaceWarpStackSimplifier.StepReview) -> String {
+        guard mark.selected else {
+            return mark.perStep ? String(localized: "Kept separate") : String(localized: "Left as it is")
+        }
+        switch (mark.kind, mark.outcome) {
+        case (.repeated, _): return String(localized: "Same as the fold before it")
+        case (.doesNothing, _): return String(localized: "Does nothing at this value")
+        case (_, .mobius): return String(localized: "Becomes \(SpaceWarpKind.mobius.displayName)")
+        case (_, .step(let kind)): return String(localized: "Becomes \(kind.displayName)")
+        case (_, .nothing): return String(localized: "Cancels out")
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let _ = cache.spaceWarpPreviewRevision
+        let mark = SpaceWarpStackSimplifier.review(cache.spaceWarpStack)[id]
+        let color = mark.map { Self.color($0.kind) } ?? Self.color
+        content
+            .background(RoundedRectangle(cornerRadius: 8)
+                .fill(color.opacity(mark?.selected == true ? 0.12 : 0)))
+            .overlay(alignment: .leading) {
+                if let mark {
+                    GeometryReader { proxy in
+                        Path { path in
+                            path.move(to: CGPoint(x: 1.5, y: 6))
+                            path.addLine(to: CGPoint(x: 1.5, y: proxy.size.height - 6))
+                        }
+                        .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round,
+                                                          dash: mark.selected ? [] : [4, 5]))
+                    }
+                    .frame(width: 3)
+                    .accessibilityHidden(true)
+                }
+            }
+    }
+}
+
+/// One step during the review. A step a simplification concerns collapses to
+/// a compact row in its kind's colour: filled while selected, dashed once
+/// deselected. Any other step, and every step outside the review, shows `full`.
+private struct CombineReviewCard<Full: View>: View {
+    let cache: ControlStateStore
+    let op: SpaceWarpOpValue
+    let isReviewing: Bool
+    let excluded: Set<String>
+    let isFolding: Bool
+    let toggle: (SpaceWarpStackSimplifier.StepReview) -> Void
+    @ViewBuilder let full: () -> Full
+
+    var body: some View {
+        let _ = cache.spaceWarpPreviewRevision
+        let mark = isReviewing
+            ? SpaceWarpStackSimplifier.review(cache.spaceWarpStack, excluding: excluded)[op.id] : nil
+        Group {
+            if let mark {
+                row(mark)
+            } else {
+                full()
+            }
+        }
+        // On confirm the selected rows draw together, then fold away.
+        .scaleEffect(x: isFolding ? 0.97 : 1, y: isFolding ? 0.8 : 1, anchor: .center)
+        .padding(.vertical, isFolding ? -6 : 0)
+        .transition(.asymmetric(insertion: .opacity,
+                                removal: .scale(scale: 0.2, anchor: .top).combined(with: .opacity)))
+    }
+
+    private func row(_ mark: SpaceWarpStackSimplifier.StepReview) -> some View {
+        let selected = mark.selected
+        let color = CombineEdge.color(mark.kind)
+        return Button { toggle(mark) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selected ? color : .secondary)
+                Image(systemName: op.kind.icon)
+                    .foregroundStyle(selected ? .primary : .secondary)
+                    .frame(width: 20)
+                Text(op.kind.displayName)
+                    .font(.callout.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? .primary : .secondary)
+                Spacer(minLength: 8)
+                Text(CombineEdge.label(mark)).font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8)
+                .fill(selected ? color.opacity(0.22) : Color.primary.opacity(0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 8)
+                .stroke(color.opacity(selected ? 0.9 : 0.5),
+                        style: StrokeStyle(lineWidth: selected ? 1.5 : 1, dash: selected ? [] : [4, 4])))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(op.kind.displayName), \(CombineEdge.name(mark.kind))")
+        .accessibilityValue(selected ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
+    }
+}
+
+/// The offer to simplify: a bar under the Stack header, shown while any
+/// simplification applies. "Review…" starts the review: the steps concerned
+/// collapse into coloured rows the user can deselect. Nothing changes until
+/// the user confirms there.
+private struct CombineStepsBar: View {
+    let cache: ControlStateStore
+    @Binding var isReviewing: Bool
+    @Binding var excluded: Set<String>
+    let isBusy: Bool
+    /// The new stack, the ids of the steps it replaces, and the ids of the
+    /// music mappings that go with them.
+    let perform: ([SpaceWarpOpValue], Set<UUID>, Set<UUID>) -> Void
+    @Environment(AppModel.self) private var appModel
+    /// The renderer is showing the simplified stack, uncommitted.
+    @State private var isPreviewing = false
+    /// GPU time per frame just before the preview began.
+    @State private var gpuBefore: Double = 0
+
+    private func setPreview(_ stack: [SpaceWarpOpValue]?) {
+        cache.renderSettings?.spaceWarpPreviewStack = stack
+        if stack == nil { isPreviewing = false }
+    }
+
+    private var isAllowed: Bool {
+        // Locked lesson steps are not rewritten from under the learner.
+        guard let editable = cache.zoomControls.editableKinds else { return true }
+        return editable.contains(SpaceWarpKind.mobius.rawValue)
+            && cache.spaceWarpStack.allSatisfy { editable.contains($0.type) }
+    }
+
+    private func plan(excluding: Set<String>)
+        -> (stack: [SpaceWarpOpValue], before: Int, after: Int, rewritten: Set<UUID>)? {
+        isAllowed ? SpaceWarpStackSimplifier.simplifying(cache.spaceWarpStack, excluding: excluding) : nil
+    }
+
+    /// Mappings that drive a step the rewrite replaces. They go with it.
+    private func mappingsLost(_ rewritten: Set<UUID>) -> [MusicReactiveMapping] {
+        let stack = cache.spaceWarpStack
+        return cache.audioReactive.musicReactiveMappings.filter { mapping in
+            guard let slot = mapping.target.spaceWarpSlot, stack.indices.contains(slot) else { return false }
+            return rewritten.contains(stack[slot].id)
+        }
+    }
+
+    /// The colours in use, each with what it stands for.
+    @ViewBuilder private var legend: some View {
+        let marks = SpaceWarpStackSimplifier.review(cache.spaceWarpStack, excluding: excluded).values
+        let kinds = SpaceWarpStackSimplifier.SimplificationKind.allCases.filter { kind in
+            marks.contains { $0.kind == kind }
+        }
+        if !kinds.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { legendEntries(kinds) }
+                VStack(alignment: .leading, spacing: 3) { legendEntries(kinds) }
+            }
+        }
+    }
+
+    private func legendEntries(_ kinds: [SpaceWarpStackSimplifier.SimplificationKind]) -> some View {
+        ForEach(Array(kinds.enumerated()), id: \.offset) { _, kind in
+            HStack(spacing: 4) {
+                Circle().fill(CombineEdge.color(kind)).frame(width: 8, height: 8)
+                Text(CombineEdge.name(kind)).font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    var body: some View {
+        let _ = cache.spaceWarpPreviewRevision
+        let offered = plan(excluding: [])
+        let plan = isReviewing ? self.plan(excluding: excluded) : offered
+        if offered != nil || isReviewing {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.triangle.merge")
+                        .font(.title3)
+                        .foregroundStyle(CombineEdge.color)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let plan, plan.before != plan.after {
+                            Text(isReviewing ? "Combine \(plan.before) steps into \(plan.after)?"
+                                 : "\(plan.before) steps can run as \(plan.after)")
+                                .font(.callout.weight(.semibold))
+                        } else if plan != nil {
+                            Text("The stack can be tidied").font(.callout.weight(.semibold))
+                        } else {
+                            Text("Nothing is selected to combine").font(.callout.weight(.semibold))
+                        }
+                        Text(isReviewing ? "Deselect any step you want to keep as it is"
+                             : "Same picture, less work for every pixel")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    if isReviewing {
+                        Button("Cancel") {
+                            setPreview(nil)
+                            withAnimation(.easeInOut(duration: 0.3)) {
+                                isReviewing = false
+                                excluded = []
+                            }
+                        }
+                        .disabled(isBusy)
+                        Button(isPreviewing ? "Stop Preview" : "Preview") {
+                            if isPreviewing {
+                                setPreview(nil)
+                            } else if let plan {
+                                gpuBefore = appModel.renderMetrics.gpuFrameMs
+                                isPreviewing = true
+                                setPreview(plan.stack)
+                            }
+                        }
+                        .disabled(plan == nil || isBusy)
+                        .help("Render the simplified steps without committing, to compare the picture and the GPU time")
+                        Button("Combine") {
+                            guard let plan else { return }
+                            setPreview(nil)
+                            perform(plan.stack, plan.rewritten, Set(mappingsLost(plan.rewritten).map(\.id)))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(CombineEdge.color)
+                        .disabled(plan == nil || isBusy)
+                    } else {
+                        Button("Combine Steps…") { withAnimation(.easeInOut(duration: 0.35)) { isReviewing = true } }
+                            .buttonStyle(.borderedProminent)
+                            .tint(CombineEdge.color)
+                            .help("Review the steps that can run as fewer steps with the same picture")
+                    }
+                }
+                legend
+                if isPreviewing {
+                    let now = appModel.renderMetrics.gpuFrameMs
+                    HStack(spacing: 6) {
+                        Image(systemName: "speedometer").foregroundStyle(.secondary)
+                        Text("GPU frame: \(LocaleFormat.milliseconds(gpuBefore, fractionDigits: 2)) before, \(LocaleFormat.milliseconds(now, fractionDigits: 2)) in preview")
+                            .font(.caption.monospacedDigit())
+                    }
+                    Text("Showing the simplified steps. Nothing is saved yet. Give the number a few seconds to settle.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if isReviewing, let plan {
+                    Text(mappingsLost(plan.rewritten).isEmpty
+                         ? "The picture stays the same. The separate steps are replaced and cannot be brought back."
+                         : "The picture stays the same. The separate steps are replaced and cannot be brought back. Music mappings on these steps will be removed.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if cache.spaceWarpStack.contains(where: { $0.groupID != nil && plan.rewritten.contains($0.id) }) {
+                        Text("Inside a repeat group the shape stays the same. Coloring by iteration and fold seams can change, because they count its steps and passes.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10).fill(CombineEdge.color.opacity(isReviewing ? 0.2 : 0.12)))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(CombineEdge.color.opacity(isReviewing ? 0.9 : 0.55),
+                                                               lineWidth: isReviewing ? 1.5 : 1))
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            // The preview follows what is selected, and ends with the review.
+            .onChange(of: plan?.stack) { _, stack in
+                if isPreviewing { setPreview(stack) }
+            }
+            .onChange(of: isReviewing) { _, reviewing in
+                if !reviewing { setPreview(nil) }
+            }
+            .onDisappear { setPreview(nil) }
+        }
     }
 }
 

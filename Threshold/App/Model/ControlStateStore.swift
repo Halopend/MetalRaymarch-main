@@ -501,6 +501,13 @@ final class ControlStateStore {
         settings?.scenePrimitives = scenePrimitives
     }
 
+    var hasTransformsToRemove: Bool { !spaceWarpStack.isEmpty }
+
+    /// Empties the Transform stack, with the music mappings that drove it.
+    func removeAllTransforms() {
+        replaceSpaceWarpStack([])
+    }
+
     private static func hasSameSpaceWarpStructure(
         _ lhs: [SpaceWarpOpValue],
         _ rhs: [SpaceWarpOpValue]
@@ -513,6 +520,8 @@ final class ControlStateStore {
                 && left.groupIterations == right.groupIterations
                 && left.groupMode == right.groupMode
                 && left.groupName == right.groupName
+                // The general Möbius form has its own editor and slot width.
+                && (left.general != nil) == (right.general != nil)
         }
     }
 

@@ -185,150 +185,137 @@ private struct ExternalPreviewContextMenu: ViewModifier {
     }
 }
 
-private struct SceneNavigationFeedbackOverlayModifier: ViewModifier {
+/// What the scene notices show, shared by the copy in front of the controls
+/// panel and the one behind it.
+@MainActor
+@Observable
+final class SceneNavigationFeedbackPresentation {
+    /// How long a new notice stays in front of an open panel.
+    static let frontInterval: Duration = .milliseconds(1_500)
+
+    fileprivate(set) var feedback: SceneNavigationFeedback?
+    fileprivate(set) var interactionGeneration: UInt64 = 0
+    fileprivate(set) var isInteracting = false
+    /// The latest notice has not had its moment in front yet.
+    fileprivate(set) var isNew = false
+    fileprivate(set) var noticeID: UUID?
+
+    fileprivate func noteArrival(_ id: UUID?) {
+        guard let id, id != noticeID else { return }
+        noticeID = id
+        isNew = true
+    }
+
+    /// Only an open panel needs a front copy. A pinned import preview stays
+    /// there, since its card is where the import is finished.
+    fileprivate func isInFront(isPanelVisible: Bool, isPreviewing: Bool) -> Bool {
+        isPanelVisible && (isNew || isInteracting || isPreviewing)
+    }
+}
+
+/// The compile progress and scene cards. Place one with `isFrontLayer` false
+/// beneath the controls panel; `sceneNavigationFeedbackOverlay` adds the front one.
+struct SceneNavigationFeedbackLayer: View {
     @Environment(AppModel.self) private var appModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @AppStorage(SceneNavigationFeedbackSettings.defaultsKey)
     private var isEnabled = SceneNavigationFeedbackSettings.defaultValue
 
+    let presentation: SceneNavigationFeedbackPresentation
+    let isPanelVisible: Bool
+    var isFrontLayer = false
     let isObscured: Bool
     let instruction: String
     let bottomPadding: CGFloat
-    /// Changes when the user taps the artwork. The card then leaves at once
-    /// instead of waiting out its timer, clearing the way for the menu.
-    let dismissalTrigger: Int
 
-    @State private var presentedFeedback: SceneNavigationFeedback?
-    @State private var interactionGeneration: UInt64 = 0
-    @State private var isInteracting = false
+    var body: some View {
+        let isInFront = presentation.isInFront(
+            isPanelVisible: isPanelVisible,
+            isPreviewing: appModel.externalPreviewSession != nil)
+        ZStack(alignment: .bottom) {
+            if isInFront == isFrontLayer {
+                notices.transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: isInFront)
+    }
 
-    func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .bottom) {
-                VStack(spacing: 10) {
-                    // Custom formula compile progress: the scene-load path
-                    // awaits a ~10–40 s MTLLibrary compile on the first
-                    // activation of a formula, and without this the tap
-                    // reads as dead. Shown regardless of the scene-feedback
-                    // preference — it is a progress state, not a nicety.
-                    if let compileStatus = appModel.customFormulaCompileStatus {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(.orange)
+    private var notices: some View {
+        VStack(spacing: 10) {
+            // Custom formula compile progress: the scene-load path
+            // awaits a ~10–40 s MTLLibrary compile on the first
+            // activation of a formula, and without this the tap
+            // reads as dead. Shown regardless of the scene-feedback
+            // preference — it is a progress state, not a nicety.
+            if let compileStatus = appModel.customFormulaCompileStatus {
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.orange)
 
-                            Text("Compiling custom shader “\(compileStatus.formulaName)”…")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.white.opacity(0.85))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.78)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                        .frame(maxWidth: 480)
-                        .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 18))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 18)
-                                .strokeBorder(Color.orange.opacity(0.42), lineWidth: 1)
-                        )
-                        .shadow(color: Color.black.opacity(0.4), radius: 12, y: 5)
-                        .transition(.opacity)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel("Compiling custom shader \(compileStatus.formulaName)")
-                    }
-
-                    // A previewed file is pinned as the active scene for as
-                    // long as the preview lasts, regardless of the panel
-                    // preference: the card is where the import is finalized.
-                    if !isObscured, let session = appModel.externalPreviewSession {
-                        SceneNavigationFeedbackCard(
-                            feedback: SceneNavigationFeedback(
-                                id: session.id,
-                                direction: .next,
-                                sceneName: session.previewSceneName
-                            ),
-                            instruction: Self.previewInstruction,
-                            onPrevious: { navigate(forward: false) },
-                            onNext: { navigate(forward: true) },
-                            onInteractionChanged: { isInteracting = $0 },
-                            previewActions: ExternalPreviewActions(
-                                onImport: { appModel.commitExternalPreview() },
-                                onDiscard: { appModel.discardExternalPreview() }
-                            )
-                        )
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                        .zIndex(9)
-                    } else if isEnabled, !isObscured, let feedback = presentedFeedback {
-                        SceneNavigationFeedbackCard(
-                            feedback: feedback,
-                            instruction: instruction,
-                            onPrevious: { navigate(forward: false) },
-                            onNext: { navigate(forward: true) },
-                            onInteractionChanged: { isInteracting = $0 }
-                        )
-                        .transition(transition(for: feedback))
-                        .zIndex(8)
-                    }
+                    Text("Compiling custom shader “\(compileStatus.formulaName)”…")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, bottomPadding)
-                .animation(
-                    reduceMotion ? nil : .easeInOut(duration: 0.18),
-                    value: appModel.customFormulaCompileStatus
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .frame(maxWidth: 480)
+                .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 18))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18)
+                        .strokeBorder(Color.orange.opacity(0.42), lineWidth: 1)
                 )
-                .animation(
-                    reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.84),
-                    value: appModel.externalPreviewSession?.id
+                .shadow(color: Color.black.opacity(0.4), radius: 12, y: 5)
+                .transition(.opacity)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Compiling custom shader \(compileStatus.formulaName)")
+            }
+
+            // A previewed file is pinned as the active scene for as
+            // long as the preview lasts, regardless of the panel
+            // preference: the card is where the import is finalized.
+            if !isObscured, let session = appModel.externalPreviewSession {
+                SceneNavigationFeedbackCard(
+                    feedback: SceneNavigationFeedback(
+                        id: session.id,
+                        direction: .next,
+                        sceneName: session.previewSceneName
+                    ),
+                    instruction: Self.previewInstruction,
+                    onPrevious: { navigate(forward: false) },
+                    onNext: { navigate(forward: true) },
+                    onInteractionChanged: { presentation.isInteracting = $0 },
+                    previewActions: ExternalPreviewActions(
+                        onImport: { appModel.commitExternalPreview() },
+                        onDiscard: { appModel.discardExternalPreview() }
+                    )
                 )
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .zIndex(9)
+            } else if isEnabled, !isObscured, let feedback = presentation.feedback {
+                SceneNavigationFeedbackCard(
+                    feedback: feedback,
+                    instruction: instruction,
+                    onPrevious: { navigate(forward: false) },
+                    onNext: { navigate(forward: true) },
+                    onInteractionChanged: { presentation.isInteracting = $0 }
+                )
+                .transition(transition(for: feedback))
+                .zIndex(8)
             }
-            .onChange(of: appModel.externalPreviewSession?.id) { _, sessionID in
-                // The pinned preview card supersedes any transient scene
-                // feedback; don't let a stale one reappear once it ends.
-                guard sessionID != nil else { return }
-                presentedFeedback = nil
-            }
-            .onChange(of: appModel.sceneNavigationFeedback) { _, feedback in
-                guard isEnabled, let feedback else { return }
-                withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.84)) {
-                    presentedFeedback = feedback
-                }
-            }
-            .onChange(of: dismissalTrigger) {
-                guard presentedFeedback != nil, !isInteracting else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
-                    presentedFeedback = nil
-                }
-            }
-            .onChange(of: isEnabled) { _, enabled in
-                guard !enabled else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                    presentedFeedback = nil
-                }
-            }
-            .task(id: SceneNavigationFeedbackDismissalID(
-                feedbackID: presentedFeedback?.id,
-                interactionGeneration: interactionGeneration,
-                isInteracting: isInteracting,
-                isEnabled: isEnabled
-            )) {
-                guard isEnabled, !isInteracting, let feedbackID = presentedFeedback?.id else { return }
-                do {
-                    try await Task.sleep(for: .milliseconds(voiceOverEnabled ? 8_000 : 2_800))
-                } catch {
-                    return
-                }
-                guard presentedFeedback?.id == feedbackID else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                    presentedFeedback = nil
-                }
-            }
-            .task(id: appModel.sceneNavigationFeedback?.id) {
-                guard let feedback = appModel.sceneNavigationFeedback else { return }
-                do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
-                guard appModel.sceneNavigationFeedback?.id == feedback.id else { return }
-                PlatformAccessibilityAdapter.announce(String(localized: "Scene loaded: \(feedback.sceneName)"))
-            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, bottomPadding)
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.18),
+            value: appModel.customFormulaCompileStatus
+        )
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.84),
+            value: appModel.externalPreviewSession?.id
+        )
     }
 
     private static var previewInstruction: String {
@@ -346,24 +333,101 @@ private struct SceneNavigationFeedbackOverlayModifier: ViewModifier {
     }
 
     private func navigate(forward: Bool) {
-        interactionGeneration &+= 1
+        presentation.interactionGeneration &+= 1
         appModel.cycleConfiguredSceneGroupOrStaticScene(forward: forward)
     }
 }
 
+private struct SceneNavigationFeedbackOverlayModifier: ViewModifier {
+    @Environment(AppModel.self) private var appModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @AppStorage(SceneNavigationFeedbackSettings.defaultsKey)
+    private var isEnabled = SceneNavigationFeedbackSettings.defaultValue
+
+    let layer: SceneNavigationFeedbackLayer
+    /// Changes when the user taps the artwork. The card then leaves at once
+    /// instead of waiting out its timer, clearing the way for the menu.
+    let dismissalTrigger: Int
+
+    private var presentation: SceneNavigationFeedbackPresentation { layer.presentation }
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) { layer }
+            .onChange(of: appModel.customFormulaCompileStatus?.id, initial: true) { _, id in
+                presentation.noteArrival(id)
+            }
+            .onChange(of: presentation.feedback?.id) { _, id in
+                presentation.noteArrival(id)
+            }
+            .task(id: presentation.noticeID) {
+                guard presentation.isNew else { return }
+                // VoiceOver needs longer to reach the card's buttons.
+                let interval = voiceOverEnabled ? .seconds(8) : SceneNavigationFeedbackPresentation.frontInterval
+                do { try await Task.sleep(for: interval) } catch { return }
+                presentation.isNew = false
+            }
+            .onChange(of: appModel.externalPreviewSession?.id) { _, sessionID in
+                // The pinned preview card supersedes any transient scene
+                // feedback; don't let a stale one reappear once it ends.
+                guard sessionID != nil else { return }
+                presentation.feedback = nil
+            }
+            .onChange(of: appModel.sceneNavigationFeedback) { _, feedback in
+                guard isEnabled, let feedback else { return }
+                withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.84)) {
+                    presentation.feedback = feedback
+                }
+            }
+            .onChange(of: dismissalTrigger) {
+                guard presentation.feedback != nil, !presentation.isInteracting else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                    presentation.feedback = nil
+                }
+            }
+            .onChange(of: isEnabled) { _, enabled in
+                guard !enabled else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                    presentation.feedback = nil
+                }
+            }
+            .task(id: SceneNavigationFeedbackDismissalID(
+                feedbackID: presentation.feedback?.id,
+                interactionGeneration: presentation.interactionGeneration,
+                isInteracting: presentation.isInteracting,
+                isEnabled: isEnabled
+            )) {
+                guard isEnabled, !presentation.isInteracting, let feedbackID = presentation.feedback?.id else { return }
+                do {
+                    try await Task.sleep(for: .milliseconds(voiceOverEnabled ? 8_000 : 2_800))
+                } catch {
+                    return
+                }
+                guard presentation.feedback?.id == feedbackID else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                    presentation.feedback = nil
+                }
+            }
+            .task(id: appModel.sceneNavigationFeedback?.id) {
+                guard let feedback = appModel.sceneNavigationFeedback else { return }
+                do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+                guard appModel.sceneNavigationFeedback?.id == feedback.id else { return }
+                PlatformAccessibilityAdapter.announce(String(localized: "Scene loaded: \(feedback.sceneName)"))
+            }
+    }
+}
+
 extension View {
+    /// Adds the front copy of the notices, and runs their timers.
     func sceneNavigationFeedbackOverlay(
-        isObscured: Bool,
-        instruction: String,
-        bottomPadding: CGFloat,
+        _ layer: SceneNavigationFeedbackLayer,
         dismissalTrigger: Int = 0
     ) -> some View {
-        modifier(SceneNavigationFeedbackOverlayModifier(
-            isObscured: isObscured,
-            instruction: instruction,
-            bottomPadding: bottomPadding,
-            dismissalTrigger: dismissalTrigger
-        ))
+        var front = layer
+        front.isFrontLayer = true
+        return modifier(SceneNavigationFeedbackOverlayModifier(
+            layer: front, dismissalTrigger: dismissalTrigger))
     }
 }
 

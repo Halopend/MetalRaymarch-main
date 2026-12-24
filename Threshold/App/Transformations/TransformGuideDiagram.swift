@@ -92,7 +92,7 @@ struct TransformGuideDiagram: View {
                 // shader result. Slider edits take over the deformation directly.
                 let animateGrid = kind == .coxeter || kind == .icosahedralCut || kind == .mandelboxStep
                     || kind == .vortex || kind == .pinchBulge || kind == .spiralRepeat || kind == .helicalRepeat
-                    || kind == .rotate4D
+                    || kind == .rotate4D || kind == .mobius
                 let warp = animateGrid && !reduceMotion && sample == nil && turn == 0 && focus.initial?.id != op.id
                     ? TransformGuideArt.gridProgress(at: timeline.date.timeIntervalSinceReferenceDate) : 1
                 content(op, time: time, warp: warp, date: timeline.date)
@@ -881,7 +881,7 @@ enum TransformGuideArt {
         let s = Double(op.strength)
         if s <= 0 && op.kind != .inversion && op.kind != .scale && op.kind != .rotate && op.kind != .mandelboxStep
             && op.kind != .vortex && op.kind != .spiralRepeat && op.kind != .helicalRepeat && op.kind != .pinchBulge
-            && op.kind != .rotate4D {
+            && op.kind != .rotate4D && op.kind != .mobius {
             return String(localized: "Every point stays in place at this setting")
         }
         // A partial fold can stop short of the mirror or target chamber.
@@ -913,6 +913,16 @@ enum TransformGuideArt {
         case .rotate4D:
             return s == 0 ? String(localized: "At zero turn the grid stays straight")
                 : String(localized: "The ring stays still while the grid flows through it. A half turn swaps inside and outside.")
+        case .mobius:
+            if let general = op.general {
+                if SpaceWarpStackSimplifier.isSkipped(op) { return String(localized: "Every point stays in place at this setting") }
+                return general.inverts
+                    ? String(localized: "Space turns inside out through the sphere, then turns, scales and moves.")
+                    : String(localized: "The grid turns, scales and moves as one piece.")
+            }
+            if s == 0 && op.p2 == 0 { return String(localized: "At zero shift and twist the grid stays straight") }
+            return s == 0 ? String(localized: "The grid turns about the axis while the sphere stays in place.")
+                : String(localized: "The sphere keeps its shape while the grid slides along the axis, from one pole toward the other.")
         case .juliaStep:
             let count = juliaCount(op)
             if count == 0 { return String(localized: "At zero iterations every point stays in place") }
@@ -1056,6 +1066,8 @@ enum TransformGuideArt {
                         overview: String(localized: "Warped grid"))
         case (.rotate4D, .param1):
             return pair(.bounds, String(localized: "Points on the ring of this radius stay fixed"), overview: String(localized: "Warped grid"))
+        case (.mobius, .param1):
+            return pair(.bounds, String(localized: "The sphere of this radius maps onto itself"), overview: String(localized: "Warped grid"))
         case (.pinchBulge, .strength):
             return pair(.pinchImage, String(localized: "The same circle grows when sample points move inward and shrinks when they move out."),
                         overview: String(localized: "Sample grid"), title: String(localized: "Visible shape"))
@@ -1420,7 +1432,7 @@ enum TransformGuideArt {
         let upper = Double(op.kind.range(for: field).upperBound)
         let extent: Double
         switch op.kind {
-        case .inversion, .vortex, .pinchBulge, .rotate4D:
+        case .inversion, .vortex, .pinchBulge, .rotate4D, .mobius:
             extent = changingAxis ? 1.12 * (max(Double(initial.p1), 0.05) + upper)
                 : 1.1 * max(upper, Double(initial.p1))
         case .shells:
@@ -1447,7 +1459,7 @@ enum TransformGuideArt {
                 ctx.stroke(Path(ellipseIn: bounds), with: .color(color), style: StrokeStyle(lineWidth: weight, dash: dash))
             }
             switch op.kind {
-            case .inversion, .vortex, .pinchBulge, .rotate4D:
+            case .inversion, .vortex, .pinchBulge, .rotate4D, .mobius:
                 // Take a slice along the edited axis through the other two
                 // centre components so the outline is always a great circle.
                 let direction = axis == 1 ? y : x
@@ -1551,7 +1563,7 @@ enum TransformGuideArt {
             let r = max(Double(op.p1), 0.05)
             camera = GuideProjection(size: size, extent: r * 1.2, yaw: op.kind == .vortex ? turn : 0, tilt: 0)
             example = V(0.4, 0.2, 0) * r
-        case .rotate4D:
+        case .rotate4D, .mobius:
             let r = max(Double(op.p1), 0.05)
             camera = GuideProjection(size: size, extent: r * 2.2, yaw: turn, tilt: 0)
             example = V(0.6, -0.5, 0) * r
@@ -1867,6 +1879,16 @@ enum TransformGuideArt {
             pen.line(f.n * -pen.extent, f.n * pen.extent, GuidePen.ink, dash: [3, 3])
             pen.ring(.zero, f.u, f.v, r, GuidePen.ink, width: 1.6)
             pen.mappedPoint(p, rotate4D(p, op: op), halo: true)
+        case .mobius:
+            guard let p = pen.start else { return }
+            let r = max(0.05, Double(op.p1))
+            var animated = op
+            animated.strength *= Float(warp)
+            animated.p2 *= Float(warp)
+            pen.warpedGrid(step: r / 4) { mobius($0, op: animated) }
+            pen.line(f.n * -pen.extent, f.n * pen.extent, GuidePen.ink, dash: [3, 3])
+            pen.ring(.zero, f.u, f.v, r, GuidePen.ink, width: 1.6)
+            pen.mappedPoint(p, mobius(p, op: op), halo: true)
         case .ringWrap:
             drawRingWrap(op, pen: pen)
         case .spiralRepeat:
@@ -1960,6 +1982,23 @@ enum TransformGuideArt {
         let along = 2 * simd_dot(y, axis) * s * s + (simd_dot(y, y) - 1) * s * c
         let pole2 = simd_dot(pole, pole)
         return pole2 < 1e-8 ? axis * (1e4 * r) : (y - axis * along) * (r / pole2)
+    }
+
+    /// CPU twin of `warpMobius`.
+    static func mobius(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
+        if let general = op.general { return general.apply(p) }
+        let r = max(0.05, Double(op.p1)), k = min(max(Double(op.strength), -0.95), 0.95)
+        let half = min(max(Double(op.p2), -180), 180) * .pi / 360
+        // Renormalised in Double: the Float unit axis is off by rounding, which
+        // would keep the sphere from mapping exactly onto itself.
+        let n = simd_normalize(V(spaceWarpUnitAxis(op.axis, for: .mobius)))
+        var y = p / r
+        let side = simd_cross(n, y)
+        y += side * (2 * sin(half) * cos(half)) + simd_cross(n, side) * (2 * sin(half) * sin(half))
+        let along = simd_dot(n, y), y2 = simd_dot(y, y)
+        let pole2 = 1 + 2 * k * along + k * k * y2
+        if pole2 < 1e-8 { return n * ((k < 0 ? 1e4 : -1e4) * r) }
+        return (n * (k * (1 + 2 * k * along + y2)) + y * (1 - k * k)) * (r / pole2)
     }
 
     /// One straight tile, dashed, and its bent copies around the ring.

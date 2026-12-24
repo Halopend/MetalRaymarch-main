@@ -35,8 +35,9 @@ struct SavedTransformGroup: Codable, Identifiable, Equatable {
             return String(localized: "This group contains an unavailable transformation.")
         }
         let available = max(0, Int(kMaxSpaceWarpOps) - stackCount)
-        guard steps.count <= available else {
-            return steps.count == 1 ? String(localized: "Needs one free slot.") : String(localized: "Needs \(steps.count) slots. \(available) available.")
+        let needed = steps.packedSlotTotal
+        guard needed <= available else {
+            return needed == 1 ? String(localized: "Needs one free slot.") : String(localized: "Needs \(needed) slots. \(available) available.")
         }
         return nil
     }
@@ -117,7 +118,7 @@ extension ControlStateStore {
         guard let settings = renderSettings else { return nil }
         return settings.withSceneTransaction {
             let live = settings.spaceWarpStack
-            guard group.insertionIssue(stackCount: live.count, allows: allows) == nil else { return nil }
+            guard group.insertionIssue(stackCount: live.packedSlotTotal, allows: allows) == nil else { return nil }
             let copies = group.makeCopy()
             replaceSpaceWarpStack(live + copies)
             return copies.first?.groupID

@@ -17,6 +17,8 @@ struct PrimitivesSection: View {
     var onNewPrimitive: (() -> Void)? = nil
     /// Opens the Studio on an existing primitive.
     var onEditPrimitive: ((EmbeddedFormula) -> Void)? = nil
+    /// Returns the whole scene to its defaults around the current base shape.
+    var onResetAll: (() -> Void)? = nil
     @State private var showsShapeNames = false
 
     private var selectedPrimitive: FractalPrimitiveKind? { cache.selectedPrimitive }
@@ -75,6 +77,10 @@ struct PrimitivesSection: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let onResetAll {
+                    resetControl(onResetAll)
+                        .padding(.top, 3)
+                }
             }
 
             if showsShapeNames {
@@ -155,6 +161,46 @@ struct PrimitivesSection: View {
                 Button(EffectActionLabel.edit) { onEditPrimitive(formula) }
             }
         }
+    }
+
+    /// One lozenge in two halves: clear the transforms, or the whole scene.
+    private func resetControl(_ resetAll: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Label("Reset", systemImage: AppIcons.arrowCounterclockwise)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            HStack(spacing: 0) {
+                Button { cache.removeAllTransforms() } label: { resetHalf("Transforms") }
+                    .disabled(!cache.hasTransformsToRemove)
+                    .help("Remove all transforms. The shape, lighting and color stay as they are.")
+                    .accessibilityLabel("Remove all transforms")
+                Rectangle()
+                    .fill(Color.secondary.opacity(0.35))
+                    .frame(width: 1)
+                Button(action: resetAll) { resetHalf("All") }
+                    .help("Reset transforms, scene objects, lighting, color, effects, music and view to defaults. The selected shape stays.")
+                    .accessibilityLabel("Reset everything to defaults")
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .background(Color.secondary.opacity(0.10))
+            .clipShape(Capsule())
+            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35), lineWidth: 1))
+        }
+    }
+
+    private func resetHalf(_ title: LocalizedStringKey) -> some View {
+        #if os(macOS)
+        let height: CGFloat = 26
+        #else
+        let height: CGFloat = 44
+        #endif
+        return Text(title)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 14)
+            .frame(minHeight: height)
+            .contentShape(Rectangle())
     }
 
     private func newPrimitiveCard(_ action: @escaping () -> Void) -> some View {

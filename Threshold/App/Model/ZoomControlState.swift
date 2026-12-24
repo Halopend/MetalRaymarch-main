@@ -61,7 +61,7 @@ struct ZoomControlState: Equatable {
             guard stack[..<slot].allSatisfy({ editableKinds?.contains($0.type) != false }) else { return nil }
             return .reuse(slot)
         }
-        return stack.count < Int(kMaxSpaceWarpOps) ? .add : nil
+        return stack.packedSlotTotal < Int(kMaxSpaceWarpOps) ? .add : nil
     }
 }
 

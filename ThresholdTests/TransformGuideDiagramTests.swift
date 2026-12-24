@@ -13,7 +13,7 @@ struct TransformGuideDiagramTests {
             .mirror, .offsetFold, .mengerFold, .boxFold, .planeFold, .tiling,
             .inversion, .shells, .scaleRepeat, .scale, .rotate, .mandelboxStep, .coxeter, .icosahedralCut,
             .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat,
-            .ringWrap, .rotate4D
+            .ringWrap, .rotate4D, .mobius
         ]
         for kind in SpaceWarpKind.allCases {
             let op = SpaceWarpOpValue(kind: kind)

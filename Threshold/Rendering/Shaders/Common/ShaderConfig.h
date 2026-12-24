@@ -186,8 +186,8 @@ constant bool FC_FOLD_SEAMS_ON = is_function_constant_defined(FC_FOLD_SEAMS) ? F
 // kernel and the group walker are dead-code-eliminated from each DE call site.
 // Unset (generic, screenshot, Quick Look, custom-warp) = every type present.
 constant int FC_WARP_TYPE_MASK [[function_constant(FCIndexWarpTypeMask)]];
-constant int FC_WARP_TYPE_MASK_V = is_function_constant_defined(FC_WARP_TYPE_MASK) ? FC_WARP_TYPE_MASK : 0x7fffffff;
-#define kWarpTypeMaskGroupBit 30
+constant int FC_WARP_TYPE_MASK_V = is_function_constant_defined(FC_WARP_TYPE_MASK) ? FC_WARP_TYPE_MASK : ~0;
+#define kWarpTypeMaskGroupBit 31
 #define WARP_HAS(t) (((FC_WARP_TYPE_MASK_V >> (t)) & 1) != 0)
 #define WARP_HAS_GROUPS WARP_HAS(kWarpTypeMaskGroupBit)
 

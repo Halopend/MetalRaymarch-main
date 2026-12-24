@@ -76,7 +76,8 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     case mandelbulbStep = 27 // one triplex-power step, zⁿ + original p (or a Julia constant)
     case ringWrap = 28     // a straight row bent into a ring of N copies
     case rotate4D = 29     // turn through the fourth dimension (stereographic, conformal)
-    // Bits 0...29 of FC_WARP_TYPE_MASK are now all used and bit 30 marks groups,
+    case mobius = 30       // slide and twist along an axis through a sphere (loxodromic Möbius map)
+    // Bits 0...30 of FC_WARP_TYPE_MASK are now all used and bit 31 marks groups,
     // so the next kind needs a wider mask.
 
     var id: Int32 { rawValue }
@@ -106,7 +107,7 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
             return true
         case .twist, .bend, .ripple, .scale, .mandelboxStep, .compressionShells,
              .rotate, .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat,
-             .mandelbulbStep, .ringWrap, .rotate4D:
+             .mandelbulbStep, .ringWrap, .rotate4D, .mobius:
             return false
         }
     }
@@ -294,6 +295,7 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
         case .helicalRepeat: return "k = ⌊y / Rise + ½⌋. Subtract k · Rise from y, turn by −k · Turn about Y, then subtract Orbit Radius from x."
         case .ringWrap:     return "ρ, φ = distance from the axis and angle around it,  α = 2π / Copies. Map to (ρ − R, height, R · (φ − α·round(φ/α)))."
         case .rotate4D:     return "y = p / R,  c, s = cos, sin of θ/2,  h = y·axis. y ↦ (y − axis · (2hs² + (|y|² − 1)sc)) / |c·axis − s·y|²   — a hypersphere turned by θ, seen in 3D"
+        case .mobius:       return "y = p / R turned by Twist about the axis,  a = Shift · axis. y ↦ ((1 + 2a·y + |y|²)·a + (1 − |a|²)·y) / (1 + 2a·y + |a|²|y|²)   — the sphere of radius R maps onto itself"
         case .compressionShells:
             return "cᵢ = R·{1−1/√2, φ⁻², φ⁻¹, 1},  f = Flat Core,  bᵢ = 1−smoothstep(f,1,|r−cᵢ|/(wcᵢ)),  r′ = max(10⁻⁵, r + s(1−f)/1.5 · Σ(−1)ⁱwcᵢbᵢ)"
         }
@@ -553,6 +555,14 @@ enum WarpCatalog {
                        params: [WarpParamSpec(slot: 1, label: "Radius", icon: "circle", range: 0.1...6.0, defaultValue: 1.5)],
                        gpuApplyFn: "warpRotate4D", gpuDEScaleFn: "warpRotate4D",
                        blurb: "Turns space through a fourth dimension. A ring of the given Radius around the axis stays still while everything else flows through it: in at one side, out at the other. A half turn swaps the inside with the outside, and a full turn returns to the start. Shapes keep their angles, so detail stays crisp. Contrast: Rotate turns everything rigidly; Sphere Inversion jumps straight to the inside-out view."),
+        WarpDescriptor(.mobius, "Möbius", icon: "arrow.up.and.down.and.sparkles",
+                       family: .spherical, tagline: "Slide space through a sphere, pole to pole",
+                       amountLabel: "Shift", usesAxis: true,
+                       defaultStrength: 0.5, strengthRange: -0.95...0.95,
+                       params: [WarpParamSpec(slot: 1, label: "Radius", icon: "circle", range: 0.1...6.0, defaultValue: 1.5),
+                                WarpParamSpec(slot: 2, label: "Twist (°)", icon: "arrow.triangle.2.circlepath", range: -180...180, defaultValue: 0)],
+                       gpuApplyFn: "warpMobius", gpuDEScaleFn: "warpMobius",
+                       blurb: "A true Möbius map: every sphere and plane stays a sphere or plane, and every angle is kept. The sphere of the given Radius maps onto itself. Shift slides everything along the axis, away from one pole and toward the other, so shapes near the first pole grow and shapes near the second shrink. Twist turns space around the same axis. Put Rotate, Scale and Move before and after it to reach any Möbius map."),
         WarpDescriptor(.circle, "Tube Fold", icon: "cylinder",
                        family: .spherical, tagline: "Sphere fold across an axis → tubes",
                        usesAxis: true,
@@ -690,7 +700,7 @@ enum WarpCatalog {
             .mirror, .boxFold, .sphereFold, .inversion, .kaleidoscope, .mengerFold,
             .tiling, .scaleRepeat, .shells, .compressionShells, .coxeter, .twist,
             .offsetFold, .circle, .vortex, .spiralRepeat, .pinchBulge, .helicalRepeat,
-            .ringWrap, .rotate4D,
+            .ringWrap, .rotate4D, .mobius,
         ]
 
     /// Eligibility is mandatory so a future pack UI cannot accidentally construct
@@ -755,6 +765,83 @@ func warpOp(_ kind: SpaceWarpKind, strength: Float? = nil,
     return op
 }
 
+/// The general Möbius map p ↦ move + scale · Rot · J(p − centre), where J is the
+/// inversion x ↦ radius² · x/|x|² when `inverts` is on and the identity when off.
+/// Every Möbius map of space has this form, which is what lets a run of Rotate,
+/// Scale, Move and Sphere Inversion become one step. `limitsStretch` keeps
+/// Sphere Inversion's clamp on the inversion factor (0.05…20).
+/// A Möbius map described by what it does: space flows away from `source` and
+/// toward `sink`, by a factor of `flow` at those points, turning by `twist`
+/// around the line that joins them. (The classical normal form of a
+/// loxodromic map.)
+struct SpaceWarpMobiusFixedPoints: Codable, Hashable, Sendable {
+    var source = SIMD3<Float>(0, -1, 0)
+    var sink = SIMD3<Float>(0, 1, 0)
+    var flow: Float = 2
+    var twistDegrees: Float = 0
+
+    static let flowRange: ClosedRange<Float> = 0.05...20
+}
+
+struct SpaceWarpMobiusValue: Codable, Hashable, Sendable {
+    /// Set while the step is edited by its source and sink. The fields below
+    /// are then derived from it, and remain what the renderer packs.
+    var fixedPoints: SpaceWarpMobiusFixedPoints?
+    var centre: SIMD3<Float> = .zero
+    var inverts = false
+    var radius: Float = 1
+    var limitsStretch = true
+    var scale: Float = 1
+    var rotationAxis: SIMD3<Float> = SIMD3(0, 1, 0)
+    var rotationDegrees: Float = 0
+    var move: SIMD3<Float> = .zero
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        fixedPoints = try c.decodeIfPresent(SpaceWarpMobiusFixedPoints.self, forKey: .fixedPoints)
+        centre = try c.decodeIfPresent(SIMD3<Float>.self, forKey: .centre) ?? .zero
+        inverts = try c.decodeIfPresent(Bool.self, forKey: .inverts) ?? false
+        radius = try c.decodeIfPresent(Float.self, forKey: .radius) ?? 1
+        limitsStretch = try c.decodeIfPresent(Bool.self, forKey: .limitsStretch) ?? true
+        scale = try c.decodeIfPresent(Float.self, forKey: .scale) ?? 1
+        rotationAxis = try c.decodeIfPresent(SIMD3<Float>.self, forKey: .rotationAxis) ?? SIMD3(0, 1, 0)
+        rotationDegrees = try c.decodeIfPresent(Float.self, forKey: .rotationDegrees) ?? 0
+        move = try c.decodeIfPresent(SIMD3<Float>.self, forKey: .move) ?? .zero
+    }
+
+    static let radiusFloor: Float = 1e-4
+    static let scaleBounds: ClosedRange<Float> = 1e-3...1e3
+
+    /// The values the packer uses: finite, radius and scale inside their bounds.
+    var packedRadius: Float { radius.isFinite ? max(radius, Self.radiusFloor) : 1 }
+    var packedScale: Float {
+        guard scale.isFinite, scale != 0 else { return 1 }
+        let size = min(max(abs(scale), Self.scaleBounds.lowerBound), Self.scaleBounds.upperBound)
+        return scale < 0 ? -size : size
+    }
+    /// Unit rotation with a real part ≥ 0.
+    var packedRotation: simd_quatd {
+        let axis = simd_normalize(SIMD3<Double>(spaceWarpUnitAxis(rotationAxis, for: .rotate)))
+        let degrees = rotationDegrees.isFinite ? Double(rotationDegrees) : 0
+        let turn = simd_quatd(angle: degrees * .pi / 180, axis: axis)
+        return turn.real < 0 ? simd_quatd(vector: -turn.vector) : turn
+    }
+
+    /// CPU twin of `warpMobiusGeneral`.
+    func apply(_ p: SIMD3<Double>) -> SIMD3<Double> {
+        let x = p - SIMD3<Double>(centre)
+        var factor = Double(packedScale)
+        if inverts {
+            let radius2 = Double(packedRadius) * Double(packedRadius)
+            let r2 = simd_length_squared(x)
+            factor *= limitsStretch ? min(max(radius2 / max(r2, 1e-6), 0.05), 20) : radius2 / max(r2, 1e-300)
+        }
+        return SIMD3<Double>(move) + packedRotation.act(x) * factor
+    }
+}
+
 /// One operator instance in the stack (Swift-side editable model). Mirrors the
 /// packed C `SpaceWarpOp`.
 struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
@@ -780,6 +867,46 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
     var groupMode: SpaceWarpGroupMode?
     /// Display name of a saved group instance. Never packed into Metal.
     var groupName: String?
+    /// Möbius only: how much of the exact step-safety term the march applies.
+    /// Omitted means 1, the exact bound. See `warpMobius`.
+    var stepSafety: Float?
+
+    /// Set when the user unticks this step on the Transforms page: Combine
+    /// leaves it as it is, so the steps on each side combine separately.
+    var keepsSeparate: Bool?
+
+    /// Möbius only: present for the general form, which packs into two slots.
+    /// Absent for the Shift / Twist form made by the add menu.
+    var general: SpaceWarpMobiusValue?
+
+    var isGeneralMobius: Bool { type == SpaceWarpKind.mobius.rawValue && general != nil }
+    /// GPU slots this step occupies. The stack's limit of 8 counts slots.
+    var packedSlotCount: Int { isGeneralMobius ? 2 : 1 }
+
+    static func generalMobius(_ value: SpaceWarpMobiusValue) -> SpaceWarpOpValue {
+        var op = SpaceWarpOpValue(kind: .mobius)
+        op.strength = 0
+        op.p2 = 0
+        op.general = value
+        return op
+    }
+
+    /// A general step takes no music mapping: its packed numbers are derived
+    /// from several controls at once.
+    var musicFieldDescriptors: [SpaceWarpMusicFieldDescriptor] {
+        general != nil ? [] : kind.musicFieldDescriptors
+    }
+    func musicFieldDescriptor(_ field: SpaceWarpField) -> SpaceWarpMusicFieldDescriptor? {
+        musicFieldDescriptors.first(where: { $0.field == field })
+    }
+    var displayTagline: String {
+        isGeneralMobius ? String(localized: "Several steps combined into one Möbius map") : kind.tagline
+    }
+
+    static let stepSafetyRange: ClosedRange<Float> = 0...2
+    var effectiveStepSafety: Float {
+        min(max(stepSafety ?? 1, Self.stepSafetyRange.lowerBound), Self.stepSafetyRange.upperBound)
+    }
 
     var kind: SpaceWarpKind { SpaceWarpKind(rawValue: type) ?? .twist }
 
@@ -787,6 +914,9 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
     // keys distinguish an authored value from arbitrary p2 data in older files.
     private enum CodingKeys: String, CodingKey {
         case id, type, strength, p1, isEnabled, groupID, groupEnabled, groupIterations, groupMode, groupName
+        case stepSafety
+        case general = "mobius"
+        case keepsSeparate
         case scalar2 = "p2"
         case storedAxis = "axis"
         case reverseTwist, ripplePhaseDegrees, kaleidoscopeRotationDegrees, shellOffset
@@ -846,7 +976,7 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
     /// A lower bound alone still leaves room to zoom out above the design range.
     func parameterMinimum(_ slot: Int) -> Float? {
         switch (kind, slot) {
-        case (.vortex, 1), (.pinchBulge, 1), (.helicalRepeat, 1), (.tiling, 1), (.rotate4D, 1),
+        case (.vortex, 1), (.pinchBulge, 1), (.helicalRepeat, 1), (.tiling, 1), (.rotate4D, 1), (.mobius, 1),
              (.mandelboxStep, 3), (.circle, 1), (.inversion, 1): return 0.05
         case (.helicalRepeat, 2): return 0
         case (.mandelbulbStep, 1): return 1.5
@@ -1098,6 +1228,10 @@ private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
         p2 = v.p2 > 0.5 ? -1 : 1                                // handedness of the rotation
     case .vortex, .rotate4D:
         p1 = max(v.p1, 0.05)                                    // the packer writes 4D Rotate's p2 from its angle
+    case .mobius:
+        p1 = max(v.p1, 0.05)
+        // Half the twist, so one sine covers −180°…180° with a cosine ≥ 0.
+        p2 = sinf(min(max(v.p2, -180), 180) * (.pi / 360))
     case .ringWrap:
         let copies = max(v.p1.rounded(), 1)
         p1 = 2 * .pi / copies                                   // cell angle
@@ -1206,27 +1340,58 @@ private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
 /// fractal than authored. Over-capacity trailing ops (whole trailing groups)
 /// are dropped with a console warning instead of failing silently.
 func spaceWarpOpsFittingGPUCap(_ ops: [SpaceWarpOpValue]) -> [SpaceWarpOpValue] {
+    // The cap counts slots: a general Möbius step takes two.
     let cap = Int(kMaxSpaceWarpOps)
-    guard ops.count > cap else { return ops }
+    guard ops.packedSlotTotal > cap else { return ops }
     var index = 0
-    while index < cap {
+    var slots = 0
+    while index < ops.count {
+        var end = index + 1
         if let groupID = ops[index].groupID {
-            var end = index
             while end < ops.count, ops[end].groupID == groupID { end += 1 }
-            if end > cap { break }   // whole group doesn't fit → stop before it
-            index = end
-        } else {
-            index += 1
         }
+        let width = ops[index..<end].reduce(0) { $0 + $1.packedSlotCount }
+        if slots + width > cap { break }   // a whole step or group doesn't fit → stop before it
+        slots += width
+        index = end
     }
-    let fit = min(index, cap)
-    print("⚠️ Space-warp stack exceeds GPU capacity (\(ops.count) ops > \(cap)); dropped \(ops.count - fit) trailing op(s), keeping repeat groups intact.")
-    return Array(ops.prefix(fit))
+    print("⚠️ Space-warp stack exceeds GPU capacity (\(ops.packedSlotTotal) slots > \(cap)); dropped \(ops.count - index) trailing op(s), keeping repeat groups intact.")
+    return Array(ops.prefix(index))
+}
+
+extension Array where Element == SpaceWarpOpValue {
+    /// GPU slots the whole stack would occupy, disabled steps included.
+    var packedSlotTotal: Int { reduce(0) { $0 + $1.packedSlotCount } }
+}
+
+/// The two packed slots of a general Möbius step. See SpaceWarpOp in ShaderTypes.h.
+func packedMobiusGeneral(_ op: SpaceWarpOpValue) -> (SpaceWarpOp, SpaceWarpOp) {
+    let value = op.general ?? SpaceWarpMobiusValue()
+    func finite(_ v: SIMD3<Float>) -> SIMD3<Float> {
+        v.x.isFinite && v.y.isFinite && v.z.isFinite ? v : .zero
+    }
+    let scale = value.packedScale
+    let radius = value.packedRadius
+    // Q carries the rotation and the size of the scale: |Q|² = |scale|.
+    let q = value.packedRotation.vector * Double(abs(scale)).squareRoot()
+    let centre = finite(value.centre), move = finite(value.move)
+    var flags = Int32(kSpaceWarpWideHead)
+    if value.inverts { flags |= Int32(kSpaceWarpMobiusInvert) }
+    if value.inverts && value.limitsStretch { flags |= Int32(kSpaceWarpMobiusLimit) }
+    let head = SpaceWarpOp(type: SpaceWarpKind.mobius.rawValue,
+                           strength: (scale < 0 ? -1 : 1) * (value.inverts ? radius * radius : 1),
+                           p1: op.effectiveStepSafety, p2: Float(q.w),
+                           axisX: centre.x, axisY: centre.y, axisZ: centre.z, groupControl: flags)
+    let tail = SpaceWarpOp(type: SpaceWarpKind.mobius.rawValue,
+                           strength: Float(q.x), p1: Float(q.y), p2: Float(q.z),
+                           axisX: move.x, axisY: move.y, axisZ: move.z,
+                           groupControl: Int32(kSpaceWarpWideTail))
+    return (head, tail)
 }
 
 /// Bit set by `spaceWarpTypeMask` when any enabled op belongs to a repeat group
 /// (`kWarpTypeMaskGroupBit` in ShaderConfig.h).
-let kSpaceWarpTypeMaskGroupBit: Int32 = 30
+let kSpaceWarpTypeMaskGroupBit: Int32 = 31
 
 /// FC_WARP_TYPE_MASK for an AUTHORED stack: bit `type` for every enabled op of a
 /// known type, plus the group bit when any enabled op is grouped.
@@ -1252,7 +1417,7 @@ func spaceWarpTypeMask(packed stack: SpaceWarpStack) -> Int32 {
         tuplePtr.withMemoryRebound(to: SpaceWarpOp.self, capacity: Int(kMaxSpaceWarpOps)) { base in
             for index in 0..<count {
                 if SpaceWarpKind(rawValue: base[index].type) != nil { mask |= 1 << base[index].type }
-                if base[index].groupControl != 0 { mask |= 1 << kSpaceWarpTypeMaskGroupBit }
+                if base[index].groupControl & Int32(kSpaceWarpGroupMask) != 0 { mask |= 1 << kSpaceWarpTypeMaskGroupBit }
             }
         }
     }
@@ -1303,12 +1468,17 @@ struct SpaceWarpStackPacker {
     private var retained: [Int] = []
     private(set) var packedSlotMap = PackedWarpSlots()
 
-    mutating func pack(_ ops: [SpaceWarpOpValue]) -> SpaceWarpStack {
+    /// `fusing` packs each run of Rotate, Scale and Move as its one equivalent
+    /// similarity, leaving the steps in `pinned` as authored. The app never
+    /// passes it: tests use it to measure the rewrite against the shader.
+    mutating func pack(_ authored: [SpaceWarpOpValue], fusing: Bool = false,
+                       pinned: Set<UUID> = []) -> SpaceWarpStack {
+        let ops = fusing ? SpaceWarpStackSimplifier.fusingSimilarityRuns(authored, pinned: pinned) : authored
         let maxN = Int(kMaxSpaceWarpOps)
         packedSlotMap = PackedWarpSlots()
         var stack = SpaceWarpStack()
         SpaceWarpStackSimplifier.collectIndices(in: ops, enabledOnly: true, into: &retained)
-        if retained.count > maxN {
+        if retained.reduce(0, { $0 + ops[$1].packedSlotCount }) > maxN {
             let fitting = spaceWarpOpsFittingGPUCap(retained.map { ops[$0] })
             retained.removeLast(retained.count - fitting.count)
         }
@@ -1317,67 +1487,85 @@ struct SpaceWarpStackPacker {
             bakedSlots = Array(repeating: nil, count: maxN)
         }
 
+        // `cursor` is the next free GPU slot. A general Möbius step takes two.
+        var cursor = 0
         withUnsafeMutablePointer(to: &stack.ops) { tuple in
             tuple.withMemoryRebound(to: SpaceWarpOp.self, capacity: maxN) { base in
                 var groupStart = 0
                 var previousGroup: UUID?
-                for (i, source) in retained.enumerated() {
+                for source in retained {
                     let value = ops[source]
+                    let i = cursor
                     if source < maxN { packedSlotMap.record(value.kind, source: source, packed: i) }
-                    let inputs = WarpBakeInputs(value)
-                    let previous = source < maxN ? bakedSlots[source] : nil
-                    if let slot = previous, slot.inputs == inputs {
-                        base[i] = slot.op
+                    if value.isGeneralMobius {
+                        (base[i], base[i + 1]) = packedMobiusGeneral(value)
                     } else {
-                        let baked = BakedSlot(inputs, previous: previous)
-                        if source < maxN {
-                            bakedSlots[source] = baked
+                        let inputs = WarpBakeInputs(value)
+                        let previous = source < maxN ? bakedSlots[source] : nil
+                        if let slot = previous, slot.inputs == inputs {
+                            base[i] = slot.op
+                        } else {
+                            let baked = BakedSlot(inputs, previous: previous)
+                            if source < maxN {
+                                bakedSlots[source] = baked
+                            }
+                            base[i] = baked.op
                         }
-                        base[i] = baked.op
+                        base[i].strength = value.strength
+                        switch value.type {
+                        case SpaceWarpKind.coxeter.rawValue, SpaceWarpKind.icosahedralCut.rawValue:
+                            base[i].axisZ = value.axis.z
+                        case SpaceWarpKind.rotate.rawValue:
+                            let angle = value.strength * (.pi / 180)
+                            base[i].p1 = cosf(angle)
+                            base[i].p2 = sinf(angle)
+                        case SpaceWarpKind.mobius.rawValue:
+                            // The unit axis carries Step Safety in its length.
+                            let length = 1 + value.effectiveStepSafety
+                            base[i].axisX *= length
+                            base[i].axisY *= length
+                            base[i].axisZ *= length
+                        case SpaceWarpKind.rotate4D.rawValue:
+                            // Half angles repeat with opposite signs every turn, and
+                            // both signs give the same map. Keep the cosine positive,
+                            // so the shader can recover it from the sine.
+                            let half = value.strength * (.pi / 360)
+                            base[i].p2 = cosf(half) < 0 ? -sinf(half) : sinf(half)
+                        default:
+                            break
+                        }
                     }
-                    base[i].strength = value.strength
-                    switch value.type {
-                    case SpaceWarpKind.coxeter.rawValue, SpaceWarpKind.icosahedralCut.rawValue:
-                        base[i].axisZ = value.axis.z
-                    case SpaceWarpKind.rotate.rawValue:
-                        let angle = value.strength * (.pi / 180)
-                        base[i].p1 = cosf(angle)
-                        base[i].p2 = sinf(angle)
-                    case SpaceWarpKind.rotate4D.rawValue:
-                        // Half angles repeat with opposite signs every turn, and
-                        // both signs give the same map. Keep the cosine positive,
-                        // so the shader can recover it from the sine.
-                        let half = value.strength * (.pi / 360)
-                        base[i].p2 = cosf(half) < 0 ? -sinf(half) : sinf(half)
-                    default:
-                        break
-                    }
+                    // A group's length counts slots, and its header is OR-ed in
+                    // so a general step's own flags survive.
+                    let width = Int32(value.packedSlotCount)
                     if let id = value.groupID {
                         if id == previousGroup {
-                            base[groupStart].groupControl += 1
+                            base[groupStart].groupControl += width
                         } else {
                             groupStart = i
                             let feedback = value.effectiveGroupMode == .mandelboxRecurrence
                                 ? Int(kSpaceWarpGroupMandelboxFeedback) : 0
                             let passes = value.effectiveGroupIterations << Int(kSpaceWarpGroupIterationShift)
-                            base[i].groupControl = Int32(feedback | passes | 1)
+                            base[i].groupControl |= Int32(feedback | passes) | width
                         }
                     }
                     previousGroup = value.groupID
+                    cursor += Int(width)
                 }
             }
         }
-        stack.count = Int32(retained.count)
+        stack.count = Int32(cursor)
         assert(spaceWarpTypeMask(packed: stack) & ~spaceWarpTypeMask(ops) == 0,
-               "packed space-warp stack uses an op type or group missing from the authored FC_WARP_TYPE_MASK")
+               "packed space-warp stack uses an op type or group missing from its FC_WARP_TYPE_MASK")
         return stack
     }
 }
 
 /// One-shot packing for callers without a persistent render-settings cache.
-func cSpaceWarpStack(from ops: [SpaceWarpOpValue]) -> SpaceWarpStack {
+func cSpaceWarpStack(from ops: [SpaceWarpOpValue],
+                     fusing: Bool = false) -> SpaceWarpStack {
     var packer = SpaceWarpStackPacker()
-    return packer.pack(ops)
+    return packer.pack(ops, fusing: fusing)
 }
 
 /// GPU mirror data for the rank-3 Coxeter group [p,q] (see `warpCoxeterFold`).

@@ -41,7 +41,7 @@ let opEnd = header.range(of: "} SpaceWarpOp;")!.upperBound
 let opStart = header[..<opEnd].range(of: "typedef struct", options: .backwards)!.lowerBound
 let start = shader.range(of: "FORCE_INLINE float3 warpAxisNorm")!.lowerBound
 let end = shader.range(of: "// The deconstructed Mandelbox")!.lowerBound
-let builtInCount = 30
+let builtInCount = 31
 let sampledKinds = builtInCount + 2 // Include two unknown identity adapters.
 let source = """
 #include <metal_stdlib>
@@ -76,6 +76,7 @@ kernel void check(device float4* errors [[buffer(0)]], uint id [[thread_position
     if (op.type == 27) { op.strength = 2.0f + float(sample % 7); op.p1 = 16.0f; op.p2 = 0.0f; }
     if (op.type == 28) { op.strength = 1.5f; op.p1 = 2.0f * M_PI_F / float(1 + sample % 9); op.p2 = 2.2f; }
     if (op.type == 29) { op.p1 = 1.5f; op.p2 = float(int(sample % 9) - 4) * 0.25f; }
+    if (op.type == 30) { op.strength = float(int(sample % 7) - 3) * 0.3f; op.p1 = 1.5f; op.p2 = float(int(sample % 5) - 2) * 0.4f; }
     float3 p = float3(sin(float(sample)*0.71f), cos(float(sample)*0.37f),
                       sin(float(sample)*0.13f)) * float(sample % 17) * 0.23f;
     if (sample % 31 == 0) p = float3(0.0f);

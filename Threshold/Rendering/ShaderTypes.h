@@ -77,7 +77,7 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     // 16 was FCIndexHasEnvScrunch (removed); the slot stays unused.
     FCIndexSphereProjection    = 17, // bool: Compile out per-fold sphere projection when unused
     FCIndexHasHandField        = 18, // bool: Compile out the tracked-hand DE tail when unused
-    FCIndexWarpTypeMask        = 19, // int: bitmask of space-warp op types in the authored stack (bit 30 = repeat groups, kWarpTypeMaskGroupBit)
+    FCIndexWarpTypeMask        = 19, // int: bitmask of space-warp op types in the authored stack (bit 31 = repeat groups, kWarpTypeMaskGroupBit)
     FCIndexHasScenePrimitives  = 20, // bool: Compile out the scene-primitive union tail when the scene has none
     FCIndexBubbleSphere        = 21, // bool: Safety bubble is the pure sphere (shape 0); only ever baked true
     FCIndexSmartAdvance        = 22, // bool: Bake the smart-advance march toggle
@@ -324,6 +324,13 @@ typedef struct
 #define kSpaceWarpGroupIterationShift 8
 #define kSpaceWarpGroupIterationMask 0xff
 #define kSpaceWarpGroupMandelboxFeedback (1 << 16)
+// The group header is the low 17 bits. The bits above mark a step that spans
+// two slots (the general Möbius step); a group's length counts slots.
+#define kSpaceWarpGroupMask 0x1ffff
+#define kSpaceWarpWideHead (1 << 17)
+#define kSpaceWarpWideTail (1 << 18)
+#define kSpaceWarpMobiusInvert (1 << 19)
+#define kSpaceWarpMobiusLimit (1 << 20)
 typedef struct
 {
     // p1/p2/axis are GPU-READY (precomputed when the stack or audio offsets change so the
@@ -337,7 +344,12 @@ typedef struct
     // 27 Mandelbulb Step power, bailout², Julia flag (0/1), raw Julia constant
     // 28 Ring Wrap       ring radius, cell angle 2π/N, 2/(chord ÷ arc)², unit axis
     // 29 4D Rotate       turn in degrees, radius, sin(turn/2), unit axis
-    int   type;       // SpaceWarpKind raw; 0...29
+    // 30 Möbius          shift k (−0.95…0.95), radius, sin(twist/2), unit axis × (1 + step safety)
+    //    General Möbius  two slots, p ↦ t + g·(Q x Q*) with x = p − c. Slot A: ±R² when inverting
+    //                    (else ±1, the sign of the scale), step safety, Q.w, centre c, groupControl
+    //                    has kSpaceWarpWideHead. Slot B: type 30, Q.x, Q.y, Q.z, translation t,
+    //                    groupControl == kSpaceWarpWideTail. Q = √|scale| · unit quaternion, w ≥ 0.
+    int   type;       // SpaceWarpKind raw; 0...30
     float strength;   // Fold blend or warp magnitude; signed factor for Scale/Mandelbox Step; Rotate's angle in degrees (the shader reads p1/p2).
     float p1;         // PRECOMPUTED: boxFold L · sphere/circle minR² · inversion R² · kaleido seg(π/N) · ripple freq · shell/base spacing · scaleRepeat log(scale) · Rotate cos θ
     float p2;         // Sphere/circle maxR², Twist handedness (+1 or -1), Ripple phase (radians), Kaleidoscope rotation (radians), Shells offset (distance), Scale Repeat zoom phase (fraction), Tiling mirror-cells flag, Rotate sin θ

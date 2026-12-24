@@ -1563,6 +1563,15 @@ class AppModel {
         syncGestureProcessor()
     }
 
+    /// Clears everything but the base shape. Goes through the scene loader, so a
+    /// playing animation stops and an open library scene is left untouched.
+    func resetSceneToFactoryDefaults() {
+        // A custom warp is a transform, so only a formula that is the shape stays.
+        let shape = activeEmbeddedFormula.flatMap { $0.effectKind == .fractal ? $0 : nil }
+        loadStaticScene(FractalDefaultsStore.factoryScene(keepingShapeOf: renderSettings, formula: shape),
+                        options: .currentSceneDraft)
+    }
+
     @discardableResult
     func saveCurrentAsFractalDefaults() -> Bool {
         FractalDefaultsStore.saveCurrentAsFractalDefaults(from: renderSettings)

@@ -21,7 +21,7 @@ struct TransformLibraryView: View {
     private var library: TransformGroupLibrary { cache.transformGroupLibrary }
     private var stackCount: Int {
         _ = cache.spaceWarpStructureRevision
-        return cache.renderSettings?.spaceWarpStack.count ?? cache.spaceWarpStack.count
+        return (cache.renderSettings?.spaceWarpStack ?? cache.spaceWarpStack).packedSlotTotal
     }
 
     var body: some View {

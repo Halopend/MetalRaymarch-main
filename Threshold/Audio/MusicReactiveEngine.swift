@@ -429,7 +429,7 @@ final class MusicReactiveEngine {
                 // the WarpDescriptor. A stale mapping for a removed or changed
                 // transform is ignored until its field is available again.
                 guard spaceWarpStack.indices.contains(slot),
-                      let field = spaceWarpStack[slot].kind.musicFieldDescriptor(mapping.spaceWarpField) else {
+                      let field = spaceWarpStack[slot].musicFieldDescriptor(mapping.spaceWarpField) else {
                     continue
                 }
                 allowed = field.range

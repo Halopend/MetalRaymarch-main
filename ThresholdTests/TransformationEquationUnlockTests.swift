@@ -10,7 +10,7 @@ struct TransformationEquationUnlockTests {
         let lessonIDs = lessons.map(\.id)
         let kindIDs = SpaceWarpKind.allCases.map(\.rawValue)
 
-        #expect(lessons.count == 30)
+        #expect(lessons.count == 31)
         #expect(lessons.count == SpaceWarpKind.allCases.count)
         #expect(Set(lessonIDs) == Set(SpaceWarpKind.allCases.map(TransformationLessonID.core)))
         #expect(Set(lessonIDs).count == lessons.count)
@@ -34,7 +34,7 @@ struct TransformationEquationUnlockTests {
             [.ripple, .boxFold, .planeFold, .offsetFold],
             [.sphereFold, .inversion, .shells, .compressionShells,
              .kaleidoscope, .circle, .scaleRepeat, .spiralRepeat, .pinchBulge,
-             .ringWrap],
+             .ringWrap, .mobius],
             [.mengerFold, .twist, .bend, .rotate, .vortex, .helicalRepeat, .rotate4D],
             [.coxeter, .icosahedralCut, .mandelboxStep, .juliaStep, .mandelbulbStep],
         ])
@@ -144,7 +144,7 @@ struct TransformationEquationUnlockTests {
         #expect(TransformationEducationPath.levels.allSatisfy {
             TransformationEducationPath.isComplete($0, mappedIDs: everything)
         })
-        #expect(TransformationEducationPath.guideLessons(mappedIDs: everything).count == 30)
+        #expect(TransformationEducationPath.guideLessons(mappedIDs: everything).count == 31)
     }
 
     @Test("Out-of-order knowledge stays mapped without skipping level gates")
@@ -226,7 +226,7 @@ struct TransformationEquationUnlockTests {
             after: after
         ).map(\.id) == [2, 3, 4, 5])
         #expect(TransformationEducationPath.preferredLesson(mappedIDs: after)?.kind == .coxeter)
-        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: after) == 19)
+        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: after) == 20)
 
         let finalLevelComplete = after.union([
             .core(.coxeter),
@@ -239,7 +239,7 @@ struct TransformationEquationUnlockTests {
             TransformationEducationPath.levels[4],
             mappedIDs: finalLevelComplete
         ))
-        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: finalLevelComplete) == 14)
+        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: finalLevelComplete) == 15)
     }
 
     @Test("Edit opens the catalog without granting Learn progress")

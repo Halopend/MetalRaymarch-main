@@ -473,6 +473,7 @@ private struct ThresholdMacRootView: View {
     @State private var radialRestoreAnchor: CGPoint?
     @State private var radialRestorePath: [String] = []
     @State private var sliderPreview = ParameterSliderPreview()
+    @State private var sceneFeedback = SceneNavigationFeedbackPresentation()
     @AppStorage("MacTabLauncher.style") private var launcherStyle: NavigationPresentationStyle = .controlPanel
     @AppStorage("RadialMenu.enabled") private var radialMenuEnabled = false
     @AppStorage("ContentView.showFPSInHUD") private var showFPSInHUD = false
@@ -529,6 +530,16 @@ private struct ThresholdMacRootView: View {
         return isControlsPinnedOpen || isHoverVisible || appModel.isMenuInteractionActive || activeMenuTrackingCount > 0
     }
 
+    private var feedbackLayer: SceneNavigationFeedbackLayer {
+        SceneNavigationFeedbackLayer(
+            presentation: sceneFeedback,
+            isPanelVisible: shouldShowControls || radialMenu.isPresented,
+            isObscured: radialMenu.isPresented,
+            instruction: String(localized: "Arrow keys · Swipe card"),
+            bottomPadding: panelPadding
+        )
+    }
+
     private var motionSensitivePanelAnimation: Animation? {
         reduceMotion ? nil : panelAnimation
     }
@@ -549,6 +560,9 @@ private struct ThresholdMacRootView: View {
                     .frame(minWidth: minimumWindowSize.width, minHeight: minimumWindowSize.height)
                     .background(Color.black)
                     .ignoresSafeArea()
+
+                feedbackLayer
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
                 if launcherStyle == .radial && radialMenu.isPresented && !hasDetachedControls
                     && !appModel.isViewportChromeHidden {
@@ -703,11 +717,7 @@ private struct ThresholdMacRootView: View {
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
             }
-            .sceneNavigationFeedbackOverlay(
-                isObscured: radialMenu.isPresented,
-                instruction: String(localized: "Arrow keys · Swipe card"),
-                bottomPadding: panelPadding
-            )
+            .sceneNavigationFeedbackOverlay(feedbackLayer)
             .overlay(alignment: .bottomLeading) {
                 LibraryLoadingOverlay(insets: EdgeInsets(
                     top: 0, leading: panelPadding, bottom: panelPadding, trailing: 0))

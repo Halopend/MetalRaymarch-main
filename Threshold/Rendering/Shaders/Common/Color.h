@@ -326,7 +326,9 @@ FORCE_INLINE bool spaceWarpStackOrbitIterations(float3 p, FractalParams params, 
             float3 groupOrigin = p;
             for (int iteration = 0; iteration < iterations; ++iteration) {
                 for (int j = 0; j < groupLength; ++j) {
-                    p = applyWarpOp(p, groupOrigin, bakedWarpOp(params.spaceWarpOps, i + j));
+                    SpaceWarpOp op = bakedWarpOp(params.spaceWarpOps, i + j);
+                    p = applyWarpOp(p, groupOrigin, op,
+                                    warpOpTail(params.spaceWarpOps, i + j, i + groupLength, op));
                     if (j == 0 && passes < colorIterations) {
                         float r2 = dot(p, p);
                         if (r2 < trap) { trap = r2; trapPass = passes; }
@@ -337,8 +339,8 @@ FORCE_INLINE bool spaceWarpStackOrbitIterations(float3 p, FractalParams params, 
             }
             i += groupLength;
         } else {
-            p = applyWarpOp(p, stackOrigin, first);
-            ++i;
+            p = applyWarpOp(p, stackOrigin, first, warpOpTail(params.spaceWarpOps, i, n, first));
+            i += warpOpSlots(first);
         }
     }
     if (passes == 0) { return false; }
@@ -482,7 +484,8 @@ FORCE_INLINE float foldSeamDistance(float3 pos, int fractalType, FractalParams p
                         if (op.strength > 0.0f) {
                             seam = min(seam, foldSeamBoundary(p, op, warpOpType(op)) / deScale);
                         }
-                        SpaceTransform r = transformWarpOp(SpaceTransform{p, deScale}, groupOrigin, groupOriginScale, op);
+                        SpaceTransform r = transformWarpOp(SpaceTransform{p, deScale}, groupOrigin, groupOriginScale, op,
+                                                           warpOpTail(params.spaceWarpOps, i + j, i + groupLength, op));
                         p = r.point;
                         deScale = r.deScale;
                     }
@@ -497,10 +500,11 @@ FORCE_INLINE float foldSeamDistance(float3 pos, int fractalType, FractalParams p
                 if (first.strength > 0.0f) {
                     seam = min(seam, foldSeamBoundary(p, first, warpOpType(first)) / deScale);
                 }
-                SpaceTransform r = transformWarpOp(SpaceTransform{p, deScale}, stackOrigin, 1.0f, first);
+                SpaceTransform r = transformWarpOp(SpaceTransform{p, deScale}, stackOrigin, 1.0f, first,
+                                                   warpOpTail(params.spaceWarpOps, i, n, first));
                 p = r.point;
                 deScale = r.deScale;
-                ++i;
+                i += warpOpSlots(first);
             }
         }
     }
@@ -541,8 +545,8 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
     // as the marching DE. No-op when off.
     SpaceTransform w = applySpaceTransforms(pos, type, params);
     if (type == FractalTypeMandelbox) {
-        float d = MapWithOrbitCache(
-            w.point, params, iterations, colorIterations, cache, false) / w.deScale;
+        float raw = MapWithOrbitCache(w.point, params, iterations, colorIterations, cache, false);
+        float d = warpedDistance(raw, w);
         d = applySafetyBubble(d, pos, params);
         d = applyHandAttraction(d, pos, params);
         if (params.spaceWarpStrength > 0.0f || params.spaceWarpCount > 0
@@ -557,15 +561,17 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
         // The base evaluator cached its raw, pre-scale distance. Downstream
         // normal probes must compare against the final composed model-space DE.
         cache.distance = d;
-        cache.transformDEScale = w.deScale;
+        cache.transformDEScale = w.deScale + max(raw, 0.0f) * w.curve;   // raw ÷ d, exactly
         return d;
     }
 
     // Non-Mandelbox: use formula orbit tracking.
     OrbitData orbit;
-    float d = FractalDE_WithOrbit(w.point, type, fp,
+    float raw = FractalDE_WithOrbit(w.point, type, fp,
         is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations,
-        colorIterations, orbit, formulaContext(params)) / w.deScale;
+        colorIterations, orbit, formulaContext(params));
+    float d = warpedDistance(raw, w);
+    float transformScale = w.deScale + max(raw, 0.0f) * w.curve;   // raw ÷ d, exactly
 
     // Apply safety bubble to non-Mandelbox fractals
     d = applySafetyBubble(d, pos, params);
@@ -575,7 +581,7 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
     cache.p = float4(orbit.finalP, orbit.derivativeW);
     cache.trap = orbit.trap;
     cache.distance = d;
-    cache.transformDEScale = w.deScale;
+    cache.transformDEScale = transformScale;
     cache.iterationsUsed = orbit.iterationsUsed;
     cache.valid = true;
     cache.trapIteration = orbit.trapIteration;

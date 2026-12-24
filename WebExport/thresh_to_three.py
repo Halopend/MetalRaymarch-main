@@ -237,7 +237,7 @@ WARP_NAMES = {0: 'Twist', 1: 'Bend', 2: 'Mirror Fold', 3: 'Box Fold', 4: 'Sphere
               14: 'Tiling', 15: 'Scale', 17: 'Mandelbox Step', 18: 'Icosahedral Cut', 19: 'Compression Shells',
               20: 'Rotate', 21: 'Move', 22: 'Vortex', 23: 'Spiral Repeat', 24: 'Julia Step',
               25: 'Pinch & Bulge', 26: 'Helical Repeat', 27: 'Mandelbulb Step',
-              28: 'Ring Wrap', 29: '4D Rotate'}
+              28: 'Ring Wrap', 29: '4D Rotate', 30: 'Möbius'}
 
 
 def warp_is_enabled(op):
@@ -254,6 +254,9 @@ def warp_is_active(op):
         return amount != 0
     if kind == 24:
         return amount >= 0.5
+    if kind == 30:
+        # A combined step keeps its numbers under 'mobius' and zeroes the rest.
+        return op.get('mobius') is not None or amount != 0 or op.get('p2', 0) != 0
     return amount > 0
 
 # ── Formulas ───────────────────────────────────────────────────────────────

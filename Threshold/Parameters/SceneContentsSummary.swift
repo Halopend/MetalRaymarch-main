@@ -17,11 +17,11 @@ struct SceneContentsSummary: Equatable {
         iterations = preset.fractalIterations
         let ops = Self.warpOps(preset)
         transforms = Self.sequence(ops)
-        stepsPerSample = SpaceWarpStackSimplifier.stepsPerSample(ops)
         let mappings = preset.audioReactiveConfig?.musicReactiveMappings
             ?? preset.sceneState?.audioReactive.musicReactiveMappings
             ?? preset.musicReactiveMappings
             ?? []
+        stepsPerSample = SpaceWarpStackSimplifier.stepsPerSample(ops)
         musicMappingCount = mappings.filter(\.isEnabled).count
         maxRaySteps = preset.maxRaySteps
     }

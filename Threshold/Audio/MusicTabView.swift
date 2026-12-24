@@ -1669,7 +1669,7 @@ struct MusicTabContent: View {
                 slot: slot,
                 opID: op.id,
                 kind: op.kind,
-                fields: op.kind.musicFieldDescriptors
+                fields: op.musicFieldDescriptors
             )
         }
     }

@@ -84,6 +84,62 @@ struct PrimitiveLibraryTests {
     }
 
     @MainActor
+    @Test("Reset Transforms empties the stack and nothing else")
+    func resetTransforms() {
+        let settings = RenderSettings()
+        let store = ControlStateStore(renderSettings: settings)
+        settings.withPersistenceSuppressed {
+            store.pushConstructionPrimitive(.box)
+            store.addScenePrimitive(.sphere)
+            store.replaceSpaceWarpStack([SpaceWarpOpValue(kind: .sphereFold)])
+            #expect(store.hasTransformsToRemove)
+            store.removeAllTransforms()
+            #expect(!store.hasTransformsToRemove)
+            #expect(settings.spaceWarpStack.isEmpty)
+            #expect(store.selectedPrimitive == .box)
+            #expect(settings.scenePrimitives.count == 1)
+        }
+    }
+
+    @MainActor
+    @Test("Reset All keeps the seed shape and returns the rest to defaults")
+    func resetAll() {
+        let settings = RenderSettings()
+        let store = ControlStateStore(renderSettings: settings)
+        settings.withPersistenceSuppressed {
+            store.pushConstructionPrimitive(.box)
+            var params = settings.formulaParams
+            FormulaCatalog.setParam(&params, index: 1, value: 0.123)
+            settings.formulaParams = params
+            store.addScenePrimitive(.sphere)
+            store.replaceSpaceWarpStack([SpaceWarpOpValue(kind: .sphereFold)])
+            var lighting = LightingConfig()
+            lighting.lightingPreset = LightingPreset.allCases.last!
+            settings.lightingConfig = lighting
+            settings.vignetteStrength = 0.9
+            settings.infiniteZoomEnabled = true
+            settings.detailScale = 7
+
+            FractalDefaultsStore.factoryScene(keepingShapeOf: settings, formula: nil)
+                .apply(to: settings, includePerformance: false, resetEnvironment: true, scope: .session)
+            store.loadFromSettings()
+
+            #expect(store.selectedPrimitive == .box)
+            #expect((0..<16).allSatisfy {
+                FormulaCatalog.getParam(settings.formulaParams, index: $0)
+                    == FormulaCatalog.getParam(FractalPrimitiveKind.box.bundledFormulaParams, index: $0)
+            })
+            #expect(settings.scenePrimitives.isEmpty)
+            #expect(settings.spaceWarpStack.isEmpty)
+            #expect(settings.lightingConfig == RenderSettings.initialLightingConfig())
+            #expect(settings.vignetteStrength == ColorConfig().vignetteStrength)
+            #expect(!settings.infiniteZoomEnabled)
+            #expect(settings.detailScale == FormulaCatalog.shared
+                .definition(for: .constructionPrimitive).metadata.defaultViewState.detailScale)
+        }
+    }
+
+    @MainActor
     @Test("The Studio primitive template is a valid primitive")
     func studioTemplateIsAPrimitive() throws {
         let draft = FormulaEditorModel.newPrimitiveDraft()

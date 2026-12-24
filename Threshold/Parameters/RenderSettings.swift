@@ -649,6 +649,10 @@ final class RenderSettings: @unchecked Sendable {
     private var repeatZoomSlot: Int?
     // Specialization follows the authored kinds and groups across audio frames.
     private var _authoredWarpTypeMask: Int32 = 0
+    /// A stack shown in place of the authored one while a simplification is
+    /// previewed. Render only: never saved, and dropped by any stack edit.
+    private var _spaceWarpPreviewStack: [SpaceWarpOpValue]?
+    private var _previewWarpTypeMask: Int32?
     private static func initialAudioReactiveConfig() -> AudioReactiveConfig {
         var value = AudioReactiveConfig()
         value.fractalAudioReactiveEnabled = loadBool("fractalAudioReactiveEnabled", default: true)
@@ -746,7 +750,7 @@ final class RenderSettings: @unchecked Sendable {
     // Integrated cycle phases. Each is ∫ rate·dt rather than clock·speed, so changing a
     // speed slider (or an audio transient nudging the rate) only bends the future curve —
     // it never rescales the accumulated phase, which is what used to snap the colours.
-    private static func initialLightingConfig() -> LightingConfig {
+    static func initialLightingConfig() -> LightingConfig {
         var value = LightingConfig()
         value.hueRotationEffect = .off
         value.pulseEffect = .off
@@ -977,10 +981,28 @@ final class RenderSettings: @unchecked Sendable {
     /// blocks additions past the cap) truncate to the GPU ABI here, keeping
     /// repeat groups intact, so the live stack can never render a
     /// group-sliced mutation of the authored fractal.
+    /// Render this stack in place of the authored one, to compare speed before
+    /// a simplification is committed. Nil ends the preview. Music offsets are
+    /// not applied to it: its steps are not the mapped ones.
+    var spaceWarpPreviewStack: [SpaceWarpOpValue]? {
+        get { withLock { _spaceWarpPreviewStack } }
+        set {
+            withLock {
+                let stack = newValue.map(spaceWarpOpsFittingGPUCap)
+                guard stack != _spaceWarpPreviewStack else { return }
+                _spaceWarpPreviewStack = stack
+                _previewWarpTypeMask = stack.map { spaceWarpTypeMask($0) }
+                _cachedPackedSpaceWarpStack = nil
+            }
+        }
+    }
+
     var spaceWarpStack: [SpaceWarpOpValue] {
         get { withLock { authored.space.warpStack } }
         set {
             withLock {
+                _spaceWarpPreviewStack = nil
+                _previewWarpTypeMask = nil
                 let previous = repeatZoomSlot.map { authored.space.warpStack[$0] }
                 let stack = spaceWarpOpsFittingGPUCap(newValue)
                 authored.space.warpStack = stack
@@ -1067,7 +1089,7 @@ final class RenderSettings: @unchecked Sendable {
             guard authored.space.warpStack.indices.contains(slot) else { return }
             let rawKindID = authored.space.warpStack[slot].type
             guard let kind = SpaceWarpKind(rawValue: rawKindID),
-                  kind.musicFieldDescriptor(entry.key.field) != nil,
+                  authored.space.warpStack[slot].musicFieldDescriptor(entry.key.field) != nil,
                   _spaceWarpAllowsUnmappedInteraction
                     || _spaceWarpMappedKindIDs.contains(rawKindID) else { return }
             allowed[entry.key] = entry.value
@@ -1077,6 +1099,7 @@ final class RenderSettings: @unchecked Sendable {
     /// Apply the live music offsets to a copy of the stack, clamped to each op's
     /// own strength range. Lock-free — call only from inside `withLock`.
     private func spaceWarpStackWithAudioOffsetsLocked() -> [SpaceWarpOpValue] {
+        if let preview = _spaceWarpPreviewStack { return preview }
         guard !_spaceWarpAudioOffsets.isEmpty else { return authored.space.warpStack }
         var ops = authored.space.warpStack
         for (key, delta) in _spaceWarpAudioOffsets where key.slot >= 0 && key.slot < ops.count {
@@ -2969,7 +2992,7 @@ final class RenderSettings: @unchecked Sendable {
                 filterLayers: authored.lighting.filterLayers.activeLayers,
                 foldSeams: authored.lighting.foldSeamEffect,
                 spaceWarpStack: packedWarps,
-                spaceWarpTypeMask: _authoredWarpTypeMask,
+                spaceWarpTypeMask: _previewWarpTypeMask ?? _authoredWarpTypeMask,
                 audioLevel: dynamics.audioLevel,
                 bassLevel: dynamics.bassLevel,
                 midLevel: dynamics.midLevel,

@@ -190,7 +190,7 @@ struct TransformCatalogView: View {
 
     private var full: Bool {
         _ = cache.spaceWarpStructureRevision
-        return (cache.renderSettings?.spaceWarpStack.count ?? cache.spaceWarpStack.count) >= Int(kMaxSpaceWarpOps)
+        return (cache.renderSettings?.spaceWarpStack ?? cache.spaceWarpStack).packedSlotTotal >= Int(kMaxSpaceWarpOps)
     }
 
     private var entries: [TransformCatalogEntry] { TransformCatalogEntry.all(kinds: kinds) }
