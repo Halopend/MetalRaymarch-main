@@ -147,6 +147,8 @@ struct EffectPadControl: View {
     var xRangeKey: String? = nil
     var yRangeKey: String? = nil
     private let side: CGFloat = 132
+    /// Falls back to false when the system cancels the drag.
+    @GestureState private var isDragging = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -171,6 +173,7 @@ struct EffectPadControl: View {
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
+        .directControlFocus(isEditing: isDragging)
     }
 
     private func fraction(_ value: Float, _ parameter: FormulaParamDescriptor) -> CGFloat {
@@ -232,9 +235,11 @@ struct EffectPadControl: View {
         .clipShape(shape)
         .overlay(shape.strokeBorder(Color.secondary.opacity(0.35), lineWidth: 1))
         .contentShape(shape)
-        .gesture(DragGesture(minimumDistance: Self.dragDistance).onChanged { drag in
-            move(to: drag.location, moved: drag.translation)
-        })
+        .gesture(DragGesture(minimumDistance: Self.dragDistance)
+            .updating($isDragging) { _, dragging, _ in dragging = true }
+            .onChanged { drag in
+                move(to: drag.location, moved: drag.translation)
+            })
         .simultaneousGesture(SpatialTapGesture().onEnded { tap in
             move(to: tap.location, moved: CGSize(width: side, height: side))
         })
