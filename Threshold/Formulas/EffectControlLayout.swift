@@ -289,3 +289,12 @@ extension EmbeddedFormula {
         EffectControlLayout.parse(metalSource, params: params).layout
     }
 }
+
+// Here rather than in FormulaCatalog.swift: the Quick Look extensions compile
+// that file without this one.
+extension FormulaDescriptor {
+    /// `layout`, read by the same parser as a custom formula's source.
+    var controlLayout: EffectControlLayout? {
+        layout.map { EffectControlLayout.parse($0.map { "// " + $0 }.joined(separator: "\n"), params: params).layout }
+    }
+}

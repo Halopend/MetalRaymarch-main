@@ -277,11 +277,6 @@ struct FormulaDescriptor: Codable, Identifiable, Sendable {
     /// comments in its source, such as `@section "Advanced"` and `@param 0`.
     var layout: [String]?
 
-    /// `layout`, read by the same parser as a custom formula's source.
-    var controlLayout: EffectControlLayout? {
-        layout.map { EffectControlLayout.parse($0.map { "// " + $0 }.joined(separator: "\n"), params: params).layout }
-    }
-
     enum CodingKeys: String, CodingKey {
         case id, name, fractalType, category, description, params, author, layout
     }
