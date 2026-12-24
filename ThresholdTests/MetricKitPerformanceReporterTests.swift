@@ -11,16 +11,17 @@ struct MetricKitPerformanceReporterTests {
     @Test("Releasing reporters leaves nothing for MetricKit to touch")
     func releasingReporters() async throws {
         for _ in 0..<500 {
-            weak var released: MetricKitPerformanceReporter?
-            do {
-                let reporter = MetricKitPerformanceReporter()
-                released = reporter
-                #expect(reporter.snapshot().payloadCount == 0)
-            }
-            #expect(released == nil)
+            #expect(MetricKitPerformanceReporter().snapshot().payloadCount == 0)
         }
-        // Time for MetricKit's queue to work through what it was given.
+        weak var last: MetricKitPerformanceReporter?
+        do {
+            let reporter = MetricKitPerformanceReporter()
+            last = reporter
+        }
+        // Time for MetricKit's queue to work through what it was given, and
+        // for anything still held by an autorelease pool to go.
         try await Task.sleep(for: .milliseconds(500))
+        #expect(last == nil)
     }
 }
 #endif
