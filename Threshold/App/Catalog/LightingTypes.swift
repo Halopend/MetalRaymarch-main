@@ -1696,6 +1696,13 @@ extension Array where Element == PostFilterLayer {
         firstIndex { $0.kind == kind && $0.isActive } ?? firstIndex { $0.kind == kind }
     }
 
+    /// The primary layer of `kind` is hidden. The single-filter fields have no
+    /// notion of hidden, so files write that filter as switched off for app
+    /// versions that read only those fields.
+    func hidesPrimary(_ kind: PostFilterLayer.Kind) -> Bool {
+        primaryIndex(of: kind).map { !self[$0].isVisible } ?? false
+    }
+
     /// The stack a scene saved before layers existed describes.
     static func legacy(edge: EdgeDetectionEffect, convolution: ConvolutionEffect) -> [PostFilterLayer] {
         var layers: [PostFilterLayer] = []

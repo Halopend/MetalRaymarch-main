@@ -156,8 +156,11 @@ struct LightingConfig: Codable, Equatable, Sendable {
         try c.encode(glowEffect, forKey: .glowEffect)
         try c.encode(bloomEffect, forKey: .bloomEffect)
         // The primary layers, for readers that predate the stack.
-        try c.encode(edgeDetectionEffect, forKey: .edgeDetectionEffect)
-        try c.encode(convolutionEffect, forKey: .convolutionEffect)
+        var edge = edgeDetectionEffect, convolution = convolutionEffect
+        if filterLayers.hidesPrimary(.edgeDetection) { edge.enabled = false }
+        if filterLayers.hidesPrimary(.convolution) { convolution.enabled = false }
+        try c.encode(edge, forKey: .edgeDetectionEffect)
+        try c.encode(convolution, forKey: .convolutionEffect)
         try c.encode(fogEffect, forKey: .fogEffect)
         try c.encode(gradientCycleEffect, forKey: .gradientCycleEffect)
         try c.encode(linearRailEffect, forKey: .linearRailEffect)

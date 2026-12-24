@@ -707,6 +707,16 @@ struct FractalPreset: Codable, Identifiable, Sendable {
         for field in Self.legacySceneFields {
             try field.decode(&self, container, decodedSceneState)
         }
+        // A hidden filter is written as switched off (see `hidesPrimary`); the
+        // stack holds what the person set.
+        if let layers = postFilterLayers {
+            if layers.hidesPrimary(.edgeDetection), let index = layers.primaryIndex(of: .edgeDetection) {
+                edgeDetectionEffect = layers[index].edgeDetection
+            }
+            if layers.hidesPrimary(.convolution), let index = layers.primaryIndex(of: .convolution) {
+                convolutionEffect = layers[index].convolution
+            }
+        }
         // Peek the raw fractalType marker BEFORE it maps through the alias so we
         // can detect a legacy "mandelboxSphereProjection" scene. The type itself
         // decodes to `.mandelbox` (FractalModelType back-compat alias); the
@@ -866,6 +876,14 @@ struct FractalPreset: Codable, Identifiable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         for field in Self.legacySceneFields { try field.encode(self, &container) }
+        if postFilterLayers?.hidesPrimary(.edgeDetection) == true, var edge = edgeDetectionEffect {
+            edge.enabled = false
+            try container.encode(edge, forKey: .edgeDetectionEffect)
+        }
+        if postFilterLayers?.hidesPrimary(.convolution) == true, var convolution = convolutionEffect {
+            convolution.enabled = false
+            try container.encode(convolution, forKey: .convolutionEffect)
+        }
         try container.encode(id, forKey: .id)
         try container.encode(name, forKey: .name)
         // Emit the legacy reserved tag alongside the field for one release, so
