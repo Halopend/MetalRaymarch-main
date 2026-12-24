@@ -353,6 +353,8 @@ private extension ShaderParameterDrivers {
                 operand(\.strength)
                 // Rotate packs the cosine and sine of its angle.
                 if packed.kind == .rotate { operand(\.p1); operand(\.p2) }
+                // 4D Rotate packs the sine of its half angle.
+                if packed.kind == .rotate4D { operand(\.p2) }
             case .param1, .param2:
                 // These derivatives mirror precomputedGPUOp. A mapped ripple
                 // phase, for example, leaves its frequency and axis eligible.
@@ -365,7 +367,9 @@ private extension ShaderParameterDrivers {
                     operand(\.p1)
                     // Shells bakes its offset as a distance (fraction × spacing).
                     if packed.kind == .sphereFold || packed.kind == .circle
-                        || packed.kind == .shells { operand(\.p2) }
+                        || packed.kind == .shells
+                        // Ring Wrap packs two operands from Copies.
+                        || packed.kind == .ringWrap { operand(\.p2) }
                     if packed.kind == .tiling || packed.kind == .boxFold {
                         // Cell Size and Fold Limit scale every per-axis edge.
                         operand(\.axisX)

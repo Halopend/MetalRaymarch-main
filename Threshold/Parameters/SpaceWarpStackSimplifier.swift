@@ -102,7 +102,7 @@ enum SpaceWarpStackSimplifier {
             // Mandelbulb Step's strength is its power, never an amount. Unknown
             // types are dropped earlier, by `isSkipped`.
             return false
-        case .rotate, .vortex, .pinchBulge:
+        case .rotate, .vortex, .pinchBulge, .rotate4D:
             return op.strength == 0
         case .juliaStep:
             return op.strength < 0.5 // Metal rounds to a whole number of iterations.

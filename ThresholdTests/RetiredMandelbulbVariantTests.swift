@@ -57,6 +57,8 @@ struct RetiredMandelbulbVariantTests {
         #expect(state.geometry.fractalType == .mandelbulb)
         #expect(state.space.warpStack.isEmpty)
         #expect(FormulaCatalog.getParam(state.geometry.formulaParams, index: 8) == 0)
+        // The cosine form changes the shape, so old scenes must keep it off.
+        #expect(FormulaCatalog.getParam(state.geometry.formulaParams, index: 5) == 0)
         // Saved before the toggle existed, so C was zero: it gets the default
         // constant, which is unused until Julia is turned on.
         #expect(FormulaCatalog.getParam(state.geometry.formulaParams, index: 9) == 0.2)

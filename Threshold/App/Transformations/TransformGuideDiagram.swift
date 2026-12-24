@@ -92,6 +92,7 @@ struct TransformGuideDiagram: View {
                 // shader result. Slider edits take over the deformation directly.
                 let animateGrid = kind == .coxeter || kind == .icosahedralCut || kind == .mandelboxStep
                     || kind == .vortex || kind == .pinchBulge || kind == .spiralRepeat || kind == .helicalRepeat
+                    || kind == .rotate4D
                 let warp = animateGrid && !reduceMotion && sample == nil && turn == 0 && focus.initial?.id != op.id
                     ? TransformGuideArt.gridProgress(at: timeline.date.timeIntervalSinceReferenceDate) : 1
                 content(op, time: time, warp: warp, date: timeline.date)
@@ -879,7 +880,8 @@ enum TransformGuideArt {
         }
         let s = Double(op.strength)
         if s <= 0 && op.kind != .inversion && op.kind != .scale && op.kind != .rotate && op.kind != .mandelboxStep
-            && op.kind != .vortex && op.kind != .spiralRepeat && op.kind != .helicalRepeat && op.kind != .pinchBulge {
+            && op.kind != .vortex && op.kind != .spiralRepeat && op.kind != .helicalRepeat && op.kind != .pinchBulge
+            && op.kind != .rotate4D {
             return String(localized: "Every point stays in place at this setting")
         }
         // A partial fold can stop short of the mirror or target chamber.
@@ -903,6 +905,14 @@ enum TransformGuideArt {
             return String(localized: "Each smaller copy turns \(String(format: "%.0f°", locale: .current, s)). The arrow maps a point back to the original.")
         case .helicalRepeat:
             return String(localized: "Each layer rises \(fmt(max(0.05, Double(op.p1)))) and turns \(String(format: "%.0f°", locale: .current, s)) about Y. The arrow returns to the original.")
+        case .ringWrap:
+            let copies = max(Int(op.p1.rounded()), 1)
+            return copies == 1
+                ? String(localized: "One long copy bends around the whole ring. The arrow maps a point back to the original.")
+                : String(localized: "\(copies) copies bend around the ring. The arrow maps a point back to the original.")
+        case .rotate4D:
+            return s == 0 ? String(localized: "At zero turn the grid stays straight")
+                : String(localized: "The ring stays still while the grid flows through it. A half turn swaps inside and outside.")
         case .juliaStep:
             let count = juliaCount(op)
             if count == 0 { return String(localized: "At zero iterations every point stays in place") }
@@ -1041,6 +1051,11 @@ enum TransformGuideArt {
                         overview: String(localized: "Warped grid"), title: String(localized: "Centre turn"))
         case (.vortex, .param1), (.pinchBulge, .param1):
             return pair(.bounds, String(localized: "Only points inside the circle can move"), overview: String(localized: "Warped grid"))
+        case (.rotate4D, .strength):
+            return pair(.angle, String(localized: "At 180° the inside and outside have traded places"),
+                        overview: String(localized: "Warped grid"))
+        case (.rotate4D, .param1):
+            return pair(.bounds, String(localized: "Points on the ring of this radius stay fixed"), overview: String(localized: "Warped grid"))
         case (.pinchBulge, .strength):
             return pair(.pinchImage, String(localized: "The same circle grows when sample points move inward and shrinks when they move out."),
                         overview: String(localized: "Sample grid"), title: String(localized: "Visible shape"))
@@ -1125,7 +1140,8 @@ enum TransformGuideArt {
             return pair(.components, String(localized: "Amount multiplies each offset to give the actual move"), title: String(localized: "Displacement"))
         case (.bend, .strength):
             return pair(.bend, String(localized: "The side view shows how a straight row bends"), title: String(localized: "Side view"))
-        case (.rotate, _), (.vortex, _), (.spiralRepeat, _),
+        case (.rotate, _), (.vortex, _), (.spiralRepeat, _), (.rotate4D, _),
+             (.ringWrap, .axisX), (.ringWrap, .axisY), (.ringWrap, .axisZ),
              (.planeFold, .axisX), (.planeFold, .axisY), (.planeFold, .axisZ),
              (.bend, .axisX), (.bend, .axisY), (.bend, .axisZ):
             let plane = op.kind == .planeFold
@@ -1235,7 +1251,7 @@ enum TransformGuideArt {
     // screen right/up correspond to world +X/−Z, as in CoxeterGuide.world.
     static func guideAngle(_ op: SpaceWarpOpValue) -> Double {
         switch op.kind {
-        case .rotate, .vortex, .spiralRepeat, .helicalRepeat: Double(op.strength) * .pi / 180
+        case .rotate, .vortex, .spiralRepeat, .helicalRepeat, .rotate4D: Double(op.strength) * .pi / 180
         default: Double(op.axis.z)
         }
     }
@@ -1404,7 +1420,7 @@ enum TransformGuideArt {
         let upper = Double(op.kind.range(for: field).upperBound)
         let extent: Double
         switch op.kind {
-        case .inversion, .vortex, .pinchBulge:
+        case .inversion, .vortex, .pinchBulge, .rotate4D:
             extent = changingAxis ? 1.12 * (max(Double(initial.p1), 0.05) + upper)
                 : 1.1 * max(upper, Double(initial.p1))
         case .shells:
@@ -1431,7 +1447,7 @@ enum TransformGuideArt {
                 ctx.stroke(Path(ellipseIn: bounds), with: .color(color), style: StrokeStyle(lineWidth: weight, dash: dash))
             }
             switch op.kind {
-            case .inversion, .vortex, .pinchBulge:
+            case .inversion, .vortex, .pinchBulge, .rotate4D:
                 // Take a slice along the edited axis through the other two
                 // centre components so the outline is always a great circle.
                 let direction = axis == 1 ? y : x
@@ -1535,6 +1551,15 @@ enum TransformGuideArt {
             let r = max(Double(op.p1), 0.05)
             camera = GuideProjection(size: size, extent: r * 1.2, yaw: op.kind == .vortex ? turn : 0, tilt: 0)
             example = V(0.4, 0.2, 0) * r
+        case .rotate4D:
+            let r = max(Double(op.p1), 0.05)
+            camera = GuideProjection(size: size, extent: r * 2.2, yaw: turn, tilt: 0)
+            example = V(0.6, -0.5, 0) * r
+        case .ringWrap:
+            let r = max(Double(op.strength), 0.05)
+            let basis = kaleidoscopeFrame(op)
+            camera = GuideProjection(size: size, extent: r * 1.45, yaw: turn - 0.28, tilt: 0.85)
+            example = (basis.u * cos(2.3) + basis.v * sin(2.3)) * (r * 1.1)
         case .spiralRepeat:
             let factor = max(Double(op.p1), 1.1)
             let outer = factor * pow(factor, fraction(Double(op.p2)))
@@ -1833,6 +1858,17 @@ enum TransformGuideArt {
 
         case .vortex, .pinchBulge:
             drawLocalWarp(op, initial: initial, field: field, warp: warp, pen: pen)
+        case .rotate4D:
+            guard let p = pen.start else { return }
+            let r = max(0.05, Double(op.p1))
+            var animated = op
+            animated.strength *= Float(warp)
+            pen.warpedGrid(step: r / 4) { rotate4D($0, op: animated) }
+            pen.line(f.n * -pen.extent, f.n * pen.extent, GuidePen.ink, dash: [3, 3])
+            pen.ring(.zero, f.u, f.v, r, GuidePen.ink, width: 1.6)
+            pen.mappedPoint(p, rotate4D(p, op: op), halo: true)
+        case .ringWrap:
+            drawRingWrap(op, pen: pen)
         case .spiralRepeat:
             drawSpiral(op, warp: warp, zooming: field == .param2, pen: pen)
         case .juliaStep:
@@ -1900,6 +1936,56 @@ enum TransformGuideArt {
         let layer = floor(p.y / rise + 0.5)
         let turned = rotated(p, about: V(0, 1, 0), angle: -layer * guideAngle(op))
         return turned - V(max(0, Double(op.p2)), layer * rise, 0)
+    }
+
+    /// CPU twin of `warpRingWrap`.
+    static func ringWrap(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
+        let r = Double(op.strength)
+        guard r > 0 else { return p }
+        let basis = kaleidoscopeFrame(op)
+        let x = simd_dot(p, basis.u), z = simd_dot(p, basis.v)
+        let cell = 2 * .pi / max(Double(op.p1).rounded(), 1)
+        var angle = atan2(z, x)
+        angle -= cell * floor(angle / cell + 0.5)
+        return basis.u * (hypot(x, z) - r) + basis.n * simd_dot(p, basis.n) + basis.v * (r * angle)
+    }
+
+    /// CPU twin of `warpRotate4D`.
+    static func rotate4D(_ p: SIMD3<Double>, op: SpaceWarpOpValue) -> SIMD3<Double> {
+        let r = max(0.05, Double(op.p1)), half = guideAngle(op) / 2
+        let c = cos(half), s = sin(half)
+        let axis = V(spaceWarpUnitAxis(op.axis, for: .rotate4D))
+        let y = p / r
+        let pole = axis * c - y * s
+        let along = 2 * simd_dot(y, axis) * s * s + (simd_dot(y, y) - 1) * s * c
+        let pole2 = simd_dot(pole, pole)
+        return pole2 < 1e-8 ? axis * (1e4 * r) : (y - axis * along) * (r / pole2)
+    }
+
+    /// One straight tile, dashed, and its bent copies around the ring.
+    private static func drawRingWrap(_ op: SpaceWarpOpValue, pen: GuidePen) {
+        guard let p = pen.start else { return }
+        let r = max(0.05, Double(op.strength))
+        let copies = max(Int(op.p1.rounded()), 1)
+        let cell = 2 * .pi / Double(copies)
+        let basis = kaleidoscopeFrame(op)
+        func spoke(_ a: Double) -> V { basis.u * cos(a) + basis.v * sin(a) }
+        pen.line(basis.n * -r, basis.n * r, GuidePen.faint, dash: [3, 3])
+        pen.ring(.zero, basis.u, basis.v, r, GuidePen.faint)
+        let width = 0.16 * r, reach = 0.4 * cell
+        let straight = min(reach, 0.42) * r
+        pen.path([basis.u * -width - basis.v * straight, basis.u * width - basis.v * straight,
+                  basis.u * width + basis.v * straight, basis.u * -width + basis.v * straight],
+                 GuidePen.ink, closed: true, dash: [3, 3])
+        let steps = max(4, 48 / copies)
+        for i in 0..<copies {
+            let middle = Double(i) * cell
+            let angles = (0...steps).map { middle + reach * (2 * Double($0) / Double(steps) - 1) }
+            let tile = angles.map { spoke($0) * (r + width) } + angles.reversed().map { spoke($0) * (r - width) }
+            pen.area(tile, GuidePen.fill)
+            pen.path(tile, GuidePen.tint, width: 1.5, closed: true)
+        }
+        pen.mappedPoint(p, ringWrap(p, op: op), halo: true)
     }
 
     /// CPU twin of `warpMandelbulbStep`: one step from `p`, adding `origin`

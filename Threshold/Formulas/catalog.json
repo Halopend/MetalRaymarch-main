@@ -101,6 +101,16 @@
           "label": "Polar Rotation"
         },
         {
+          "index": 5,
+          "name": "CosineForm",
+          "default": 0,
+          "min": 0,
+          "max": 1,
+          "step": 1,
+          "isBool": true,
+          "label": "Cosine Form"
+        },
+        {
           "index": 8,
           "name": "Julia",
           "default": 0,
@@ -139,6 +149,7 @@
       ],
       "layout": [
         "@param 0",
+        "@param 5",
         "@section \"Julia\"",
         "@param 8",
         "@param 9",

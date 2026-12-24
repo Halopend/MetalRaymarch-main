@@ -236,7 +236,8 @@ WARP_NAMES = {0: 'Twist', 1: 'Bend', 2: 'Mirror Fold', 3: 'Box Fold', 4: 'Sphere
               7: 'Ripple', 8: 'Tube Fold', 9: 'Shells', 10: 'Scale Repeat', 12: 'Plane Fold', 13: 'Menger Fold',
               14: 'Tiling', 15: 'Scale', 17: 'Mandelbox Step', 18: 'Icosahedral Cut', 19: 'Compression Shells',
               20: 'Rotate', 21: 'Move', 22: 'Vortex', 23: 'Spiral Repeat', 24: 'Julia Step',
-              25: 'Pinch & Bulge', 26: 'Helical Repeat', 27: 'Mandelbulb Step'}
+              25: 'Pinch & Bulge', 26: 'Helical Repeat', 27: 'Mandelbulb Step',
+              28: 'Ring Wrap', 29: '4D Rotate'}
 
 
 def warp_is_enabled(op):
@@ -249,7 +250,7 @@ def warp_is_active(op):
     kind, amount = op['type'], op['strength']
     if kind in (15, 17, 23, 26):
         return True
-    if kind in (20, 22, 25):
+    if kind in (20, 22, 25, 29):
         return amount != 0
     if kind == 24:
         return amount >= 0.5

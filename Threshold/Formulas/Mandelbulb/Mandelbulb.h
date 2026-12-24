@@ -9,6 +9,9 @@
 //  Found: http://www.skytopia.com/project/fractal/mandelbulb.html
 //  params[0]=Power, [1]=Bailout, [2]=DerivBias (DE multiplier for resolution),
 //  [4]=PolarRotation (azimuth around the Z polar axis),
+//  [5]=CosineForm(bool): measure latitude from the Z axis instead of the XY
+//  plane. The pole axis then maps to itself, where the sine form can send it
+//  to the equator. Only the shape changes; the derivative is the same.
 //  [8]=Julia(bool), [9-11]=JuliaC
 //
 //  The orbit variant also tracks the 3×3 orbit Jacobian, so the hit normal is
@@ -39,6 +42,7 @@ FORCE_INLINE float DE_Mandelbulb(float3 pos, FormulaParams fp, float3x3 rot,
     float bailout = fp.params[1];
     float dBias   = max(fp.params[2], 0.01f);  // Clamp minimum for safety
     float polarRot  = fp.params[4];
+    bool  cosine    = fp.params[5] > 0.5f;
     bool  julia     = fp.params[8] > 0.5f;
     float3 juliaC   = float3(fp.params[9], fp.params[10], fp.params[11]);
     // CPU precomputes identity flag — skip the 3x3 matmul when rotation is identity.
@@ -77,7 +81,7 @@ FORCE_INLINE float DE_Mandelbulb(float3 pos, FormulaParams fp, float3x3 rot,
         float rn    = fastPowFromR2(r2, power);
         dr = fma(rn * power * invR, dr, 1.0f);
         float sinTheta = clamp11(z.z * invR);
-        float2 tn, pn;   // (cos, sin) of power*theta and of power*phi + polarRot
+        float2 tn, pn;   // (cos, sin) of the image latitude and of power*phi + polarRot
         if (algebraic) {
             // Integer power: de Moivre on the unit (cos, sin) pairs, no trig.
             // theta = asin(sinTheta) lies in [-pi/2, pi/2], so cos(theta) >= 0.
@@ -85,15 +89,19 @@ FORCE_INLINE float DE_Mandelbulb(float3 pos, FormulaParams fp, float3x3 rot,
             float xy2 = dot(z.xy, z.xy);
             // atan2(0, 0) == 0, so the exact pole axis maps to (1, 0).
             float2 ph = xy2 > 1e-30f ? z.xy * fast::rsqrt(xy2) : float2(1.0f, 0.0f);
-            tn = unitComplexPow(th, power);
+            // Cosine form: the angle from the Z axis is pi/2 - theta, so its
+            // (cos, sin) pair is the swapped one, both before and after.
+            tn = unitComplexPow(cosine ? th.yx : th, power);
+            if (cosine) tn = tn.yx;
             pn = unitComplexMul(unitComplexPow(ph, power), float2(polarC, polarS));
         } else {
             float theta = fast::asin(sinTheta);
+            if (cosine) theta = 0.5f * M_PI_F - theta;
             float phi   = fast::atan2(z.y, z.x);
             float cTheta, cPhi;
             float sTheta = sincos(theta * power, cTheta);
             float sPhi   = sincos(fma(phi, power, polarRot), cPhi);
-            tn = float2(cTheta, sTheta);
+            tn = cosine ? float2(sTheta, cTheta) : float2(cTheta, sTheta);
             pn = float2(cPhi, sPhi);
         }
         // Derivative of the power map in the spherical frame of z (zHat,
@@ -175,6 +183,7 @@ FORCE_INLINE float DE_Mandelbulb_Dist(float3 pos, FormulaParams fp, float3x3 rot
     float bailout2 = bailout * bailout;
     float dBias   = max(fp.params[2], 0.01f);  // Clamp minimum for safety
     float polarRot  = fp.params[4];
+    bool  cosine    = fp.params[5] > 0.5f;
     bool  julia     = fp.params[8] > 0.5f;
     float3 juliaC   = float3(fp.params[9], fp.params[10], fp.params[11]);
     bool applyRot = hasRot1Precomputed(fp);
@@ -196,7 +205,7 @@ FORCE_INLINE float DE_Mandelbulb_Dist(float3 pos, FormulaParams fp, float3x3 rot
         float rn    = fastPowFromR2(r2, power);
         dr = fma(rn * power * invR, dr, 1.0f);
         float sinTheta = clamp11(z.z * invR);
-        float2 tn, pn;   // (cos, sin) of power*theta and of power*phi + polarRot
+        float2 tn, pn;   // (cos, sin) of the image latitude and of power*phi + polarRot
         if (algebraic) {
             // Integer power: de Moivre on the unit (cos, sin) pairs, no trig.
             // theta = asin(sinTheta) lies in [-pi/2, pi/2], so cos(theta) >= 0.
@@ -204,15 +213,19 @@ FORCE_INLINE float DE_Mandelbulb_Dist(float3 pos, FormulaParams fp, float3x3 rot
             float xy2 = dot(z.xy, z.xy);
             // atan2(0, 0) == 0, so the exact pole axis maps to (1, 0).
             float2 ph = xy2 > 1e-30f ? z.xy * fast::rsqrt(xy2) : float2(1.0f, 0.0f);
-            tn = unitComplexPow(th, power);
+            // Cosine form: the angle from the Z axis is pi/2 - theta, so its
+            // (cos, sin) pair is the swapped one, both before and after.
+            tn = unitComplexPow(cosine ? th.yx : th, power);
+            if (cosine) tn = tn.yx;
             pn = unitComplexMul(unitComplexPow(ph, power), float2(polarC, polarS));
         } else {
             float theta = fast::asin(sinTheta);
+            if (cosine) theta = 0.5f * M_PI_F - theta;
             float phi   = fast::atan2(z.y, z.x);
             float cTheta, cPhi;
             float sTheta = sincos(theta * power, cTheta);
             float sPhi   = sincos(fma(phi, power, polarRot), cPhi);
-            tn = float2(cTheta, sTheta);
+            tn = cosine ? float2(sTheta, cTheta) : float2(cTheta, sTheta);
             pn = float2(cPhi, sPhi);
         }
         z = rn * float3(tn.x * pn, tn.y) + c;

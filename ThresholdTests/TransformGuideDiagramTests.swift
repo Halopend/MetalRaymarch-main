@@ -12,7 +12,8 @@ struct TransformGuideDiagramTests {
         let interactive: Set<SpaceWarpKind> = [
             .mirror, .offsetFold, .mengerFold, .boxFold, .planeFold, .tiling,
             .inversion, .shells, .scaleRepeat, .scale, .rotate, .mandelboxStep, .coxeter, .icosahedralCut,
-            .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat
+            .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat,
+            .ringWrap, .rotate4D
         ]
         for kind in SpaceWarpKind.allCases {
             let op = SpaceWarpOpValue(kind: kind)
@@ -782,6 +783,35 @@ struct TransformGuideDiagramTests {
         let initialPoint = V(0.3, 0.15, -0.4)
         sample(offset, initialPoint, TransformGuideArt.juliaStep(initialPoint, op: offset))
 
+        // Ring Wrap and 4D Rotate stretch space unevenly. Besides the endpoint,
+        // check below that no pair of samples ends up farther apart than the
+        // divisor promises, which is what stops a ray jumping over a surface.
+        let ring = warpOp(.ringWrap, strength: 2, p1: 6)
+        let chord = Float(sin(Double.pi / 6) / (Double.pi / 6))
+        sample(ring, V(2, 0.5, 0), V(0, 0.5, 0), divisor: Float(2).squareRoot() / chord)
+        sample(ring, V(0, 0, 9), TransformGuideArt.ringWrap(V(0, 0, 9), op: ring), divisor: 1)
+        let still = warpOp(.rotate4D, strength: 60, p1: 1.5)
+        sample(still, V(1.5, 0, 0), V(1.5, 0, 0), divisor: 2)
+        let swapped = warpOp(.rotate4D, strength: 180, p1: 2)
+        sample(swapped, V(0.5, 0, 0), V(8, 0, 0))
+        let fullTurn = warpOp(.rotate4D, strength: 360, p1: 2)
+        sample(fullTurn, V(0.4, -0.7, 1.1), V(0.4, -0.7, 1.1))
+        var bounded: [(op: SpaceWarpOpValue, range: Range<Int>)] = []
+        for op in [ring, warpOp(.ringWrap, strength: 1.5, p1: 1, axis: SIMD3(0.4, -0.6, 0.5)),
+                   warpOp(.ringWrap, strength: 1, p1: 12, axis: SIMD3(0, -1, 0)),
+                   still, swapped, warpOp(.rotate4D, strength: -110, p1: 0.8, axis: SIMD3(0.4, -0.6, 0.5))] {
+            let start = inputs.count
+            for i in 0..<160 {
+                // A spiral over spheres from well inside to far outside.
+                let height = 1 - 2 * (Double(i) + 0.5) / 160, angle = Double(i) * 2.399963
+                let across = sqrt(1 - height * height)
+                let p = V(across * cos(angle), height, across * sin(angle)) * (0.3 * pow(1.6, Double(i % 8)))
+                sample(op, p, op.kind == .ringWrap ? TransformGuideArt.ringWrap(p, op: op)
+                       : TransformGuideArt.rotate4D(p, op: op))
+            }
+            bounded.append((op, start..<inputs.count))
+        }
+
         // Compile the app's ABI and warp functions without building the entire
         // fragment renderer. A single-operation guide starts with p₀ = p.
         let shader = try CustomShaderCompiler.synthesizeSource(fractal: nil, spaceWarp: nil, profile: .fragment)
@@ -831,6 +861,35 @@ struct TransformGuideDiagramTests {
             if let divisor = divisors[i] {
                 #expect(abs(combined.w - divisor) < 2e-4, "Transform \(ops[i].type) at \(inputs[i])")
             }
+        }
+        for (op, range) in bounded {
+            let axis = spaceWarpUnitAxis(op.axis, for: op.kind)
+            let cell = 2 * Float.pi / max(op.p1.rounded(), 1)
+            var worst: Float = 0
+            for i in range {
+                for j in range where i != j {
+                    let moved = simd_distance(expected[i], expected[j])
+                    if op.kind == .ringWrap {
+                        // The divisor covers surfaces at least half a radius from
+                        // the axis within one cell. Neighbouring cells repeat without
+                        // mirroring, so points on either side of a seam map far apart.
+                        let heights = SIMD2(simd_dot(inputs[i], axis), simd_dot(inputs[j], axis))
+                        let a = inputs[i] - axis * heights.x, b = inputs[j] - axis * heights.y
+                        let levers = SIMD2(simd_length(a), simd_length(b))
+                        let turn = acos(min(1, max(-1, simd_dot(a, b) / (levers.x * levers.y))))
+                        let across = simd_length_squared(SIMD2(levers.x - levers.y, heights.x - heights.y))
+                        let arc = sqrt(max(0, moved * moved - across)) / op.strength
+                        guard levers.y >= op.strength / 2, turn <= cell, abs(arc - turn) < 0.01 else { continue }
+                    } else {
+                        // The divisor covers shapes that come within a radius of
+                        // the centre and end inside kRotate4DContent radii.
+                        guard moved <= simd_length(expected[i]) + op.p1,
+                              simd_length(expected[j]) <= 12 * op.p1 else { continue }
+                    }
+                    worst = max(worst, moved / simd_distance(inputs[i], inputs[j]) / actual[i].w)
+                }
+            }
+            #expect(worst > 0.2 && worst < 1.001, "Transform \(op.type) can overstep by \(worst)")
         }
     }
 }

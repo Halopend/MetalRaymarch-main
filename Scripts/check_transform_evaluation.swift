@@ -41,7 +41,7 @@ let opEnd = header.range(of: "} SpaceWarpOp;")!.upperBound
 let opStart = header[..<opEnd].range(of: "typedef struct", options: .backwards)!.lowerBound
 let start = shader.range(of: "FORCE_INLINE float3 warpAxisNorm")!.lowerBound
 let end = shader.range(of: "// The deconstructed Mandelbox")!.lowerBound
-let builtInCount = 28
+let builtInCount = 30
 let sampledKinds = builtInCount + 2 // Include two unknown identity adapters.
 let source = """
 #include <metal_stdlib>
@@ -74,6 +74,8 @@ kernel void check(device float4* errors [[buffer(0)]], uint id [[thread_position
     if (op.type == 25) { op.strength = float(int(sample % 7) - 3) * 0.3f; op.p1 = 2.0f; }
     if (op.type == 26) { op.strength = float(int(sample % 7) - 3) * 60; op.p1 = 1.2f; }
     if (op.type == 27) { op.strength = 2.0f + float(sample % 7); op.p1 = 16.0f; op.p2 = 0.0f; }
+    if (op.type == 28) { op.strength = 1.5f; op.p1 = 2.0f * M_PI_F / float(1 + sample % 9); op.p2 = 2.2f; }
+    if (op.type == 29) { op.p1 = 1.5f; op.p2 = float(int(sample % 9) - 4) * 0.25f; }
     float3 p = float3(sin(float(sample)*0.71f), cos(float(sample)*0.37f),
                       sin(float(sample)*0.13f)) * float(sample % 17) * 0.23f;
     if (sample % 31 == 0) p = float3(0.0f);
@@ -82,6 +84,9 @@ kernel void check(device float4* errors [[buffer(0)]], uint id [[thread_position
     if (sample % 31 == 3) p = float3(1, 0, 0); // max-radius boundary
     // Keep the legacy scale repeat probe away from its log singularity.
     if (op.type == 10 && length(p) < 0.1f)
+        p = float3(0.3f, 0.5f, -0.2f);
+    // On the ring's axis the angle around it is undefined, so rounding picks it.
+    if (op.type == 28 && length(cross(axis, p)) < 1e-4f)
         p = float3(0.3f, 0.5f, -0.2f);
     if (op.type == 11 || op.type == 18) {
         op.p1 = -0.5f; op.p2 = 0.8660254f;
@@ -93,6 +98,9 @@ kernel void check(device float4* errors [[buffer(0)]], uint id [[thread_position
     SpaceTransform reference = fused;
     float pointError = 0, scaleError = 0;
     for (int pass = 0; pass < 8; ++pass) {
+        // Ring Wrap stretches up to 8x a pass near its axis, which multiplies
+        // rounding differences. Compare each of its passes from a shared start.
+        if (op.type == 28) reference = fused;
         fused = transformWarpOp(fused, origin, originDE, op);
         float d = warpOpDEUpdate(reference.point, reference.deScale, originDE, op);
         reference.point = applyWarpOp(reference.point, origin, op);

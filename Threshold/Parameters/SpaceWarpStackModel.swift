@@ -74,6 +74,10 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     case pinchBulge = 25
     case helicalRepeat = 26
     case mandelbulbStep = 27 // one triplex-power step, zⁿ + original p (or a Julia constant)
+    case ringWrap = 28     // a straight row bent into a ring of N copies
+    case rotate4D = 29     // turn through the fourth dimension (stereographic, conformal)
+    // Bits 0...29 of FC_WARP_TYPE_MASK are now all used and bit 30 marks groups,
+    // so the next kind needs a wider mask.
 
     var id: Int32 { rawValue }
 
@@ -102,7 +106,7 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
             return true
         case .twist, .bend, .ripple, .scale, .mandelboxStep, .compressionShells,
              .rotate, .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat,
-             .mandelbulbStep:
+             .mandelbulbStep, .ringWrap, .rotate4D:
             return false
         }
     }
@@ -112,12 +116,14 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
     var strengthMinimum: Float? {
         switch self {
         case .twist, .bend, .ripple, .compressionShells: return 0
+        case .ringWrap: return 0.05
         default: return nil
         }
     }
 
     func isDiscreteParameter(_ slot: Int) -> Bool {
         (self == .coxeter && slot <= 2) || (self == .kaleidoscope && slot == 1)
+            || (self == .ringWrap && slot == 1)
     }
 
     /// Clamp the displayed value of older scenes without rewriting them on load.
@@ -286,6 +292,8 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
         case .pinchBulge:   return "q = p − Centre, t = max(0, 1 − |q| / Radius). Map p to p − Amount · t² · q."
         case .mandelbulbStep: return "z ↦ zⁿ + p₀: radius rⁿ, both angles × n (Julia: + C instead of p₀). Points past the Bailout radius stay put."
         case .helicalRepeat: return "k = ⌊y / Rise + ½⌋. Subtract k · Rise from y, turn by −k · Turn about Y, then subtract Orbit Radius from x."
+        case .ringWrap:     return "ρ, φ = distance from the axis and angle around it,  α = 2π / Copies. Map to (ρ − R, height, R · (φ − α·round(φ/α)))."
+        case .rotate4D:     return "y = p / R,  c, s = cos, sin of θ/2,  h = y·axis. y ↦ (y − axis · (2hs² + (|y|² − 1)sc)) / |c·axis − s·y|²   — a hypersphere turned by θ, seen in 3D"
         case .compressionShells:
             return "cᵢ = R·{1−1/√2, φ⁻², φ⁻¹, 1},  f = Flat Core,  bᵢ = 1−smoothstep(f,1,|r−cᵢ|/(wcᵢ)),  r′ = max(10⁻⁵, r + s(1−f)/1.5 · Σ(−1)ⁱwcᵢbᵢ)"
         }
@@ -538,6 +546,13 @@ enum WarpCatalog {
                        params: [WarpParamSpec(slot: 1, label: "Radius", icon: "globe", range: 0.1...3.0, defaultValue: 1.0)],
                        gpuApplyFn: "warpInversion", gpuDEScaleFn: "warpInversionDEScale",
                        blurb: "A true conformal inversion through a sphere of the given Radius: points inside fly outward and points outside collapse inward — space turned inside-out. The Centre sliders move the sphere off the origin, which bends the result asymmetrically. Contrast: Sphere Fold only inflates the inside (the outside stays put); this one SWAPS near and far across the whole field."),
+        WarpDescriptor(.rotate4D, "4D Rotate", icon: "move.3d",
+                       family: .spherical, tagline: "Turn space inside out through a ring",
+                       amountLabel: "Angle (°)", usesAxis: true,
+                       defaultStrength: 60, strengthRange: -180...180,
+                       params: [WarpParamSpec(slot: 1, label: "Radius", icon: "circle", range: 0.1...6.0, defaultValue: 1.5)],
+                       gpuApplyFn: "warpRotate4D", gpuDEScaleFn: "warpRotate4D",
+                       blurb: "Turns space through a fourth dimension. A ring of the given Radius around the axis stays still while everything else flows through it: in at one side, out at the other. A half turn swaps the inside with the outside, and a full turn returns to the start. Shapes keep their angles, so detail stays crisp. Contrast: Rotate turns everything rigidly; Sphere Inversion jumps straight to the inside-out view."),
         WarpDescriptor(.circle, "Tube Fold", icon: "cylinder",
                        family: .spherical, tagline: "Sphere fold across an axis → tubes",
                        usesAxis: true,
@@ -592,6 +607,13 @@ enum WarpCatalog {
                                 WarpParamSpec(slot: 2, label: "Orbit Radius", icon: "circle.dashed", range: 0...4, defaultValue: 1)],
                        gpuApplyFn: "warpHelicalRepeat",
                        blurb: "Each layer places the shape one rise higher and turns it around Y. A 60° turn makes six layers per revolution. Orbit Radius moves the copies away from the axis. Increase Rise if the layer boundaries cut through the shape."),
+        WarpDescriptor(.ringWrap, "Ring Wrap", icon: "circle.dotted.and.circle",
+                       family: .selfSimilar, tagline: "Bend a row of copies into a ring",
+                       amountLabel: "Ring Radius", usesAxis: true,
+                       defaultStrength: 2.5, strengthRange: 0.2...6,
+                       params: [WarpParamSpec(slot: 1, label: "Copies", icon: "circle.hexagonpath", range: 1...24, defaultValue: 6)],
+                       gpuApplyFn: "warpRingWrap", gpuDEScaleFn: "warpRingWrapDEScale",
+                       blurb: "Places copies of the shape around a ring and curves each one to follow it. The shape's Z direction runs along the ring. If neighbours cut into each other, raise Ring Radius or lower Copies. With one copy, a long shape bends all the way round. Contrast: Kaleidoscope mirrors wedges without bending them; Helical Repeat climbs as it turns."),
         WarpDescriptor(.tiling, "Tiling", icon: "grid",
                        family: .selfSimilar, tagline: "Repeat space into an infinite lattice",
                        usesAxis: true, axisLabel: "Cell", defaultAxis: SIMD3<Float>(1, 1, 1),
@@ -751,6 +773,7 @@ enum WarpCatalog {
             .mirror, .boxFold, .sphereFold, .inversion, .kaleidoscope, .mengerFold,
             .tiling, .scaleRepeat, .shells, .compressionShells, .coxeter, .twist,
             .offsetFold, .circle, .vortex, .spiralRepeat, .pinchBulge, .helicalRepeat,
+            .ringWrap, .rotate4D,
         ]
 
     /// Eligibility is mandatory so a future pack UI cannot accidentally construct
@@ -1039,7 +1062,7 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
     /// A lower bound alone still leaves room to zoom out above the design range.
     func parameterMinimum(_ slot: Int) -> Float? {
         switch (kind, slot) {
-        case (.vortex, 1), (.pinchBulge, 1), (.helicalRepeat, 1), (.tiling, 1),
+        case (.vortex, 1), (.pinchBulge, 1), (.helicalRepeat, 1), (.tiling, 1), (.rotate4D, 1),
              (.mandelboxStep, 3), (.circle, 1), (.inversion, 1): return 0.05
         case (.helicalRepeat, 2): return 0
         case (.mandelbulbStep, 1): return 1.5
@@ -1258,7 +1281,7 @@ private struct WarpBakeInputs: Equatable {
 func spaceWarpUnitAxis(_ axis: SIMD3<Float>, for kind: SpaceWarpKind) -> SIMD3<Float> {
     let length = simd_length(axis)
     let n = length > 1e-6 ? axis / length : SIMD3<Float>(0, 1, 0)
-    if kind == .kaleidoscope && n.y < -0.9999 {
+    if (kind == .kaleidoscope || kind == .ringWrap) && n.y < -0.9999 {
         // The shortest-arc rotation to +Y is singular at −Y.
         return simd_normalize(n + SIMD3<Float>(0.02, 0, 0))
     }
@@ -1289,8 +1312,15 @@ private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
     switch v.kind {
     case .twist:
         p2 = v.p2 > 0.5 ? -1 : 1                                // handedness of the rotation
-    case .vortex:
-        p1 = max(v.p1, 0.05)
+    case .vortex, .rotate4D:
+        p1 = max(v.p1, 0.05)                                    // the packer writes 4D Rotate's p2 from its angle
+    case .ringWrap:
+        let copies = max(v.p1.rounded(), 1)
+        p1 = 2 * .pi / copies                                   // cell angle
+        // Chord ÷ arc across the widest gap inside a cell. See warpRingWrap.
+        let half = min(p1, .pi) / 2
+        let chord = sinf(half) / half
+        p2 = 2 / (chord * chord)
     case .pinchBulge:
         // The centre is a position, so preserve its magnitude.
         return SpaceWarpOp(type: v.type, strength: 0, p1: max(v.p1, 0.05), p2: 0,
@@ -1529,6 +1559,12 @@ struct SpaceWarpStackPacker {
                         let angle = value.strength * (.pi / 180)
                         base[i].p1 = cosf(angle)
                         base[i].p2 = sinf(angle)
+                    case SpaceWarpKind.rotate4D.rawValue:
+                        // Half angles repeat with opposite signs every turn, and
+                        // both signs give the same map. Keep the cosine positive,
+                        // so the shader can recover it from the sine.
+                        let half = value.strength * (.pi / 360)
+                        base[i].p2 = cosf(half) < 0 ? -sinf(half) : sinf(half)
                     default:
                         break
                     }

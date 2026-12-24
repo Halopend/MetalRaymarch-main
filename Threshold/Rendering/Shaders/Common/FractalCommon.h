@@ -796,6 +796,79 @@ FORCE_INLINE float3 warpHelicalRepeat(float3 p, SpaceWarpOp op) { // 26
     return float3(c * p.x + s * p.z - op.p2, p.y - layer * op.p1, c * p.z - s * p.x);
 }
 
+// ── Ring Wrap (28) ──────────────────────────────────────────────────────────
+// Bend a straight row along Z into a ring around the op's axis. The point's
+// place on the ring becomes (distance outside the ring, height, arc length),
+// and the arc folds into one of N equal cells.
+// strength = ring radius R, p1 = cell angle 2π/N, p2 = 2/σ² where σ is the
+// chord-to-arc ratio across a cell (both packed on the CPU), axis = unit axis.
+// The arc stretches by R/ρ at distance ρ from the axis. That is only the local
+// stretch: a ray heading inward meets a larger one, and a chord is shorter than
+// its arc. √(2R / (σ²ρ)) covers both for any surface at least R/2 from the axis.
+// Nothing sits near the axis then, and there 8 is already safe for every N.
+FORCE_INLINE SpaceTransform warpRingWrap(float3 p, SpaceWarpOp op, float deScale) { // 28
+    float radius = op.strength;
+    if (radius <= 0.0f) return {p, deScale};
+    float3 n = warpAxisNorm(op);
+    bool tilted = n.y < 0.999999f;
+    float3 q = tilted ? warpAlignAxisToY(p, n, false) : p;
+    float rho = length(q.xz);
+    float angle = warpAzimuth(q.xz);
+    angle -= op.p1 * floor(angle / op.p1 + 0.5f);
+    float3 bent = float3(rho - radius, q.y, radius * angle);
+    if (tilted) bent = warpAlignAxisToY(bent, n, true);
+    float t = radius / max(rho, 1e-6f * radius);
+    return {bent, deScale * clamp(max(t, sqrt(t * op.p2)), 1.0f, 8.0f)};
+}
+FORCE_INLINE float3 warpRingWrap(float3 p, SpaceWarpOp op) {
+    return warpRingWrap(p, op, 1.0f).point;
+}
+FORCE_INLINE float warpRingWrapDEScale(float3 p, SpaceWarpOp op) {
+    return warpRingWrap(p, op, 1.0f).deScale;
+}
+
+// ── 4D Rotate (29) ──────────────────────────────────────────────────────────
+// Lift space onto a hypersphere of radius R by stereographic projection, turn
+// it by θ in the plane of the op's axis and the fourth dimension, and project
+// back. With y = p/R, h = y·axis, c = cos(θ/2), s = sin(θ/2) that reduces to
+//   y' = (y − axis·(2hs² + (|y|² − 1)·s·c)) / |c·axis − s·y|².
+// p1 = R, p2 = s, packed on the CPU with the sign that makes c ≥ 0.
+// The map is conformal, so its local stretch is exactly λ = 1/|c·axis − s·y|².
+// λ grows toward the point that is sent to infinity, so a step of d/λ can jump
+// across a surface. The largest safe step for a distance d (in units of R) is
+// d / (λ + d·|s|·√λ). d itself is not known here, but it is at most |y'| + 1
+// for any shape that comes within R of the centre.
+// In a repeat group that margin is weighted by the group's starting scale, not
+// the accumulated one. Compounding it every pass shrank the steps until rays
+// stopped short and drew false surfaces; leaving it out made them miss surfaces.
+// Near the point sent to infinity those steps shrink to nothing, which drew a
+// small ball in empty space. Anything within kRotate4DContent·R of the centre
+// after the turn started at least 1/(|s|(|s|·kRotate4DContent + c)) from that
+// point, so a ray closer than that can step out to it. Copies farther away than
+// that (an endless Tiling) are dropped inside this small region.
+// Points within 1e-4·R of the one sent to infinity all land at a far point.
+// Returning them to the centre would draw a speck there, and at a half turn it
+// would map the centre to itself and overflow the divisor in a repeat group.
+constant float kRotate4DContent = 12.0f;
+FORCE_INLINE SpaceTransform warpRotate4D(float3 p, float deScale, float originDE, SpaceWarpOp op) { // 29
+    float s = op.p2;
+    if (s == 0.0f) return {p, deScale};
+    float c = sqrt(max(1.0f - s * s, 0.0f));
+    float3 axis = warpAxisNorm(op);
+    float3 y = p / op.p1;
+    float3 pole = c * axis - s * y;
+    float pole2 = dot(pole, pole);
+    float stretch = 1.0f / max(pole2, 1e-8f);
+    float along = 2.0f * dot(y, axis) * s * s + (dot(y, y) - 1.0f) * s * c;
+    float3 turned = pole2 < 1e-8f ? axis * 1e4f : (y - axis * along) * stretch;
+    float size = length(turned) + 1.0f;   // the most the remaining distance can be
+    float reach = size * fabs(s) * sqrt(stretch);
+    float divisor = deScale * stretch + min(deScale, originDE) * reach;
+    float clear = (1.0f / (fabs(s) * kRotate4DContent + c) - sqrt(pole2)) / fabs(s);
+    if (clear > 0.0f) divisor = min(divisor, deScale * size / clear);
+    return {turned * op.p1, divisor};
+}
+
 // Dispatch discriminator. When the baked mask names exactly one warp kind, every
 // packed op is of that kind (the mask is a superset of the packed stack's
 // types), so the kind is a compile-time constant and the switches below fold to
@@ -840,6 +913,8 @@ FORCE_INLINE float3 applyWarpOp(float3 p, float3 stackOrigin, SpaceWarpOp op) {
         case 25: return WARP_HAS(25) ? warpPinchBulge(p, op) : p;
         case 26: return WARP_HAS(26) ? warpHelicalRepeat(p, op) : p;
         case 27: return WARP_HAS(27) ? warpMandelbulbStep(p, stackOrigin, 1.0f, 1.0f, op).point : p;
+        case 28: return WARP_HAS(28) ? warpRingWrap(p, op) : p;
+        case 29: return WARP_HAS(29) ? warpRotate4D(p, 1.0f, 1.0f, op).point : p;
     }
 }
 // Conservative DE divisor for one op (radial / scaling warps stretch distance;
@@ -860,6 +935,7 @@ FORCE_INLINE float warpOpDEScale(float3 p, SpaceWarpOp op) {
         case 23: return WARP_HAS(23) ? warpSpiralRepeatDEScale(p, op) : 1.0f;
         case 24: return WARP_HAS(24) ? warpJuliaStepDEScale(p, op) : 1.0f;
         case 25: return WARP_HAS(25) ? warpPinchBulgeDEScale(p, op) : 1.0f;
+        case 28: return WARP_HAS(28) ? warpRingWrapDEScale(p, op) : 1.0f;
         case 11: case 18: return (WARP_HAS(11) || WARP_HAS(18)) ? warpCoxeterDEScale(p, op) : 1.0f;
         default: return 1.0f;
     }
@@ -870,6 +946,7 @@ FORCE_INLINE float warpOpDEUpdate(float3 p, float currentDE, float originDE, Spa
     if (WARP_HAS(17) && warpOpType(op) == 17) return warpMandelboxDEUpdate(p, currentDE, originDE, op);
     // The divisor does not depend on the origin point, only on its derivative.
     if (WARP_HAS(27) && warpOpType(op) == 27) return warpMandelbulbStep(p, p, currentDE, originDE, op).deScale;
+    if (WARP_HAS(29) && warpOpType(op) == 29) return warpRotate4D(p, currentDE, originDE, op).deScale;
     return currentDE * warpOpDEScale(p, op);
 }
 
@@ -1005,6 +1082,8 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
         case 25: return WARP_HAS(25) ? warpPinchBulge(p, op, r.deScale) : r;
         case 26: if (WARP_HAS(26)) r.point = warpHelicalRepeat(p, op); return r;
         case 27: return WARP_HAS(27) ? warpMandelbulbStep(p, origin, input.deScale, originDE, op) : r;
+        case 28: return WARP_HAS(28) ? warpRingWrap(p, op, r.deScale) : r;
+        case 29: return WARP_HAS(29) ? warpRotate4D(p, input.deScale, originDE, op) : r;
         case 19:
             if (!WARP_HAS(19)) return r;
             r.deScale *= warpCompressionShellsDEScale(p, op);

@@ -53,6 +53,8 @@ struct TransformationLessonID: RawRepresentable, Hashable, Codable, Comparable {
         case .pinchBulge: slug = "pinch-bulge"
         case .helicalRepeat: slug = "helical-repeat"
         case .mandelbulbStep: slug = "mandelbulb-step"
+        case .ringWrap: slug = "ring-wrap"
+        case .rotate4D: slug = "rotate-4d"
         }
         return TransformationLessonID(rawValue: "core.\(slug)")
     }
@@ -86,7 +88,7 @@ enum TransformationEquationCatalog {
         .coxeter, .planeFold, .mengerFold, .tiling,
         .scale, .offsetFold, .mandelboxStep, .icosahedralCut,
         .rotate, .translate, .vortex, .spiralRepeat, .juliaStep, .pinchBulge, .helicalRepeat,
-        .mandelbulbStep,
+        .mandelbulbStep, .ringWrap, .rotate4D,
     ] as [SpaceWarpKind]).map { kind in TransformationEquationLesson(id: .core(kind), kind: kind) }
 }
 
@@ -165,7 +167,8 @@ enum TransformationEducationPath {
             title: String(localized: "Curved & Repeating Space"),
             subtitle: String(localized: "Work with radii, angles, shells, and logarithmic repetition."),
             kinds: [.sphereFold, .inversion, .shells, .compressionShells,
-                    .kaleidoscope, .circle, .scaleRepeat, .spiralRepeat, .pinchBulge],
+                    .kaleidoscope, .circle, .scaleRepeat, .spiralRepeat, .pinchBulge,
+                    .ringWrap],
             requiredToAdvance: 4
         ),
         .init(
@@ -173,7 +176,7 @@ enum TransformationEducationPath {
             numeral: "IV",
             title: String(localized: "Composition & Motion"),
             subtitle: String(localized: "Combine coordinate ordering with axis-driven motion."),
-            kinds: [.mengerFold, .twist, .bend, .rotate, .vortex, .helicalRepeat],
+            kinds: [.mengerFold, .twist, .bend, .rotate, .vortex, .helicalRepeat, .rotate4D],
             requiredToAdvance: 2
         ),
         .init(

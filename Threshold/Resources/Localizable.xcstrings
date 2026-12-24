@@ -36141,6 +36141,122 @@
           }
         }
       }
+    },
+    "Cosine Form" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forme cosinus"
+          }
+        }
+      }
+    },
+    "4D Rotate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rotation 4D"
+          }
+        }
+      }
+    },
+    "Bend a row of copies into a ring" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Courbe une rangée de copies en anneau"
+          }
+        }
+      }
+    },
+    "Copies" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copies"
+          }
+        }
+      }
+    },
+    "Ring Wrap" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enroulement en anneau"
+          }
+        }
+      }
+    },
+    "Turn space inside out through a ring" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retourne l’espace à travers un anneau"
+          }
+        }
+      }
+    },
+    "One long copy bends around the whole ring. The arrow maps a point back to the original." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une longue copie se courbe tout autour de l’anneau. La flèche ramène un point à l’original."
+          }
+        }
+      }
+    },
+    "%lld copies bend around the ring. The arrow maps a point back to the original." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld copies se courbent autour de l’anneau. La flèche ramène un point à l’original."
+          }
+        }
+      }
+    },
+    "The ring stays still while the grid flows through it. A half turn swaps inside and outside." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’anneau reste immobile pendant que la grille le traverse. Un demi-tour échange l’intérieur et l’extérieur."
+          }
+        }
+      }
+    },
+    "At 180° the inside and outside have traded places" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À 180°, l’intérieur et l’extérieur ont échangé leurs places"
+          }
+        }
+      }
+    },
+    "Points on the ring of this radius stay fixed" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les points sur l’anneau de ce rayon restent fixes"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"
