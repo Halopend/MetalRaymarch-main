@@ -35977,17 +35977,6 @@
         }
       }
     },
-    "Escape Radius Squared" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rayon d’échappement au carré"
-          }
-        }
-      }
-    },
     "Fold Box" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36141,6 +36130,17 @@
         }
       },
       "extractionState" : "manual"
+    },
+    "Escape Radius²" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rayon d’échappement²"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"
