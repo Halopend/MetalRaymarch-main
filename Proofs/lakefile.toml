@@ -1,0 +1,10 @@
+name = "ThresholdProofs"
+defaultTargets = ["ThresholdProofs"]
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "v4.37.1"
+
+[[lean_lib]]
+name = "ThresholdProofs"

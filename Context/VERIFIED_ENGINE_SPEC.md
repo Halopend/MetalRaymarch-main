@@ -1,0 +1,416 @@
+# Verified engine: specification
+
+> Status: draft, 2026-12-25, branch `lean-verified-refactor`. Written from first principles. It takes nothing from the existing engine or its notes, and how old scenes open is decided later.
+>
+> **Every law in section 7 is checked by Lean** (`Scripts/check_proofs.sh`). The items under "To prove next" are not. No engine code exists yet, and nothing has been timed on a GPU.
+
+## 0. Goals
+
+1. **Speed.** Render fractals with the least work possible.
+2. **Generality.** One small engine for any shape, any map and any dimension.
+
+Correctness is a condition, not a third goal: a fast wrong picture does not count. **Proofs serve speed.** A proven law lets the engine skip work it would otherwise do to be careful.
+
+**Keep it small.** A law, block or number stays only if it removes work or widens what the engine can draw.
+
+### Where the time goes
+
+`cost = rays × steps per ray × levels per step × work per level`
+
+| Factor | How theory lowers it | Law | Works for iterated fractals? |
+|---|---|---|---|
+| **Rays** | One measurement clears a whole group of nearby rays, the other eye, or the next frame | `Clear.of_neighbour` | Yes, with a distance bound |
+| **Steps** | Solve instead of march | `quadric_hit` | No |
+| | Skip everything inside a missed container | `Clear.mono` | Yes, where a container is known |
+| | Take long steps while the end balls overlap | `Clear.of_overlap` | Yes, with a distance bound |
+| **Levels** | Far away, a few levels already prove the ray is clear | `Clear.of_shallower`, `staysIn_antitone` | Yes, with a distance bound |
+| | Stop when a copy is smaller than a pixel | `infDist_le_of_container` | Self-similar shapes; iterated ones to be proven |
+| **Work per level** | Mirrors on the original point, one matrix at the end | `normal_form` | The parts between iterations |
+| | Drop folds the shape already has | `drop_fold` | Where symmetry is known |
+
+The factors multiply, so modest gains in several of them add up to more than a large gain in one.
+
+**The most valuable missing proof is a distance bound for iterated fractals that is also fast.** The rows marked "with a distance bound" depend on it. A true bound is now proven, and needs about 1.1 to 2.7 times the steps of the usual estimate (section 8).
+
+## 1. The question
+
+A pixel asks one thing:
+
+> Along the ray `r(t) = o + t·d`, what is the first `t` where `r(t)` is in the shape `S`?
+
+A method may be fast or slow, but it must never pass over the shape. So the basic object is a **clear stretch**: a piece of the ray known to be empty.
+
+`Clear S r a b` means `r(t) ∉ S` for `a ≤ t < b`.
+
+Distance is not part of the question. It is one way to find a clear stretch.
+
+## 2. What follows
+
+Each line is a law in section 7.
+
+- **Clear stretches join.** Any mix of methods is sound if each step is.
+- **Clear up to a point of the shape means that point is the answer.**
+- **Moving the shape is moving the ray.** This holds for *any* map, with no condition on scale, metric or dimension.
+- **Union** advances by the smaller answer, **intersection** by the larger.
+- **A container that is clear clears its contents.**
+- **Repetition is symmetry.** A repeated shape is unchanged by a group. Fold the ray by the group, and the copies are never listed.
+
+## 3. Ways to find a clear stretch
+
+| Source | Clears | Needs |
+|---|---|---|
+| **Equation** | Everything up to the hit, at once | The shape is polynomial along the ray |
+| **Container** | Everything up to the container | A simple shape around a complicated one |
+| **Distance** | A ball around one point | A proven lower bound on distance |
+| **Estimate** | Nothing, provably | Nothing; labelled as an estimate |
+
+Marching is the third row repeated. It is needed only when no equation exists.
+
+## 4. Dimension disappears along a ray
+
+A ray is two vectors, in any number of dimensions. What it can learn of a shape is small:
+
+| Shape | As a tensor | What a ray sees |
+|---|---|---|
+| Flat face | Covector | 2 numbers |
+| Ball, ellipsoid, cylinder, cone | Symmetric matrix | 3 numbers |
+| Degree `r` surface | Symmetric `r`-tensor | `r + 1` numbers |
+
+The counts do not contain `n`. Placing, turning, scaling and slicing from `n` dimensions to 3 are all one matrix, absorbed into the tensor beforehand. A 5D ellipsoid then costs the GPU the same as a 3D one.
+
+Convex solids give one interval of `t`, so solids combine as intervals.
+
+## 5. Where a number lives
+
+**Each number lives at the slowest rate at which it changes.**
+
+| Changes per | Examples | Lives in |
+|---|---|---|
+| **Structure** | Which shapes, which group, how many levels | Compiled code |
+| **Frame** | Matrices, mirrors, tensors, bounds | CPU writes; shared `constant` memory |
+| **Ray** | Polynomial coefficients, folded ray pieces | GPU registers |
+| **Step** | `t`, and a stretch only for curved maps | GPU registers |
+
+- A number that is the same for every pixel is never computed on the GPU.
+- Locking a scene moves its fixed numbers from Frame to Structure. Nothing else changes.
+- A solved shape has no Step row at all: it carries no running point.
+- A chain of moves, turns, uniform scales and mirrors reduces to mirrors on the original point, then one matrix (`normal_form`). The matrix goes into the tensor. A marched point then carries only its position.
+- Shape numbers and appearance numbers are separate blocks, because appearance is not part of the question.
+
+## 6. What a scene is
+
+```
+Scene  =  Shape
+        | Map(Scene)                 // seen through a map
+        | Union, Intersect, Subtract (Scene, Scene)
+        | Symmetric(Group, Scene)    // repetition
+        | Similar(Maps, Scene)       // smaller versions of itself, to a depth
+```
+
+- Every node states its dimension and has a permanent identity. Nothing has a slot number.
+- Every map states its law: affine, mirror, dimension-reducing, conformal, or curved.
+- Every node ends with a label: **exact**, **safe** or **estimated**. A scene takes the weakest of its parts.
+- A simplification must name its law. The user sees it. Anything that changes the picture is opt-in.
+
+**Self-similar shapes** are a union of smaller copies of themselves. Each copy sits in a container, so a ray that clears the container skips everything inside it, at every depth.
+
+**Shapes defined by iteration** (does an orbit escape?) are different. Each iteration raises the polynomial degree or adds a branch, so they have no practical equation. They need a distance bound, and without a proven one they are estimates. The equation method does not speed them up. Sharing rays, using fewer levels and longer steps can (section 0).
+
+## 7. Laws
+
+`Scripts/check_proofs.sh` fails if a name below does not exist or its proof is unfinished.
+
+### The question
+
+| Law | Statement | Lean |
+|---|---|---|
+| Join | Clear stretches join | `Clear.trans` |
+| Walk | Any number of clear steps misses nothing | `Clear.walk` |
+| First hit | Clear up to a point of the shape: that is the answer | `Clear.isLeast` |
+| Pullback | Moving the shape is moving the ray, for any map | `clear_pullback` |
+| Container | What clears a container clears its contents | `Clear.mono` |
+| Union | The smaller answer | `Clear.union` |
+| Intersect | The larger answer | `Clear.inter` |
+| Subtract | Inside the removed shape is also clear | `Clear.diff_of_inside` |
+| Symmetry | A symmetric shape is its own pullback through the fold | `preimage_eq_of_symmetric` |
+
+### Speed
+
+| Law | Statement | Lean |
+|---|---|---|
+| Share between rays | One measurement clears every nearby ray, less the gap | `Clear.of_neighbour` |
+| Shallow clears deep | Clear at few levels means clear at more | `Clear.of_shallower` |
+| Iteration nests | Every shape defined by iteration only loses material with depth | `staysIn_antitone` |
+| Pixel stop | A container narrower than a pixel needs no more levels | `infDist_le_of_container` |
+
+### Iterated fractals
+
+An operation states one thing: how much it grows a ball. The rest follows.
+
+| Law | Statement | Lean |
+|---|---|---|
+| Any formula | If the ball around the orbit escapes, the proposed step is a true bound, at this depth and deeper | `formula_step` |
+| Step certificate | The same for any family of orbits, however they use the point | `step_certificate` |
+| In a row | Growth rules compose | `Grows.comp` |
+| Rigid or folding | Mirrors, turns and moves do not grow the ball | `grows_of_dist_le` |
+| Box fold | Does not grow the ball | `growth_box` |
+| Scale | Grows it by the scale | `grows_scale` |
+| Radial fold, two points | Stretches by at most `√(c(x)·c(y))`, the geometric mean of its factors | `radial_pair` |
+| Radial fold, a ball | Use the factors at the centre and at the ball's innermost point | `grows_radial` |
+| Sphere fold | Is a radial fold | `sphereFold_isRadial` |
+| Power | In complex numbers, quaternions or any normed algebra, `ρ` becomes `(r + ρ)ⁿ − rⁿ` | `grows_pow` |
+| Around an axis | Any map of the half-plane part and of the direction; climbs one dimension at a time | `dist_polar_le` |
+| Mandelbox | Three rules in a row, in any dimension | `mandelbox_grows` |
+| Mandelbulb, angle from the axis | Its growth rule, any whole power | `bulbPower_grows` |
+| Mandelbulb, angle from the flat plane | Its growth rule, for a ball that does not reach the axis | `bulbPowerFlat_grows` |
+
+### Transform families
+
+| Law | Statement | Lean |
+|---|---|---|
+| Partial strength | An Amount slider mixes the growth the same way it mixes the point | `Grows.blend` |
+| Mirror anywhere | An offset mirror never increases distance | `planeFold_dist_le` |
+| Per axis | Separate maps per axis are safe together if each is safe | `axes_dist_le` |
+| Mirror wave | Endless parallel mirrors: hall of mirrors, mirrored tiles, shells | `wave_le` |
+| Across an axis | A map of some coordinates stretches by its own stretch, at least 1 | `across_dist_le` |
+| Radial profile | Any map that only changes distance from the centre | `radial_core` |
+| Twist | `(X + √(X² + 4)) / 2`, true for steps of any length | `twist_dist_le` |
+| Any turn | `1 + a ·` distance from the axis, for an angle that varies by `a` per unit | `turn_dist_le` |
+| Smooth falloff | Smoothstep changes at most 1.5 per unit | `smoothstep_le` |
+| Ripple | `1 + abs(height · frequency)` | `ripple_dist_le` |
+| Bend | `√(1 + (1 + k·abs(a))²)` | `bend_dist_le` |
+| Inversion | `R² / (r·(r − ρ))`, for a ball that does not reach the centre | `inversion_dist_le` |
+| Vortex | `1 + 1.5·abs(turn)/R ·` the smaller of the distance from the axis and `R` | `vortex_dist_le` |
+
+### Tears
+
+A tear is where a repeat jumps to its next copy, or an iteration stops.
+
+| Law | Statement | Lean |
+|---|---|---|
+| Tear | Trust a torn map only up to its nearest tear | `step_to_cut` |
+| Same side | A tear is the zero of some safe field `g`; closer than `abs(g)`, nothing has crossed it. Covers walls, rings, layers, escape radii and axes | `IsSafe.same_side` |
+| Same cell | A wall is half a cell, less the distance to the cell's centre, away | `same_cell` |
+| Same ring | A ring edge is the nearer of `r − inner` and `outer − r` away | `same_ring` |
+| Look across | One look at the next piece lets a ray cross an empty tear in one step | `look_across` |
+
+### Carrying the step in a shader
+
+| Law | Statement | Lean |
+|---|---|---|
+| Step form | A stretch `S` and a bend `C` give the step `d / (S + C·d)`, which grows to exactly `d` | `carried_step` |
+| Bend of a radial fold | `S' = S·factor`, `C' = C + S / r` | `radial_growth_le`, `carried_radial` |
+| Bend and feedback | Adding the starting point adds the starting `S` and keeps `C` | `carried_feedback` |
+| Free reach | Outside a fold, a step that does not reach it needs no bend | `radial_free` |
+
+### Equations
+
+| Law | Statement | Lean |
+|---|---|---|
+| Ray through affine | Still a ray, same `t` | `ray_affine` |
+| Hits pull back | Same hits at the same `t` | `ray_hits_pullback` |
+| Convex | One interval of `t` | `ray_convex_interval` |
+| Plane pullback | `l·A` | `plane_pullback` |
+| Quadric pullback | `Aᵀ·Q·A` | `quadric_pullback` |
+| Degree `r` pullback | One `A` per slot | `tensor_pullback` |
+| Quadric on a ray | A quadratic in `t` | `quadric_on_ray` |
+| Quadric hits | Exactly the two roots | `quadric_hit` |
+| Quadric miss | Negative discriminant means no hit | `quadric_miss` |
+
+### Mirrors
+
+| Law | Statement | Lean |
+|---|---|---|
+| Crossing | A ray crosses a mirror at most once | `mirror_crossed_once` |
+| Folded ray | Straight on each side of a mirror | `folded_ray` |
+| Any mirrors | Any list of mirrors never increases distance | `foldAll_dist_le` |
+| Folding finishes | Repeating the folds of a finite group always ends inside the chamber, in any dimension | `foldAll_reaches_chamber` |
+| Ray pieces | A ray is cut into at most (mirrors + 1) straight pieces, however many copies there are | `crossings_le` |
+| Drop a fold | Symmetric shapes do not need it | `drop_fold` |
+| Fold past a map | A fold after a similarity equals another before it | `planeFold_similarity` |
+| Merge | Two similarities are one | `similarity_comp` |
+| Normal form | Any chain is folds, then one similarity | `normal_form` |
+
+### Distance
+
+| Law | Statement | Lean |
+|---|---|---|
+| Distance clears | A lower bound clears that much of the ray | `Clear.of_dist` |
+| Long steps | Any step length is safe if the balls at its ends overlap | `Clear.of_overlap` |
+| Safe map | A map that never increases distance keeps a lower bound | `lipschitz_safe` |
+| Quotient | Exact, when the content is inside the fold's region | `IsQuotientOnto.exact` |
+| Symmetric content | Exact, when folding the content does not leave it | `IsQuotientOnto.exact_of_mapsTo` |
+| Chain | Two folds are exact if the second one's drawing stays in the first one's region | `IsQuotientOnto.chain_exact` |
+| Group | One point per orbit of rigid motions is a quotient | `IsQuotientOnto.of_group` |
+| One mirror | Is a quotient onto its positive side | `mirrorFold_isQuotient` |
+| Similarity | Scale by `r` divides distance by `r` | `similarity_exact` |
+| Extrusion | Forgetting coordinates is exact | `extrusion_isQuotient` |
+| Revolution | Keeping only a length is exact | `revolve_isQuotient` |
+| Slice | A slice keeps only a lower bound | `slice_safe` |
+| Constant stretch | Constant stretches multiply into one number | `StretchesBy.comp` |
+| One division | Dividing once, at the end, is safe | `StretchesBy.safe` |
+| Safe step | No surface point is nearer than the field's value | `IsSafe.step` |
+| After a fold | Folding first keeps a field safe | `IsSafe.comp` |
+| Blend | An increasing, shift-compatible combination is safe | `IsSafe.blend` |
+| Smooth union | Is such a combination | `smin_isBlend` |
+
+### To prove next, by expected speed
+
+1. **Sharing rays, exactly:** when to split a block, and a limit on the total work.
+2. **How much is lost at shallow levels,** which says how many levels each step needs.
+3. **Group folds, the rest:** two points of one orbit fold to the *same* point, and a limit on the number of passes for each group.
+4. **Self-similar depth:** containers at every level, and a limit on the work per ray.
+5. **Ring Wrap's stretch,** the last transform with no growth rule.
+6. **Escape-time tears:** the distance to the escape radius after several iterations.
+7. Later, for generality: infinite groups, and conformal maps as matrices.
+
+## 8. Findings
+
+### A proven Mandelbox bound close to the usual estimate (2026-12-25)
+
+Counted on the CPU in double precision, 12 iterations. **These are step counts, not times.** "Went past" compares against points sampled every 0.0004 along each ray.
+
+| Settings | Usual estimate | Proven, best step | Proven, 4 tries |
+|---|---|---|---|
+| 3D, scale 2 | 29 | 40 | 47 |
+| 3D, scale 2, small inner radius | 32 | 43 | 51 |
+| 3D, scale 3 | 52 | 60 | 71 |
+| 3D, scale −1.5 | 5 | 11 | 16 |
+| 4D, scale 2 | 24 | 33 | 40 |
+| 5D, scale 3 | 56 | 60 | 72 |
+
+None of these went past the surface. "4 tries" checks ¼, ½, ¾ and all of the estimate together and takes the largest that passes, which suits a GPU. One always passed.
+
+- **The law that made it work** is `radial_pair`. The first version of the bound used a cruder rule and needed 2 to 8 times the steps of the estimate.
+- **The usual estimate, `(size − bailout) / derivative`, is not a true bound.** A search of about 26,000 starts found 7 points where it exceeds the distance to a known point of the shape, by up to 8.6%. Three were confirmed by an independent calculation. Any proof of it as it stands must fail.
+- **Leaving out the bailout radius is worse:** `size / derivative` went past the surface on up to 98% of rays, by a small amount.
+- **On its own, the proven bound is not faster.** It takes more steps, and checking it costs extra work per step. It pays only if it unlocks the levers that need a true bound: shared rays, long steps and shallow levels.
+
+### The usual Mandelbulb estimate can be far too long (2026-12-25)
+
+Same method, about 390 rays per row, steps counted on the CPU. This is the version with the angle measured from the axis. The version measured from the flat plane was not timed; for even powers it tears along the axis, so it is worse there.
+
+| Settings | Linear estimate | Log formula | Proven |
+|---|---|---|---|
+| Power 8, 8 iterations, bailout 1.3 | 36 steps, 1.0% went past | 33 steps, 3.3% | 67 steps, none |
+| Power 8, 8 iterations, bailout 2 | 54 steps, 0.8% | 33 steps, 4.1% | 102 steps, none |
+| Power 4, 10 iterations, bailout 2 | 57 steps, 0.8% | 40 steps, 6.1% | 126 steps, none |
+| Power 2, 12 iterations, bailout 2 | 65 steps, 2.0% | 49 steps, 50.8% | 173 steps, none |
+
+- **Near the axis the linear estimate is up to 16 times too long** (power 8). The usual derivative, `n·rⁿ⁻¹`, leaves out the turn around the axis, which stretches up to `n` times more. A quarter of the log formula still went past in three of the four settings.
+- **The proven bound knows where the axis is,** so it slows down only there.
+- **A small bailout radius matters:** 1.3 instead of 2 saves a third of the proven steps.
+- **More dimensions make this worse.** Each extra angle can multiply the stretch near its axis by `n` again (`dist_polar_le`), so a fixed safety factor cannot generalise.
+
+### All 31 transforms, by proof (2026-12-25)
+
+Each transform's own shader code was run on the GPU, searching for a step that moves a point further than the distance it was sized for. "Worst" is that ratio: 1.00 is exactly safe. One typical setting per row, distances up to 1. A bad ratio means a surface *can* be missed; it does not say how often a scene shows it.
+
+**Safe as built, and proven**
+
+| Transform | Worst | Law |
+|---|---|---|
+| Move, Rotate | 1.00 | `grows_of_dist_le` |
+| Scale | 1.00 | `grows_scale` |
+| Mirror, Offset Fold, Plane Fold | 1.00 | `planeFold_dist_le`, `Grows.blend` |
+| Menger Fold, Kaleidoscope, Coxeter and Icosahedral Space Cut with flat mirrors | 1.00 | `planeFold_dist_le`, repeated |
+| Box Fold, Hall of Mirrors, mirrored Tiling | 1.00 | `axes_dist_le`, `wave_le` |
+| Shells without offset | 1.00 | `radial_core`, `wave_le` |
+| Twist | 1.00 | `twist_dist_le` |
+| Ripple | 1.00 | `ripple_dist_le` |
+| Sphere Inversion | 1.00 | `grows_radial` |
+| Compression Shells | 1.00 | `radial_core`; its slope limit is still a comment, not a proof |
+
+The Icosahedral Space Cut runs the Coxeter code and was not searched separately.
+
+**Can overshoot, and a proven rule fixes it**
+
+The current step uses the stretch at the starting point. The stretch grows along the way.
+
+**Sphere Fold and Tube Fold are now fixed in the current engine** (`transformRadialWarpOp`, `warpedDistance`), and both read 1.00. Mandelbox feedback groups keep their old step: their distance is the formula's own estimate. "Worst before" is the engine as it was. **It costs time:** *Noise Series* went from 12.2 to 15.1 ms per frame (five launches each, 1080p) and looks the same apart from fine edges and speckle. The other bundled scene that uses a fold, *Add Rotation*, did not change measurably.
+
+| Transform | Worst before | With the proven rule | Typical step, against before | Law |
+|---|---|---|---|---|
+| Sphere Fold | 2.00 | 1.00 | 1.00 | `grows_radial` |
+| Tube Fold | 2.00 | 1.00 | 1.00 | `grows_radial`, `across_dist_le` |
+| Bend | 1.28 | 1.00 | 0.78 | `bend_dist_le` |
+| Pinch | 1.20 | 1.00 | 0.79 | `radial_core` |
+| Bulge | 1.04 | 1.00 | 0.56 | `radial_core` |
+| Vortex | 2.39 | 1.00 | 1.00 | `vortex_dist_le`, with the full step up to the vortex's edge |
+| Mandelbox Step | 2.00 | Not searched | | `mandelbox_grows` |
+| Coxeter with sphere mirrors | 1,192 | Not searched | | `inversion_dist_le`, once per mirror |
+
+**Tears space, so a step must stop at the tear**
+
+| Transform | Worst now | Where it tears |
+|---|---|---|
+| Tiling, not mirrored | 153 | Every cell wall, unless the content matches across it |
+| Scale Repeat | 50 | Every ring edge; the march already has a separate rule for this |
+| Spiral Repeat | 63 | Every ring edge |
+| Helical Repeat | 143 | Every layer |
+| Ring Wrap | 79 | Every cell wall; its stretch also needs a law |
+| Shells with offset | 2.8 | The centre |
+| Julia Step, Mandelbulb Step | 993 and more | The escape radius, and the axis for even bulb powers |
+
+`step_to_cut` is the rule for all of them, and the distance to the nearest tear comes from `same_cell`, `same_ring` or `IsSafe.same_side`. `look_across` lets a ray cross an empty tear without creeping up to it. Mirroring the cells removes the tear altogether, and the need for it.
+
+**Conformal**
+
+| Transform | Worst now | Status |
+|---|---|---|
+| Möbius | 4.4, only where a point is sent to infinity | The formula is right (`inversion_dist_le` between two similarities); the excess is most likely `Float` rounding at that point |
+| 4D Rotate | 833 | Its step assumes all content lies within 12 radii. The exact Möbius rule applies and needs no such assumption |
+
+**A true rotation in 4D is rigid** and stretches nothing. 4D Rotate stretches only because it stays in 3D and projects.
+
+Program: `Proofs/Experiments/transform_steps.swift`.
+
+### Do the levers pay? (2026-12-25)
+
+Mandelbox iterations per pixel, counted on the CPU over six 128 × 128 crops at the pixel density of a 1080p image. Each ray starts at the camera. This counts work, not time.
+
+| Rule | Scale 2 | Scale 3 | Scale −1.5 |
+|---|---|---|---|
+| Usual estimate, every ray alone | 257 | 600 | 108 |
+| ... stop iterating once far outside | 231 | 393 | 97 |
+| ... and share rays | **139** | **302** | **26** |
+| ... and long steps (1.6) instead | 242 | 400 | 106 |
+| Proven bound, every ray alone | 498 | 789 | 229 |
+| Proven bound, share rays | 308 | 611 | 82 |
+
+- **Sharing rays is the lever that pays.** Blocks of 16 × 16 pixels march as one ray, then split into four when the clear ball gets close to the block's width. At scale 2 it saves 1.85 times the work and 0.01% of pixels change.
+- **Pictures at scales 3 and −1.5 were not shown to be preserved.** Those shapes are thin, and any change of step size moves many of their pixels, so this test cannot tell.
+- **Stopping once far outside is free:** 1.1 to 1.5 times less work.
+- **Long steps gave nothing here.**
+- **The proven bound does not pay as a replacement for the estimate.** Even with sharing it costs 2 to 3 times the work of the estimate with sharing.
+
+**Decision:** iterated fractals keep the usual estimate, labelled as an estimate, and gain from sharing rays and stopping early. The proven bound is for checking an estimate and for shapes where it is exact.
+
+The current engine already shares work between frames when the scene and camera hold still. How much of this saving is left on top of that is not known.
+
+Program: `Proofs/Experiments/levers.c`.
+
+Programs: `Proofs/Experiments/`.
+
+## 9. Order of work
+
+1. **Check** section 7. Done, and repeated on every change.
+2. **Prove** items 1 to 4, in that order.
+3. **Re-read this spec** against the proofs, and drop what does not remove work.
+4. **Time each lever alone,** in the smallest program that shows it: shared rays, shallow levels, long steps, solving.
+5. **Build** the engine from the levers that won.
+
+Step 4 is the gate. A lever that is proven but not faster is left out.
+
+## 10. What proofs do not cover
+
+- That the Metal code matches the law. Tested against the CPU reference.
+- `Float` rounding. Roots are sensitive, so each solver states its error at deep zoom.
+- Speed. Measured.
+
+## 11. Open questions
+
+1. How are edges smoothed when there are no steps to show how near a ray came?
+2. Do soft shadows need distance, or can they be asked as ray questions too?
+3. How much memory do nested ray pieces need, and does it stay in registers?
+4. When is solving a deep repetition slower than marching it?
