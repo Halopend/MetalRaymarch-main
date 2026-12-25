@@ -1,6 +1,7 @@
 // A development window onto the verified engine: swift run -c release engine-viewer
 import AppKit
 import SwiftUI
+import VerifiedEngine
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -24,11 +25,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct ViewerApp: App {
+struct ViewerApp: SwiftUI.App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = ViewerModel()
 
-    var body: some Scene {
+    var body: some SwiftUI.Scene {
         WindowGroup("Verified Engine") {
             HStack(spacing: 0) {
                 EngineView(model: model).frame(minWidth: 480, minHeight: 360).overlay(alignment: .topLeading) { Readout(model: model) }
@@ -67,19 +68,32 @@ struct Controls: View {
             }
             Section("3D repeat") {
                 Toggle("Show", isOn: $model.showsCube)
+                ShapePicker(shape: $model.cubeShape, dimension: 3)
                 Dial("Levels", $model.cubeLevels, 0...7, step: 1)
                 Dial("Size of copies", $model.cubeRatio, 0.2...0.55)
-                Dial("Distance", $model.cubeSite, 1...1.8)
+                Dial("Distance", $model.cubeSite, 0.6...1.8)
                 ColorPicker("Colour", selection: $model.cubeColor, supportsOpacity: false)
             }
             Section("Slice of a higher dimension") {
                 Toggle("Show", isOn: $model.showsSlice)
+                ShapePicker(shape: $model.sliceShape, dimension: model.sliceDimension)
                 Picker("Dimension", selection: $model.sliceDimension) { ForEach(3...5, id: \.self) { Text(verbatim: "\($0)D").tag($0) } }.pickerStyle(.segmented)
                 Dial("Levels", $model.sliceLevels, 0...7, step: 1)
                 Dial("Size of copies", $model.sliceRatio, 0.2...0.55)
                 Dial("Slice position", $model.sliceOffset, -1...1)
                 Dial("Slice turn", $model.sliceTurn, 0...1.57)
                 ColorPicker("Colour", selection: $model.sliceColor, supportsOpacity: false)
+            }
+            Section("Solid") {
+                Picker("Shape", selection: $model.solid) {
+                    Text("None").tag(RegularSolid?.none)
+                    ForEach(RegularSolid.allCases, id: \.self) { Text($0.title).tag(RegularSolid?.some($0)) }
+                }
+                if model.solid?.dimension == 4 {
+                    Dial("Slice position", $model.solidOffset, -1.2...1.2)
+                    Dial("Slice turn", $model.solidTurn, 0...1.57)
+                }
+                ColorPicker("Colour", selection: $model.solidColor, supportsOpacity: false)
             }
             Section("Mandelbox") {
                 Toggle("Show", isOn: $model.showsBox)
@@ -107,6 +121,37 @@ struct Dial: View {
             Group {
                 if let step { Slider(value: value, in: range, step: step) } else { Slider(value: value, in: range) }
             }.labelsHidden().accessibilityLabel(title)
+        }
+    }
+}
+
+struct ShapePicker: View {
+    @Binding var shape: RepeatShape
+    let dimension: Int
+    var body: some View {
+        Picker("Shape", selection: $shape) { ForEach(RepeatShape.allCases, id: \.self) { Text($0.title(dimension)).tag($0) } }
+    }
+}
+
+private extension RepeatShape {
+    func title(_ n: Int) -> String {
+        switch self {
+        case .ball: "Ball"
+        case .cube: ["Cube", "Tesseract", "5-cube"][n - 3]
+        case .octahedron: ["Octahedron", "16-cell", "5D cross"][n - 3]
+        case .rhombic: ["Rhombic dodecahedron", "24-cell", "5D rhombic"][n - 3]
+        }
+    }
+}
+private extension RegularSolid {
+    var title: String {
+        switch self {
+        case .cell5: "5-cell (4D)"
+        case .cell8: "Tesseract (4D)"
+        case .cell16: "16-cell (4D)"
+        case .cell24: "24-cell (4D)"
+        case .cell120: "120-cell (4D)"
+        default: rawValue.capitalized
         }
     }
 }

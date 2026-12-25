@@ -61,7 +61,14 @@ public struct Solid: Sendable {
     public var sliceTurns: [(Int, Int, Float)]
     public var sliceOffset: [Float]
     public var dimension: Int { normals.first?.count ?? 3 }
-    public init(normals: [[Double]], sliceTurns: [(Int, Int, Float)] = [], sliceOffset: [Float] = []) {
+    /// How far its furthest corner is from its centre.
+    public var reach: Double
+    /// For a regular solid.
+    public init(_ regular: RegularSolid, sliceTurns: [(Int, Int, Float)] = [], sliceOffset: [Float] = []) {
+        self.init(normals: regular.normals, reach: regular.reach, sliceTurns: sliceTurns, sliceOffset: sliceOffset)
+    }
+    public init(normals: [[Double]], reach: Double, sliceTurns: [(Int, Int, Float)] = [], sliceOffset: [Float] = []) {
+        self.reach = reach
         self.normals = normals.map { n in let l = n.reduce(0) { $0 + $1 * $1 }.squareRoot(); return n.map { $0 / l } }
         self.sliceTurns = sliceTurns; self.sliceOffset = sliceOffset
     }
@@ -72,6 +79,19 @@ public enum RegularSolid: String, CaseIterable, Sendable {
     case tetrahedron, cube, octahedron, dodecahedron, icosahedron
     case cell5, cell8, cell16, cell24, cell120
     public var dimension: Int { switch self { case .tetrahedron, .cube, .octahedron, .dodecahedron, .icosahedron: 3; default: 4 } }
+
+    /// Corner distance over face distance.
+    public var reach: Double {
+        switch self {
+        case .tetrahedron: 3
+        case .cube, .octahedron: 3.0.squareRoot()
+        case .dodecahedron, .icosahedron: (15 - 6 * 5.0.squareRoot()).squareRoot()
+        case .cell5: 4
+        case .cell8, .cell16: 2
+        case .cell24: 2.0.squareRoot()
+        case .cell120: (28 - 12 * 5.0.squareRoot()).squareRoot()
+        }
+    }
 
     public var normals: [[Double]] {
         let phi = (1 + 5.0.squareRoot()) / 2

@@ -315,7 +315,7 @@ What `Engine/` does to a ray, and the theorem that allows it.
 
 ### For the next features
 
-Proven before any code used them. The engine now has the shadow rows; flat faces are next.
+Proven before any code used them. The engine now uses all of them.
 
 | Feature | Statement | Lean |
 |---|---|---|
@@ -324,6 +324,10 @@ Proven before any code used them. The engine now has the shadow rows; flat faces
 | Blocks of light rays | Parallel rays keep one width at every depth | `light_block` |
 | Enter, leave or follow a flat face | One division each | `face_enter`, `face_leave`, `face_beside` |
 | Flat-faced solids | Inside exactly between the latest entry and the earliest exit; any number of faces | `ray_mem_faces` |
+| Jump to a face | A ray outside a face is clear until it meets that face's plane | `Clear.to_face` |
+| Give up on a face | Outside a face and not heading in, it never meets the solid | `Clear.of_face_away` |
+| At most one jump per face | Past its plane, a face heading in is never outside again | `face_once` |
+| Containers that fit | The container rule holds for any measure of size, so an octahedron repeat can use octahedra | `level_subset_seminorm` |
 | Repeating a flat-faced solid | A symmetry that only swaps faces leaves it unchanged, so copies need no turning | `faces_symmetric` |
 
 ### Copies of any size
@@ -693,6 +697,29 @@ Blocks of rays march from the light once and record how deep each cell is clear.
 
 Solved shapes do not use the map: their shadow rays are solved.
 
+### Flat faces in the engine (2026-12-25)
+
+Repeats of balls, cubes, octahedra and rhombic solids, and any convex solid from its list of faces, in any dimension: the CPU takes the slice, so the GPU sees flat faces in 3D. Milliseconds per 1920 × 1080 frame with shading and hard shadows, fastest of 8.
+
+| Shape | 3D: march | 3D: solve | Gain | 4D: march | 4D: solve | Gain |
+|---|---|---|---|---|---|---|
+| Ball repeat, 4 levels | 2.3 | **1.6** | 1.5 | 2.1 | **1.3** | 1.7 |
+| Cube repeat | 2.7 | **1.3** | 2.0 | 2.5 | **0.8** | 3.0 |
+| Octahedron repeat | 2.4 | 2.2 | 1.1 | 1.9 | **1.3** | 1.5 |
+| Rhombic repeat | 3.2 | **2.5** | 1.3 | 2.7 | **1.6** | 1.6 |
+
+| Solid alone | March | Solve | Gain |
+|---|---|---|---|
+| Dodecahedron, 12 faces | 1.6 | **0.8** | 2.1 |
+| Icosahedron, 20 | 2.2 | **0.9** | 2.6 |
+| 24-cell, 24 | 2.7 | **0.8** | 3.4 |
+| 120-cell, 120 | 23.3 | **15.8** | 1.5 |
+
+- **Solving wins everywhere, but the 3D octahedron barely.** Its distance is a very cheap formula, and its repeat was the hardest for the solver. The first version lost to marching; jumping from face to face and fitted containers made up the difference.
+- **Many faces are expensive.** The solver looks at all 120 faces of the 120-cell for every ray that enters its ball. A tree over the faces would help; it is not built.
+- **Checked against plain arithmetic,** in double precision and in the solid's own dimension: all ten regular solids, and all four repeats with every copy listed, whole (ratio 0.35) and cut (0.55).
+- **Repeats still have only the cube's symmetry.** A dodecahedron or a tetrahedron can be drawn but not yet repeated on its own sites.
+
 ## 9. Order of work
 
 1. **Check** section 7. Done, and repeated on every change.
@@ -700,7 +727,7 @@ Solved shapes do not use the map: their shadow rays are solved.
 3. **Re-read this spec** against the proofs, and drop what does not remove work.
 4. **Time each lever alone,** in the smallest program that shows it. Done: solving and shared rays won, long steps did not.
 5. **Build** the engine from the levers that won. Started: `Engine/`.
-6. **Next in the engine:** flat-faced shapes; turned levels and other polytopes; `.threshfx` files. Done: shared shadow rays, the far stop.
+6. **Next in the engine:** turned levels and other polytopes; `.threshfx` files. Done: shared shadow rays, the far stop, flat faces.
 
 Step 4 is the gate. A lever that is proven but not faster is left out.
 

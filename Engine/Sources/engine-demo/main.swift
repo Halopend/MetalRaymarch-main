@@ -1,4 +1,4 @@
-// swift run -c release engine-demo [folder for pictures]
+// swift run -c release engine-demo [shapes] [folder for pictures]
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -13,9 +13,22 @@ let cube = Node(.cubeRepeat(CubeRepeat(levels: 5)), placement: Placement(positio
 let tesseract = Node(.cubeRepeat(CubeRepeat(dimension: 4, levels: 4, sliceTurns: [(0, 3, 0.5), (1, 3, 0.35)], sliceOffset: [0.12])),
                      placement: Placement(position: SIMD3(3.7, -0.3, 1.0), scale: 1.05, rotation: tilt), color: SIMD3(0.3, 0.65, 0.95))
 let box = Node(.formula(.mandelbox()), placement: Placement(position: SIMD3(0, 0, -1.5), scale: 0.3), color: SIMD3(0.85, 0.82, 0.75))
-let scenes: [(String, Scene)] = [("together", Scene(nodes: [cube, tesseract, box])), ("repeats only", Scene(nodes: [cube, tesseract])), ("mandelbox only", Scene(nodes: [box]))]
-let cameras: [(String, Camera)] = [("wide", Camera(eye: SIMD3(1.2, 2.6, 8.5), target: SIMD3(0, -0.1, 0))), ("close", Camera(eye: SIMD3(-1.6, 1.0, 4.3), target: SIMD3(-1.6, -0.1, 0)))]
-let size = (1920, 1080), folder = CommandLine.arguments.dropFirst().first
+let together = [cube, tesseract, box]
+/// `engine-demo shapes [folder]`: every flat-faced shape, solved against marched.
+let shapes = CommandLine.arguments.dropFirst().first == "shapes"
+let turns: [(Int, Int, Float)] = [(0, 3, 0.5), (1, 3, 0.35), (2, 4, 0.4)]
+func repeated(_ shape: RepeatShape, _ n: Int, _ levels: Int) -> Scene {
+    // Copies sit on the faces of a cube and on the corners of the others.
+    let site: Float = shape == .cube ? (n == 3 ? 0.82 : 0.75) : 1.2
+    return Scene(nodes: [Node(.cubeRepeat(CubeRepeat(shape: shape, dimension: n, levels: levels, ratio: 0.42, site: site, sliceTurns: turns, sliceOffset: [0.12, 0.08])),
+                              placement: Placement(scale: 1.6, rotation: tilt), color: SIMD3(0.95, 0.6, 0.3))])
+}
+let scenes: [(String, Scene)] = shapes
+    ? [3, 4].flatMap { n in RepeatShape.allCases.map { ("\(n)D \($0) repeat, 4 levels", repeated($0, n, 4)) } }
+        + [RegularSolid.dodecahedron, .icosahedron, .cell24, .cell120].map { ("\($0) alone", Scene(nodes: [Node(.solid(Solid($0, sliceTurns: turns, sliceOffset: [0.12])), placement: Placement(scale: 1.6, rotation: tilt), color: SIMD3(0.35, 0.7, 0.95))])) }
+    : [("together", Scene(nodes: together)), ("repeats only", Scene(nodes: [cube, tesseract])), ("mandelbox only", Scene(nodes: [box]))]
+let cameras: [(String, Camera)] = shapes ? [("", Camera(eye: SIMD3(1.0, 1.9, 5.2)))] : [("wide", Camera(eye: SIMD3(1.2, 2.6, 8.5), target: SIMD3(0, -0.1, 0))), ("close", Camera(eye: SIMD3(-1.6, 1.0, 4.3), target: SIMD3(-1.6, -0.1, 0)))]
+let size = (1920, 1080), folder = CommandLine.arguments.dropFirst(shapes ? 2 : 1).first
 typealias Options = Renderer.Options
 let ways: [(String, Options)] = [("march everything", Options(strategy: .marched, sharesRays: false, sharesShadows: false)), ("solve, share rays", Options(sharesShadows: false)), ("and share shadows", Options())]
 
@@ -34,7 +47,7 @@ do {
     var scene = scenes[0].1; var formula = Formula.mandelbox()
     let name = "mandelbox\(UInt32.random(in: 0 ... .max))"
     formula.source = formula.source.replacingOccurrences(of: "float mandelbox(", with: "float \(name)("); formula.function = name
-    scene.nodes[2].content = .formula(formula)
+    scene.nodes = together; scene.nodes[2].content = .formula(formula)
     try renderer.render(scene, camera: cameras[0].1, width: 64, height: 36)
     print(String(format: "Compiling the whole scene from source: %.2f s", renderer.lastCompileSeconds))
 }

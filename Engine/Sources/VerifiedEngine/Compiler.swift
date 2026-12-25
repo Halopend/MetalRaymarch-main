@@ -75,8 +75,7 @@ public enum SceneCompiler {
             case .formula(let f): return SIMD4(node.placement.position, f.container * node.placement.scale)
             case .cubeRepeat(let c) where strategy == .marched: return SIMD4(node.placement.position, Float(containers(c)[0]) * node.placement.scale)
             case .solid(let s) where strategy == .marched:
-                // The corners of a solid with n + 1 or more faces at distance 1 are at most n away.
-                return SIMD4(node.placement.position, Float(s.dimension) * node.placement.scale)
+                return SIMD4(node.placement.position, Float(s.reach) * node.placement.scale)
             case .cubeRepeat, .solid: return nil
             }
         }
@@ -125,7 +124,14 @@ public enum SceneCompiler {
             // Each face goes through the slice and the placement, and arrives as a plane in the scene:
             // a unit normal and a height. A face the slice runs along keeps its sign as a height.
             let columns = slice(s.dimension, s.sliceTurns)
-            return s.normals.flatMap { n -> [Float] in
+            // First, the ball around it: where the slice comes nearest to its centre, and how much of the ball
+            // is left there. A negative square means the slice passes it by.
+            let offset = (0..<s.dimension).map { $0 >= 3 && $0 - 3 < s.sliceOffset.count ? Double(s.sliceOffset[$0 - 3]) : 0 }
+            let near = -SIMD3((0..<3).map { k in zip(columns[k], offset).reduce(0) { $0 + $1.0 * $1.1 } })
+            let left = s.reach * s.reach - offset.reduce(0) { $0 + $1 * $1 } + simd_length_squared(near)
+            let centre = position + simd_double3x3(simd_quatd(node.placement.rotation)) * near * scale
+            let ball = [centre.x, centre.y, centre.z, left * scale * scale * 1.0001].map(Float.init)
+            return ball + s.normals.flatMap { n -> [Float] in
                 let across = SIMD3((0..<3).map { k in zip(columns[k], n).reduce(0) { $0 + $1.0 * $1.1 } })
                 let extra = zip(s.sliceOffset, n.dropFirst(3)).reduce(0) { $0 + Double($1.0) * $1.1 }
                 let l = SIMD3(simd_dot(across, turn[0]), simd_dot(across, turn[1]), simd_dot(across, turn[2]))

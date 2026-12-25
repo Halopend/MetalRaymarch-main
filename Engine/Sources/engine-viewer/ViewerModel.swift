@@ -7,18 +7,25 @@ import simd
 final class ViewerModel {
     // Left repeat
     var showsCube = true
+    var cubeShape = RepeatShape.ball
     var cubeLevels = 5.0
     var cubeRatio = 0.42
     var cubeSite = 1.3
     var cubeColor = Color(red: 0.95, green: 0.55, blue: 0.25)
     // Right repeat, cut from more dimensions
     var showsSlice = true
+    var sliceShape = RepeatShape.ball
     var sliceDimension = 4
     var sliceLevels = 4.0
     var sliceRatio = 0.42
     var sliceOffset = 0.12
     var sliceTurn = 0.5
     var sliceColor = Color(red: 0.3, green: 0.65, blue: 0.95)
+    // One solid, instead of the Mandelbox
+    var solid: RegularSolid?
+    var solidOffset = 0.0
+    var solidTurn = 0.4
+    var solidColor = Color(red: 0.55, green: 0.8, blue: 0.5)
     // Mandelbox
     var showsBox = true
     var boxScale = 2.0
@@ -49,20 +56,26 @@ final class ViewerModel {
     private let cubeID = Node(.cubeRepeat(CubeRepeat(levels: 0)))
     private let sliceID = Node(.cubeRepeat(CubeRepeat(levels: 0)))
     private let boxID = Node(.formula(.mandelbox()))
+    private let solidID = Node(.cubeRepeat(CubeRepeat(levels: 0)))
     private static let tilt = simd_quatf(angle: 0.5, axis: simd_normalize(SIMD3<Float>(1, 0.4, 0.2)))
 
     var scene: VerifiedEngine.Scene {
         var nodes: [Node] = []
         if showsCube {
             var node = cubeID
-            node.content = .cubeRepeat(CubeRepeat(levels: Int(cubeLevels), ratio: Float(cubeRatio), site: Float(cubeSite)))
+            node.content = .cubeRepeat(CubeRepeat(shape: cubeShape, levels: Int(cubeLevels), ratio: Float(cubeRatio), site: Float(cubeSite)))
             node.placement = Placement(position: SIMD3(-3.6, -0.2, 1.2), scale: 1.05, rotation: Self.tilt); node.color = linear(cubeColor); nodes.append(node)
         }
         if showsSlice {
             var node = sliceID
-            node.content = .cubeRepeat(CubeRepeat(dimension: sliceDimension, levels: Int(sliceLevels), ratio: Float(sliceRatio),
+            node.content = .cubeRepeat(CubeRepeat(shape: sliceShape, dimension: sliceDimension, levels: Int(sliceLevels), ratio: Float(sliceRatio),
                                                   sliceTurns: [(0, 3, Float(sliceTurn)), (1, 3, 0.7 * Float(sliceTurn)), (2, 4, Float(sliceTurn))], sliceOffset: [Float(sliceOffset), Float(sliceOffset)]))
             node.placement = Placement(position: SIMD3(3.7, -0.3, 1.0), scale: 1.05, rotation: Self.tilt); node.color = linear(sliceColor); nodes.append(node)
+        }
+        if let solid {
+            var node = solidID
+            node.content = .solid(Solid(solid, sliceTurns: [(0, 3, Float(solidTurn)), (1, 3, 0.6 * Float(solidTurn))], sliceOffset: [Float(solidOffset)]))
+            node.placement = Placement(position: SIMD3(0, 0.1, 2.4), scale: 0.9, rotation: Self.tilt); node.color = linear(solidColor); nodes.append(node)
         }
         if showsBox {
             var node = boxID

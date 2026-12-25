@@ -107,7 +107,7 @@ struct EngineTests {
     func solids(kind: RegularSolid) throws {
         let count: [RegularSolid: Int] = [.tetrahedron: 4, .cube: 6, .octahedron: 8, .dodecahedron: 12, .icosahedron: 20, .cell5: 5, .cell8: 8, .cell16: 16, .cell24: 24, .cell120: 120]
         #expect(Set(kind.normals.map { $0.map { ($0 * 1e6).rounded() } }).count == count[kind]!)
-        let solid = Solid(normals: kind.normals, sliceTurns: [(0, 3, 0.6), (1, 3, 0.3)], sliceOffset: [0.15])
+        let solid = Solid(kind, sliceTurns: [(0, 3, 0.6), (1, 3, 0.3)], sliceOffset: [0.15])
         let place = Placement(position: SIMD3(0.2, -0.1, 0.1), scale: 0.9, rotation: simd_quatf(angle: 0.7, axis: simd_normalize(SIMD3(1, 2, 0.5))))
         let scene = Scene(nodes: [Node(.solid(solid), placement: place)]), drawn = try draw(scene), n = solid.dimension
         /// World to the solid's own space, one step at a time.

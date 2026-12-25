@@ -61,6 +61,20 @@ theorem level_subset {P D : Set E} {A B s a : ℝ} (hs : 0 ≤ s) (hP : P ⊆ cl
     (closedBall_subset_closedBall ?_)
   exact le_trans (by linarith [hsites c hc]) (le_max_right _ _)
 
+/-- LAW `fitted_container`. The container rule for any measure of size `N`, not only the round one.
+Where `N` is 1 at the unit sites, as for the octahedron and the rhombic solids, the numbers are the
+same as for balls and the container has the shape of the solid, so it fits far more closely. -/
+theorem level_subset_seminorm (N : Seminorm ℝ E) {P D : Set E} {A B s a : ℝ} (hs : 0 ≤ s)
+    (hP : ∀ x ∈ P, N x ≤ A) (hD : ∀ x ∈ D, N x ≤ B) {sites : Set E} (hsites : ∀ c ∈ sites, N c ≤ a) :
+    ∀ x ∈ level P D s sites, N x ≤ max A (a + s * B) := by
+  rintro x (hx | hx)
+  · exact (hP x hx).trans (le_max_left _ _)
+  · obtain ⟨c, hc, y, hy, rfl⟩ := mem_iUnion₂.1 hx
+    refine le_trans ?_ (le_max_right _ _)
+    refine (map_add_le_add N _ _).trans ?_
+    rw [map_smul_eq_mul, Real.norm_of_nonneg hs]
+    linarith [mul_le_mul_of_nonneg_left (hD y hy) hs, hsites c hc]
+
 /-- LAW `level_symmetric`. A level built on symmetric parts is symmetric, so by induction
 every level of the repeat is, and `image_copy_unturned` applies at every depth. -/
 theorem level_symmetric (g : E ≃ₗᵢ[ℝ] E) {P D : Set E} (hP : g '' P = P) (hD : g '' D = D)
@@ -285,6 +299,26 @@ theorem ray_mem_faces {ι : Type*} (n : ι → E) (h : ι → ℝ) (o d : E) (t 
     · exact (face_enter hi t).2 (h₁ i hi)
     · exact (face_beside hi t).2 (h₃ i hi)
     · exact (face_leave hi t).2 (h₂ i hi)
+
+/-- LAW `face_step`. A ray that is outside one face and heading in is clear of the whole solid until
+it meets the plane of that face. So the solver may jump from face to face. -/
+theorem Clear.to_face {ι : Type*} (n : ι → E) (h : ι → ℝ) (o d : E) {i : ι} (hi : ⟪d, n i⟫ < 0)
+    (a : ℝ) : Clear (faces n h) (ray o d) a ((h i - ⟪o, n i⟫) / ⟪d, n i⟫) := fun t _ ht hin =>
+  absurd ((face_enter hi t).1 (hin i)) (not_le.2 ht)
+
+/-- LAW `face_away`. A ray that is outside a face and not heading in never meets the solid. -/
+theorem Clear.of_face_away {ι : Type*} (n : ι → E) (h : ι → ℝ) (o d : E) {i : ι} {a : ℝ}
+    (hi : 0 ≤ ⟪d, n i⟫) (hout : h i < ⟪ray o d a, n i⟫) (b : ℝ) :
+    Clear (faces n h) (ray o d) a b := fun t ht _ hin => by
+  have h₁ := hin i
+  rw [ray, inner_add_left, real_inner_smul_left] at h₁ hout
+  nlinarith [mul_le_mul_of_nonneg_right ht hi]
+
+/-- LAW `face_once`. Past its plane, a face heading in is never outside again, so each face is
+jumped to at most once and the solver ends within as many jumps as there are faces. -/
+theorem face_once {n o d : E} {h : ℝ} (hd : ⟪d, n⟫ < 0) {t t' : ℝ}
+    (ht : (h - ⟪o, n⟫) / ⟪d, n⟫ ≤ t) (htt : t ≤ t') : ⟪ray o d t', n⟫ ≤ h :=
+  (face_enter hd t').2 (ht.trans htt)
 
 /-- LAW `faces_symmetric`. A solid whose faces a symmetry only swaps is unchanged by it, so it
 can be repeated by the same group without turning the copies. -/

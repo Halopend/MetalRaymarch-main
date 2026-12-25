@@ -29,43 +29,48 @@ enum ShaderLibrary {
         if (h < 0) return float2(1e9f, -1e9f);
         h = sqrt(h); return float2(-b - h, -b + h);
     }
-    // A ray between two opposite faces: narrows `r` (enter, leave) by |x . n| <= h. (face_enter, face_leave)
-    static void slab(thread float3& r, float at, float slope, float h, float which) {
-        if (abs(slope) < 1e-9f) { if (abs(at) > h) r.xy = float2(1e9f, -1e9f); return; }
-        float u = (-h - at) / slope, v = (h - at) / slope;
-        if (u > v) { float w = u; u = v; v = w; }
-        if (u > r.x) { r.x = u; r.z = which; }
-        r.y = min(r.y, v);
-    }
-    // Where a ray is inside the shape of size `s`: between its latest entry and earliest exit over all
-    // faces (ray_mem_faces). x > y when it misses; z names the face it enters by. KIND is RepeatShape.
-    template<int D, int KIND> static float3 inShape(Vec<D> p, Vec<D> d, float s) {
-        if (KIND == 0) return float3(inBall(p, d, s), 0);
-        float3 r = float3(-1e9f, 1e9f, 0);
-        if (KIND == 1) { const float h = s * rsqrt(float(D)); for (int i = 0; i < D; ++i) slab(r, p.v[i], d.v[i], h, float(i)); }
-        if (KIND == 2) for (int m = 0; m < (1 << (D - 1)); ++m) {
-            float at = p.v[0], slope = d.v[0];
-            for (int i = 1; i < D; ++i) { bool minus = (m >> (i - 1)) & 1; at += minus ? -p.v[i] : p.v[i]; slope += minus ? -d.v[i] : d.v[i]; }
-            slab(r, at, slope, s, float(m));
-        }
-        if (KIND == 3) {
-            const float h = s * min(1.0f, 2.0f * rsqrt(float(D)));   // its furthest corners are at 1 or at sqrt(D)/2
-            for (int i = 0; i < D; ++i) for (int j = i + 1; j < D; ++j) {
-                slab(r, p.v[i] + p.v[j], d.v[i] + d.v[j], h, float(2 * (i * D + j)));
-                slab(r, p.v[i] - p.v[j], d.v[i] - d.v[j], h, float(2 * (i * D + j) + 1));
-            }
-        }
-        return r;
-    }
-    // The outward direction at the point `x` of face `which`, before the slice.
-    template<int D, int KIND> static Vec<D> faceNormal(Vec<D> x, float which) {
+    // The face of the shape that `x` is most outside of: its direction (any length) and its height for
+    // size 1. KIND is RepeatShape: 1 cube, 2 octahedron, 3 rhombic. For the ball, the direction outwards.
+    template<int D, int KIND> static Vec<D> worstFace(Vec<D> x, thread float& height) {
+        Vec<D> n; height = 1;
         if (KIND == 0) return x;
-        Vec<D> n; for (int i = 0; i < D; ++i) n.v[i] = 0; const int m = int(which);
-        if (KIND == 1) n.v[m] = 1;
-        if (KIND == 2) for (int i = 0; i < D; ++i) n.v[i] = i > 0 && ((m >> (i - 1)) & 1) ? -1.0f : 1.0f;
-        if (KIND == 3) { n.v[(m / 2) / D] = 1; n.v[(m / 2) % D] = m & 1 ? -1.0f : 1.0f; }
-        if (dotv(n, x) < 0) for (int i = 0; i < D; ++i) n.v[i] = -n.v[i];
+        if (KIND == 2) { for (int i = 0; i < D; ++i) n.v[i] = x.v[i] < 0 ? -1.0f : 1.0f; return n; }
+        int a = 0, b = -1; for (int i = 1; i < D; ++i) if (abs(x.v[i]) > abs(x.v[a])) a = i;
+        for (int i = 0; i < D; ++i) n.v[i] = 0;
+        n.v[a] = x.v[a] < 0 ? -1.0f : 1.0f; height = rsqrt(float(D));
+        if (KIND == 3) {
+            for (int i = 0; i < D; ++i) if (i != a && (b < 0 || abs(x.v[i]) > abs(x.v[b]))) b = i;
+            n.v[b] = x.v[b] < 0 ? -1.0f : 1.0f; height = min(1.0f, 2.0f * rsqrt(float(D)));   // its corners are at 1 or at sqrt(D)/2
+        }
         return n;
+    }
+    // Where a ray enters the shape of size `s`, or 1e9. Starts at the ball around it and jumps to the plane of
+    // the face it is most outside of (Clear.to_face), until it is outside none. A face is jumped to at
+    // most once (face_once), and one it is not heading into means a miss (Clear.of_face_away).
+    template<int D, int KIND> static float enterShape(Vec<D> p, Vec<D> d, float s) {
+        if (KIND == 1) {   // few faces, in pairs: all of them at once (ray_mem_faces)
+            const float h = s * rsqrt(float(D)); float enter = -1e9f, leave = 1e9f;
+            for (int i = 0; i < D; ++i) {
+                if (abs(d.v[i]) < 1e-9f) { if (abs(p.v[i]) > h) return 1e9f; continue; }
+                const float a = (-h - p.v[i]) / d.v[i], b = (h - p.v[i]) / d.v[i];
+                enter = max(enter, min(a, b)); leave = min(leave, max(a, b));
+            }
+            return enter <= leave ? enter : 1e9f;
+        }
+        const float2 round = inBall(p, d, s);
+        if (KIND == 0 || round.x > round.y) return round.x;
+        float t = round.x;
+        for (int i = 0; i < 2 * D + 2; ++i) {
+            Vec<D> x; for (int j = 0; j < D; ++j) x.v[j] = p.v[j] + t * d.v[j];
+            float height; const Vec<D> n = worstFace<D, KIND>(x, height);
+            const float outside = dotv(n, x) - height * s;
+            if (outside <= 1e-6f * (s + abs(t))) return t;
+            const float slope = dotv(n, d);
+            if (slope >= -1e-9f) return 1e9f;
+            t -= outside / slope;
+            if (t > round.y) return 1e9f;
+        }
+        return t;
     }
     template<int D, int KIND> static float shapeDistance(Vec<D> q, float s) {
         if (KIND == 0) return sqrt(dotv(q, q)) - s;
@@ -75,8 +80,12 @@ enum ShaderLibrary {
         float a = 0, b = 0; for (int i = 0; i < D; ++i) { float x = q.v[i]; if (x > a) { b = a; a = x; } else b = max(b, x); }
         return (a + b - s * min(1.0f, 2.0f * rsqrt(float(D)))) * 0.70710678f;
     }
-    // A solid by its faces, already cut and placed. Words: 4 a face, a unit normal and a height.
+    // A solid by its faces, already cut and placed: between the latest entry and the earliest exit over
+    // all of them (ray_mem_faces). Words: a ball around it, then 4 a face, a unit normal and a height.
     template<int N> static SolvedHit solidHit(float3 o, float3 d, constant float* v) {
+        const float3 q = o - float3(v[0], v[1], v[2]); const float along = dot(q, d), h = v[3] - length_squared(q - along * d);
+        if (h < 0 || -along + sqrt(h) < 0) return { 1e9f, float3(0) };
+        v += 4;
         float enter = 0, leave = 1e9f; int face = -1;
         for (int i = 0; i < N; ++i) {
             const float3 n = float3(v[4*i], v[4*i+1], v[4*i+2]); const float slope = dot(n, d), gap = v[4*i+3] - dot(n, o);
@@ -89,7 +98,7 @@ enum ShaderLibrary {
         return { enter, float3(v[4*face], v[4*face+1], v[4*face+2]) };
     }
     template<int N> static float solidDistance(float3 p, constant float* v) {
-        float e = -1e9f; for (int i = 0; i < N; ++i) e = max(e, dot(float4(p, -1), float4(v[4*i], v[4*i+1], v[4*i+2], v[4*i+3]))); return e;
+        v += 4; float e = -1e9f; for (int i = 0; i < N; ++i) e = max(e, dot(float4(p, -1), float4(v[4*i], v[4*i+1], v[4*i+2], v[4*i+3]))); return e;
     }
     // The first hit of a repeat, without folding the ray: copies are moved, not turned
     // (image_copy_unturned), and a missed container clears all it holds (Clear.mono).
@@ -103,9 +112,9 @@ enum ShaderLibrary {
         Vec<D> p = lift<D>(eye, 1, 1, rows); const Vec<D> d = lift<D>(rd, 0, size, rows);
         const float2 whole = inBall(p, d, around[0]);
         if (whole.x > whole.y || whole.y <= 0 || whole.x * size >= limit) return nothing;
-        float t = max(whole.x, 0.0f), best = 1e9f; float3 own = inShape<D, KIND>(p, d, 1.0f); float x = own.x, face = 0; Vec<D> centre = p;
+        float t = max(whole.x, 0.0f), best = 1e9f, x = enterShape<D, KIND>(p, d, 1.0f); Vec<D> centre = p;
         // Without levels the ball is its own container, so allow for rounding between the two.
-        if (own.x <= own.y && x > 0 && x >= t - 1e-5f * max(t, 1.0f)) { best = x; face = own.z; }
+        if (x > 0 && x < 1e9f && x >= t - 1e-5f * max(t, 1.0f)) best = x;
         float until[L + 1], leaves[L + 1], shift[L + 1]; int axis[L + 1];
         until[0] = leaves[0] = whole.y;
         int k = 0; float scale = 1.0f; bool found = false;
@@ -124,13 +133,18 @@ enum ShaderLibrary {
                 }
                 const float move = side * site * scale;
                 p.v[top] -= move;
-                const float2 inside = inBall(p, d, around[k + 1] * scale * ratio);
+                // The container: a ball, or for the octahedron and the rhombic solids their own shape, which
+                // fits much more closely (level_subset_seminorm).
+                const float room = around[k + 1] * scale * ratio;
+                float2 inside = inBall(p, d, room);
+                if (KIND >= 2 && inside.x <= inside.y && inside.y > ahead && inside.x < end)
+                    inside.x = enterShape<D, KIND>(p, d, KIND == 3 ? room * max(1.0f, 0.5f * sqrt(float(D))) : room);
                 if (inside.x <= inside.y && inside.y > ahead && inside.x < end) {
                     t = max(t, inside.x);
                     if (best <= t) { found = true; break; }
                     ++k; scale *= ratio; axis[k] = top; shift[k] = move; until[k] = end; leaves[k] = inside.y;
-                    own = inShape<D, KIND>(p, d, scale); x = own.x;
-                    if (own.x <= own.y && x >= t - 1e-5f && x <= end && x < best) { best = x; centre = p; face = own.z; }
+                    x = enterShape<D, KIND>(p, d, scale);
+                    if (x >= t - 1e-5f && x <= end && x < best) { best = x; centre = p; }
                     continue;
                 }
                 p.v[top] += move;
@@ -143,7 +157,7 @@ enum ShaderLibrary {
         }
         if (!found || best <= 0) return nothing;
         for (int i = 0; i < D; ++i) centre.v[i] += best * d.v[i];
-        const Vec<D> up = faceNormal<D, KIND>(centre, face);
+        float height; const Vec<D> up = worstFace<D, KIND>(centre, height);
         float3 n = 0; for (int i = 0; i < D; ++i) n += up.v[i] * float3(rows[4*i], rows[4*i+1], rows[4*i+2]);
         return { best * size, normalize(n) };
     }
