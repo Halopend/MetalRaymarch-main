@@ -331,6 +331,45 @@ Copies too large for their region are cut at the mirrors between them. The shape
 - **Size is now a matter of looks.** Up to `1 / (1 + √2)`, about 0.414, cube copies are whole at every depth (`cube_uncut`). Above it they are cut, cleanly, and the solver is still exact.
 - **Checked against a list of every ball,** each clipped to its regions with plain arithmetic: 41,244 hit pixels at ratios 0.42, 0.5 and 0.55, three levels, and not one wrong.
 
+### Turned levels
+
+A level may turn its copies. There are three kinds of turn, from cheapest to most general. **The engine does not have turned levels yet;** these laws come first.
+
+| Kind | When | Regions | Going down a level |
+|---|---|---|---|
+| **Free** | The turn carries the child onto itself | One per site | Unchanged: add one vector |
+| **Respects the site** | Every symmetry that keeps the site, seen from the turned child, is one of the child's | One per site | Turn the ray as well |
+| **Any turn, any child** | Always | One per mirror chamber | Fold the ray, then turn it |
+
+For the cube family in 3D, by calculation (`Proofs/Experiments/cube_turns.py`, every 5°):
+
+| Copies on | Turned about | Free | Respects the site | Every other angle |
+|---|---|---|---|---|
+| Faces | Their own axis | 0°, 90°, 180°, 270° | 45°, 135°, 225°, 315° | Any turn |
+| Corners | Their own axis | 0°, 120°, 240° | 60°, 180°, 300° | Any turn |
+| Edges | Their own axis | 0°, 180° | 90°, 270° | Any turn |
+| Faces | A tilt off their axis | 0°, 90°, 180°, 270° | None | Any turn |
+
+So a slider for the angle has to use the third kind, with 48 chambers for the cube instead of 6 regions. A slider that stops at the special angles can use the first two.
+
+| Law | Statement | Lean |
+|---|---|---|
+| Same container | Turning a child does not change its container | `turned_subset_ball` |
+| Free turn | A turn that carries the child onto itself changes nothing | `free_turn` |
+| One turned copy per region | It is enough that the mirror between two sites carries one copy onto the other | `cutFamily_inter_region` |
+| It does not matter how it got there | If the symmetries that keep the first site keep its copy, any symmetry may carry it on | `carriedCopy_eq`, `image_carriedCopy` |
+| Test for the second kind | See the turned child from each symmetry that keeps the site | `turned_copy_stable` |
+| Its regions | One copy and the parent, at any size | `carried_inter_region` |
+| Such levels stack | The turned level has all the symmetry of an unturned one | `cutFamily_symmetric` |
+| **A fold is one rigid motion** | While a ray stays on the same side of each mirror, the folded ray is one straight ray | `foldAll_eq_motion` |
+| Any turn, going down | While the fold acts as one motion, only the copy, carried back by it, is new | `fold_piece` |
+| Any turn, moving on | If the folded and turned ray misses the copy, the level has nothing to add | `fold_skip` |
+| No seam, for any turn | The fold is continuous, so nothing appears at a mirror | `fold_not_already_inside` |
+| The ray in a turned child | Moved, turned back and scaled, with the same `t` | `turned_ray_mem` |
+
+- **The third kind asks nothing of the child.** It may be turned, cut, or another shape altogether. So the same laws cover a different polytope on every level.
+- `fold_piece` and `fold_skip` are what the loop needs, so its proof holds for turned levels as it is.
+
 ### The engine's loop
 
 `walk`, as a machine with the shader's own state: the place on the ray, the nearest hit so far, and a stack of levels.
@@ -359,7 +398,7 @@ The step cap of 512 is not part of the proof. The longest walk measured was 96 s
 
 1. **Sharing rays, exactly:** when to split a block, and a limit on the total work.
 2. **How much is lost at shallow levels,** which says how many levels each step needs.
-3. **Group folds, the rest:** two points of one orbit fold to the *same* point, and a limit on the number of passes for each group.
+3. **Fold programs:** for each polytope group, a list of mirrors that always ends in one chamber, and a limit on its length. The general kind of turn does not need two points of an orbit to fold to the same place, only one fixed list.
 4. **Self-similar depth:** containers at every level, and a limit on the work per ray.
 5. **Ring Wrap's stretch,** the last transform with no growth rule.
 6. **Escape-time tears:** the distance to the escape radius after several iterations.
