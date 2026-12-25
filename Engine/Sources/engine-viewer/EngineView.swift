@@ -1,0 +1,65 @@
+import MetalKit
+import SwiftUI
+import VerifiedEngine
+
+struct EngineView: NSViewRepresentable {
+    let model: ViewerModel
+
+    func makeCoordinator() -> Coordinator { Coordinator(model) }
+
+    func makeNSView(context: Context) -> MTKView {
+        let view = OrbitView(frame: .zero, device: context.coordinator.renderer?.device)
+        view.model = model
+        view.delegate = context.coordinator
+        view.framebufferOnly = false   // the engine writes the picture straight into it
+        view.colorPixelFormat = .bgra8Unorm
+        view.autoResizeDrawable = false
+        return view
+    }
+    func updateNSView(_ view: MTKView, context: Context) {}
+
+    @MainActor final class Coordinator: NSObject, MTKViewDelegate {
+        let model: ViewerModel, renderer: Renderer?
+        private(set) var frames = 0
+        private var recent: [Double] = []
+
+        init(_ model: ViewerModel) {
+            self.model = model
+            renderer = MTLCreateSystemDefaultDevice().flatMap { try? Renderer(device: $0) }
+            super.init()
+            if renderer == nil { model.message = "This Mac's GPU could not start the engine." }
+        }
+        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+        func draw(in view: MTKView) {
+            guard let renderer, view.bounds.width > 1, view.bounds.height > 1 else { return }
+            let scale = (view.window?.backingScaleFactor ?? 2) * model.resolution
+            let wanted = CGSize(width: max(16, (view.bounds.width * scale).rounded()), height: max(16, (view.bounds.height * scale).rounded()))
+            if view.drawableSize != wanted { view.drawableSize = wanted }
+            guard let drawable = view.currentDrawable else { return }
+            if model.turns { model.orbit.x += 0.004 }
+            let w = drawable.texture.width, h = drawable.texture.height
+            do {
+                let time = try renderer.render(model.scene, camera: model.camera, width: w, height: h,
+                                               options: .init(strategy: model.solves ? .solved : .marched, sharesRays: model.sharesRays))
+                renderer.show(on: drawable, texture: drawable.texture)
+                frames += 1
+                recent.append(time.total)
+                if recent.count >= 20 {   // a steady readout, and no view update per frame
+                    model.milliseconds = recent.sorted()[recent.count / 2]; recent = []
+                    model.size = SIMD2(w, h); model.compiles = renderer.geometryCompiles; model.compileSeconds = renderer.lastCompileSeconds
+                    if model.message != nil { model.message = nil }
+                }
+            } catch { model.message = "The scene did not compile: \(error.localizedDescription)" }
+        }
+    }
+}
+
+/// Drag to orbit, scroll or pinch to zoom, double-click to go back.
+final class OrbitView: MTKView {
+    var model: ViewerModel?
+    override var acceptsFirstResponder: Bool { true }
+    override func mouseDown(with event: NSEvent) { if event.clickCount == 2 { model?.resetCamera() } }
+    override func mouseDragged(with event: NSEvent) { model?.drag(event.deltaX, event.deltaY) }
+    override func scrollWheel(with event: NSEvent) { model?.zoom(event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 8) }
+    override func magnify(with event: NSEvent) { model?.zoom(event.magnification * 100) }
+}

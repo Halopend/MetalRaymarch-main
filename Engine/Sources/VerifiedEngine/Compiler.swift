@@ -1,0 +1,103 @@
+import Foundation
+import simd
+
+/// What a scene compiles to: the source for exactly the nodes it has, and where each node's numbers go.
+public struct CompiledScene: Sendable {
+    /// Source of the geometry passes. It is its own key: equal source, same pipelines.
+    public let geometrySource: String
+    /// Words of the field arena, by node.
+    public let layout: [NodeID: Range<Int>]
+    public let wordCount: Int
+    public let hasMarchedNodes: Bool
+}
+
+/// How nodes with an equation are drawn. `marched` exists to compare against.
+public enum Strategy: Sendable { case solved, marched }
+
+public enum SceneCompiler {
+    public static func compile(_ scene: Scene, strategy: Strategy = .solved) -> CompiledScene {
+        var layout: [NodeID: Range<Int>] = [:], next = 0
+        var functions: [String: String] = [:], solve = "", occlude = "", march = "", hasMarched = false
+        for (index, node) in scene.nodes.enumerated() {
+            let words = pack(node).count
+            layout[node.id] = next..<(next + words)
+            let v = "a.v + \(next)"
+            switch node.content {
+            case .cubeRepeat(let r):
+                let shape = "<\(r.dimension), \(r.levels)>"
+                if strategy == .solved {
+                    solve += "    { SolvedHit h = walk\(shape)(o, d, best.t, \(v)); if (h.t < best.t) { best = h; owner = \(index); } }\n"
+                    occlude += "    if (walk\(shape)(o, d, 1e9f, \(v)).t < 1e9f) return true;\n"
+                } else {
+                    march += "    { float e = cubeDistance\(shape)(p, \(v)); if (e < best) { best = e; owner = \(index); } }\n"; hasMarched = true
+                }
+            case .formula(let f):
+                functions[f.function] = f.source; hasMarched = true
+                march += "    { FORMULA(\(f.function), \(v)) if (e < best) { best = e; owner = \(index); } }\n"
+            }
+            next += words
+        }
+        let count = max(next, 1)
+        let source = """
+        \(ShaderLibrary.common)
+        struct Arena { float v[\(count)]; };
+        \(ShaderLibrary.cubeRepeat)
+        \(functions.sorted { $0.key < $1.key }.map(\.value).joined(separator: "\n"))
+        static SolvedHit solveAll(float3 o, float3 d, constant Arena& a, thread int& owner) {
+            SolvedHit best = { 1e9f, float3(0) }; owner = -1;
+        \(solve)    return best;
+        }
+        static bool occludedBySolved(float3 o, float3 d, constant Arena& a) {
+        \(occlude)    return false;
+        }
+        static float marchAll(float3 p, constant Arena& a, thread int& owner) {
+            float best = 1e9f; owner = -1;
+        \(march)    return best;
+        }
+        constant bool kMarches = \(hasMarched);
+        \(ShaderLibrary.geometryPasses)
+        """
+        return CompiledScene(geometrySource: source, layout: layout, wordCount: count, hasMarchedNodes: hasMarched)
+    }
+
+    /// The whole arena. Written every frame: it is a few hundred bytes.
+    public static func pack(_ scene: Scene) -> [Float] {
+        let words = scene.nodes.flatMap(pack)
+        return words.isEmpty ? [0] : words
+    }
+
+    /// One node's numbers, in the order its shader reads them. Anything that is the same for every
+    /// pixel is worked out here, in double precision.
+    static func pack(_ node: Node) -> [Float] {
+        let scale = Double(node.placement.scale), back = simd_double3x3(simd_quatd(node.placement.rotation).inverse)
+        let position = SIMD3<Double>(node.placement.position)
+        // World to node: q = R⁻¹ (p - position) / scale.
+        let turn = back * (1 / scale), shift = -(turn * position)
+        switch node.content {
+        case .formula(let f):
+            let rows = (0..<3).flatMap { r in [turn[0][r], turn[1][r], turn[2][r], shift[r]] }
+            return rows.map(Float.init) + [node.placement.scale, f.container] + f.values
+        case .cubeRepeat(let c):
+            // The slice, with the placement already merged into it (law: ray_affine).
+            var columns = (0..<3).map { i in (0..<5).map { $0 == i ? 1.0 : 0.0 } }
+            for (i, j, angle) in c.sliceTurns where i < c.dimension && j < c.dimension {
+                let cs = cos(Double(angle)), sn = sin(Double(angle))
+                for k in 0..<3 { let x = columns[k][i], y = columns[k][j]; columns[k][i] = cs * x - sn * y; columns[k][j] = sn * x + cs * y }
+            }
+            var words: [Double] = [scale, Double(c.site), Double(c.ratio)]
+            for axis in 0..<c.dimension {
+                let row = SIMD3(columns[0][axis], columns[1][axis], columns[2][axis])
+                let offset = axis >= 3 && axis - 3 < c.sliceOffset.count ? Double(c.sliceOffset[axis - 3]) : 0
+                words += [simd_dot(row, turn[0]), simd_dot(row, turn[1]), simd_dot(row, turn[2]), simd_dot(row, shift) + offset]
+            }
+            // Containers, from the last level back: around[k] holds level k and everything deeper.
+            var around = [Double](repeating: 1, count: c.levels + 1)
+            for k in stride(from: c.levels - 1, through: 0, by: -1) { around[k] = max(1, Double(c.site) + Double(c.ratio) * around[k + 1]) }
+            return (words + around).map(Float.init)
+        }
+    }
+}
+
+private extension simd_quatd {
+    init(_ q: simd_quatf) { self.init(ix: Double(q.imag.x), iy: Double(q.imag.y), iz: Double(q.imag.z), r: Double(q.real)) }
+}

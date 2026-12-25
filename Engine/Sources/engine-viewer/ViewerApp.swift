@@ -1,0 +1,111 @@
+// A development window onto the verified engine: swift run -c release engine-viewer
+import AppKit
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Started from a package there is no bundle, so ask to be an ordinary app with a window.
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate()
+        // `--snapshot file.png`: save the window once it has settled, then quit. For checks.
+        let arguments = CommandLine.arguments
+        if let i = arguments.firstIndex(of: "--snapshot"), i + 1 < arguments.count {
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                if let view = NSApp.windows.first(where: { $0.contentView != nil && $0.isVisible })?.contentView, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                    view.cacheDisplay(in: view.bounds, to: image)
+                    try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arguments[i + 1]))
+                }
+                NSApp.terminate(nil)
+            }
+        }
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+@main
+struct ViewerApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var model = ViewerModel()
+
+    var body: some Scene {
+        WindowGroup("Verified Engine") {
+            HStack(spacing: 0) {
+                EngineView(model: model).frame(minWidth: 480, minHeight: 360).overlay(alignment: .topLeading) { Readout(model: model) }
+                Controls(model: model).frame(width: 300)
+            }
+        }
+        .defaultSize(width: 1280, height: 760)
+    }
+}
+
+struct Readout: View {
+    let model: ViewerModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let message = model.message { Text(message).foregroundStyle(.red) }
+            Text(String(format: "%.1f ms on the GPU", model.milliseconds)).font(.title3.monospacedDigit().bold())
+            Text(verbatim: "\(model.size.x) × \(model.size.y)")
+            Text(String(format: "Compiled %d times, last %.2f s", model.compiles, model.compileSeconds))
+        }
+        .font(.caption.monospacedDigit()).padding(8).background(.regularMaterial, in: .rect(cornerRadius: 8)).padding(10).allowsHitTesting(false)
+    }
+}
+
+struct Controls: View {
+    @Bindable var model: ViewerModel
+
+    var body: some View {
+        Form {
+            Section("Engine") {
+                Toggle("Solve repeats", isOn: $model.solves)
+                Toggle("Share rays", isOn: $model.sharesRays)
+                Picker("Resolution", selection: $model.resolution) { Text("Full").tag(1.0); Text("Half").tag(0.5) }
+                Toggle("Turn slowly", isOn: $model.turns)
+                Button("Reset Camera") { model.resetCamera() }
+            }
+            Section("3D repeat") {
+                Toggle("Show", isOn: $model.showsCube)
+                Dial("Levels", $model.cubeLevels, 0...7, step: 1)
+                Dial("Size of copies", $model.cubeRatio, 0.2...0.55)
+                Dial("Distance", $model.cubeSite, 1...1.8)
+                ColorPicker("Colour", selection: $model.cubeColor, supportsOpacity: false)
+            }
+            Section("Slice of a higher dimension") {
+                Toggle("Show", isOn: $model.showsSlice)
+                Picker("Dimension", selection: $model.sliceDimension) { ForEach(3...5, id: \.self) { Text(verbatim: "\($0)D").tag($0) } }.pickerStyle(.segmented)
+                Dial("Levels", $model.sliceLevels, 0...7, step: 1)
+                Dial("Size of copies", $model.sliceRatio, 0.2...0.55)
+                Dial("Slice position", $model.sliceOffset, -1...1)
+                Dial("Slice turn", $model.sliceTurn, 0...1.57)
+                ColorPicker("Colour", selection: $model.sliceColor, supportsOpacity: false)
+            }
+            Section("Mandelbox") {
+                Toggle("Show", isOn: $model.showsBox)
+                Dial("Scale", $model.boxScale, 1.7...3.2)
+                Dial("Inner radius²", $model.boxInner, 0.02...0.9)
+                Dial("Iterations", $model.boxIterations, 1...16, step: 1)
+                ColorPicker("Colour", selection: $model.boxColor, supportsOpacity: false)
+            }
+            Section("Light") {
+                Dial("Direction", $model.lightAngle, -180...180)
+                Dial("Height", $model.lightHeight, 5...90)
+                Dial("Ambient", $model.ambient, 0...1)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+struct Dial: View {
+    let title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double?
+    init(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, step: Double? = nil) { self.title = title; self.value = value; self.range = range; self.step = step }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack { Text(title); Spacer(); Text(String(format: step == nil ? "%.2f" : "%.0f", value.wrappedValue)).monospacedDigit().foregroundStyle(.secondary) }
+            Group {
+                if let step { Slider(value: value, in: range, step: step) } else { Slider(value: value, in: range) }
+            }.labelsHidden().accessibilityLabel(title)
+        }
+    }
+}

@@ -1,0 +1,177 @@
+/// Metal source the compiler assembles. The laws in the comments are theorems in Proofs/ThresholdProofs.
+enum ShaderLibrary {
+    static let common = """
+    #include <metal_stdlib>
+    using namespace metal;
+    struct Frame { float4 eye, right, up, forward, light; float pixel, far; uint2 size; };
+    struct Record { float t; uint normal, owner; float light; };   // the hit record: all the look pass knows
+    struct SolvedHit { float t; float3 normal; };
+    constant uint kNothing = 0xffffffff;
+    static float3 rayDirection(float2 pixel, constant Frame& f) {
+        float2 p = (pixel - 0.5f * float2(f.size)) * f.pixel;
+        return normalize(f.forward.xyz + p.x * f.right.xyz - p.y * f.up.xyz);
+    }
+    static float2 foldOct(float2 v) { return (1.0f - abs(v.yx)) * select(float2(-1), float2(1), v >= 0.0f); }
+    static uint packNormal(float3 n) { n /= abs(n.x) + abs(n.y) + abs(n.z); return pack_float_to_snorm2x16(n.z >= 0 ? n.xy : foldOct(n.xy)); }
+    static float3 unpackNormal(uint u) { float2 e = unpack_snorm2x16_to_float(u); float3 n = float3(e, 1.0f - abs(e.x) - abs(e.y)); if (n.z < 0) n.xy = foldOct(n.xy); return normalize(n); }
+    """
+
+    /// Words: scale, site, ratio, D rows of 4, then L + 1 containers.
+    static let cubeRepeat = """
+    template<int D> struct Vec { float v[D]; };
+    template<int D> static float dotv(Vec<D> a, Vec<D> b) { float s = 0; for (int i = 0; i < D; ++i) s += a.v[i] * b.v[i]; return s; }
+    template<int D> static Vec<D> lift(float3 p, float w, float m, constant float* rows) {
+        Vec<D> r; for (int i = 0; i < D; ++i) r.v[i] = m * dot(float4(rows[4*i], rows[4*i+1], rows[4*i+2], rows[4*i+3]), float4(p, w)); return r;
+    }
+    // Where a ray of unit direction is inside a ball; x > y when it misses. (quadric_hit, quadric_miss)
+    template<int D> static float2 inBall(Vec<D> p, Vec<D> d, float radius) {
+        float b = dotv(p, d), h = radius * radius; for (int i = 0; i < D; ++i) { float n = p.v[i] - b * d.v[i]; h -= n * n; }
+        if (h < 0) return float2(1e9f, -1e9f);
+        h = sqrt(h); return float2(-b - h, -b + h);
+    }
+    // The first hit of a repeat, without folding the ray: copies are moved, not turned
+    // (image_copy_unturned), and a missed container clears all it holds (Clear.mono).
+    template<int D, int L> static SolvedHit walk(float3 eye, float3 rd, float limit, constant float* v) {
+        const SolvedHit nothing = { 1e9f, float3(0) };
+        const float size = v[0], site = v[1], ratio = v[2]; constant float* rows = v + 3; constant float* around = rows + 4 * D;
+        Vec<D> p = lift<D>(eye, 1, 1, rows); const Vec<D> d = lift<D>(rd, 0, size, rows);
+        const float2 whole = inBall(p, d, around[0]);
+        if (whole.x > whole.y || whole.y <= 0 || whole.x * size >= limit) return nothing;
+        float t = max(whole.x, 0.0f), best = 1e9f, x = inBall(p, d, 1.0f).x; Vec<D> centre = p;
+        // Without levels the ball is its own container, so allow for rounding between the two.
+        if (x > 0 && x >= t - 1e-5f * max(t, 1.0f)) best = x;
+        float until[L + 1], leaves[L + 1], shift[L + 1]; int axis[L + 1];
+        until[0] = leaves[0] = whole.y;
+        int k = 0; float scale = 1.0f; bool found = false;
+        for (int i = 0; i < 512; ++i) {
+            float end = until[k];
+            if (k < L && t < leaves[k]) {
+                const float ahead = t + 2e-5f * max(t, 1.0f);
+                int top = 0; float most = -1.0f;
+                for (int j = 0; j < D; ++j) { float a = abs(p.v[j] + ahead * d.v[j]); if (a > most) { most = a; top = j; } }
+                const float side = p.v[top] + ahead * d.v[top] < 0 ? -1.0f : 1.0f, po = side * p.v[top], pd = side * d.v[top];
+                // Mirrors where another child takes over; each is met at most once. (mirror_crossed_once)
+                for (int j = 0; j < D; ++j) if (j != top) {
+                    float a = d.v[j] - pd, b = -d.v[j] - pd;
+                    if (a > 0) { float y = (po - p.v[j]) / a; if (y > ahead) end = min(end, y); }
+                    if (b > 0) { float y = (po + p.v[j]) / b; if (y > ahead) end = min(end, y); }
+                }
+                const float move = side * site * scale;
+                p.v[top] -= move;
+                const float2 inside = inBall(p, d, around[k + 1] * scale * ratio);
+                if (inside.x <= inside.y && inside.y > ahead && inside.x < end) {
+                    t = max(t, inside.x);
+                    if (best <= t) { found = true; break; }
+                    ++k; scale *= ratio; axis[k] = top; shift[k] = move; until[k] = end; leaves[k] = inside.y;
+                    x = inBall(p, d, scale).x;
+                    if (x >= t - 1e-5f && x <= end && x < best) { best = x; centre = p; }
+                    continue;
+                }
+                p.v[top] += move;
+            }
+            if (best <= end) { found = true; break; }
+            t = end;
+            if (t * size >= limit) break;
+            while (k > 0 && until[k] <= t) { p.v[axis[k]] += shift[k]; scale /= ratio; --k; }
+            if (k == 0 && t >= whole.y) break;
+        }
+        if (!found || best <= 0) return nothing;
+        float3 n = 0; for (int i = 0; i < D; ++i) n += (centre.v[i] + best * d.v[i]) * float3(rows[4*i], rows[4*i+1], rows[4*i+2]);
+        return { best * size, normalize(n) };
+    }
+    // The same shape as a distance, for comparison. A slice keeps only a lower bound. (slice_safe)
+    template<int D, int L> static float cubeDistance(float3 at, constant float* v) {
+        const float size = v[0], site = v[1], ratio = v[2]; constant float* rows = v + 3; constant float* around = rows + 4 * D;
+        Vec<D> q = lift<D>(at, 1, 1, rows);
+        float scale = 1.0f, best = sqrt(dotv(q, q)) - 1.0f;
+        for (int k = 0; k < L; ++k) {
+            if (sqrt(dotv(q, q)) - around[k] * scale >= best) break;
+            for (int i = 0; i < D; ++i) q.v[i] = abs(q.v[i]);
+            for (int i = 1; i < D; ++i) { float a = max(q.v[0], q.v[i]), b = min(q.v[0], q.v[i]); q.v[0] = a; q.v[i] = b; }
+            q.v[0] -= site * scale; scale *= ratio;
+            best = min(best, sqrt(dotv(q, q)) - scale);
+        }
+        return best * size;
+    }
+    // A placed formula. Words: 3 rows of 4, scale, container, then its own. Well outside the
+    // container the distance to that is enough, and the formula is not run. (Clear.mono)
+    #define FORMULA(name, words) \\
+        constant float* w = words; \\
+        float3 q = float3(dot(float4(w[0], w[1], w[2], w[3]), float4(p, 1)), dot(float4(w[4], w[5], w[6], w[7]), float4(p, 1)), dot(float4(w[8], w[9], w[10], w[11]), float4(p, 1))); \\
+        float e = length(q) - w[13]; if (e < 0.05f * w[13]) e = name(q, w + 14); e *= w[12];
+    """
+
+    static let geometryPasses = """
+    struct Pass { uint block, parent; };
+    // Shared rays: how far a whole block of pixels is clear. (Clear.of_neighbour)
+    kernel void blocks(constant Frame& f [[buffer(0)]], constant Arena& a [[buffer(1)]], constant Pass& pass [[buffer(2)]],
+                       device const float* in [[buffer(3)]], device float* out [[buffer(4)]], uint2 id [[thread_position_in_grid]]) {
+        float t = 0; int owner;
+        if (pass.parent) { uint2 q = id * pass.block / pass.parent; t = in[q.y * ((f.size.x + pass.parent - 1) / pass.parent) + q.x]; }
+        const float3 rd = rayDirection((float2(id) + 0.5f) * float(pass.block), f);
+        const float spread = 0.7072f * float(pass.block) * f.pixel;
+        for (int i = 0; i < 300 && t < f.far; ++i) {
+            float e = marchAll(f.eye.xyz + t * rd, a, owner), gap = spread * t;
+            if (e < 3.0f * gap) break;
+            t += e - gap;
+        }
+        out[id.y * ((f.size.x + pass.block - 1) / pass.block) + id.x] = t;
+    }
+    static float3 slope(float3 p, float e, constant Arena& a) {
+        int o; const float2 k = float2(1, -1);
+        return normalize(k.xyy * marchAll(p + k.xyy * e, a, o) + k.yyx * marchAll(p + k.yyx * e, a, o)
+                       + k.yxy * marchAll(p + k.yxy * e, a, o) + k.xxx * marchAll(p + k.xxx * e, a, o));
+    }
+    kernel void geometry(constant Frame& f [[buffer(0)]], constant Arena& a [[buffer(1)]], constant Pass& pass [[buffer(2)]],
+                         device const float* in [[buffer(3)]], device Record* out [[buffer(4)]], uint2 id [[thread_position_in_grid]]) {
+        const float3 eye = f.eye.xyz, rd = rayDirection(float2(id) + 0.5f, f), light = f.light.xyz;
+        int owner; SolvedHit hit = solveAll(eye, rd, a, owner);
+        if (kMarches) {
+            // A solved hit caps the march. (Clear.union)
+            const float stop = min(hit.t, f.far);
+            float t = 0; int who = -1; bool landed = false;
+            if (pass.parent) { uint2 q = id / pass.parent; t = in[q.y * ((f.size.x + pass.parent - 1) / pass.parent) + q.x]; }
+            for (int i = 0; i < 400 && t < stop; ++i) {
+                float e = marchAll(eye + t * rd, a, who);
+                if (e < 0.5f * f.pixel * t) { landed = true; break; }
+                t += e;
+            }
+            if (landed) { hit.t = t; owner = who; hit.normal = slope(eye + t * rd, 0.5f * f.pixel * t, a); }
+        }
+        Record r = { -1.0f, 0, kNothing, 0 };
+        if (owner >= 0) {
+            r.t = hit.t; r.owner = uint(owner); r.normal = packNormal(hit.normal);
+            r.light = max(dot(hit.normal, light), 0.0f);
+            if (r.light > 0) {
+                const float lift = 1.5f * f.pixel * hit.t; const float3 p = eye + hit.t * rd + lift * hit.normal;
+                if (occludedBySolved(p, light, a)) r.light = 0;
+                else if (kMarches) {
+                    float t = lift; int who;
+                    for (int i = 0; i < 160 && t < f.far; ++i) { float e = marchAll(p + t * light, a, who); if (e < 0.25f * lift) { r.light = 0; break; } t += e; }
+                }
+            }
+        }
+        out[id.y * f.size.x + id.x] = r;
+    }
+    """
+
+    /// The look pass has its own library. It reads the hit record and can never touch geometry.
+    static let look = common + """
+
+    struct Look { float4 sky; float ambient; uint count; float2 pad; };
+    kernel void look(constant Frame& f [[buffer(0)]], constant Look& look [[buffer(1)]], constant float4* colors [[buffer(2)]],
+                     device const Record* in [[buffer(3)]], device uchar4* out [[buffer(4)]], uint2 id [[thread_position_in_grid]]) {
+        const Record r = in[id.y * f.size.x + id.x];
+        float3 c = look.sky.rgb * mix(1.15f, 0.6f, float(id.y) / float(f.size.y));
+        if (r.owner != kNothing) {
+            const float3 n = unpackNormal(r.normal);
+            c = colors[r.owner].rgb * (look.ambient * (0.65f + 0.35f * n.y) * (0.5f + look.sky.rgb) + (1.0f - look.ambient) * r.light);
+        }
+        out[id.y * f.size.x + id.x] = uchar4(uchar3(pow(saturate(c), 1.0f / 2.2f) * 255.0f + 0.5f), 255);
+    }
+    // Puts the finished picture on screen.
+    kernel void show(device const uchar4* picture [[buffer(0)]], texture2d<float, access::write> screen [[texture(0)]], uint2 id [[thread_position_in_grid]]) {
+        screen.write(float4(picture[id.y * screen.get_width() + id.x]) / 255.0f, id);
+    }
+    """
+}

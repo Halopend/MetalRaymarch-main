@@ -1,0 +1,91 @@
+import Observation
+import SwiftUI
+import VerifiedEngine
+import simd
+
+@Observable @MainActor
+final class ViewerModel {
+    // Left repeat
+    var showsCube = true
+    var cubeLevels = 5.0
+    var cubeRatio = 0.42
+    var cubeSite = 1.3
+    var cubeColor = Color(red: 0.95, green: 0.55, blue: 0.25)
+    // Right repeat, cut from more dimensions
+    var showsSlice = true
+    var sliceDimension = 4
+    var sliceLevels = 4.0
+    var sliceRatio = 0.42
+    var sliceOffset = 0.12
+    var sliceTurn = 0.5
+    var sliceColor = Color(red: 0.3, green: 0.65, blue: 0.95)
+    // Mandelbox
+    var showsBox = true
+    var boxScale = 2.0
+    var boxInner = 0.25
+    var boxIterations = 12.0
+    var boxColor = Color(red: 0.85, green: 0.82, blue: 0.75)
+    // Light
+    var lightAngle = 45.0
+    var lightHeight = 50.0
+    var ambient = 0.25
+    // Engine
+    var solves = true
+    var sharesRays = true
+    var resolution = 1.0
+    var turns = false
+    // Camera
+    var orbit = SIMD2<Double>(0.14, 0.3)
+    var distance = 9.0
+
+    // What the last frames measured
+    var milliseconds = 0.0
+    var compiles = 0
+    var compileSeconds = 0.0
+    var size = SIMD2<Int>()
+    var message: String?
+
+    private let cubeID = Node(.cubeRepeat(CubeRepeat(levels: 0)))
+    private let sliceID = Node(.cubeRepeat(CubeRepeat(levels: 0)))
+    private let boxID = Node(.formula(.mandelbox()))
+    private static let tilt = simd_quatf(angle: 0.5, axis: simd_normalize(SIMD3<Float>(1, 0.4, 0.2)))
+
+    var scene: VerifiedEngine.Scene {
+        var nodes: [Node] = []
+        if showsCube {
+            var node = cubeID
+            node.content = .cubeRepeat(CubeRepeat(levels: Int(cubeLevels), ratio: Float(cubeRatio), site: Float(cubeSite)))
+            node.placement = Placement(position: SIMD3(-3.6, -0.2, 1.2), scale: 1.05, rotation: Self.tilt); node.color = linear(cubeColor); nodes.append(node)
+        }
+        if showsSlice {
+            var node = sliceID
+            node.content = .cubeRepeat(CubeRepeat(dimension: sliceDimension, levels: Int(sliceLevels), ratio: Float(sliceRatio),
+                                                  sliceTurns: [(0, 3, Float(sliceTurn)), (1, 3, 0.7 * Float(sliceTurn)), (2, 4, Float(sliceTurn))], sliceOffset: [Float(sliceOffset), Float(sliceOffset)]))
+            node.placement = Placement(position: SIMD3(3.7, -0.3, 1.0), scale: 1.05, rotation: Self.tilt); node.color = linear(sliceColor); nodes.append(node)
+        }
+        if showsBox {
+            var node = boxID
+            node.content = .formula(.mandelbox(scale: Float(boxScale), innerRadiusSquared: Float(boxInner), iterations: Int(boxIterations)))
+            node.placement = Placement(position: SIMD3(0, 0, -1.5), scale: 0.3); node.color = linear(boxColor); nodes.append(node)
+        }
+        let a = lightAngle * .pi / 180, h = lightHeight * .pi / 180
+        return VerifiedEngine.Scene(nodes: nodes, light: SIMD3(Float(cos(h) * sin(a)), Float(sin(h)), Float(cos(h) * cos(a))), ambient: Float(ambient))
+    }
+
+    var camera: Camera {
+        let c = cos(orbit.y)
+        return Camera(eye: SIMD3(Float(distance * c * sin(orbit.x)), Float(distance * sin(orbit.y)), Float(distance * c * cos(orbit.x))))
+    }
+
+    func drag(_ dx: Double, _ dy: Double) {
+        orbit.x -= dx * 0.006
+        orbit.y = min(max(orbit.y + dy * 0.006, -1.5), 1.5)
+    }
+    func zoom(_ amount: Double) { distance = min(max(distance * exp(-amount * 0.01), 2.2), 40) }
+    func resetCamera() { orbit = SIMD2(0.14, 0.3); distance = 9 }
+
+    private func linear(_ color: Color) -> SIMD3<Float> {
+        let c = color.resolve(in: EnvironmentValues())
+        return SIMD3(c.linearRed, c.linearGreen, c.linearBlue)
+    }
+}
