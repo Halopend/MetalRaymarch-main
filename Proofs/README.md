@@ -22,6 +22,7 @@ Lean 4 proofs of the laws the verified engine relies on. The laws, and what each
 | `Groups.lean` | Mirror folds always finish, and how often they cut a ray |
 | `Engine.lean` | One law for each step `Engine/` takes, and for its next features |
 | `Loop.lean` | The engine's loop: it misses nothing, finds the first hit, and ends |
+| `Cut.lean` | Copies too large to fit are cut without a seam, and the walk is right for them |
 | `Quotient.lean` | When a fold gives the exact distance, and when only a safe one |
 | `Mirror.lean` | Mirror folds, in any dimension |
 | `Chain.lean` | Any chain is folds on the original point, then one similarity |

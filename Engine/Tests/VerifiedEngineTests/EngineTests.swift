@@ -49,6 +49,41 @@ struct EngineTests {
         #expect(Double(wrong) < 0.001 * Double(hits), "\(wrong) of \(hits)")   // a grazing ray may round either way
     }
 
+    /// Large copies are cut by the mirrors between them (Proofs/ThresholdProofs/Cut.lean). Here every
+    /// ball is listed with the stretch of the ray that its own and its ancestors' regions leave it.
+    @Test("Copies too large to fit are cut at the mirrors", arguments: [0.42, 0.5, 0.55] as [Float])
+    func cutCopies(ratio: Float) throws {
+        let shape = CubeRepeat(levels: 3, ratio: ratio, site: 1.3), drawn = try draw(Scene(nodes: [Node(.cubeRepeat(shape))]))
+        let forward = simd_normalize(SIMD3<Double>(camera.target - camera.eye)), right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0))), up = simd_cross(right, forward)
+        let eye = SIMD3<Double>(camera.eye), pixel = 2 * tan(Double(camera.fieldOfView) / 2) / Double(size.1)
+        func first(_ c: SIMD3<Double>, _ radius: Double, _ d: SIMD3<Double>, _ lo: Double, _ hi: Double, _ levels: Int, _ best: inout Double) {
+            let p = eye - c, b = simd_dot(p, d), h = radius * radius - simd_length_squared(p - b * d)
+            if h >= 0 { let enter = max(lo, -b - sqrt(h)), leave = min(hi, -b + sqrt(h)); if enter <= leave { best = min(best, enter) } }
+            guard levels > 0 else { return }
+            for k in 0..<6 {
+                var axis = SIMD3<Double>.zero; axis[k / 2] = k % 2 == 0 ? 1 : -1
+                var from = lo, to = hi   // the region of this copy: x · axis >= |x_j| for the other axes
+                for j in 0..<3 where j != k / 2 { for side in [1.0, -1.0] {
+                    var n = axis; n[j] = side
+                    let at = simd_dot(p, n), slope = simd_dot(d, n)
+                    if abs(slope) < 1e-14 { if at < 0 { to = -.infinity } } else if slope > 0 { from = max(from, -at / slope) } else { to = min(to, -at / slope) }
+                } }
+                if from <= to { first(c + axis * radius * Double(shape.site), radius * Double(ratio), d, from, to, levels - 1, &best) }
+            }
+        }
+        var hits = 0, wrong = 0
+        for y in stride(from: 0, to: size.1, by: 2) { for x in stride(from: 1, to: size.0, by: 2) {
+            let px = (Double(x) + 0.5 - Double(size.0) / 2) * pixel, py = (Double(y) + 0.5 - Double(size.1) / 2) * pixel
+            var t = Double.infinity
+            first(.zero, 1, simd_normalize(forward + px * right - py * up), 0, .infinity, shape.levels, &t)
+            let mine = drawn[y * size.0 + x]
+            if t.isFinite { hits += 1 }
+            if t.isFinite != (mine.owner != Record.nothing) || (t.isFinite && abs(Double(mine.t) - t) > 2e-4 * t) { wrong += 1 }
+        } }
+        #expect(hits > 2000)
+        #expect(Double(wrong) < 0.001 * Double(hits), "\(wrong) of \(hits)")
+    }
+
     @Test("Solving and marching draw the same thing in 3D, 4D and 5D", arguments: 3...5)
     func dimensions(n: Int) throws {
         let shape = CubeRepeat(dimension: n, levels: 3, sliceTurns: [(0, 3, 0.5), (2, 4, 0.4)], sliceOffset: [0.1, 0.1])

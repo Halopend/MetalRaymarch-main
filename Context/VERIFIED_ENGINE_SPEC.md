@@ -310,11 +310,26 @@ Proven before any code uses them.
 | Flat-faced solids | Inside exactly between the latest entry and the earliest exit; any number of faces | `ray_mem_faces` |
 | Repeating a flat-faced solid | A symmetry that only swaps faces leaves it unchanged, so copies need no turning | `faces_symmetric` |
 
-**What this shows about the engine as built.** "One child at a time" needs `ratio · B ≤ site / √2`. When it fails, copies are cut off at the mirrors between them. For the cube family, a ratio of at most `1 / (1 + √2)`, about 0.414, is uncut at every depth (`cube_uncut`).
+### Copies of any size
 
-- The demo's 3D repeat (ratio 0.42, five levels) is just past the limit: 0.925 against 0.919. At four levels it is uncut.
-- The viewer lets the ratio reach 0.55, where copies are visibly cut.
-- Cutting is what folding draws, and marching draws the same. But such a picture is not "smaller copies placed whole", so the engine must say so, or look at the neighbouring regions too.
+Copies too large for their region are cut at the mirrors between them. The shape is then the parent, and in each site's region the part of its copy that lies there. That is what folding draws, what marching draws, and what the walk draws.
+
+| Law | Statement | Lean |
+|---|---|---|
+| No seam | On the mirror between two sites, a point is in one copy exactly when it is in the other | `copy_iff_of_mirror` |
+| **One copy per region, any size** | In a site's region, mirrors included, only its own copy and the parent are drawn | `cutLevel_inter_region` |
+| When nothing is cut | If every copy fits in its region, the picture is the whole copies | `cutLevel_eq_level` |
+| Cutting keeps the symmetry | So the shape can be repeated at every depth | `cutLevel_symmetric`, `cutRepeat_symmetric` |
+| Containers still hold | The cut shape is part of the whole one | `cutLevel_subset_level` |
+| What going down needs | Once the parent is seen, only that copy is new | `cut_piece` |
+| What moving on needs | If that copy is missed, the level has nothing to add there | `cut_skip` |
+| Never already inside | A stretch cannot start deep inside a ball that was not seen, because its mirror image was drawn just before | `not_mem_interior_of_clear` |
+| The cube family qualifies | The mirror between any two sites carries the sites to themselves, in any dimension | `swap_cubeSites` |
+| **The engine's shape, whole** | Balls with cube symmetry, any number of levels, any copy size, any dimension | `cube_cut_piece` |
+
+- These replace `level_inter_nearest`, `Clear.of_child`, `repeat_piece` and `repeat_skip` as the grounds for the engine. Those asked for uncut copies, and for a ray strictly inside a region, while a stretch of the loop starts exactly on a mirror. The new laws include the mirror.
+- **Size is now a matter of looks.** Up to `1 / (1 + √2)`, about 0.414, cube copies are whole at every depth (`cube_uncut`). Above it they are cut, cleanly, and the solver is still exact.
+- **Checked against a list of every ball,** each clipped to its regions with plain arithmetic: 41,244 hit pixels at ratios 0.42, 0.5 and 0.55, three levels, and not one wrong.
 
 ### The engine's loop
 
@@ -336,10 +351,7 @@ Proven before any code uses them.
 
 The step cap of 512 is not part of the proof. The longest walk measured was 96 steps: seven levels, ratio 0.55, whole frames in 3D, 4D and 5D.
 
-**What the proof asks of the scene:**
-
-- Copies are uncut (`cube_uncut`, or `ratio · B ≤ site / √2` for the levels at hand). A cut ball can already contain the ray where it enters a region, and the shader then does not see it. Past the limit the picture is therefore not covered by the proof.
-- The eye is outside the shape.
+**What the proof asks of the scene:** the eye is outside the shape. Copies may have any size (see "Copies of any size").
 
 **Not proven about the engine:** that the Metal text is this machine, which was compared by hand, and rounding. The shader looks a hair ahead of `t` to choose a region and allows `1e-5` when it accepts a hit. Tests cover both.
 
