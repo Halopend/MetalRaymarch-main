@@ -224,6 +224,22 @@ A tear is where a repeat jumps to its next copy, or an iteration stops.
 | Bend and feedback | Adding the starting point adds the starting `S` and keeps `C` | `carried_feedback` |
 | Free reach | Outside a fold, a step that does not reach it needs no bend | `radial_free` |
 
+### How many iterations a step needs
+
+For a formula that expands: at `x` it multiplies sizes by at most `a(x)`, never less than some `A > 1`. With `w` the usual derivative and `K = abs(p) / (A − 1)`, the **ceiling** after `k` iterations is `(size + K) / w`.
+
+| Law | Statement | Lean |
+|---|---|---|
+| The ceiling only falls | More iterations never raise it | `ceiling_antitone` |
+| It bounds the estimate | The usual estimate at any later iteration is below the ceiling now | `estimate_le_ceiling` |
+| **Near stop** | Once the ceiling is below the size of a hit, no later iteration can undo the hit | `near_stop` |
+| **Far stop** | Once the orbit is past `R + (R + K) / η`, later iterations add at most the share `η` | `far_stop` |
+| The proven step obeys it too | A step above the ceiling will never be proven, however many iterations | `step_hopeless` |
+| Iterations for a step | After `k` with `(M + K) / Aᵏ ≤ δ`, an orbit still within `M` cannot prove the step `δ` | `iterations_needed` |
+| Detail per iteration | The derivative is at least `Aᵏ` | `pow_le_orbitSlope` |
+| Mandelbox | Expands for any scale beyond ±1, in any dimension | `mandelbox_expands` |
+| Its proven growth fits | It is at least the slope at the point | `mandelbox_growth_ge` |
+
 ### Equations
 
 | Law | Statement | Lean |
@@ -425,7 +441,7 @@ The step cap of 512 is not part of the proof. The longest walk measured was 96 s
 ### To prove next, by expected speed
 
 1. **Sharing rays, exactly:** when to split a block, and a limit on the total work.
-2. **How much is lost at shallow levels,** which says how many levels each step needs.
+2. **Iterations before escape:** what can be known about an orbit that is still inside. That is where a Mandelbox spends its time.
 3. **The tight fold count:** mirrors divided by walls.
 4. **Self-similar depth:** containers at every level, and a limit on the work per ray.
 5. **Ring Wrap's stretch,** the last transform with no growth rule.
@@ -613,6 +629,25 @@ The Mandelbox with its usual estimate, 12 iterations, primary rays only, no shad
 **Not known yet:** the gain with a moving camera against the current engine's own sharing between frames, and on Vision Pro. There the block passes would run first and the final pixels stay a fragment pass, so that foveation still applies.
 
 Program: `Proofs/Experiments/shared_rays.swift`.
+
+### Stopping a Mandelbox loop early (2026-12-25)
+
+`near_stop` and `far_stop` (with `η` = 0.1) on the GPU, with shared rays, in the same six views as above. Milliseconds per 1920 × 1080 frame, fastest of 4. "Before" stops at 50 times the bailout radius.
+
+| View | 12 iterations: before | near | near + far | 24 iterations: before | near | near + far |
+|---|---|---|---|---|---|---|
+| Scale 2, whole | 9.7 | 9.7 | 9.6 | 11.3 | 11.2 | **10.3** |
+| Scale 2, close-up | 14.6 | 14.6 | 14.7 | 20.1 | 19.9 | **18.3** |
+| Scale 3, whole | 16.8 | 16.6 | **14.8** | 16.8 | 16.6 | **14.8** |
+| Scale 3, close-up | 25.5 | 25.7 | **24.2** | 27.0 | 27.4 | **24.4** |
+| Scale −1.5, whole | 0.85 | 0.85 | 0.84 | 1.21 | 1.16 | **1.05** |
+| Scale −1.5, close-up | 3.39 | 3.38 | 3.38 | 5.41 | 5.11 | **4.84** |
+
+- **The near stop saves almost nothing.** It changes no pixel, as proven, but a ray is that close only on its last sample or two.
+- **The far stop saves 0 to 12% at 12 iterations and 9 to 13% at 24.** It takes slightly shorter steps, which moves the depth of up to 0.6% of pixels, mostly nearer.
+- **So iterations are not where the big saving is.** Most of a loop is spent before the orbit escapes, and no law here shortens that part.
+
+**Decision:** use the far stop in place of the arbitrary 50. Leave the near stop out of the engine.
 
 ### The first version of the engine (2026-12-25)
 
