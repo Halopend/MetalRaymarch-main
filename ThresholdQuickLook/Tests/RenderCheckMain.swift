@@ -215,6 +215,7 @@ struct RenderCheck {
             Fixture(name: "seed-torus-twist", seed: .torus, ops: [twist]),
             Fixture(name: "seed-torus-bend", seed: .torus, ops: [bend]),
             Fixture(name: "seed-torus-scale-repeat", seed: .torus, ops: [scaleRepeat]),
+            Fixture(name: "seed-icosahedron-empty", seed: .icosahedron, ops: [], expectVisible: true),
             Fixture(name: "seed-mandelbox-empty", seed: .mandelboxSeed, ops: [], expectVisible: true),
             Fixture(name: "seed-mandelbox-repeat-3", seed: .mandelboxSeed,
                     ops: warpGroup(foldScale, iterations: 3, mode: .mandelboxRecurrence)),
@@ -252,6 +253,9 @@ struct RenderCheck {
                     repeating: PrimitiveRepeat(size: 0.55, gap: -0.15, turn: 35, tilt: 28, levels: 6, blend: 0.18), scale: 0.36),
             Fixture(name: "repeat-corner-blocks", seed: .box, ops: [], expectVisible: true,
                     repeating: PrimitiveRepeat(position: .corners), scale: 0.26),
+            Fixture(name: "repeat-kepler", seed: .sphere, ops: [], expectVisible: true,
+                    repeating: PrimitiveRepeat(position: .corners, isKepler: true, size: 0.15,
+                                               rules: [RepeatLevelRule(mode: .hidden)]), scale: 0.5),
             Fixture(name: "repeat-under-twist", seed: .box, ops: [twist], expectVisible: true,
                     repeating: PrimitiveRepeat(size: 0.5, levels: 3), scale: 0.3),
         ]

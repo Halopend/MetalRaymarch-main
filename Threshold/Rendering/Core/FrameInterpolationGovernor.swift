@@ -122,6 +122,14 @@ struct FrameInterpolationGovernor {
         return (generated, max(1, pairRefreshes - generated))
     }
 
+    /// How long before the rendered frame the generated one appears, as a
+    /// share of the pair. An odd pair is not split in half, and a halfway
+    /// image shown a third of the way through makes even motion lurch.
+    static func generatedLead(pairRefreshes: Int) -> Double {
+        let holds = holds(pairRefreshes: pairRefreshes)
+        return Double(holds.generated) / Double(holds.generated + holds.rendered)
+    }
+
     /// Frames shown with interpolation over frames shown without.
     static func gain(sceneMs: Double, interpolationMs: Double, refreshMs: Double,
                      pairShare: Double = 1) -> Double {

@@ -43,6 +43,8 @@ struct ShaderParameterBakePlan: Sendable {
     /// This plan with the transform stack left as uniforms, or nil when the
     /// plan bakes no stack word (nothing to compare) or nothing else.
     func leavingWarpStackUnbaked() -> ShaderParameterBakePlan? {
+        // A benchmark arm says itself what is baked; no judge trial on top.
+        if BakeArmControl.isActive { return nil }
         let stack = Self.warpStackWords
         guard stack.upperBound <= words.count, stack.contains(where: { words[$0] != nil }) else { return nil }
         var trimmed = words
@@ -138,6 +140,8 @@ struct ShaderParameterBakeTracker {
     private var breaks: [UInt8] = []
     /// Newest last. Their pipelines may still be compiled.
     private var history: [ShaderParameterBakePlan] = []
+    /// The benchmark arm the current plan was built for (`BakeArmControl`).
+    private var armGeneration: UInt64 = 0
     /// Scene load the last observed draw belonged to.
     private var sceneGeneration: UInt64?
     /// `bakeNow` was called and its plan is not built yet.
@@ -208,6 +212,14 @@ struct ShaderParameterBakeTracker {
                           settings: RenderSettingsSnapshot, sceneGeneration: UInt64? = nil,
                           automatic: Bool = true,
                           at time: TimeInterval) -> ShaderParameterBakePlan? {
+        if BakeArmControl.isActive, armGeneration != BakeArmControl.generation {
+            // Start from nothing and bake on the next draw, without settling.
+            armGeneration = BakeArmControl.generation
+            previous = []
+            plan = nil
+            history = []
+            bakeNow()
+        }
         if let sceneGeneration, sceneGeneration != self.sceneGeneration {
             if self.sceneGeneration != nil { sceneLoaded(at: time) }
             self.sceneGeneration = sceneGeneration
@@ -225,7 +237,9 @@ struct ShaderParameterBakeTracker {
         for index in dynamicWords { capture[index] = nil }
         // Zero is scaled by nothing: an absent fog or bubble stays a literal.
         for index in Self.viewScaleWords where capture[index] != 0 { capture[index] = nil }
+        if BakeArmControl.isActive { BakeArmControl.mask(&capture) }
         let result = update(capture, automatic: automatic, at: time)
+        if BakeArmControl.isActive { BakeArmControl.notePlan(result) }
         // Live operands may become static, so periodically reconsider them even
         // when every existing literal matched. Reads of baked operands are exact on every draw.
         nextObservation = second == nil && result?.bakedCount == eligibleCount

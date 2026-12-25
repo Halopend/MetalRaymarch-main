@@ -1067,7 +1067,7 @@ final class ViewportRenderer {
     /// When set, animation time is pinned to this value for the next frame(s) —
     /// used by `captureBenchmarkBytes` so PNG regression captures are
     /// phase-deterministic. Always nil outside the harness.
-    private var benchFixedTime: Float?
+    var benchFixedTime: Float?
     private var benchUpscaleOutput: MTLTexture?
 
     /// During a pinned-time capture, also pin the CPU-accumulated color-cycle
@@ -1263,6 +1263,7 @@ final class ViewportRenderer {
             reportedPath += " (no antialias)"
         }
         let jitterPixels = temporal != nil ? nextTemporalJitter() : .zero
+        benchJitterPixels = jitterPixels
         var blitParams = writeUniforms(to: uniformBuffer, appModel: appModel,
                                        frame: sceneFrame, jitterPixels: jitterPixels,
                                        deferEdgeDetection: true,
@@ -1325,6 +1326,29 @@ final class ViewportRenderer {
         let rendered = temporal?.color ?? spatial?.color
         return (max(0.0, (commandBuffer.gpuEndTime - commandBuffer.gpuStartTime) * 1000.0), reportedPath,
                 rendered?.width ?? width, rendered?.height ?? height)
+    }
+
+    private var benchJitterPixels: SIMD2<Float> = .zero
+
+    /// For the interpolation quality test: generates the frame between two
+    /// images renderUpscaleBenchmarkFrame just captured on Temporal, from the
+    /// motion and depth of the second.
+    func interpolateBenchmarkFrame(previous: MTLTexture, current: MTLTexture, output: MTLTexture) -> Bool {
+        guard let motion = temporalUpscaler.motionTexture, let depth = temporalUpscaler.depthTexture,
+              let tiles = ViewportFrameInterpolator.makeTileTexture(device: device, motionWidth: motion.width,
+                                                                    motionHeight: motion.height),
+              let tile = try? PostPassPipeline.build(device: device, format: ViewportFrameInterpolator.Engine.tileFormat,
+                                                     fragment: "frameWarpTileFragment"),
+              let warp = try? PostPassPipeline.build(device: device, format: output.pixelFormat,
+                                                     fragment: "frameWarpFragment"),
+              let buffer = commandQueue.makeCommandBuffer(),
+              ViewportFrameInterpolator.encodeReprojection(
+                commandBuffer: buffer, tilePipeline: tile, warpPipeline: warp, current: current, previous: previous,
+                motion: motion, depth: depth, tiles: tiles, output: output, jitterPixels: benchJitterPixels)
+        else { return false }
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        return buffer.status == .completed
     }
 
     /// Visual check of the shipping upscale chain: the image
@@ -2079,7 +2103,9 @@ final class ViewportRenderer {
         guard let buffer = commandQueue.makeCommandBuffer(),
               let frame = frameInterpolator.encode(
                 commandBuffer: buffer, depth: depth, motion: motion,
-                jitterPixels: jitterPixels, deltaTime: Float(interval),
+                jitterPixels: jitterPixels,
+                back: Float(FrameInterpolationGovernor.generatedLead(pairRefreshes: interpolationGovernor.pairRefreshes)),
+                deltaTime: Float(interval),
                 fieldOfViewDegrees: Self.projectionFovY * 180 / .pi,
                 nearPlane: Self.projectionNearZ, farPlane: Self.projectionFarZ, reset: cut) else { return nil }
         // Every buffer is timed, so its GPU time is not booked to the scene

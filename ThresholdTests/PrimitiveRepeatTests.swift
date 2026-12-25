@@ -865,6 +865,7 @@ struct PrimitiveRepeatTests {
             if chance(0.3, &generator) { rule.colour = Float.random(in: 0...1, using: &generator) }
             r.rules.append(rule)
         }
+        r.isKepler = index % 5 == 4
         return (r.sanitized, formula(repeatable[index % repeatable.count]))
     }
 
@@ -1076,6 +1077,64 @@ struct PrimitiveRepeatTests {
         let rim = SIMD3<Float>(0.9, 0, 0), inner = SIMD3<Float>(0.3, 0, 0)
         #expect(try owners(carved, [rim, inner]) == [SIMD4(0, 0.5, 32_768, 65_536), SIMD4(1, 0.75, 49_152, 65_536)])
         #expect(try probe.distances(carved, formula, [rim, inner]).map { ($0 * 1e4).rounded() } == [-1_000, -500])
+    }
+
+    // MARK: - Kepler's solids
+
+    @Test("Kepler's solids each fit between two spheres, with his ratios")
+    func keplerSpacing() {
+        // Sphere radii with Earth's at 1, each the inner radius of the solid outside it.
+        let spheres = PrimitiveRepeat.keplerSpheres
+        let expected: [Float] = [6.539, 3.775, 1.258, 1, 0.795, 0.459]
+        #expect(zip(spheres, expected).allSatisfy { abs($0 / spheres[3] - $1) < 1e-3 })
+        var recipe = PrimitiveRepeat(position: .corners, isKepler: true)
+        #expect(recipe.shapeCount == 1 + 8 + 4 + 20 + 12 + 6)
+        recipe.levels = 8
+        #expect(recipe.sanitized.levels == 5)
+    }
+
+    @Test("Kepler's solids measure the true distance to every edge and every copy placed one by one")
+    func keplerIsExact() async throws {
+        let probe = try await Probe()
+        let formula = Self.formula(.sphere)
+        let points = Self.points(3_000, within: 2.4, seed: 1596)
+            + Self.points(1_000, within: 0.5, seed: 1597) + Self.points(200, within: 20, seed: 1598)
+        for position in RepeatPosition.allCases {
+            for levels: Float in [2, 4.5, 5] {
+                let recipe = PrimitiveRepeat(position: position, isKepler: true, size: 0.15, levels: levels)
+                #expect(recipe.exactness(for: formula) == .exact, "\(position)")
+                var balls = [(SIMD3<Float>.zero, 0.15 * PrimitiveRepeat.keplerSpheres[5])]
+                var edges: [(SIMD3<Float>, SIMD3<Float>, Float)] = []
+                for index in 0..<Int(levels.rounded(.up)) {
+                    let grown = min(levels - Float(index), 1)
+                    let frame = PolytopeFrame(PrimitiveRepeat.keplerSolids[index], sides: 6)
+                    let radius = 2 * PrimitiveRepeat.keplerSpheres[index]
+                    balls += frame.directions(position).map { ($0 * radius * frame.radius(position), 0.075 * radius * grown) }
+                    let corners = frame.directions(.corners).map { $0 * radius }
+                    edges += frame.edges(corners: frame.directions(.corners)).map {
+                        (corners[$0.0], corners[$0.1], kRepeatEdgeThickness * radius * grown)
+                    }
+                }
+                let truth = points.map { p in
+                    let ball = balls.map { simd_distance(p, $0.0) - $0.1 }.min()!
+                    let edge = edges.map { a, b, thickness in
+                        let t = min(max(simd_dot(p - a, b - a) / simd_length_squared(b - a), 0), 1)
+                        return simd_distance(p, a + (b - a) * t) - thickness
+                    }.min()!
+                    return min(ball, edge)
+                }
+                let got = try probe.distances(recipe, formula, points)
+                let worst = zip(got, truth).filter { $1 > 1e-3 }.map { abs($0 - $1) }.max()!
+                #expect(worst < 2e-4, "\(position) \(levels): off by \(worst)")
+            }
+        }
+    }
+
+    @Test("Kepler's solids are saved, and a recipe without them is saved as before")
+    func keplerPersistence() throws {
+        let recipe = PrimitiveRepeat(position: .corners, isKepler: true, size: 0.15, rules: [RepeatLevelRule(mode: .hidden)])
+        #expect(try JSONDecoder().decode(PrimitiveRepeat.self, from: JSONEncoder().encode(recipe)) == recipe)
+        #expect(try !String(decoding: JSONEncoder().encode(PrimitiveRepeat()), as: UTF8.self).contains("isKepler"))
     }
 
     // MARK: - Before levels had rules

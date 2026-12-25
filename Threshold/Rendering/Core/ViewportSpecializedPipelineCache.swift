@@ -186,7 +186,9 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
     private let depthPixelFormat: MTLPixelFormat
     private let vertexDescriptor: MTLVertexDescriptor
     private let cache: ViewportSpecializedPipelineCache
-    let literalCache = ViewportSpecializedPipelineCache(capacity: ShaderParameterBakeTracker.planHistoryLimit)
+    let literalCache = ViewportSpecializedPipelineCache(
+        // A bake benchmark keeps every arm of a scene compiled at once.
+        capacity: BakeArmControl.isActive ? 64 : ShaderParameterBakeTracker.planHistoryLimit)
     /// Confined to `buildQueue`: set by the first block enqueued in `init`,
     /// read only by later blocks on the same serial queue (FIFO), so every
     /// build sees the loaded archive and none races the assignment.
@@ -389,10 +391,12 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
             constants.setConstantValue(&qualityMode, type: .int, index: FunctionConstantIndex.qualityMode.rawValue)
         }
 
+        let buildStart = ProcessInfo.processInfo.systemUptime
         guard let fragmentFunction = try? library.makeFunction(
             name: "fragmentShaderMono",
             constantValues: constants
         ) else { return nil }
+        let functionDone = ProcessInfo.processInfo.systemUptime
 
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = "Threshold Viewport Specialized [\(request.key)]"
@@ -406,10 +410,19 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         // Intentionally synchronous on this private serial queue: this keeps
         // Metal from compiling several stale variants concurrently while the
         // generic pipeline continues rendering frames.
+        let pipeline: MTLRenderPipelineState?
         if request.bakePlan == nil, let archive {
-            return try? archive.makeRenderPipeline(device: device, descriptor: descriptor)
+            pipeline = try? archive.makeRenderPipeline(device: device, descriptor: descriptor)
+        } else {
+            pipeline = try? device.makeRenderPipelineState(descriptor: descriptor)
         }
-        return try? device.makeRenderPipelineState(descriptor: descriptor)
+        if BakeArmControl.isActive {
+            BakeArmControl.note(.init(key: request.key, literal: request.bakePlan != nil,
+                                      functionMs: (functionDone - buildStart) * 1000,
+                                      pipelineMs: (ProcessInfo.processInfo.systemUptime - functionDone) * 1000,
+                                      succeeded: pipeline != nil))
+        }
+        return pipeline
     }
 }
 #endif

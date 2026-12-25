@@ -392,6 +392,11 @@ typedef struct
 #define kRepeatLevelDrawn 1
 #define kRepeatLevelSubtract 2
 #define kRepeatLevelIntersect 4
+// The level's copies sit on a solid around the same centre as the level before
+// it, and the solid's edges are drawn: Kepler's nested solids.
+#define kRepeatLevelNested 8
+// Radius of a nested solid's edges, as a share of its corner radius.
+#define kRepeatEdgeThickness 0.006f
 // Levels 1 to 8 in the order they are walked; a skipped level has no record.
 typedef struct
 {
@@ -412,7 +417,7 @@ typedef struct
 typedef struct
 {
     // x = walked levels (may be fractional: the last one is part grown),
-    // y = 1 when the parent is drawn, z = polytope outline radius (0 = hidden),
+    // y = size the parent is drawn at (0 = not drawn), z = polytope outline radius (0 = hidden),
     // w = the parent's place on the gradient (negative = by level)
     vector_float4 header;
     PrimitiveRepeatLevelGPU levels[kMaxRepeatLevels];

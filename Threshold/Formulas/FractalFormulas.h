@@ -80,15 +80,16 @@ FORCE_INLINE float DE_ConstructionTetrahedron_Dist(float3 p, float radius) {
 }
 
 FORCE_INLINE float DE_ConstructionIcosahedron_Dist(float3 p, float radius) {
-    constexpr float phi = 1.618033988749895f;
-    constexpr float invPhiLen = 0.5257311121191336f;
+    // The 20 face normals: (1, 1, 1) and the cyclic (0, 1, phi^2), at unit length.
     constexpr float invTriLen = 0.5773502691896258f;
+    constexpr float minorN = 0.3568220897730899f;
+    constexpr float majorN = 0.9341723589627157f;
     constexpr float axisScale = 0.85065080835204f;
     float3 q = abs(p);
     float d1 = dot(q, float3(1.0f, 1.0f, 1.0f) * invTriLen);
-    float d2 = dot(q, float3(0.0f, 1.0f, phi) * invPhiLen);
-    float d3 = dot(q, float3(1.0f, phi, 0.0f) * invPhiLen);
-    float d4 = dot(q, float3(phi, 0.0f, 1.0f) * invPhiLen);
+    float d2 = dot(q, float3(0.0f, minorN, majorN));
+    float d3 = dot(q, float3(minorN, majorN, 0.0f));
+    float d4 = dot(q, float3(majorN, 0.0f, minorN));
     return max(max(d1, d2), max(d3, d4)) - radius * axisScale;
 }
 

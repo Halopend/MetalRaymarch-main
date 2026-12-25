@@ -77,7 +77,7 @@ final class ViewportFrameInterpolator {
     func warmUp() -> Bool { false }
 
     func encode(commandBuffer: MTLCommandBuffer, depth: MTLTexture, motion: MTLTexture,
-                jitterPixels: SIMD2<Float>, deltaTime: Float,
+                jitterPixels: SIMD2<Float>, back: Float, deltaTime: Float,
                 fieldOfViewDegrees: Float, nearPlane: Float, farPlane: Float,
                 reset: Bool) -> Frame? { nil }
 }

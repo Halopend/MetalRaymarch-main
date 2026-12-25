@@ -27,7 +27,7 @@
 // Both images are read with a Catmull-Rom filter. Plain bilinear reads made
 // every generated frame softer than the rendered ones around it.
 //
-// Two passes, about 2 ms at 3024x1964 on an M1 Pro where
+// Two passes, a few milliseconds at 3024x1964 on an M1 Pro where
 // MTLFXFrameInterpolator took 15 ms. It has only camera motion to go on, as
 // that effect did.
 struct FrameWarpParams {
@@ -37,7 +37,8 @@ struct FrameWarpParams {
     // UV; z, w = relative colour difference where the previous image starts
     // to be dropped, and where it is gone.
     float4 jitterAndMismatch;
-    // xy = output size in pixels.
+    // xy = output size in pixels, z = how far back from the current frame
+    // the generated one sits, as a share of the frame time.
     float4 outputSize;
 };
 
@@ -88,6 +89,14 @@ static inline float3 frameWarpSample(texture2d<float> tex, float2 uv, float2 siz
     return max(sum.rgb / sum.a, 0.0f);
 }
 
+// Relative difference of two colours. Any channel, so two surfaces of equal
+// brightness and different colour are still told apart.
+static inline float frameWarpMismatch(float3 a, float3 b) {
+    float3 difference = abs(a - b);
+    float3 larger = max(a, b);
+    return max(difference.r, max(difference.g, difference.b)) / (max(larger.r, max(larger.g, larger.b)) + 0.05f);
+}
+
 fragment float4 frameWarpFragment(MacBlitVertexOut in [[stage_in]],
                                   texture2d<float> currentTex [[texture(0)]],
                                   texture2d<float> previousTex [[texture(1)]],
@@ -96,6 +105,7 @@ fragment float4 frameWarpFragment(MacBlitVertexOut in [[stage_in]],
                                   texture2d<float> tileTex [[texture(4)]],
                                   constant FrameWarpParams& params [[buffer(0)]]) {
     constexpr sampler nearestSampler(mag_filter::nearest, min_filter::nearest, address::clamp_to_edge);
+    constexpr sampler linearSampler(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
     float2 p = in.texCoord;
     float2 motionTexel = params.texels.xy;
     float2 tileTexel = params.texels.zw;
@@ -113,40 +123,84 @@ fragment float4 frameWarpFragment(MacBlitVertexOut in [[stage_in]],
     starts[4] = tileTex.sample(nearestSampler, p + float2(0.0f, tileTexel.y)).xy;
     starts[5] = tileTex.sample(nearestSampler, p - float2(0.0f, tileTexel.y)).xy;
 
+    // How far back from the current frame the generated one sits: half a
+    // frame, unless the pair's refreshes split unevenly.
+    float back = params.outputSize.z;
+    float mismatchLow = params.jitterAndMismatch.z;
+    float mismatchHigh = params.jitterAndMismatch.w;
+
+    // A candidate must land on p, and the two images must agree about it.
+    // Motion follows the surface; an outline, a reflection or a cut that
+    // follows the eye does not, and sliding those tears them.
     bool found = false;
+    bool agrees = false;
     float2 q = p;
     float2 motion = float2(0.0f);
     float bestDepth = 2.0f;
+    float bestMismatch = 2.0f;
     float farDepth = -1.0f;
     float2 farMotion = starts[0];
     float fastestStart = 0.0f;
     for (int i = 0; i < 6; ++i) {
         fastestStart = max(fastestStart, dot(starts[i], starts[i]));
-        float2 candidate = p - 0.5f * starts[i];
-        float2 candidateMotion = motionTex.sample(nearestSampler, candidate + jitter).xy;
-        candidate = p - 0.5f * candidateMotion;
+        // Away from edges the starts are the same motion and lead to the
+        // same place; most of the picture needs one.
+        bool repeated = false;
+        for (int k = 0; k < i; ++k) {
+            float2 apart = (starts[i] - starts[k]) * back / motionTexel;
+            repeated = repeated || dot(apart, apart) < 0.25f;
+        }
+        if (repeated) continue;
+        float2 candidate = p - back * starts[i];
+        float2 candidateMotion = starts[i];
+        for (int round = 0; round < 2; ++round) {
+            candidateMotion = motionTex.sample(nearestSampler, candidate + jitter).xy;
+            candidate = p - back * candidateMotion;
+        }
         candidateMotion = motionTex.sample(nearestSampler, candidate + jitter).xy;
         float depth = depthTex.sample(nearestSampler, candidate + jitter);
         if (depth > farDepth) {
             farDepth = depth;
             farMotion = candidateMotion;
         }
-        // It comes back to p when the surface found there moves as the
-        // solve assumed; within a texel of the motion grid.
-        float2 miss = (candidate + 0.5f * candidateMotion - p) / motionTexel;
-        if (dot(miss, miss) < 1.0f && depth < bestDepth) {
+        float2 miss = (candidate + back * candidateMotion - p) / motionTexel;
+        if (dot(miss, miss) >= 1.0f) continue;
+        float2 before = candidate + candidateMotion;
+        bool inside = all(candidate >= 0.0f) && all(candidate <= 1.0f) && all(before >= 0.0f) && all(before <= 1.0f);
+        // Off an edge there is nothing to compare: neither for nor against.
+        float mismatch = inside ? frameWarpMismatch(currentTex.sample(linearSampler, candidate).rgb,
+                                                    previousTex.sample(linearSampler, before).rgb) : mismatchHigh;
+        bool candidateAgrees = mismatch < mismatchLow;
+        // Among those the images agree on, the nearest covers; otherwise the
+        // least wrong.
+        bool better = !found || (candidateAgrees != agrees ? candidateAgrees
+                                 : (agrees ? depth < bestDepth : mismatch < bestMismatch));
+        if (better) {
+            found = true;
+            agrees = candidateAgrees;
             bestDepth = depth;
+            bestMismatch = mismatch;
             q = candidate;
             motion = candidateMotion;
-            found = true;
         }
     }
 
     float2 size = params.outputSize.xy;
+    float moved = sqrt(fastestStart) * max(size.x, size.y);
+    if (!agrees) {
+        // The picture did not move as the surface did. Where it did not move
+        // at all, both images show the same thing here.
+        float3 current = currentTex.sample(linearSampler, p).rgb;
+        float3 previous = previousTex.sample(linearSampler, p).rgb;
+        float still = frameWarpMismatch(current, previous);
+        if (still < mismatchLow || moved < 0.25f) {
+            return float4(mix(frameWarpSample(currentTex, p, size), frameWarpSample(previousTex, p, size), back), 1.0f);
+        }
+    }
     if (!found) {
         // Hidden now, so shown only before: the farthest surface around,
-        // where it was halfway back.
-        float2 uncovered = p + 0.5f * farMotion;
+        // where it was then.
+        float2 uncovered = p + (1.0f - back) * farMotion;
         bool inside = all(uncovered >= 0.0f) && all(uncovered <= 1.0f);
         return float4(inside ? frameWarpSample(previousTex, uncovered, size)
                              : frameWarpSample(currentTex, p, size), 1.0f);
@@ -164,17 +218,7 @@ fragment float4 frameWarpFragment(MacBlitVertexOut in [[stage_in]],
     if (!previousInside) {
         return float4(current, 1.0f);
     }
-
-    // Any channel, so two surfaces of equal brightness and different colour
-    // are still told apart.
-    float3 difference = abs(current - previous);
-    float3 larger = max(current, previous);
-    float mismatch = max(difference.r, max(difference.g, difference.b))
-        / (max(larger.r, max(larger.g, larger.b)) + 0.05f);
-    float previousWeight = 0.5f * (1.0f - smoothstep(params.jitterAndMismatch.z, params.jitterAndMismatch.w, mismatch));
-    // Nothing moved here or around here (a still surface next to a moving
-    // one is uncovered by it): whatever differs changed in place.
-    float moved = sqrt(fastestStart) * max(size.x, size.y);
-    previousWeight = mix(0.5f, previousWeight, smoothstep(0.25f, 1.0f, moved));
+    float mismatch = frameWarpMismatch(current, previous);
+    float previousWeight = back * (1.0f - smoothstep(mismatchLow, mismatchHigh, mismatch));
     return float4(mix(current, previous, previousWeight), 1.0f);
 }

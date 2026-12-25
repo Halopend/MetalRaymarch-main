@@ -64,6 +64,9 @@
 //    THRESHOLD_BENCHMARK_FC_SKIP=a,b       leave function constants undefined for an
 //                                          A/B: warpMask, scenePrimitives, bubbleSphere,
 //                                          smartAdvance, parameterLiterals.
+//    THRESHOLD_BENCHMARK_BAKE_PLAN=/p.json time groups of baked parameters against
+//                                          each other (MacBakeBenchmark.swift,
+//                                          driven by Scripts/perf_bake.py).
 //    THRESHOLD_BENCHMARK_WAIT_LITERALS=1   wait for parameter-literal compilation
 //                                          before timing a steady scene.
 //    THRESHOLD_BENCHMARK_UPSCALE=temporal@0.33,spatial@0.5,off@1
@@ -665,6 +668,8 @@ enum MacBenchmarkHarness {
                 renderer: renderer,
                 settings: settings
             )
+        } else if let planPath = BakeArmControl.planPath {
+            await MacBakeBenchmark.run(planPath: planPath, appModel: appModel, renderer: renderer, settings: settings)
         } else if let planPath = env["THRESHOLD_BENCHMARK_PLAN"] {
             await runPlan(path: planPath, appModel: appModel, renderer: renderer, settings: settings)
         } else {
@@ -676,7 +681,7 @@ enum MacBenchmarkHarness {
 
     // MARK: - Plan mode (one launch, scene × config matrix)
 
-    private static func benchmarkPresetCatalog(_ manager: PresetManager) -> [FractalPreset] {
+    static func benchmarkPresetCatalog(_ manager: PresetManager) -> [FractalPreset] {
         let store = manager.presets.filter { $0.name != "__lastState__" }
         let storeIDs = Set(store.map(\.id))
         let storeNames = Set(store.map(\.name))
@@ -1302,7 +1307,7 @@ enum MacBenchmarkHarness {
         #endif
     }
 
-    private static func resolvePreset(named name: String, in all: [FractalPreset]) -> FractalPreset? {
+    static func resolvePreset(named name: String, in all: [FractalPreset]) -> FractalPreset? {
         if let p = all.first(where: { $0.name == name }) { return p }
         if name == "Mandelbox" || name == "__default__"
             || name.caseInsensitiveCompare("start") == .orderedSame {

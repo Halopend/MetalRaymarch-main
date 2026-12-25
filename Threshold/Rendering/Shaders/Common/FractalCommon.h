@@ -1742,16 +1742,16 @@ FORCE_INLINE float safetyBubbleOctahedronDistance(float3 p, float bubbleRadius) 
 }
 
 FORCE_INLINE float safetyBubbleIcosahedronDistance(float3 p, float bubbleRadius) {
-    constexpr float phi = 1.618033988749895f;
-    constexpr float invPhiLen = 0.5257311121191336f;
+    // The 20 face normals: (1, 1, 1) and the cyclic (0, 1, phi^2), at unit length.
     constexpr float invTriLen = 0.5773502691896258f;
+    constexpr float minorN = 0.3568220897730899f;
+    constexpr float majorN = 0.9341723589627157f;
     constexpr float axisScale = 0.85065080835204f;
     float3 q = abs(p);
-    // Icosahedron: 20 planes (8 from (1,1,1), 12 from golden-ratio families).
     float d1 = dot(q, float3(1.0f, 1.0f, 1.0f) * invTriLen);
-    float d2 = dot(q, float3(0.0f, 1.0f, phi) * invPhiLen);
-    float d3 = dot(q, float3(1.0f, phi, 0.0f) * invPhiLen);
-    float d4 = dot(q, float3(phi, 0.0f, 1.0f) * invPhiLen);
+    float d2 = dot(q, float3(0.0f, minorN, majorN));
+    float d3 = dot(q, float3(minorN, majorN, 0.0f));
+    float d4 = dot(q, float3(majorN, 0.0f, minorN));
     return max(max(d1, d2), max(d3, d4)) - bubbleRadius * axisScale;
 }
 
@@ -1858,6 +1858,9 @@ FORCE_INLINE bool clampMarchToBoundingShape(float3 rO, float3 rD, float3 center,
     constexpr float phi = 1.618033988749895f;
     constexpr float invPhiLen = 0.5257311121191336f;
     constexpr float axisScale = 0.85065080835204f;
+    // Icosahedron face normal (0, 1, phi^2), at unit length.
+    constexpr float icoMinor = 0.3568220897730899f;
+    constexpr float icoMajor = 0.9341723589627157f;
     float3 o = rO - center;
     float t0 = 0.0f, t1 = 1e8f;
     bool inside = true;
@@ -1878,9 +1881,9 @@ FORCE_INLINE bool clampMarchToBoundingShape(float3 rO, float3 rD, float3 center,
             break;
         case 5:
             inside = boundingMirroredPlaneClip(o, rD, float3(invSqrt3), radius * axisScale, t0, t1)
-                  && boundingMirroredPlaneClip(o, rD, float3(0.0f, 1.0f, phi) * invPhiLen, radius * axisScale, t0, t1)
-                  && boundingMirroredPlaneClip(o, rD, float3(1.0f, phi, 0.0f) * invPhiLen, radius * axisScale, t0, t1)
-                  && boundingMirroredPlaneClip(o, rD, float3(phi, 0.0f, 1.0f) * invPhiLen, radius * axisScale, t0, t1);
+                  && boundingMirroredPlaneClip(o, rD, float3(0.0f, icoMinor, icoMajor), radius * axisScale, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(icoMinor, icoMajor, 0.0f), radius * axisScale, t0, t1)
+                  && boundingMirroredPlaneClip(o, rD, float3(icoMajor, 0.0f, icoMinor), radius * axisScale, t0, t1);
             break;
         default:
             inside = boundingMirroredPlaneClip(o, rD, float3(phi, 1.0f, 0.0f) * invPhiLen, radius * axisScale, t0, t1)
@@ -2014,19 +2017,31 @@ FORCE_INLINE float3 primitiveRepeatFold(float3 p, PrimitiveRepeatLevelGPU r) {
     return p;
 }
 
-// Every edge folds onto the half edge from one corner to one edge middle, so
-// the whole wireframe is one segment, and every site is one ball. `r` is the
-// first level: the guide shows the polytope the first copies sit on.
-FORCE_INLINE float primitiveRepeatOutlineDistance(float3 p, PrimitiveRepeatLevelGPU r, float radius) {
-    float3 corner = normalize(cross(r.mirror1.xyz, r.mirror2.xyz));
+// A polytope corner and the middle of an edge that ends there, both in the
+// first chamber, for corners at distance 1.
+FORCE_INLINE void primitiveRepeatHalfEdge(PrimitiveRepeatLevelGPU r, thread float3& corner, thread float3& middle) {
+    corner = normalize(cross(r.mirror1.xyz, r.mirror2.xyz));
     corner *= sign(dot(corner, r.mirror0.xyz));
-    float3 middle = normalize(cross(r.mirror2.xyz, r.mirror0.xyz));
+    middle = normalize(cross(r.mirror2.xyz, r.mirror0.xyz));
     middle *= dot(middle, corner);
-    float3 q = primitiveRepeatFold(p, r);
+}
+
+// Every edge folds onto that half edge, so the whole wireframe is one segment.
+// `q` is folded; the result is the distance to the edges' centre lines.
+FORCE_INLINE float primitiveRepeatEdgeDistance(float3 q, float3 corner, float3 middle, float radius) {
     float3 edge = middle - corner;
     float3 along = q - corner * radius;
     float t = saturate(dot(along, edge) / (dot(edge, edge) * radius));
-    float line = length(along - edge * (t * radius)) - 0.002f * radius;
+    return length(along - edge * (t * radius));
+}
+
+// The wireframe and one ball for every site. `r` is the first level: the guide
+// shows the polytope the first copies sit on.
+FORCE_INLINE float primitiveRepeatOutlineDistance(float3 p, PrimitiveRepeatLevelGPU r, float radius) {
+    float3 corner, middle;
+    primitiveRepeatHalfEdge(r, corner, middle);
+    float3 q = primitiveRepeatFold(p, r);
+    float line = primitiveRepeatEdgeDistance(q, corner, middle, radius) - 0.002f * radius;
     return min(line, length(q - r.centre.xyz) - 0.015f * radius);
 }
 
@@ -2045,22 +2060,40 @@ FORCE_INLINE bool primitiveRepeatLevel(thread PrimitiveRepeatSample& best, threa
         && (length(q) - r.step0.w) * scale * farField >= abs(best.distance) + r.extra.z * scale) {
         return false;
     }
-    q = float3x3(r.step0.xyz, r.step1.xyz, r.step2.xyz) * (primitiveRepeatFold(q, r) - r.centre.xyz);
-    scale *= r.mirror0.w;
+    const int flags = int(r.mirror2.w);
+    const bool nested = (flags & kRepeatLevelNested) != 0;
+    const float outerScale = scale;
+    const float3 folded = primitiveRepeatFold(q, r);
+    const float3 copyPoint = float3x3(r.step0.xyz, r.step1.xyz, r.step2.xyz) * (folded - r.centre.xyz);
+    const float copyScale = scale * r.mirror0.w;
+    // Later levels grow on this one, except on nested solids: those all stay
+    // around the parent's centre.
+    if (!nested) {
+        q = copyPoint;
+        scale = copyScale;
+    }
 
     // The newest level grows in while Levels is between whole numbers.
     const float grown = saturate(levels - float(level) + 1.0f);
-    const int flags = int(r.mirror2.w);
     // A hidden level is folded like any other and left out of the result.
     if ((flags & kRepeatLevelDrawn) == 0 || grown <= 0.0f) return true;
 
     // A level with a shape of its own names it; the rest draw the scene's.
     const bool own = r.step1.w >= 0.0f;
-    float3 local = q / grown;
+    float3 local = copyPoint / grown;
     if (hasRot1Precomputed(fp)) local = fp.rotMatrix1 * local;
     float d = DE_ConstructionPrimitive_Shape(local, own ? r.step1.w : fp.params[0],
                                              own ? r.extra.x : fp.params[1],
-                                             own ? r.extra.y : fp.params[2]) * grown * scale;
+                                             own ? r.extra.y : fp.params[2]) * grown * copyScale;
+    if (nested) {
+        // The site is the corner radius times the cosine of its angle from
+        // the corner away from the centre, which gives the radius back.
+        float3 corner, middle;
+        primitiveRepeatHalfEdge(r, corner, middle);
+        const float radius = dot(r.centre.xyz, r.centre.xyz) / dot(r.centre.xyz, corner);
+        d = min(d, (primitiveRepeatEdgeDistance(folded, corner, middle, radius)
+                    - kRepeatEdgeThickness * radius * grown) * outerScale);
+    }
 
     // Subtracting is uniting with the complement of what is held, and
     // intersecting is uniting two complements, so one blended union serves
@@ -2068,7 +2101,7 @@ FORCE_INLINE bool primitiveRepeatLevel(thread PrimitiveRepeatSample& best, threa
     const bool add = (flags & (kRepeatLevelSubtract | kRepeatLevelIntersect)) == 0;
     const float held = add ? best.distance : -best.distance;
     const float term = (flags & kRepeatLevelIntersect) != 0 ? -d : d;
-    const float width = r.centre.w * scale;
+    const float width = r.centre.w * copyScale;
     float blended = min(held, term);
     if (width > 0.0f) {
         float h = max(width - abs(held - term), 0.0f) / width;
@@ -2076,7 +2109,7 @@ FORCE_INLINE bool primitiveRepeatLevel(thread PrimitiveRepeatSample& best, threa
     }
     // The surface belongs to the smaller value when adding, and to the larger
     // term when subtracting or intersecting.
-    if (term < held) { best.point = q; best.level = level; best.colour = r.step2.w; }
+    if (term < held) { best.point = copyPoint; best.level = level; best.colour = r.step2.w; }
     best.distance = add ? blended : -blended;
     return true;
 }
@@ -2096,8 +2129,9 @@ FORCE_INLINE PrimitiveRepeatSample primitiveRepeatDistance(float3 p, constant Pr
     PrimitiveRepeatSample best = { kRayMissThreshold * 4.0f, p, 0, last + 1, header.w };
     float3 q = p;
     float scale = 1.0f;
-    if (header.y > 0.5f) {
-        best.distance = min(best.distance, DE_ConstructionPrimitive_Dist(p, fp, fp.rotMatrix1, iterations));
+    if (header.y > 0.0f) {
+        best.point = p / header.y;
+        best.distance = min(best.distance, DE_ConstructionPrimitive_Dist(best.point, fp, fp.rotMatrix1, iterations) * header.y);
     }
     if (bakedPrimitiveRepeatIsWhole()) {
         // Baked recipe: one step per level, each folded to its own literals.

@@ -56,15 +56,15 @@ struct ShaderWorldFieldGateTests {
     }
 
     private static func icosahedronDist(_ p: SIMD3<Float>, _ r: Float) -> Float {
-        let phi: Float = 1.618033988749895
-        let invPhiLen: Float = 0.5257311121191336
+        let minor: Float = 0.3568220897730899
+        let major: Float = 0.9341723589627157
         let invTriLen: Float = 0.5773502691896258
         let axisScale: Float = 0.85065080835204
         let q = abs(p)
         let d1 = simd_dot(q, SIMD3<Float>(1, 1, 1) * invTriLen)
-        let d2 = simd_dot(q, SIMD3<Float>(0, 1, phi) * invPhiLen)
-        let d3 = simd_dot(q, SIMD3<Float>(1, phi, 0) * invPhiLen)
-        let d4 = simd_dot(q, SIMD3<Float>(phi, 0, 1) * invPhiLen)
+        let d2 = simd_dot(q, SIMD3<Float>(0, minor, major))
+        let d3 = simd_dot(q, SIMD3<Float>(minor, major, 0))
+        let d4 = simd_dot(q, SIMD3<Float>(major, 0, minor))
         return max(max(d1, d2), max(d3, d4)) - r * axisScale
     }
 

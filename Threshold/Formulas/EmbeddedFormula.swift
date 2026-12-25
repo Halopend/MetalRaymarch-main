@@ -1061,7 +1061,10 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
         // Pyramid before its field became the largest of its five plane
         // distances: the earlier one changed sign at the base without
         // passing through zero.
-        .pyramid: ["40d5e3f2823cd203c4704418ad963acb67544815686a672a31b073d2dbeb6333"]
+        .pyramid: ["40d5e3f2823cd203c4704418ad963acb67544815686a672a31b073d2dbeb6333"],
+        // Icosahedron before its golden faces looked along (0, 1, phi^2): the
+        // earlier (0, 1, phi) drew a dodecahedron with cut corners.
+        .icosahedron: ["6d717a8406d75a0fd33f8be082277495f3e93cb513aa591f5ddb886464777b53"]
     ]
 
     static var analyticCases: [Self] {
@@ -1519,12 +1522,11 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
             helper = """
             FORCE_INLINE float primitiveDistance(float3 p, FormulaParams fp) {
                 float radius = max(fp.params[0], 0.001f);
-                float phi = 1.618033988749895f;
                 float3 q = abs(p);
                 float d1 = dot(q, float3(1.0f, 1.0f, 1.0f) * 0.5773502691896258f);
-                float d2 = dot(q, float3(0.0f, 1.0f, phi) * 0.5257311121191336f);
-                float d3 = dot(q, float3(1.0f, phi, 0.0f) * 0.5257311121191336f);
-                float d4 = dot(q, float3(phi, 0.0f, 1.0f) * 0.5257311121191336f);
+                float d2 = dot(q, float3(0.0f, 0.3568220897730899f, 0.9341723589627157f));
+                float d3 = dot(q, float3(0.3568220897730899f, 0.9341723589627157f, 0.0f));
+                float d4 = dot(q, float3(0.9341723589627157f, 0.0f, 0.3568220897730899f));
                 return max(max(d1, d2), max(d3, d4)) - radius * 0.85065080835204f;
             }
             """

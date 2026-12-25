@@ -81,12 +81,14 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
             /// relative colour difference where the previous image starts to
             /// be dropped, and where it is gone.
             var jitterAndMismatch: SIMD4<Float>
+            /// xy = output size, z = how far back from the current frame the
+            /// generated one sits, as a share of the frame time.
             var outputSize: SIMD4<Float>
 
             static let mismatchLow: Float = 0.12
             static let mismatchHigh: Float = 0.35
 
-            init(motion: MTLTexture, tiles: MTLTexture, output: MTLTexture, jitterPixels: SIMD2<Float>) {
+            init(motion: MTLTexture, tiles: MTLTexture, output: MTLTexture, jitterPixels: SIMD2<Float>, back: Float) {
                 let motionSize = SIMD2(Float(max(motion.width, 1)), Float(max(motion.height, 1)))
                 texels = SIMD4(1 / motionSize.x, 1 / motionSize.y,
                                1 / Float(max(tiles.width, 1)), 1 / Float(max(tiles.height, 1)))
@@ -94,7 +96,7 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
                 // (RenderPrecompute.temporalProjection).
                 let jitter = jitterPixels / motionSize
                 jitterAndMismatch = SIMD4(jitter.x, jitter.y, Self.mismatchLow, Self.mismatchHigh)
-                outputSize = SIMD4(Float(output.width), Float(output.height), 0, 0)
+                outputSize = SIMD4(Float(output.width), Float(output.height), back, 0)
             }
         }
 
@@ -185,8 +187,11 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
     /// Encodes the in-between frame for the image just landed in `prepare`'s
     /// target. `depth` and `motion` are the temporal upscaler's, at render
     /// size; `reset` marks a cut (the upscaler reset its own history).
+    /// `back` is how long before the rendered frame the generated one is
+    /// shown, as a share of the time between rendered frames (MetalFX's
+    /// effect only knows a half).
     func encode(commandBuffer: MTLCommandBuffer, depth: MTLTexture, motion: MTLTexture,
-                jitterPixels: SIMD2<Float>, deltaTime: Float,
+                jitterPixels: SIMD2<Float>, back: Float, deltaTime: Float,
                 fieldOfViewDegrees: Float, nearPlane: Float, farPlane: Float,
                 reset: Bool) -> Frame? {
         guard let pass = active?.pass else { return nil }
@@ -207,7 +212,7 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
                   let tile = tilePipeline.pipeline(device: device, format: Engine.tileFormat),
                   Self.encodeReprojection(commandBuffer: commandBuffer, tilePipeline: tile, warpPipeline: warp,
                                           current: color, previous: previous, motion: motion, depth: depth,
-                                          tiles: tiles, output: pass.output, jitterPixels: jitterPixels)
+                                          tiles: tiles, output: pass.output, jitterPixels: jitterPixels, back: back)
             else { return Frame(interpolated: nil, color: color) }
             return Frame(interpolated: pass.output, color: color)
         }
@@ -245,7 +250,7 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
                                    current: MTLTexture, previous: MTLTexture,
                                    motion: MTLTexture, depth: MTLTexture,
                                    tiles: MTLTexture, output: MTLTexture,
-                                   jitterPixels: SIMD2<Float>) -> Bool {
+                                   jitterPixels: SIMD2<Float>, back: Float = 0.5) -> Bool {
         func pass(to target: MTLTexture, debugName: String, _ bind: (MTLRenderCommandEncoder) -> Void) -> Bool {
             let descriptor = MTLRenderPassDescriptor()
             descriptor.colorAttachments[0].texture = target
@@ -263,7 +268,8 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
             encoder.setFragmentTexture(motion, index: 0)
             encoder.setFragmentTexture(depth, index: 1)
         }) else { return false }
-        var params = Engine.WarpParams(motion: motion, tiles: tiles, output: output, jitterPixels: jitterPixels)
+        var params = Engine.WarpParams(motion: motion, tiles: tiles, output: output, jitterPixels: jitterPixels,
+                                       back: back)
         return pass(to: output, debugName: "FrameInterpolationReprojection") { encoder in
             encoder.setRenderPipelineState(warpPipeline)
             encoder.setFragmentTexture(current, index: 0)

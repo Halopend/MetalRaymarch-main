@@ -72,17 +72,20 @@ struct PrimitiveRepeatPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text("On this polytope").font(.caption.weight(.semibold))
-                let symbol = recipe.polytope.schlafli(sides: recipe.sides)
-                Text(verbatim: "{\(symbol.p),\(symbol.q)}")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.tertiary)
-                    .help("Schläfli symbol")
-                    .accessibilityHidden(true)
+                if !recipe.isKepler {
+                    let symbol = recipe.polytope.schlafli(sides: recipe.sides)
+                    Text(verbatim: "{\(symbol.p),\(symbol.q)}")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                        .help("Schläfli symbol")
+                        .accessibilityHidden(true)
+                }
             }
             LazyVGrid(columns: Self.tileColumns, spacing: 8) {
                 ForEach(RepeatPolytope.allCases) { polytopeTile($0) }
+                keplerTile
             }
-            if recipe.polytope == .polygon {
+            if recipe.polytope == .polygon, !recipe.isKepler {
                 slider(label: "Sides", icon: "hexagon", range: Float(PrimitiveRepeat.sidesRange.lowerBound)...Float(PrimitiveRepeat.sidesRange.upperBound),
                        step: 1, get: { Float($0.sides) }, set: { $0.sides = Int($1.rounded()) },
                        format: { Int($0.rounded()).formatted() })
@@ -92,19 +95,23 @@ struct PrimitiveRepeatPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("At its").font(.caption.weight(.semibold))
             HStack(spacing: 8) {
-                let frame = PolytopeFrame(recipe)
+                let frames = recipe.isKepler
+                    ? PrimitiveRepeat.keplerSolids.map { PolytopeFrame($0, sides: 6) } : [PolytopeFrame(recipe)]
                 ForEach(RepeatPosition.allCases) { position in
-                    positionButton(position, count: frame.directions(position).count)
+                    positionButton(position, count: frames.reduce(0) { $0 + $1.directions(position).count })
                 }
             }
         }
 
         slider(label: "Size", icon: "arrow.up.left.and.arrow.down.right", range: PrimitiveRepeat.sizeRange,
                get: \.size, set: { $0.size = $1 }, format: Self.percent)
-        slider(label: "Gap", icon: "arrow.left.and.right", range: PrimitiveRepeat.gapRange,
-               get: \.gap, set: { $0.gap = abs($1) < 0.005 ? 0 : $1 },
-               format: { abs($0) < 0.005 ? String(localized: "Touch") : Self.percent($0) })
-        slider(label: "Levels", icon: "square.stack.3d.up", range: PrimitiveRepeat.levelsRange, step: 0.1,
+        // Kepler's solids set their own spacing.
+        if !recipe.isKepler {
+            slider(label: "Gap", icon: "arrow.left.and.right", range: PrimitiveRepeat.gapRange,
+                   get: \.gap, set: { $0.gap = abs($1) < 0.005 ? 0 : $1 },
+                   format: { abs($0) < 0.005 ? String(localized: "Touch") : Self.percent($0) })
+        }
+        slider(label: "Levels", icon: "square.stack.3d.up", range: recipe.levelsLimits, step: 0.1,
                get: \.levels, set: { $0.levels = $1 },
                format: { $0.formatted(.number.precision(.fractionLength(1))) })
 
@@ -117,7 +124,7 @@ struct PrimitiveRepeatPanel: View {
                        get: \.turn, set: { $0.turn = $1 }, format: Self.degrees)
                 slider(label: "Tilt", icon: "angle", range: PrimitiveRepeat.tiltRange, step: 1,
                        get: \.tilt, set: { $0.tilt = $1 }, format: Self.degrees)
-                slider(label: "Show From", icon: "eye", range: PrimitiveRepeat.levelsRange, step: 1,
+                slider(label: "Show From", icon: "eye", range: recipe.levelsLimits, step: 1,
                        get: { Float($0.showFrom) }, set: { $0.showFrom = Int($1.rounded()) },
                        format: { $0 < 0.5 ? String(localized: "Parent") : Int($0.rounded()).formatted() })
                 slider(label: "Blend Joins", icon: "drop", range: PrimitiveRepeat.blendRange,
@@ -134,6 +141,7 @@ struct PrimitiveRepeatPanel: View {
         Toggle(isOn: Binding(get: { outline.wanted }, set: { outline.wanted = $0 })) {
             Text("Show Polytope").font(.caption)
         }
+        .disabled(recipe.isKepler)
         .help("Draw the polytope and the places copies go. This guide is not saved with the scene.")
         Toggle(isOn: colorByLevel) {
             Text("Color by Level").font(.caption)
@@ -151,7 +159,8 @@ struct PrimitiveRepeatPanel: View {
     }
 
     private func levelTitle(_ level: Int) -> String {
-        level == 0 ? String(localized: "Parent") : String(localized: "Level \(level)")
+        if level == 0 { return String(localized: "Parent") }
+        return recipe.isKepler ? PrimitiveRepeat.keplerSolids[level - 1].title : String(localized: "Level \(level)")
     }
 
     @ViewBuilder
@@ -222,11 +231,13 @@ struct PrimitiveRepeatPanel: View {
                 Text("Subtract").tag(RepeatCombine.subtract)
                 Text("Intersect").tag(RepeatCombine.intersect)
             }
-            levelChoice("Polytope", selection: Binding(
-                get: { rule.polytope }, set: { value in setRule(level) { $0.polytope = value } }
-            )) {
-                Text("Same as the recipe").tag(RepeatPolytope?.none)
-                ForEach(RepeatPolytope.allCases) { Text($0.title).tag(RepeatPolytope?.some($0)) }
+            if !recipe.isKepler {
+                levelChoice("Polytope", selection: Binding(
+                    get: { rule.polytope }, set: { value in setRule(level) { $0.polytope = value } }
+                )) {
+                    Text("Same as the recipe").tag(RepeatPolytope?.none)
+                    ForEach(RepeatPolytope.allCases) { Text($0.title).tag(RepeatPolytope?.some($0)) }
+                }
             }
             levelChoice("Position", selection: Binding(
                 get: { rule.position }, set: { value in setRule(level) { $0.position = value } }
@@ -247,8 +258,10 @@ struct PrimitiveRepeatPanel: View {
             }
             levelSlider(level, label: "Size", icon: "arrow.up.left.and.arrow.down.right",
                         range: PrimitiveRepeat.sizeRange, path: \.size, fallback: recipe.size)
-            levelSlider(level, label: "Gap", icon: "arrow.left.and.right",
-                        range: PrimitiveRepeat.gapRange, path: \.gap, fallback: recipe.gap)
+            if !recipe.isKepler {
+                levelSlider(level, label: "Gap", icon: "arrow.left.and.right",
+                            range: PrimitiveRepeat.gapRange, path: \.gap, fallback: recipe.gap)
+            }
             levelSlider(level, label: "Blend Joins", icon: "drop",
                         range: PrimitiveRepeat.blendRange, path: \.blend, fallback: recipe.blend)
         }
@@ -364,25 +377,41 @@ struct PrimitiveRepeatPanel: View {
     // MARK: - Pictures
 
     private func polytopeTile(_ polytope: RepeatPolytope) -> some View {
-        let selected = recipe.polytope == polytope
-        return Button {
-            cache.updatePrimitiveRepeat { $0.polytope = polytope }
+        tile(polytope.title, isSelected: !recipe.isKepler && recipe.polytope == polytope,
+             solids: [.init(polytope: polytope, radius: 1)]) {
+            $0.isKepler = false
+            $0.polytope = polytope
+        }
+    }
+
+    private var keplerTile: some View {
+        tile(String(localized: "Kepler"), isSelected: recipe.isKepler,
+             solids: zip(PrimitiveRepeat.keplerSolids, PrimitiveRepeat.keplerSpheres).map { .init(polytope: $0, radius: $1) }) {
+            $0.isKepler = true
+        }
+        .help("Five solids around one center, each fitted between two planet spheres, as in Kepler’s Mysterium Cosmographicum.")
+    }
+
+    private func tile(_ title: String, isSelected: Bool, solids: [PolytopeThumbnail.Solid],
+                      select: @escaping (inout PrimitiveRepeat) -> Void) -> some View {
+        Button {
+            cache.updatePrimitiveRepeat(select)
         } label: {
             VStack(spacing: 2) {
-                PolytopeThumbnail(polytope: polytope, sides: recipe.sides, position: recipe.position)
+                PolytopeThumbnail(solids: solids, sides: recipe.sides, position: recipe.position)
                     .frame(height: 62)
-                Text(polytope.title)
+                Text(title)
                     .font(.caption2)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity)
             .padding(6)
-            .modifier(RepeatChoiceBackground(isSelected: selected))
+            .modifier(RepeatChoiceBackground(isSelected: isSelected))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(polytope.title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func positionButton(_ position: RepeatPosition, count: Int) -> some View {
@@ -460,6 +489,9 @@ struct PrimitiveRepeatPreset: Identifiable {
               recipe: PrimitiveRepeat(polytope: .icosahedron, position: .corners, size: 0.35, levels: 3,
                                       rules: [RepeatLevelRule(), RepeatLevelRule(),
                                               RepeatLevelRule(polytope: .cube, position: .faces)])),
+        .init(id: "kepler", title: String(localized: "Kepler’s Mysterium Cosmographicum"), primitive: .sphere,
+              recipe: PrimitiveRepeat(position: .corners, isKepler: true, size: 0.15,
+                                      rules: [RepeatLevelRule(mode: .hidden)])),
     ]
 }
 
@@ -476,15 +508,20 @@ private struct RepeatChoiceBackground: ViewModifier {
     }
 }
 
-/// The polytope's wireframe, with a dot everywhere a copy will go.
+/// The wireframe of each solid, with a dot everywhere a copy will go.
 struct PolytopeThumbnail: View {
-    let polytope: RepeatPolytope
+    struct Solid {
+        let polytope: RepeatPolytope
+        /// Corner radius, 1 for the largest solid.
+        let radius: Float
+    }
+
+    let solids: [Solid]
     let sides: Int
     let position: RepeatPosition
 
     var body: some View {
         Canvas { context, size in
-            let frame = PolytopeFrame(polytope, sides: sides)
             let radius = min(size.width, size.height) * 0.42
             /// x and y on the canvas, z toward the viewer.
             func project(_ v: SIMD3<Float>) -> (point: CGPoint, depth: Float) {
@@ -495,21 +532,25 @@ struct PolytopeThumbnail: View {
                                 y: size.height / 2 - CGFloat(y) * radius),
                         z * cos(0.35) + v.y * sin(0.35))
             }
-            let corners = frame.directions(.corners)
-            for (a, b) in frame.edges(corners: corners) {
-                let from = project(corners[a]), to = project(corners[b])
-                var line = Path()
-                line.move(to: from.point)
-                line.addLine(to: to.point)
-                context.stroke(line, with: .color(.secondary.opacity(from.depth + to.depth < -0.1 ? 0.35 : 1)), lineWidth: 1)
-            }
-            // A flat polygon's two faces are above and below its middle.
-            let distance = frame.radius(position) > 0 ? frame.radius(position) : 0.45
-            for direction in frame.directions(position) {
-                let dot = project(direction * distance)
-                let r: CGFloat = 2.8
-                context.fill(Path(ellipseIn: CGRect(x: dot.point.x - r, y: dot.point.y - r, width: 2 * r, height: 2 * r)),
-                             with: .color(.orange.opacity(dot.depth < -0.05 ? 0.55 : 1)))
+            for solid in solids {
+                let frame = PolytopeFrame(solid.polytope, sides: sides)
+                let corners = frame.directions(.corners)
+                for (a, b) in frame.edges(corners: corners) {
+                    let from = project(corners[a] * solid.radius), to = project(corners[b] * solid.radius)
+                    var line = Path()
+                    line.move(to: from.point)
+                    line.addLine(to: to.point)
+                    context.stroke(line, with: .color(.secondary.opacity(from.depth + to.depth < -0.1 ? 0.35 : 1)),
+                                   lineWidth: solids.count > 1 ? 0.6 : 1)
+                }
+                // A flat polygon's two faces are above and below its middle.
+                let distance = frame.radius(position) > 0 ? frame.radius(position) : 0.45
+                for direction in frame.directions(position) {
+                    let dot = project(direction * (distance * solid.radius))
+                    let r: CGFloat = max(2.8 * CGFloat(solid.radius), 0.7)
+                    context.fill(Path(ellipseIn: CGRect(x: dot.point.x - r, y: dot.point.y - r, width: 2 * r, height: 2 * r)),
+                                 with: .color(.orange.opacity(dot.depth < -0.05 ? 0.55 : 1)))
+                }
             }
         }
         .accessibilityHidden(true)

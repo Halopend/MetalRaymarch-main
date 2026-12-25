@@ -152,6 +152,18 @@ Using `B_k` in place of the primitive's own support function only makes the test
 
 A bounding *ball* around the cluster is stricter still and is not used: for the default recipe (cube faces, ratio 0.45) it fails, while the support test passes.
 
+### 4.2 Kepler's nested solids
+
+Level `k` is one solid with its own group `G_k`, around the parent's centre. Nothing grows on a level, so `q` and `σ` stay the parent's and every level folds the same point: `x̂_k = fold_{G_k}(x)`.
+
+**Spacing.** Solid `k` has its corners on a sphere of radius `R_k` and its faces touch the next sphere, so `R_{k+1} = R_k·cos θ_k` with `θ_k` the angle between a corner and the centre of a face that meets it. Outside in, for cube, tetrahedron, dodecahedron, icosahedron and octahedron, `cos θ` is `1/√3`, `1/3`, `0.7947`, `0.7947`, `1/√3`. A site at angle `α` from its corner lies at `|c| = R·cos α`, so the shader gets `R` back as `⟨c, c⟩ / ⟨c, corner⟩`.
+
+**Edges.** Two mirrors meet in the line through an edge's middle, and one of them crosses the edge there, so an edge is two mirrored halves and all edges are `G_k·E` with `E` the half edge from the corner to the middle. Both ends lie in the closed chamber `C`, which is convex, so `E ⊂ C`. Lemma 1 gives `|x̂ − g·y| ≥ |x̂ − y|` for `y ∈ E`, hence `dist(x, G_k·E) = dist(x̂, E)`: the distance to one segment is exact, and so is that distance less a radius, outside the tube.
+
+**Copies.** Theorem 7 applies to each level by itself with `j = 1`: no condition links two levels, and clearance uses `H_k = B_k`. Levels then combine by section 3, and a hard union of exact fields is exact.
+
+**Reach.** With no change of frame, `tailReach_k = max_{j ≥ k} max(|c_j| + s_j·B_j, R_j·(1 + w))` with `w` the edge radius over `R_j`, and `tailBand_k = max_{j ≥ k} blend_j·s_j`. The rule of section 5 holds with `σ` the parent's.
+
 ## 5. Reach and the early-out
 
 Let `R_k` be the radius of a ball about a level-`k` copy's origin, in that copy's frame, that holds the copy and all its descendants:

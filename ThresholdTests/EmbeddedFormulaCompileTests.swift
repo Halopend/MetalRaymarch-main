@@ -182,7 +182,7 @@ struct EmbeddedFormulaCompileTests {
             .hexagonalPrism: "ecdeeaa2d3e2b461ee68a2ea344d048ca22b49d679138d043348486e0e7be0f3",
             .pyramid: "44e294cdc8613e8f88a336b2d61669459524ca329904269ac7e7f616ea468010",
             .tetrahedron: "449b3aa1f96afbfb741786fe664332294dedce3ef1be419fe17bf3ff8380cfd1",
-            .icosahedron: "6d717a8406d75a0fd33f8be082277495f3e93cb513aa591f5ddb886464777b53",
+            .icosahedron: "30477e768da58f65d77e2d701812e18f17304c362b35765757b437d53537727d",
             .dodecahedron: "2bc3fdfe56f45c357ddaad9890c245c696882eee2f441bda7c8d9e6d89149325",
             .mandelboxSeed: "9503f36d41b58b08ab7adccd916dda6e1413a7bb586bb0de8996bbc16c06342b",
             .mandelbulbSeed: "58b6a0d72523e36f60e3465b6e0e22b6ec04ec5bfdb24dc62a5b34a62ae4acc7",

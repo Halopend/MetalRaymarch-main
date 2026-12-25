@@ -251,6 +251,9 @@ struct PrimitiveRepeat: Codable, Equatable, Identifiable, Sendable {
     /// Used by `.polygon`, and kept while another polytope is selected.
     var sides = 6
     var position = RepeatPosition.faces
+    /// Copies go on Kepler's five nested solids in place of `polytope`, one
+    /// solid per level, and the solids' edges are drawn.
+    var isKepler = false
     /// Each copy's size as a fraction of the shape it grows from.
     var size: Float = 0.45
     /// 0 touches; below 0 overlaps. A fraction of the touching distance.
@@ -270,13 +273,14 @@ struct PrimitiveRepeat: Codable, Equatable, Identifiable, Sendable {
     var rules: [RepeatLevelRule] = []
 
     init(id: UUID = UUID(), polytope: RepeatPolytope = .cube, sides: Int = 6,
-         position: RepeatPosition = .faces, size: Float = 0.45, gap: Float = 0,
+         position: RepeatPosition = .faces, isKepler: Bool = false, size: Float = 0.45, gap: Float = 0,
          turn: Float = 0, tilt: Float = 0, levels: Float = 5, showFrom: Int = 0, blend: Float = 0,
          rules: [RepeatLevelRule] = []) {
         self.id = id
         self.polytope = polytope
         self.sides = sides
         self.position = position
+        self.isKepler = isKepler
         self.size = size
         self.gap = gap
         self.turn = turn
@@ -288,7 +292,7 @@ struct PrimitiveRepeat: Codable, Equatable, Identifiable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, isEnabled, polytope, sides, position, size, gap, turn, tilt, levels, showFrom, blend, rules
+        case id, isEnabled, polytope, sides, position, isKepler, size, gap, turn, tilt, levels, showFrom, blend, rules
     }
 
     /// The rule for a level, default where the recipe has none.
@@ -318,6 +322,7 @@ struct PrimitiveRepeat: Codable, Equatable, Identifiable, Sendable {
         polytope = try c.decodeIfPresent(RepeatPolytope.self, forKey: .polytope) ?? base.polytope
         sides = try c.decodeIfPresent(Int.self, forKey: .sides) ?? base.sides
         position = try c.decodeIfPresent(RepeatPosition.self, forKey: .position) ?? base.position
+        isKepler = try c.decodeIfPresent(Bool.self, forKey: .isKepler) ?? false
         size = try c.decodeIfPresent(Float.self, forKey: .size) ?? base.size
         gap = try c.decodeIfPresent(Float.self, forKey: .gap) ?? base.gap
         turn = try c.decodeIfPresent(Float.self, forKey: .turn) ?? base.turn
@@ -349,6 +354,7 @@ struct PrimitiveRepeat: Codable, Equatable, Identifiable, Sendable {
         try c.encode(polytope, forKey: .polytope)
         try c.encode(sides, forKey: .sides)
         try c.encode(position, forKey: .position)
+        if isKepler { try c.encode(isKepler, forKey: .isKepler) }
         try c.encode(size, forKey: .size)
         try c.encode(gap, forKey: .gap)
         try c.encode(turn, forKey: .turn)
@@ -371,7 +377,7 @@ struct PrimitiveRepeat: Codable, Equatable, Identifiable, Sendable {
         r.gap = fit(gap, Self.gapRange, 0)
         r.turn = fit(turn, Self.turnRange, 0)
         r.tilt = fit(tilt, Self.tiltRange, 0)
-        r.levels = fit(levels, Self.levelsRange, 5)
+        r.levels = fit(levels, r.levelsLimits, 5)
         r.showFrom = min(max(showFrom, 0), Int(Self.levelsRange.upperBound))
         r.blend = fit(blend, Self.blendRange, 0)
         r.rules = Array(trimmedRules.prefix(Self.maximumLevels + 1)).map(\.sanitized)
@@ -401,6 +407,12 @@ struct PrimitiveRepeat: Codable, Equatable, Identifiable, Sendable {
         var copies: Double = 1
         for number in stride(from: 1, through: last, by: 1) {
             let rule = r.rule(number)
+            if r.isKepler {
+                // Solids share one centre, so their counts add.
+                let sites = PolytopeFrame(Self.keplerSolids[number - 1], sides: 6).directions(rule.position ?? r.position)
+                if number >= first && rule.mode == .draw { total += Double(sites.count) }
+                continue
+            }
             // A hidden level still multiplies the levels after it; a skipped one does not.
             guard rule.mode != .skip else { continue }
             let frame = PolytopeFrame(rule.polytope ?? r.polytope, sides: rule.sides ?? r.sides)
@@ -408,6 +420,26 @@ struct PrimitiveRepeat: Codable, Equatable, Identifiable, Sendable {
             if number >= first && rule.mode == .draw { total += copies }
         }
         return total
+    }
+}
+
+// MARK: - Kepler's nested solids
+
+extension PrimitiveRepeat {
+    /// Kepler's Mysterium Cosmographicum (1596), from the outside in. Saturn's
+    /// sphere holds the cube, and Mercury's fits inside the octahedron.
+    static let keplerSolids: [RepeatPolytope] = [.cube, .tetrahedron, .dodecahedron, .icosahedron, .octahedron]
+
+    /// The six planet spheres, with Saturn's at 1. Solid i has its corners on
+    /// sphere i and its faces touch sphere i + 1, so each step in is that
+    /// solid's inner radius over its outer one.
+    static let keplerSpheres: [Float] = keplerSolids.reduce(into: [1]) { spheres, solid in
+        spheres.append(spheres[spheres.count - 1] * PolytopeFrame(solid, sides: 6).radius(.faces))
+    }
+
+    /// Rounds of copies the recipe can have: one per solid for Kepler's.
+    var levelsLimits: ClosedRange<Float> {
+        isKepler ? 0...Float(Self.keplerSolids.count) : Self.levelsRange
     }
 }
 
@@ -547,8 +579,10 @@ extension FractalPrimitiveKind {
             return a / min(Self.tetrahedronGauge(u), Self.tetrahedronGauge(-u))
         case .icosahedron, .dodecahedron:
             let phi: Float = 1.618033988749895, unit: Float = 0.5257311121191336
+            // The icosahedron's unit face normal (0, 1, phi^2).
+            let minor: Float = 0.3568220897730899, major: Float = 0.9341723589627157
             let gauge = self == .icosahedron
-                ? max(sum * 0.5773502691896258, max(q.y + phi * q.z, max(q.x + phi * q.y, phi * q.x + q.z)) * unit)
+                ? max(sum * 0.5773502691896258, max(minor * q.y + major * q.z, max(minor * q.x + major * q.y, major * q.x + minor * q.z)))
                 : max(phi * q.x + q.y, max(q.x + phi * q.z, phi * q.y + q.z)) * unit
             return a * 0.85065080835204 / gauge
         case .ellipsoid: return 1 / simd_length(u / SIMD3(a, b, a))
@@ -669,13 +703,8 @@ extension FractalPrimitiveKind {
             return holdsYAxis && (isAxis || isDiagonal)
         case .link:
             return isAxis
-        case .dodecahedron:
+        case .icosahedron, .dodecahedron:
             return Self.icosahedralMirrors.contains(where: isAlong)
-        // Not a regular icosahedron: its twelve golden faces are those of a
-        // dodecahedron, cut by the eight (1, 1, 1) planes. Only the three
-        // axis planes keep both sets.
-        case .icosahedron:
-            return isAxis
         case .slab, .infiniteCross, .gyroid, .schwarzP, .mandelbulbSeed:
             return false
         }
@@ -725,6 +754,8 @@ struct ResolvedRepeatLevel: Sendable {
     let combine: RepeatCombine
     let blend: Float
     let colour: Float?
+    /// One of Kepler's solids: it shares the parent's centre, and its edges are drawn.
+    let isNested: Bool
 
     // Filled in from the last level back (derivations, section 5).
     /// Radius about the previous frame's origin holding this level and all after it.
@@ -745,6 +776,8 @@ struct ResolvedRepeatLevel: Sendable {
 struct ResolvedRepeat: Sendable {
     let parentShape: RepeatLevelShape
     let parentIsDrawn: Bool
+    /// Size of the parent as drawn. It shrinks to fit inside Kepler's solids.
+    let parentScale: Float
     let parentColour: Float?
     /// The scene's primitive has a rotation of its own, which every shape shares.
     let primitiveIsRotated: Bool
@@ -775,10 +808,12 @@ extension PrimitiveRepeat {
         /// Level `number` grown on a level of shape `parent`.
         func level(_ number: Int, on parent: RepeatLevelShape) -> ResolvedRepeatLevel {
             let rule = r.rule(number)
-            let polytope = rule.polytope ?? r.polytope
+            // Radius of the sphere this solid's corners lie on, Saturn's being 1.
+            let sphere = r.isKepler ? Self.keplerSpheres[number - 1] : 1
+            let polytope = r.isKepler ? Self.keplerSolids[number - 1] : rule.polytope ?? r.polytope
             let sides = rule.sides ?? r.sides
             let position = rule.position ?? r.position
-            let size = rule.size ?? r.size
+            let size = (rule.size ?? r.size) * sphere
             let gap = rule.gap ?? r.gap
             let turn = rule.turn ?? r.turn
             let tilt = rule.tilt ?? r.tilt
@@ -792,13 +827,18 @@ extension PrimitiveRepeat {
             // The side of the turned copy that faces the level it grows on.
             let contact = parent.kind.contactExtent(along: u, parent.a, parent.b)
                 + size * shape.kind.contactExtent(along: rotation.act(-u), shape.a, shape.b)
-            let distance = contact * (1 + gap)
+            // Kepler's spacing is fixed by the solids. Saturn's sphere is twice
+            // as wide as the ball around the primitive.
+            let distance = r.isKepler
+                ? 2 * scene.kind.boundingRadius(a, b) * sphere * frame.radius(position)
+                : contact * (1 + gap)
             return ResolvedRepeatLevel(
                 number: number, polytope: polytope, sides: sides, position: position, frame: frame,
                 foldPasses: polytope.foldPasses(sides: sides), turn: turn, tilt: tilt, rotation: rotation,
                 ratio: size, centre: u * distance, distance: distance, shape: shape,
                 usesSceneShape: rule.shape == nil, isDrawn: rule.mode == .draw && number >= first,
-                combine: rule.combine ?? .add, blend: rule.blend ?? r.blend, colour: rule.colour)
+                combine: rule.combine ?? .add, blend: rule.blend ?? r.blend, colour: rule.colour,
+                isNested: r.isKepler)
         }
 
         var levels: [ResolvedRepeatLevel] = []
@@ -814,6 +854,21 @@ extension PrimitiveRepeat {
         for index in levels.indices.reversed() {
             let current = levels[index]
             let own = current.shape.kind.boundingRadius(current.shape.a, current.shape.b)
+            if current.isNested {
+                // Nothing grows on a nested solid, so the levels after it stay
+                // in the same frame and at the same scale.
+                let corner = current.distance / current.frame.radius(current.position)
+                reach = max(reach, current.distance + current.ratio * own, corner * (1 + kRepeatEdgeThickness))
+                if current.isDrawn {
+                    band = max(band, current.blend * current.ratio)
+                    farField = min(farField, current.shape.kind.farFieldFactor(current.shape.a, current.shape.b))
+                    if current.combine == .intersect { mayStop = false }
+                }
+                levels[index].tailReach = reach
+                levels[index].tailBand = band
+                levels[index].farField = mayStop ? farField : 0
+                continue
+            }
             reach = index == levels.count - 1 ? own : max(own, levels[index + 1].distance + levels[index + 1].ratio * reach)
             if current.isDrawn {
                 band = max(band, current.blend)
@@ -832,6 +887,7 @@ extension PrimitiveRepeat {
         let skipped = last - levels.count
         return ResolvedRepeat(
             parentShape: scene, parentIsDrawn: r.rule(0).mode == .draw && first == 0,
+            parentScale: r.isKepler ? r.size * Self.keplerSpheres[Self.keplerSolids.count] : 1,
             parentColour: r.rule(0).colour,
             primitiveIsRotated: formula.rotationFlags & UInt32(FormulaRotationFlagRot1NonIdentity) != 0,
             levels: levels, guide: guide,
@@ -883,7 +939,7 @@ extension PrimitiveRepeat {
         if plan.parentIsDrawn, !plan.parentShape.kind.isExactOutside { reasons.insert(.shapeIsBound) }
         for (index, level) in plan.levels.enumerated() {
             if level.turn != 0 || level.tilt != 0 { reasons.insert(.turned) }
-            if index > 0 {
+            if index > 0, !level.isNested {
                 let before = plan.levels[index - 1]
                 // Sides only shape a polygon.
                 if before.polytope != level.polytope || (level.polytope == .polygon && before.sides != level.sides) {
@@ -908,7 +964,7 @@ extension PrimitiveRepeat {
         let radii = levels.map { $0.shape.kind.boundingRadius($0.shape.a, $0.shape.b) }
         let sites = levels.map { $0.frame.directions($0.position) }
         func support(_ index: Int, _ u: SIMD3<Float>) -> Float {
-            guard index + 1 < levels.count else { return radii[index] }
+            guard index + 1 < levels.count, !levels[index].isNested else { return radii[index] }
             let child = levels[index + 1]
             let furthest = (sites[index + 1].map { simd_dot($0, u) }.max() ?? 0) * child.distance
             return max(radii[index], furthest + child.ratio * support(index + 1, u))
@@ -959,6 +1015,7 @@ extension PrimitiveRepeat {
             var flags = level.isDrawn ? kRepeatLevelDrawn : 0
             if level.combine == .subtract { flags |= kRepeatLevelSubtract }
             if level.combine == .intersect { flags |= kRepeatLevelIntersect }
+            if level.isNested { flags |= kRepeatLevelNested }
             var gpu = PrimitiveRepeatLevelGPU()
             gpu.mirror0 = SIMD4(level.frame.mirrors[0], level.ratio)
             gpu.mirror1 = SIMD4(level.frame.mirrors[1], Float(level.foldPasses))
@@ -972,9 +1029,9 @@ extension PrimitiveRepeat {
         }
 
         let radius = plan.guide.frame.radius(plan.guide.position)
-        let outline = showOutline ? plan.guide.distance / (radius > 0 ? radius : 0.45) : 0
+        let outline = showOutline && !isKepler ? plan.guide.distance / (radius > 0 ? radius : 0.45) : 0
         var gpu = PrimitiveRepeatGPU()
-        gpu.header = SIMD4(plan.walkedLevels, plan.parentIsDrawn ? 1 : 0, outline, plan.parentColour ?? -1)
+        gpu.header = SIMD4(plan.walkedLevels, plan.parentIsDrawn ? plan.parentScale : 0, outline, plan.parentColour ?? -1)
         // The guide reads the first record, walked or not.
         gpu[level: 0] = record(plan.guide)
         for (index, level) in plan.levels.enumerated() { gpu[level: index] = record(level) }
