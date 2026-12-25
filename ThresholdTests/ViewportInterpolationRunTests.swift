@@ -5,20 +5,17 @@ import QuartzCore
 import Testing
 @testable import Threshold
 
-/// Drives the real viewport renderer, frame after frame, on the path iPhone
-/// and iPad take. Needs the switch that turns that path on for a Mac, so it
-/// runs only when asked:
-/// `TEST_RUNNER_THRESHOLD_FI_SPATIAL=1 xcodebuild test -only-testing:ThresholdTests/ViewportInterpolationRunTests …`
-@Suite("Frame interpolation on the iPhone and iPad path", .serialized,
-       .enabled(if: ProcessInfo.processInfo.environment["THRESHOLD_FI_SPATIAL"] == "1"))
+/// Drives the real viewport renderer, frame after frame. It takes several
+/// seconds of GPU time, so it runs only when asked:
+/// `TEST_RUNNER_THRESHOLD_FI_LOG=1 xcodebuild test -only-testing:ThresholdTests/ViewportInterpolationRunTests …`
+@Suite("Frame interpolation in the Mac viewport", .serialized,
+       .enabled(if: ProcessInfo.processInfo.environment["THRESHOLD_FI_LOG"] == "1"))
 @MainActor
 struct ViewportInterpolationRunTests {
-    /// The two paths iPhone and iPad take: Temporal from a third up, and the
-    /// single-frame upscale below it (chosen here by method, since the Mac's
-    /// Render Scale does not go that low).
-    @Test("Generated frames are shown on both upscales, and turning them off frees their textures",
-          .timeLimit(.minutes(2)), arguments: [(MetalFXModeSetting.Method.temporal, "Temporal"), (.edge, "Spatial")])
-    func interpolates(method: MetalFXModeSetting.Method, path: String) async throws {
+    @Test("Generated frames are shown on Temporal, and turning them off frees their textures",
+          .timeLimit(.minutes(2)))
+    func interpolates() async throws {
+        let path = "Temporal"
         let device = try #require(MTLCreateSystemDefaultDevice())
         let appModel = AppModel()
         let layer = CAMetalLayer()
@@ -40,7 +37,7 @@ struct ViewportInterpolationRunTests {
             MetalFXModeSetting.renderFrameInterpolation = savedInterpolation
             appModel.renderSettings.resolutionScale = savedScale
         }
-        MetalFXModeSetting.renderMethod = method
+        MetalFXModeSetting.renderMethod = .temporal
         MetalFXModeSetting.renderFrameInterpolation = true
         appModel.renderSettings.resolutionScale = 0.5
 

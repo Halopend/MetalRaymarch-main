@@ -4,7 +4,7 @@ import Foundation
 ///
 /// The headset needs no generated frame for head motion: the compositor
 /// corrects every shown frame to the current head pose, repeated ones too.
-/// Interpolating between two frames, as the Mac and iPhone do, would add
+/// Interpolating between two frames, as the Mac does, would add
 /// delay to that. What a scene too slow for the display lacks is an even
 /// rhythm: a frame that just misses its refresh is late by a whole one, some
 /// frames and not others. Asking for half rate outright

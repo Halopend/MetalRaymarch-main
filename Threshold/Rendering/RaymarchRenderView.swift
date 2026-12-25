@@ -645,17 +645,6 @@ final class ViewportRenderer {
     /// off and on every 8 s.
     private static let fiLog = ProcessInfo.processInfo.environment["THRESHOLD_FI_LOG"] == "1"
     private static let fiABTest = ProcessInfo.processInfo.environment["THRESHOLD_FI_AB"] == "1"
-    /// Also interpolate frames that take the Spatial or Basic upscale, which
-    /// iPhone and iPad use at the low Render Scales Temporal cannot reach.
-    /// The Mac interpolates on Temporal only; `THRESHOLD_FI_SPATIAL=1` runs
-    /// the iOS behaviour there, to test it without a device.
-    private static let interpolatesSpatialPath: Bool = {
-        #if os(iOS)
-        true
-        #else
-        ProcessInfo.processInfo.environment["THRESHOLD_FI_SPATIAL"] == "1"
-        #endif
-    }()
     /// The governor's stand-down is off for now: with the toggle on,
     /// interpolation runs on every frame that can take it, so it can be
     /// judged on any scene. `THRESHOLD_FI_GOVERNOR=1` lets the governor pause
@@ -764,22 +753,6 @@ final class ViewportRenderer {
         let generatedHold: CFTimeInterval
     }
     private var pendingPresent: PendingPresent?
-    /// Motion vectors for the Spatial and Basic paths; the temporal upscaler
-    /// owns its own.
-    private var spatialMotionTexture: MTLTexture?
-    /// The history was dropped since the last encoded frame (a view reset, a
-    /// new shape): the two frames around it must not be blended.
-    private var historyResetRequested = false
-    #if os(iOS)
-    /// The system asked for memory back while interpolating. Stays off until
-    /// the person turns the feature off and on again.
-    private var interpolationMemoryDenied = false
-    /// Too little was free at the last check; look again after this time.
-    private var interpolationMemoryRetryAfter: CFTimeInterval = 0
-    /// The sizes memory was last checked for, so the check does not count
-    /// the textures it allowed against them.
-    private var interpolationMemoryCheckedSize: SIMD4<Int>?
-    #endif
     /// GPU time per command buffer, without the time it queued behind the one
     /// before it. `gpuEndTime - gpuStartTime` includes that wait whenever two
     /// buffers are in flight, and read 55 ms for 24 ms of work.
@@ -1045,8 +1018,13 @@ final class ViewportRenderer {
         frameInterpolator = ViewportFrameInterpolator(device: device,
                                                       colorFormat: colorPixelFormat,
                                                       depthFormat: depthPixelFormat)
-        supportsFrameInterpolation = (Self.temporalUpscalingEnabled || Self.interpolatesSpatialPath)
+        // Mac only. It was tried on iPhone and iPad and did not work there.
+        #if os(iOS)
+        supportsFrameInterpolation = false
+        #else
+        supportsFrameInterpolation = Self.temporalUpscalingEnabled
             && ViewportFrameInterpolator.isSupported(device)
+        #endif
 
         marchGuide = MarchGuide(device: device)
 
@@ -1468,10 +1446,6 @@ final class ViewportRenderer {
 
     func draw(appModel: AppModel) {
         let drawStartTime = CACurrentMediaTime()
-        #if os(iOS)
-        // A pair rendered before the app left the screen is stale on return.
-        if !appModel.isAppActive || isViewportCovered { dropPendingInterpolation() }
-        #endif
         guard appModel.isAppActive,
               drawableSize.width > 1,
               drawableSize.height > 1,
@@ -1627,20 +1601,12 @@ final class ViewportRenderer {
             }
         }
 
-        // Frame interpolation needs the scene's depth and motion vectors: the
-        // temporal path has both, the Spatial and Basic paths (iPhone, iPad)
-        // keep their depth and draw the motion for it. The frame then lands
-        // in the interpolator's target and reaches the display from
-        // flushPendingPresent, so it takes no drawable here.
-        let interpolationDepth = temporalPass?.depth
-            ?? (Self.interpolatesSpatialPath && motionPipelineState != nil ? spatialPass?.depth : nil)
+        // Frame interpolation rides the temporal path, which has the depth and
+        // motion vectors it reads. The frame then lands in the interpolator's
+        // target and reaches the display from flushPendingPresent, so it
+        // takes no drawable here.
         var interpolationTarget: MTLTexture?
         var interpolationStatus = FrameInterpolationStatus.off
-        #if os(iOS)
-        let startupThrottled = !startupThrottleEnded
-        #else
-        let startupThrottled = false
-        #endif
         if supportsFrameInterpolation, MetalFXModeSetting.renderFrameInterpolation,
            !BenchmarkManager.shared.isCapturing {
             // Compiling the passes starts with the toggle, not with the first
@@ -1654,9 +1620,7 @@ final class ViewportRenderer {
                 interpolationGovernor.reset()
             } else if !passesReady {
                 interpolationStatus = .standby
-            } else if startupThrottled {
-                interpolationStatus = .standby
-            } else if let interpolationDepth, !isLiveResizing {
+            } else if let temporalPass, !isLiveResizing {
                 // It runs only where it shows more frames than rendering
                 // without it; see FrameInterpolationGovernor.
                 let pixels = drawableWidth * drawableHeight
@@ -1668,20 +1632,13 @@ final class ViewportRenderer {
                     refreshMs: displayRefreshInterval * 1000, pairShare: interpolatedPairShare,
                     now: drawStartTime)
                 if interpolationStatus == .active || !Self.fiGovernorStandsDown {
-                    if interpolationMemoryAllows(depth: interpolationDepth, width: drawableWidth, height: drawableHeight) {
-                        interpolationTarget = frameInterpolator.prepare(
-                            inputWidth: interpolationDepth.width, inputHeight: interpolationDepth.height,
-                            outputWidth: drawableWidth, outputHeight: drawableHeight)
-                        // The status says what this frame does, not what was decided.
-                        interpolationStatus = interpolationTarget != nil ? .active
-                            : (frameInterpolator.buildFailed ? .unavailable : .standby)
-                    } else {
-                        interpolationStatus = .lowMemory
-                    }
+                    interpolationTarget = frameInterpolator.prepare(
+                        inputWidth: temporalPass.color.width, inputHeight: temporalPass.color.height,
+                        outputWidth: drawableWidth, outputHeight: drawableHeight)
+                    // The status says what this frame does, not what was decided.
+                    interpolationStatus = interpolationTarget != nil ? .active
+                        : (frameInterpolator.buildFailed ? .unavailable : .standby)
                 }
-            } else if Self.interpolatesSpatialPath {
-                // Every upscale would do and none ran, so no depth was kept.
-                interpolationStatus = isLiveResizing ? .standby : .unavailable
             } else if MetalFXModeSetting.renderMode != .temporal || resolutionScale >= 0.985 {
                 interpolationStatus = .needsTemporal
                 interpolationGovernor.reset()
@@ -1697,12 +1654,7 @@ final class ViewportRenderer {
             interpolationGovernor.reset()
         }
         if interpolationTarget == nil { frameInterpolator.invalidate() }
-        if interpolationStatus == .off || interpolationStatus == .lowMemory, pendingPresent == nil {
-            releaseInterpolationTextures()
-        }
-        #if os(iOS)
-        if interpolationStatus == .off { interpolationMemoryDenied = false }
-        #endif
+        if interpolationStatus == .off, pendingPresent == nil { frameInterpolator.release() }
         // Decided afresh where it cannot run at all; a stand-down keeps what
         // it learned about cuts, or it would re-engage only to relearn it.
         if interpolationStatus == .off || interpolationStatus == .needsTemporal
@@ -1792,9 +1744,7 @@ final class ViewportRenderer {
         }
 
         publishUpscalerPath(
-            interpolationTarget != nil
-                ? (temporalPass != nil ? "Temporal ×2" : (usesBasicUpscale ? "Basic ×2" : "Spatial ×2"))
-                : (temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct"))),
+            interpolationTarget != nil ? "Temporal ×2" : temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct")),
             appModel: appModel
         )
         #if os(iOS)
@@ -1964,10 +1914,6 @@ final class ViewportRenderer {
             return
         }
         attachWarpStackJudgeSample(commandBuffer)
-        // Read once per encoded frame: a frame dropped before here leaves it set.
-        let historyWasReset = historyResetRequested
-        historyResetRequested = false
-
         var interpolationBuffer: MTLCommandBuffer?
         if let temporalPass, let selectedBlit, let motionPipelineState {
             // 1. Raymarch into the low-resolution offscreen target. Depth is
@@ -2014,32 +1960,20 @@ final class ViewportRenderer {
             // 5. Generate the frame between the last one and this one.
             interpolationBuffer = encodeInterpolation(
                 target: interpolationTarget, depth: temporalPass.depth, motion: temporalPass.motion,
-                jitterPixels: jitterPixels, frameMs: sweepFrameMs, onTemporalPath: true,
-                resetRequested: historyWasReset, learnsCuts: learnsCuts)
+                jitterPixels: jitterPixels, frameMs: sweepFrameMs, learnsCuts: learnsCuts)
 
             wasTemporalActive = true
         } else if let spatialPass, let selectedBlit {
             // 1. Raymarch into the low-resolution offscreen target.
             let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: preUpscale?.sceneColor ?? spatialPass.color,
                                                                         depth: spatialPass.depth,
-                                                                        storeDepth: stackReadsDepth || interpolationTarget != nil)
+                                                                        storeDepth: stackReadsDepth)
             guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
                                      uniformBuffer: uniformBuffer, benchBuffer: benchBuffer),
                   encodePreUpscale(preUpscale, commandBuffer: commandBuffer,
                                    scalerInput: spatialPass.color) else {
                 commandBuffer.commit()
                 return
-            }
-
-            // Motion vectors for the generated frame, from the depth just stored.
-            var motion: MTLTexture?
-            if interpolationTarget != nil, let motionPipelineState {
-                motion = ensureSpatialMotionTexture(width: spatialPass.depth.width, height: spatialPass.depth.height)
-                if let target = motion,
-                   !encodeMotionPass(commandBuffer: commandBuffer, pipeline: motionPipelineState,
-                                     depth: spatialPass.depth, motion: target) {
-                    motion = nil
-                }
             }
 
             // 2. MetalFX spatial upscale → full-resolution output.
@@ -2054,15 +1988,6 @@ final class ViewportRenderer {
                                 filterFrame: filterFrame(uniformBuffer, depth: spatialPass.depth, stack: filterStack)) else {
                 commandBuffer.commit()
                 return
-            }
-
-            // 4. Generate the frame between the last one and this one. The
-            //    image has no jitter on this path.
-            if Self.interpolatesSpatialPath {
-                interpolationBuffer = encodeInterpolation(
-                    target: interpolationTarget, depth: spatialPass.depth, motion: motion,
-                    jitterPixels: .zero, frameMs: sweepFrameMs, onTemporalPath: false,
-                    resetRequested: historyWasReset, learnsCuts: learnsCuts)
             }
 
             wasTemporalActive = false
@@ -2136,36 +2061,24 @@ final class ViewportRenderer {
         }
     }
 
-    private func ensureSpatialMotionTexture(width: Int, height: Int) -> MTLTexture? {
-        if let spatialMotionTexture, spatialMotionTexture.width == width, spatialMotionTexture.height == height {
-            return spatialMotionTexture
-        }
-        spatialMotionTexture = MetalFXTextureSupport.makeTexture(
-            device: device, width: width, height: height, format: ViewportTemporalUpscaler.motionFormat,
-            usage: [.renderTarget, .shaderRead], depthFormat: depthPixelFormat, label: "Viewport Spatial Motion")
-        return spatialMotionTexture
-    }
-
     /// Generates the frame between the last one and the one just landed in
     /// `target`, and queues both for flushPendingPresent. In a command buffer
     /// of its own, which the caller commits after the scene's, so its GPU
     /// time is measured apart from the scene's: the governor compares the
     /// two. Without a `target` it only learns how often frames are cut.
-    private func encodeInterpolation(target: MTLTexture?, depth: MTLTexture, motion: MTLTexture?,
-                                     jitterPixels: SIMD2<Float>, frameMs: Double, onTemporalPath: Bool,
-                                     resetRequested: Bool, learnsCuts: Bool) -> MTLCommandBuffer? {
+    private func encodeInterpolation(target: MTLTexture?, depth: MTLTexture, motion: MTLTexture,
+                                     jitterPixels: SIMD2<Float>, frameMs: Double,
+                                     learnsCuts: Bool) -> MTLCommandBuffer? {
         let interval = min(max(frameMs / 1000.0, 1.0 / 240.0), 1.0)
-        // No motion vectors means nothing to slide the frames along.
-        let cut = motion == nil || FrameInterpolationSupport.isCut(
-            interval: interval, onTemporalPath: onTemporalPath,
-            temporalReset: temporalUpscaler.lastEncodeDidReset, resetRequested: resetRequested)
+        // A pause is not motion to fill in.
+        let cut = temporalUpscaler.lastEncodeDidReset || interval > 0.25
         guard let target else {
             if learnsCuts { interpolatedPairShare += ((cut ? 0 : 1) - interpolatedPairShare) * 0.05 }
             return nil
         }
         guard let buffer = commandQueue.makeCommandBuffer(),
               let frame = frameInterpolator.encode(
-                commandBuffer: buffer, depth: depth, motion: motion ?? depth,
+                commandBuffer: buffer, depth: depth, motion: motion,
                 jitterPixels: jitterPixels, deltaTime: Float(interval),
                 fieldOfViewDegrees: Self.projectionFovY * 180 / .pi,
                 nearPlane: Self.projectionNearZ, farPlane: Self.projectionFarZ, reset: cut) else { return nil }
@@ -2196,59 +2109,8 @@ final class ViewportRenderer {
         return buffer
     }
 
-    /// Whether the device has room for the interpolator's textures. Only
-    /// iPhone and iPad end an app for using too much memory.
-    private func interpolationMemoryAllows(depth: MTLTexture, width: Int, height: Int) -> Bool {
-        #if os(iOS)
-        guard !interpolationMemoryDenied else { return false }
-        let size = SIMD4(width, height, depth.width, depth.height)
-        if interpolationMemoryCheckedSize == size { return true }
-        let required = FrameInterpolationSupport.requiredBytes(
-            displayWidth: width, displayHeight: height,
-            bytesPerPixel: colorPixelFormat == .rgba16Float ? 8 : 4,
-            renderWidth: depth.width, renderHeight: depth.height)
-        // Low memory passes: at launch, or while another texture set is
-        // being replaced. Look again in a moment instead of giving up.
-        let now = CACurrentMediaTime()
-        guard now >= interpolationMemoryRetryAfter else { return false }
-        guard FrameInterpolationSupport.memoryAllows(
-            availableBytes: Int(os_proc_available_memory()), requiredBytes: required) else {
-            interpolationMemoryRetryAfter = now + 3
-            return false
-        }
-        interpolationMemoryCheckedSize = size
-        #endif
-        return true
-    }
-
     /// For tests: whether interpolation's display-size textures exist.
     var interpolationHoldsTextures: Bool { frameInterpolator.holdsTextures }
-
-    private func releaseInterpolationTextures() {
-        frameInterpolator.release()
-        spatialMotionTexture = nil
-        #if os(iOS)
-        interpolationMemoryCheckedSize = nil
-        #endif
-    }
-
-    #if os(iOS)
-    private func dropPendingInterpolation() {
-        guard pendingPresent != nil else { return }
-        pendingPresent = nil
-        frameInterpolator.invalidate()
-    }
-
-    /// The system asked for memory back: stop interpolating and free its
-    /// textures at once.
-    func handleMemoryWarning() {
-        guard frameInterpolator.holdsTextures else { return }
-        interpolationMemoryDenied = true
-        dropPendingInterpolation()
-        frameInterpolator.invalidate()
-        releaseInterpolationTextures()
-    }
-    #endif
 
     /// THRESHOLD_FI_LOG: one line a second of what was rendered and shown.
     private func logInterpolationCounts(hold: CFTimeInterval) {
@@ -3166,17 +3028,11 @@ final class ViewportRenderer {
     static let temporalHistoryDriftLimit: Float =
         ProcessInfo.processInfo.environment["THRESHOLD_TEMPORAL_DRIFT"].flatMap(Float.init) ?? 0.02
 
-    /// Drops what earlier frames contributed, on every path.
-    private func requestHistoryReset() {
-        historyResetRequested = true
-        temporalUpscaler.requestReset()
-    }
-
     private func updateTemporalInvalidationState(settings: RenderSettingsSnapshot) {
         let newKey = TemporalInvalidationKey(settings: settings)
         if let anchor = temporalInvalidationKey {
             if !newKey.sameStructure(as: anchor) || newKey.drift(from: anchor) > Self.temporalHistoryDriftLimit {
-                requestHistoryReset()
+                temporalUpscaler.requestReset()
                 motionProjection.reset()
                 temporalInvalidationKey = newKey
             }
@@ -3186,7 +3042,7 @@ final class ViewportRenderer {
 
         // A hand on the shape: its edits are large and the user watches them.
         if settings.isGeometryGestureActive {
-            requestHistoryReset()
+            temporalUpscaler.requestReset()
             temporalInvalidationKey = newKey
         }
     }
@@ -3365,7 +3221,7 @@ final class ViewportRenderer {
         }
         settings.resetDetailTransform()
         // Discard temporal history so the camera jump doesn't smear.
-        requestHistoryReset()
+        temporalUpscaler.requestReset()
     }
 
     private func makeUniforms(settings: RenderSettingsSnapshot,
@@ -3433,7 +3289,7 @@ final class ViewportRenderer {
             inputWidth: temporalUpscaler.inputSize.width, inputHeight: temporalUpscaler.inputSize.height)
         if motionProjection.update(projection: projection, jitteredProjection: jitteredProjection,
                                    modelView: modelView, repeatMotion: RepeatMotion(settings)) {
-            requestHistoryReset()
+            temporalUpscaler.requestReset()
         }
 
         let precomputedFractal = RenderPrecompute.makePrecomputedFractal(from: settings)
@@ -3799,18 +3655,7 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
         func configure(_ view: MTKView) {
             configureViewport(view, appModel: appModel, inputController: inputController,
                               ownerID: ObjectIdentifier(self), renderer: &renderer)
-            NotificationCenter.default.addObserver(
-                self, selector: #selector(handleMemoryWarning),
-                name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
         }
-
-        @objc private func handleMemoryWarning() {
-            renderer?.handleMemoryWarning()
-        }
-
-        /// iPhone holds an app to 60 frames a second without this key.
-        private static let phoneAllowsHighRate =
-            Bundle.main.object(forInfoDictionaryKey: "CADisableMinimumFrameDurationOnPhone") as? Bool ?? false
 
         func attachGestures(to view: UIView) {
             let orbit = UIPanGestureRecognizer(target: self, action: #selector(handleOrbit(_:)))
@@ -3930,15 +3775,6 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
             // brightness) — sample it every frame so the shader's display
             // mapping tracks what the panel can currently show.
             renderer?.displayEDRHeadroom = Float(view.window?.screen.currentEDRHeadroom ?? 1.0)
-            let process = ProcessInfo.processInfo
-            let rate = FrameInterpolationSupport.displayRate(
-                panelMaximum: view.window?.screen.maximumFramesPerSecond ?? 60,
-                preferred: view.preferredFramesPerSecond,
-                isPhone: UIDevice.current.userInterfaceIdiom == .phone,
-                phoneAllowsHighRate: Self.phoneAllowsHighRate,
-                lowPower: process.isLowPowerModeEnabled,
-                hot: process.thermalState == .serious || process.thermalState == .critical)
-            renderer?.displayRefreshInterval = 1.0 / Double(rate)
             renderer?.isViewportCovered = isViewportCovered
             renderer?.isLoadingScreenVisible = isLoadingScreenVisible
             renderer?.draw(appModel: appModel)

@@ -1393,7 +1393,7 @@ extension ContentView {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if MetalFXModeSetting.offersFrameInterpolation(for: method) {
+            if method == .temporal, MetalFXModeSetting.frameInterpolationAvailable {
                 Toggle("Frame Interpolation", isOn: Binding(
                     get: { MetalFXModeSetting.shared.frameInterpolation },
                     set: { MetalFXModeSetting.shared.frameInterpolation = $0 }
