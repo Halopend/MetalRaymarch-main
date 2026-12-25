@@ -193,13 +193,13 @@ FORCE_INLINE float DE_ConstructionStellaOctangula_Dist(float3 p, float a, float 
     return min(t1, t2) - faceOffset;
 }
 
-FORCE_INLINE float DE_ConstructionPrimitive_Dist(float3 pos, FormulaParams fp,
-                                                  float3x3 rot, int iterations) {
-    (void)iterations;
-    float3 p = hasRot1Precomputed(fp) ? (rot * pos) : pos;
-    int kind = clamp(int(round(fp.params[0])), 0, 24);
-    float primary = max(fp.params[1], 0.001f);
-    float secondary = max(fp.params[2], 0.0f);
+// One shape at a point already in the shape's own frame. Takes the three
+// values it reads and not a FormulaParams, so a caller that draws several
+// shapes (the primitive repeat) copies no parameter block per shape.
+FORCE_INLINE float DE_ConstructionPrimitive_Shape(float3 p, float selector, float a, float b) {
+    int kind = clamp(int(round(selector)), 0, 24);
+    float primary = max(a, 0.001f);
+    float secondary = max(b, 0.0f);
 
     if (kind == 1) { // rounded box
         float radius = min(secondary, primary);
@@ -274,6 +274,13 @@ FORCE_INLINE float DE_ConstructionPrimitive_Dist(float3 pos, FormulaParams fp,
     }
     // Sphere and the larger Mandelbox terminal sphere share the same SDF.
     return length(p) - primary;
+}
+
+FORCE_INLINE float DE_ConstructionPrimitive_Dist(float3 pos, FormulaParams fp,
+                                                  float3x3 rot, int iterations) {
+    (void)iterations;
+    float3 p = hasRot1Precomputed(fp) ? (rot * pos) : pos;
+    return DE_ConstructionPrimitive_Shape(p, fp.params[0], fp.params[1], fp.params[2]);
 }
 
 FORCE_INLINE float DE_ConstructionPrimitive(float3 pos, FormulaParams fp,

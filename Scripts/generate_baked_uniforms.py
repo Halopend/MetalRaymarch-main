@@ -82,6 +82,20 @@ def generate():
                 header, levels = first_repeat.children
                 lines += value_reader(header, "bakedPrimitiveRepeatHeader")
                 lines += record_reader(levels, "bakedPrimitiveRepeatLevel")
+                # True only when every word of the recipe is a literal. The
+                # shader then takes the walk with one step per level, and the
+                # looped walk while any part is still read from uniforms.
+                # One short test per record: a single chain of every word was
+                # deep enough to exhaust the stack of the runtime compiler.
+                def all_defined(leaves):
+                    return " &&\n        ".join(
+                        f"is_function_constant_defined(FC_UNIFORM_WORD_{FC_BASE + leaf.word_index})" for leaf in leaves)
+                parts = []
+                for number, record in enumerate([header, *levels.children]):
+                    parts.append(f"bakedPrimitiveRepeatPartIsWhole{number}()")
+                    lines += [f"FORCE_INLINE bool {parts[-1]} {{", f"    return {all_defined(eligible(record))};", "}"]
+                lines += ["FORCE_INLINE bool bakedPrimitiveRepeatIsWhole() {",
+                          "    return " + " &&\n        ".join(parts) + ";", "}", ""]
         else:
             lines += value_reader(field, "bakedUniform_" + field.name)
             if field.name == "colorScheme":

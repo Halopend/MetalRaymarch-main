@@ -100,6 +100,25 @@ struct ShaderParameterBakeTracker {
         return words
     }()
 
+    /// The words of the primitive repeat's recipe, with its count.
+    static let repeatWords: Range<Int> = {
+        let start = MemoryLayout<Uniforms>.offset(of: \.sceneFields.primitiveRepeatCount)! / 4
+        let records = MemoryLayout<Uniforms>.offset(of: \.sceneFields.primitiveRepeats)! / 4
+        return start..<(records + MemoryLayout<PrimitiveRepeatGPU>.size * Int(kMaxPrimitiveRepeats) / 4)
+    }()
+    /// How long the whole recipe must hold still before it is baked. One
+    /// slider moves most of its words, the shader only gains once every word
+    /// is a literal (`bakedPrimitiveRepeatIsWhole`), and each bake is a
+    /// pipeline compile of several seconds. Editing a recipe is a run of
+    /// short drags with pauses between them, so the usual settle time
+    /// compiled after nearly every pause.
+    static let repeatSettleTime: TimeInterval = 4
+
+    /// When the recipe was last edited, and the time before which a change
+    /// to it belongs to a scene load and is not an edit.
+    private var recipeEdited: TimeInterval = -.infinity
+    private var recipeEditsCountFrom: TimeInterval = -.infinity
+
     private let settleTime: TimeInterval
     private let rebuildInterval: TimeInterval
     private let calmTime: TimeInterval
@@ -154,6 +173,16 @@ struct ShaderParameterBakeTracker {
         settleTime * Double(1 << max(0, Int(breaks[index]) - 1))
     }
 
+    /// Whether a word has held still long enough to bake. The repeat's recipe
+    /// settles as one: all of it, for `repeatSettleTime`, since `recipeChange`.
+    /// The longer wait counts from the last edit only: a recipe that arrives
+    /// with a scene is baked with the rest of that scene, in one plan.
+    private func isSettled(_ index: Int, at time: TimeInterval, recipeChange: TimeInterval) -> Bool {
+        guard Self.repeatWords.contains(index) else { return time - unchangedSince[index] >= requiredSettle(index) }
+        return time - recipeChange >= requiredSettle(index)
+            && time - recipeEdited >= min(Self.repeatSettleTime, settleTime * 16)
+    }
+
     /// Starts over for a newly loaded scene. A load replaces many words at
     /// once: scored like edits, each counted as a break (after a few scenes a
     /// word had to hold still for up to 24 s), and the words both scenes
@@ -168,6 +197,8 @@ struct ShaderParameterBakeTracker {
         // One observation more than the settle time, so words that only change
         // on the draw after this one are in the same plan.
         nextBuild = time + settleTime + min(0.125, settleTime)
+        recipeEdited = -.infinity
+        recipeEditsCountFrom = nextBuild
         nextObservation = 0
     }
 
@@ -233,18 +264,26 @@ struct ShaderParameterBakeTracker {
                 if time - unchangedSince[index] >= calmTime { breaks[index] = 0 }
                 previous[index] = current
                 unchangedSince[index] = time
+                if Self.repeatWords.contains(index), time >= recipeEditsCountFrom { recipeEdited = time }
             }
             if forced {
                 breaks[index] = 0
                 unchangedSince[index] = -.infinity
             }
+        }
+        if forced { recipeEdited = -.infinity }
+        // The last time any word of the repeat's recipe changed.
+        let recipeChange = Self.repeatWords.upperBound <= unchangedSince.count
+            ? (unchangedSince[Self.repeatWords].max() ?? -.infinity) : -.infinity
+        for index in words.indices {
+            let current = words[index]
             let baked = plan?.words[index]
             if baked != nil && baked != current {
                 invalid = true
                 if breaks[index] < Self.maxBreaks { breaks[index] += 1 }
             }
             if mayBuild && current != nil && current != baked
-                && time - unchangedSince[index] >= requiredSettle(index) {
+                && isSettled(index, at: time, recipeChange: recipeChange) {
                 hasNewConstants = true
             }
         }
@@ -252,7 +291,7 @@ struct ShaderParameterBakeTracker {
         if invalid { plan = nil }
         if mayBuild && (invalid || hasNewConstants) {
             let eligible = words.indices.map {
-                time - unchangedSince[$0] >= requiredSettle($0) ? words[$0] : nil
+                isSettled($0, at: time, recipeChange: recipeChange) ? words[$0] : nil
             }
             if eligible.contains(where: { $0 != nil }) {
                 let built = ShaderParameterBakePlan(words: eligible)

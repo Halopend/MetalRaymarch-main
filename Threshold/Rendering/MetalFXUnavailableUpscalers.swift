@@ -39,6 +39,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
     private(set) var depthTexture: MTLTexture?
     private(set) var motionTexture: MTLTexture?
     private(set) var outputTexture: MTLTexture?
+    private(set) var lastEncodeDidReset = false
 
     init(device: MTLDevice, colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat) {}
 
@@ -52,5 +53,25 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
                 jitterPixels: SIMD2<Float>,
                 forceReset: Bool,
                 outputOverride: MTLTexture? = nil) -> Bool { false }
+}
+
+final class ViewportFrameInterpolator {
+    struct Frame {
+        let interpolated: MTLTexture?
+        let color: MTLTexture
+    }
+
+    static func isSupported(_ device: MTLDevice) -> Bool { false }
+
+    init(device: MTLDevice, colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat) {}
+
+    func prepare(inputWidth: Int, inputHeight: Int, outputWidth: Int, outputHeight: Int) -> MTLTexture? { nil }
+
+    func invalidate() {}
+
+    func encode(commandBuffer: MTLCommandBuffer, depth: MTLTexture, motion: MTLTexture,
+                jitterPixels: SIMD2<Float>, deltaTime: Float,
+                fieldOfViewDegrees: Float, nearPlane: Float, farPlane: Float,
+                reset: Bool) -> Frame? { nil }
 }
 #endif

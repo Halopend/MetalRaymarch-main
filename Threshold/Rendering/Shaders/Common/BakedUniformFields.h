@@ -2313,6 +2313,296 @@ inline PrimitiveRepeatLevelGPU bakedPrimitiveRepeatLevel(constant PrimitiveRepea
     return value;
 }
 
+FORCE_INLINE bool bakedPrimitiveRepeatPartIsWhole0() {
+    return is_function_constant_defined(FC_UNIFORM_WORD_648) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_649) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_650) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_651);
+}
+FORCE_INLINE bool bakedPrimitiveRepeatPartIsWhole1() {
+    return is_function_constant_defined(FC_UNIFORM_WORD_652) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_653) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_654) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_655) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_656) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_657) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_658) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_659) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_660) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_661) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_662) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_663) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_664) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_665) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_666) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_667) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_668) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_669) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_670) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_671) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_672) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_673) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_674) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_675) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_676) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_677) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_678) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_679) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_680) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_681) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_682) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_683);
+}
+FORCE_INLINE bool bakedPrimitiveRepeatPartIsWhole2() {
+    return is_function_constant_defined(FC_UNIFORM_WORD_684) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_685) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_686) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_687) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_688) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_689) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_690) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_691) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_692) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_693) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_694) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_695) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_696) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_697) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_698) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_699) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_700) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_701) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_702) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_703) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_704) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_705) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_706) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_707) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_708) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_709) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_710) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_711) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_712) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_713) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_714) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_715);
+}
+FORCE_INLINE bool bakedPrimitiveRepeatPartIsWhole3() {
+    return is_function_constant_defined(FC_UNIFORM_WORD_716) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_717) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_718) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_719) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_720) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_721) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_722) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_723) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_724) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_725) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_726) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_727) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_728) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_729) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_730) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_731) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_732) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_733) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_734) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_735) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_736) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_737) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_738) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_739) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_740) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_741) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_742) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_743) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_744) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_745) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_746) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_747);
+}
+FORCE_INLINE bool bakedPrimitiveRepeatPartIsWhole4() {
+    return is_function_constant_defined(FC_UNIFORM_WORD_748) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_749) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_750) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_751) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_752) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_753) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_754) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_755) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_756) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_757) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_758) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_759) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_760) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_761) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_762) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_763) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_764) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_765) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_766) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_767) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_768) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_769) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_770) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_771) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_772) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_773) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_774) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_775) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_776) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_777) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_778) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_779);
+}
+FORCE_INLINE bool bakedPrimitiveRepeatPartIsWhole5() {
+    return is_function_constant_defined(FC_UNIFORM_WORD_780) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_781) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_782) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_783) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_784) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_785) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_786) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_787) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_788) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_789) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_790) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_791) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_792) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_793) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_794) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_795) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_796) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_797) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_798) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_799) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_800) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_801) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_802) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_803) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_804) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_805) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_806) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_807) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_808) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_809) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_810) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_811);
+}
+FORCE_INLINE bool bakedPrimitiveRepeatPartIsWhole6() {
+    return is_function_constant_defined(FC_UNIFORM_WORD_812) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_813) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_814) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_815) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_816) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_817) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_818) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_819) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_820) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_821) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_822) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_823) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_824) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_825) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_826) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_827) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_828) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_829) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_830) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_831) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_832) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_833) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_834) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_835) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_836) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_837) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_838) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_839) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_840) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_841) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_842) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_843);
+}
+FORCE_INLINE bool bakedPrimitiveRepeatPartIsWhole7() {
+    return is_function_constant_defined(FC_UNIFORM_WORD_844) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_845) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_846) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_847) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_848) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_849) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_850) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_851) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_852) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_853) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_854) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_855) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_856) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_857) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_858) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_859) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_860) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_861) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_862) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_863) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_864) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_865) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_866) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_867) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_868) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_869) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_870) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_871) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_872) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_873) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_874) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_875);
+}
+FORCE_INLINE bool bakedPrimitiveRepeatPartIsWhole8() {
+    return is_function_constant_defined(FC_UNIFORM_WORD_876) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_877) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_878) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_879) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_880) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_881) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_882) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_883) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_884) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_885) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_886) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_887) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_888) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_889) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_890) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_891) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_892) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_893) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_894) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_895) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_896) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_897) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_898) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_899) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_900) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_901) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_902) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_903) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_904) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_905) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_906) &&
+        is_function_constant_defined(FC_UNIFORM_WORD_907);
+}
+FORCE_INLINE bool bakedPrimitiveRepeatIsWhole() {
+    return bakedPrimitiveRepeatPartIsWhole0() &&
+        bakedPrimitiveRepeatPartIsWhole1() &&
+        bakedPrimitiveRepeatPartIsWhole2() &&
+        bakedPrimitiveRepeatPartIsWhole3() &&
+        bakedPrimitiveRepeatPartIsWhole4() &&
+        bakedPrimitiveRepeatPartIsWhole5() &&
+        bakedPrimitiveRepeatPartIsWhole6() &&
+        bakedPrimitiveRepeatPartIsWhole7() &&
+        bakedPrimitiveRepeatPartIsWhole8();
+}
+
 FORCE_INLINE float3 bakedUniform_boundingShapeCenter(float3 value) {
     BAKE_WORD(value.x, float, 908);
     BAKE_WORD(value.y, float, 909);

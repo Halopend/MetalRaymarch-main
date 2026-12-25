@@ -134,6 +134,9 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
     private(set) var motionTexture: MTLTexture?
     /// Full-resolution upscaled output, sampled by the blit pass.
     private(set) var outputTexture: MTLTexture?
+    /// Whether the last `encode` discarded the accumulated history: a cut,
+    /// which frame interpolation must not blend across.
+    private(set) var lastEncodeDidReset = false
 
     init(device: MTLDevice, colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat) {
         self.device = device
@@ -404,6 +407,7 @@ final class ViewportTemporalUpscaler: @unchecked Sendable {
             return (entry.pass, reset)
         }
         guard let (pass, reset) = ready else { return false }
+        lastEncodeDidReset = reset
         let direct = outputOverride.flatMap { target -> MTLTexture? in
             target.width == pass.outputTexture.width && target.height == pass.outputTexture.height
                 && target.pixelFormat == pass.outputTexture.pixelFormat

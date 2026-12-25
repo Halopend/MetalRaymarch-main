@@ -1386,6 +1386,21 @@ extension ContentView {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if method == .temporal, MetalFXModeSetting.frameInterpolationAvailable {
+                Toggle("Frame Interpolation", isOn: Binding(
+                    get: { MetalFXModeSetting.shared.frameInterpolation },
+                    set: { MetalFXModeSetting.shared.frameInterpolation = $0 }
+                ))
+                .tint(.cyan)
+                .help(MetalFXModeSetting.frameInterpolationHelp)
+                if explained {
+                    Text(MetalFXModeSetting.frameInterpolationHelp)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
             // The slider shows its own value, so the label shares its row.
             HStack(spacing: 8) {
                 Text("Render Scale")

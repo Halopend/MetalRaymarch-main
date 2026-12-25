@@ -1107,7 +1107,8 @@ struct PrimitiveRepeatTests {
     @Test("A recipe without rules draws what it drew before levels had rules, bit for bit where its shape is a true distance")
     func withoutRulesNothingChanges() async throws {
         let probe = try await Probe()
-        let presets: [(FractalPrimitiveKind, PrimitiveRepeat)] = PrimitiveRepeatPreset.all.map { ($0.primitive, $0.recipe) } + [
+        let presets: [(FractalPrimitiveKind, PrimitiveRepeat)] = PrimitiveRepeatPreset.all
+            .filter { $0.recipe.rules.isEmpty }.map { ($0.primitive, $0.recipe) } + [
             (.sphere, PrimitiveRepeat(levels: 2)),
             (.sphere, PrimitiveRepeat(size: 0.55, gap: -0.15, turn: 35, tilt: 28, levels: 2)),
             (.sphere, PrimitiveRepeat(polytope: .tetrahedron, position: .corners, size: 0.5, turn: 20, levels: 2)),
@@ -1295,7 +1296,8 @@ struct PrimitiveRepeatTests {
                                        gap: -0.2, turn: 12, tilt: -8, levels: 3.4, showFrom: 1, blend: 0.1)
         var onlyDefaults = plain
         onlyDefaults.rules = [RepeatLevelRule(), RepeatLevelRule(), RepeatLevelRule()]
-        for formatting: JSONEncoder.OutputFormatting in [[], .sortedKeys, [.prettyPrinted, .sortedKeys]] {
+        // Sorted keys only: without them the order of keys is not fixed from one run to the next.
+        for formatting: JSONEncoder.OutputFormatting in [.sortedKeys, [.prettyPrinted, .sortedKeys]] {
             let encoder = JSONEncoder()
             encoder.outputFormatting = formatting
             // Byte for byte what a build without rules wrote.

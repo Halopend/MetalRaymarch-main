@@ -1,5 +1,9 @@
 import Observation
 import Foundation
+import Metal
+#if canImport(MetalFX)
+import MetalFX
+#endif
 import simd
 
 /// CPU mirror of the shader's `ReducedSecondaryIterations` (Shaders.metal):
@@ -467,6 +471,32 @@ final class MetalFXModeSetting {
         didSet {
             Self.renderMethod = method
             UserDefaults.standard.set(method.rawValue, forKey: Self.defaultsKey)
+        }
+    }
+
+    static let frameInterpolationKey = "frameInterpolationEnabled"
+
+    /// Frame interpolation rides the Temporal path, which only the Mac runs.
+    static let frameInterpolationAvailable: Bool = {
+        #if os(macOS) && canImport(MetalFX)
+        MTLCreateSystemDefaultDevice().map { MTLFXFrameInterpolatorDescriptor.supportsDevice($0) } ?? false
+        #else
+        false
+        #endif
+    }()
+    static let frameInterpolationHelp = String(localized: "Shows a generated frame between rendered frames for smoother motion. Works below 100% Render Scale. Costs GPU time that grows with the window, and delays the picture by about half a frame, so it helps most when a scene renders slowly.")
+
+    /// Render-thread mirror; written only from the main thread.
+    nonisolated(unsafe) static var renderFrameInterpolation =
+        UserDefaults.standard.bool(forKey: frameInterpolationKey)
+
+    /// Show a generated frame between each rendered pair (MetalFX frame
+    /// interpolation). Off by default: it trades GPU time and half a frame of
+    /// delay for smoother motion, and runs only on the Temporal path.
+    var frameInterpolation: Bool = MetalFXModeSetting.renderFrameInterpolation {
+        didSet {
+            Self.renderFrameInterpolation = frameInterpolation
+            UserDefaults.standard.set(frameInterpolation, forKey: Self.frameInterpolationKey)
         }
     }
 }

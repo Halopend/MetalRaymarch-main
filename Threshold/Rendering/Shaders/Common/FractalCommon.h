@@ -667,7 +667,17 @@ FORCE_INLINE float3 warpTranslate(float3 p, SpaceWarpOp op) {   // 21
 // on the distance d itself: step = d / (deScale + d · curve). See warpMobius
 // and warpedDistance. Sphere Inversion carries one too. It is zero for every
 // other step.
-struct SpaceTransform { float3 point; float deScale; float curve = 0.0f; };
+// The last three fields are for steps that cut space (see "Steps that cut
+// space" below). `cut` describes the cut nearest the sample: x = distance to
+// the nearer edge of its ring, y = to the farther edge, z = thickness of the
+// ring across the nearer edge, all in the cutting step's input space, and
+// w = how much the steps before it stretch lengths. `cutSide` is -1 when the
+// nearer edge is the inner one, +1 the outer one, 0 with no cut. `probe`
+// asks a walk for the point just across that edge instead of the sample.
+struct SpaceTransform {
+    float3 point; float deScale; float curve = 0.0f;
+    float4 cut = float4(0.0f); int cutSide = 0; int probe = 0;
+};
 // The steps that carry a curve term: Sphere Inversion (5) and Möbius (30).
 #define WARP_HAS_CURVE (WARP_HAS(5) || WARP_HAS(30))
 
@@ -1250,12 +1260,85 @@ FORCE_INLINE SpaceTransform transformWarpOpCore(SpaceTransform input,
     }
 }
 
+// ── Steps that cut space ────────────────────────────────────────────────────
+// Scale Repeat maps each ring s^k <= |p| < s^(k+1) onto the kept band with a
+// uniform scale of its own. The scene is cut at every ring edge: content that
+// crosses the band's edge stops there and the next ring shows another part of
+// it. A distance measured through one ring's scale says nothing about what
+// lies across an edge, so a march that trusts it steps over the cut faces of
+// the neighbouring ring and draws them as stripes.
+//
+// Work in the cutting step's input space. Let g be the distance from the
+// sample to the nearer edge of its ring, G to the farther edge, and W the
+// thickness of the ring across the nearer edge. Let e be the point of that
+// edge nearest the sample, and v the scene's safe distance at e measured
+// through the neighbouring ring's scale. That ring's field, read with its one
+// scale everywhere, never changes faster than distance, so every solid point
+// x of the neighbouring ring has |x - e| >= v, and it is across the edge, so
+//     |x - sample| >= max(g, v - g).
+// Whatever lies past the neighbouring ring is at least g + W away, and
+// whatever lies past the farther edge at least G. A step of
+//     min(own distance, max(g, min(v - g, g + W)), G)
+// therefore reaches no surface it has not measured. Dividing by the stretch
+// of the steps before the cut turns it into a march step, as for any distance.
+//
+// Where the neighbouring ring is solid at the edge (v <= 0) the step shrinks
+// to g, and the ray lands on the cut face as on any surface. Where it is
+// empty there, v is positive and the ray crosses in one step.
+//
+// Only the first Scale Repeat of a stack is treated, and not after a step
+// that carries a curve term (Sphere Inversion, Möbius); those keep the
+// distance they had.
+constant float kWarpCutEdgeNudge = 1e-4f;
+FORCE_INLINE SpaceTransform transformWarpCut(SpaceTransform input, SpaceTransform r, SpaceWarpOp op) {
+    r.cut = input.cut;
+    r.cutSide = input.cutSide;
+    r.probe = input.probe;
+    if (warpOpType(op) != 10 || op.strength <= 0.0f || input.cutSide != 0 || input.curve != 0.0f) return r;
+    const float radius = max(length(input.point), kRepeatMinRadius);
+    const float octave = floor(log(radius) / op.p1 - op.p2);
+    const float inner = exp((octave + op.p2) * op.p1);
+    const float outer = inner * exp(op.p1);
+    if (input.probe != 0) {
+        // The edge point, a hair into the neighbouring ring, through that ring's scale.
+        const float side = float(input.probe);
+        const float edge = input.probe < 0 ? inner * (1.0f - kWarpCutEdgeNudge) : outer * (1.0f + kWarpCutEdgeNudge);
+        const float3 e = input.point * (edge / radius);
+        const float scale = exp(-(octave + side + op.p2) * op.p1);
+        const float t = clamp(op.strength, 0.0f, 1.0f);
+        r.point = mix(e, e * scale, t);
+        r.deScale = input.deScale * max(mix(1.0f, scale, t), 1e-3f);
+        r.probe = 0;
+        r.cutSide = input.probe;   // later Scale Repeats are left alone, as in the first walk
+        return r;
+    }
+    const float toInner = radius - inner, toOuter = outer - radius;
+    const bool inward = toInner <= toOuter;
+    r.cut = float4(min(toInner, toOuter), max(toInner, toOuter),
+                   inward ? inner * (1.0f - exp(-op.p1)) : outer * (exp(op.p1) - 1.0f), input.deScale);
+    r.cutSide = inward ? -1 : 1;
+    return r;
+}
+// True when the distance `d` would carry the march across the nearer edge.
+FORCE_INLINE bool warpCutNeedsProbe(float d, SpaceTransform w) {
+    return WARP_HAS(10) && w.cutSide != 0 && d * w.cut.w > w.cut.x;
+}
+// `d` limited by what lies across the edge: `neighbour` is the scene's raw
+// distance at the probe point, `probe` the transforms that led there.
+FORCE_INLINE float warpCutDistance(float d, float neighbour, SpaceTransform w, SpaceTransform probe) {
+    const float v = neighbour / probe.deScale * w.cut.w;
+    const float reach = min(max(w.cut.x, min(v - w.cut.x, w.cut.x + w.cut.z)), w.cut.y);
+    return min(d, reach / w.cut.w);
+}
+
 // Every step but Möbius leaves the curve term as it found it. Most of them
-// build a fresh result, so restore it here, once, for all of them.
+// build a fresh result, so restore it here, once, for all of them. The cut
+// record is carried the same way.
 FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input, float3 origin, float originDE,
                                             SpaceWarpOp op, SpaceWarpOp tail) {
     SpaceTransform r = transformWarpOpCore(input, origin, originDE, op, tail);
     if (WARP_HAS_CURVE && warpOpType(op) != 30 && warpOpType(op) != 5) r.curve = input.curve;
+    if (WARP_HAS(10)) r = transformWarpCut(input, r, op);
     return r;
 }
 FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input,
@@ -1530,11 +1613,14 @@ FORCE_INLINE int spaceWarpStackTransformEntry(const int i, const int n, float3 s
         float3 groupOrigin = r.point;
         float groupOriginScale = r.deScale;
         if (isBoxSphereScaleGroup(ops, i, groupLength)) {
-            float curve = r.curve;
+            const SpaceTransform before = r;
             r = transformBoxSphereScaleGroupFast(
                 r.point, r.deScale, groupOrigin, groupOriginScale,
                 ops, i, iterations, addOriginFeedback);
-            r.curve = curve;
+            r.curve = before.curve;
+            r.cut = before.cut;
+            r.cutSide = before.cutSide;
+            r.probe = before.probe;
         } else {
             for (int iteration = 0; iteration < iterations; ++iteration) {
                 for (int j = 0; j < groupLength; ++j) {
@@ -1554,10 +1640,11 @@ FORCE_INLINE int spaceWarpStackTransformEntry(const int i, const int n, float3 s
     return i + warpOpSlots(first);
 }
 __attribute__((noinline))
-SpaceTransform spaceWarpStackTransformBaked(float3 p, constant SpaceWarpOp* ops, int count) {
+SpaceTransform spaceWarpStackTransformBaked(float3 p, constant SpaceWarpOp* ops, int count, int probe) {
     SpaceTransform r;
     r.point = p;
     r.deScale = 1.0f;
+    r.probe = probe;
     float3 stackOrigin = p;
     int n = warpStackBakedCount(count);
 #define WARP_STACK_ENTRY(k) spaceWarpStackTransformEntry(k, n, stackOrigin, ops, r)
@@ -1565,12 +1652,13 @@ SpaceTransform spaceWarpStackTransformBaked(float3 p, constant SpaceWarpOp* ops,
 #undef WARP_STACK_ENTRY
     return r;
 }
-FORCE_INLINE SpaceTransform spaceWarpStackTransform(float3 p, FractalParams params) {
+FORCE_INLINE SpaceTransform spaceWarpStackTransform(float3 p, FractalParams params, int probe = 0) {
     if (warpStackUsesBakedWalk(params.spaceWarpOps, params.spaceWarpCount))
-        return spaceWarpStackTransformBaked(p, params.spaceWarpOps, params.spaceWarpCount);
+        return spaceWarpStackTransformBaked(p, params.spaceWarpOps, params.spaceWarpCount, probe);
     SpaceTransform r;
     r.point = p;
     r.deScale = 1.0f;
+    r.probe = probe;
     float3 stackOrigin = p;
     int n = min(params.spaceWarpCount, kMaxSpaceWarpOps);
     for (int i = 0; i < n; )
@@ -1601,7 +1689,7 @@ FORCE_INLINE float applySpaceWarpDEScale(float3 p, FractalParams params) {
 // Fused point + DE-divisor for the hot march path. The built-in stack does it in a
 // single sweep. Custom sources may opt into a combined hook; old files retain
 // their two-function ABI without requiring metadata or source rewriting.
-FORCE_INLINE SpaceTransform applySpaceWarpTransform(float3 p, FractalParams params) {
+FORCE_INLINE SpaceTransform applySpaceWarpTransform(float3 p, FractalParams params, int probe = 0) {
     if (!FC_HAS_SPACEWARP_ON) {   // no-transform variant: identity point, unit divisor
         SpaceTransform r; r.point = p; r.deScale = 1.0f; return r;
     }
@@ -1621,7 +1709,7 @@ FORCE_INLINE SpaceTransform applySpaceWarpTransform(float3 p, FractalParams para
 #endif
     return r;
 #else
-    return spaceWarpStackTransform(p, params);
+    return spaceWarpStackTransform(p, params, probe);
 #endif
 }
 
@@ -1966,13 +2054,13 @@ FORCE_INLINE bool primitiveRepeatLevel(thread PrimitiveRepeatSample& best, threa
     // A hidden level is folded like any other and left out of the result.
     if ((flags & kRepeatLevelDrawn) == 0 || grown <= 0.0f) return true;
 
-    FormulaParams shape = fp;
-    if (r.step1.w >= 0.0f) {
-        shape.params[0] = r.step1.w;
-        shape.params[1] = r.extra.x;
-        shape.params[2] = r.extra.y;
-    }
-    float d = DE_ConstructionPrimitive_Dist(q / grown, shape, shape.rotMatrix1, iterations) * grown * scale;
+    // A level with a shape of its own names it; the rest draw the scene's.
+    const bool own = r.step1.w >= 0.0f;
+    float3 local = q / grown;
+    if (hasRot1Precomputed(fp)) local = fp.rotMatrix1 * local;
+    float d = DE_ConstructionPrimitive_Shape(local, own ? r.step1.w : fp.params[0],
+                                             own ? r.extra.x : fp.params[1],
+                                             own ? r.extra.y : fp.params[2]) * grown * scale;
 
     // Subtracting is uniting with the complement of what is held, and
     // intersecting is uniting two complements, so one blended union serves
@@ -2011,10 +2099,20 @@ FORCE_INLINE PrimitiveRepeatSample primitiveRepeatDistance(float3 p, constant Pr
     if (header.y > 0.5f) {
         best.distance = min(best.distance, DE_ConstructionPrimitive_Dist(p, fp, fp.rotMatrix1, iterations));
     }
-    do {
-        PRIMITIVE_REPEAT_STEP(1) PRIMITIVE_REPEAT_STEP(2) PRIMITIVE_REPEAT_STEP(3) PRIMITIVE_REPEAT_STEP(4)
-        PRIMITIVE_REPEAT_STEP(5) PRIMITIVE_REPEAT_STEP(6) PRIMITIVE_REPEAT_STEP(7) PRIMITIVE_REPEAT_STEP(8)
-    } while (false);
+    if (bakedPrimitiveRepeatIsWhole()) {
+        // Baked recipe: one step per level, each folded to its own literals.
+        do {
+            PRIMITIVE_REPEAT_STEP(1) PRIMITIVE_REPEAT_STEP(2) PRIMITIVE_REPEAT_STEP(3) PRIMITIVE_REPEAT_STEP(4)
+            PRIMITIVE_REPEAT_STEP(5) PRIMITIVE_REPEAT_STEP(6) PRIMITIVE_REPEAT_STEP(7) PRIMITIVE_REPEAT_STEP(8)
+        } while (false);
+    } else {
+        // Recipe read from uniforms, as while it is being edited or driven:
+        // one copy of the step in a loop. Eight copies made every scene with
+        // a primitive two to ten times slower to draw until it was baked.
+        for (int k = 1; k <= last; ++k) {
+            if (!primitiveRepeatLevel(best, q, scale, r->levels[k - 1], k, levels, fp, iterations)) break;
+        }
+    }
 
     if (header.z > 0.0f) {
         float outline = primitiveRepeatOutlineDistance(p, bakedPrimitiveRepeatLevel(r->levels, 0), header.z);
@@ -2458,7 +2556,7 @@ FORCE_INLINE SpaceTransform sphereProjectionTransform(float3 p, float blend, flo
     return r;
 }
 
-FORCE_INLINE SpaceTransform applySpaceTransforms(float3 pos, int type, FractalParams params) {
+FORCE_INLINE SpaceTransform applySpaceTransforms(float3 pos, int type, FractalParams params, int probe = 0) {
     SpaceTransform r;
     r.point = pos;
     r.deScale = 1.0f;
@@ -2472,7 +2570,9 @@ FORCE_INLINE SpaceTransform applySpaceTransforms(float3 pos, int type, FractalPa
     }
     // ONE fused warp sweep (point + DE divisor together) instead of a divisor-walk
     // followed by an identical point-walk — halves applyWarpOp on the hot path.
-    SpaceTransform warp = applySpaceWarpTransform(r.point, params);
+    SpaceTransform warp = applySpaceWarpTransform(r.point, params, probe);
+    r.cut      = float4(warp.cut.xyz, warp.cut.w * r.deScale);
+    r.cutSide  = warp.cutSide;
     r.curve    = r.deScale * warp.curve;   // the projection's stretch comes first
     r.deScale *= warp.deScale;
     r.point    = warp.point;
@@ -2511,6 +2611,10 @@ FORCE_INLINE float MapUnified(float3 pos, FractalParams params,
     }
     int loopCount = is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations;
     float d = warpedDistance(baseFormulaDistance(w.point, params, type, fp, loopCount), w);
+    if (warpCutNeedsProbe(d, w)) {
+        SpaceTransform across = applySpaceTransforms(pos, type, params, w.cutSide);
+        d = warpCutDistance(d, baseFormulaDistance(across.point, params, type, fp, loopCount), w, across);
+    }
     d = applyWorldFields(d, pos, params, applyBubble);
     return applyHandAttraction(d, pos, params);
 }
@@ -2526,6 +2630,10 @@ FORCE_INLINE float MapDistOnlyUnified(float3 pos, FractalParams params,
     }
     int loopCount = is_function_constant_defined(FC_SHADOW_ITERATIONS) ? FC_SHADOW_ITERATIONS : iterations;
     float d = warpedDistance(baseFormulaDistance(w.point, params, type, fp, loopCount), w);
+    if (warpCutNeedsProbe(d, w)) {
+        SpaceTransform across = applySpaceTransforms(pos, type, params, w.cutSide);
+        d = warpCutDistance(d, baseFormulaDistance(across.point, params, type, fp, loopCount), w, across);
+    }
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
 }
@@ -2556,6 +2664,10 @@ FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params,
                         ? int(ceil(fractionalIterations))
                         : int(fractionalIterations), 1);
     float d = warpedDistance(baseFormulaDistance(w.point, params, type, fp, loopCount), w);
+    if (warpCutNeedsProbe(d, w)) {
+        SpaceTransform across = applySpaceTransforms(pos, type, params, w.cutSide);
+        d = warpCutDistance(d, baseFormulaDistance(across.point, params, type, fp, loopCount), w, across);
+    }
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
 }
