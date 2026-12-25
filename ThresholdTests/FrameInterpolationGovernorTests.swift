@@ -20,10 +20,14 @@ struct FrameInterpolationGovernorTests {
         return status
     }
 
-    @Test("A pair spans an even number of refreshes that covers its GPU time")
+    @Test("A pair spans the whole refreshes that cover its GPU time, at least one for each frame")
     func pairLength() {
         #expect(FrameInterpolationGovernor.pairRefreshes(sceneMs: 8.2, interpolationMs: cost, refreshMs: refresh) == 2)
-        #expect(FrameInterpolationGovernor.pairRefreshes(sceneMs: 13.8, interpolationMs: cost, refreshMs: refresh) == 4)
+        #expect(FrameInterpolationGovernor.pairRefreshes(sceneMs: 13.8, interpolationMs: cost, refreshMs: refresh) == 3)
+        // Three refreshes are one for the generated frame and two for the rendered one.
+        #expect(FrameInterpolationGovernor.holds(pairRefreshes: 3) == (1, 2))
+        #expect(FrameInterpolationGovernor.holds(pairRefreshes: 4) == (2, 2))
+        #expect(FrameInterpolationGovernor.holds(pairRefreshes: 2) == (1, 1))
         #expect(FrameInterpolationGovernor.pairRefreshes(sceneMs: 8.2, interpolationMs: metalFXCost, refreshMs: refresh) == 4)
         #expect(FrameInterpolationGovernor.pairRefreshes(sceneMs: 44, interpolationMs: metalFXCost, refreshMs: refresh) == 8)
         #expect(FrameInterpolationGovernor.pairRefreshes(sceneMs: 0, interpolationMs: 0, refreshMs: refresh) == 2)
@@ -63,7 +67,7 @@ struct FrameInterpolationGovernorTests {
 
     @Test("Just under a pair-length step it does not engage: a little more scene time would undo it")
     func stepMargin() {
-        // 13.5 ms + 2 ms fits 2 refreshes (gain 1.38); 14 ms needs 4 (gain 0.71).
+        // 13.5 ms + 2 ms fits 2 refreshes (gain 1.38); 14 ms needs 3 (gain 0.95).
         #expect(FrameInterpolationGovernor.gain(sceneMs: 13.5, interpolationMs: cost, refreshMs: refresh) > 1.2)
         #expect(FrameInterpolationGovernor.gain(sceneMs: 14, interpolationMs: cost, refreshMs: refresh) < 1.05)
         var governor = FrameInterpolationGovernor()
@@ -95,7 +99,7 @@ struct FrameInterpolationGovernorTests {
             status = governor.update(sceneMs: 12.2 * 1.3, interpolationMs: cost, refreshMs: refresh, now: time)
         }
         #expect(abs(governor.engagedRatio - 1.3) < 1e-9)
-        // 12.2 ms plain over a 33.3 ms pair (15.9 + 2 + 1 ms needs four refreshes): gain 0.62.
+        // 12.2 ms plain over a 25 ms pair (15.9 + 2 + 1 ms needs three refreshes): gain 0.83.
         #expect(status == .gainsTooLittle)
     }
 

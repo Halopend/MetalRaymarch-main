@@ -752,8 +752,11 @@ final class ViewportRenderer {
     /// A rendered frame waiting for its drawables; see `flushPendingPresent`.
     private struct PendingPresent {
         let frame: ViewportFrameInterpolator.Frame
-        /// How long each frame of the pair waits for the one before it.
-        let hold: CFTimeInterval
+        /// How long the frame before each frame of the pair stays up first:
+        /// the last rendered frame before the generated one, and the
+        /// generated one before this rendered one.
+        let renderedHold: CFTimeInterval
+        let generatedHold: CFTimeInterval
     }
     private var pendingPresent: PendingPresent?
     /// GPU time per command buffer, without the time it queued behind the one
@@ -1993,14 +1996,17 @@ final class ViewportRenderer {
                         }
                     }
                     if generated { rememberInterpolationCost(pixels: pixels) }
-                    // Each frame of the pair stays up half the pair's
-                    // refreshes. The pair length comes from GPU time, never
-                    // from the time between draws: that time includes this
-                    // very hold, so one hitch used to lengthen it for
-                    // seconds and leave the GPU idle. A millisecond short,
-                    // so a refresh is not missed by a hair.
-                    let hold = Double(interpolationGovernor.pairRefreshes / 2) * displayRefreshInterval - 0.001
-                    pendingPresent = PendingPresent(frame: frame, hold: hold)
+                    // The pair's refreshes are shared between its two frames.
+                    // The pair length comes from GPU time, never from the
+                    // time between draws: that time includes these very
+                    // holds, so one hitch used to lengthen them for seconds
+                    // and leave the GPU idle. A millisecond short, so a
+                    // refresh is not missed by a hair.
+                    let holds = FrameInterpolationGovernor.holds(pairRefreshes: interpolationGovernor.pairRefreshes)
+                    pendingPresent = PendingPresent(
+                        frame: frame,
+                        renderedHold: Double(holds.rendered) * displayRefreshInterval - 0.001,
+                        generatedHold: Double(holds.generated) * displayRefreshInterval - 0.001)
                     interpolationBuffer = buffer
                 }
             }
@@ -2136,7 +2142,7 @@ final class ViewportRenderer {
     }
 
     /// Shows a frame-interpolated frame: the generated in-between image, then
-    /// the rendered one, each held for half the pair's refreshes. The frame was
+    /// the rendered one, sharing the pair's refreshes between them. The frame was
     /// rendered into textures; this copies them into drawables in a command
     /// buffer of its own, so the drawables are held only for the copy and the
     /// next frame's raymarch need not wait for them. (A layer has three
@@ -2180,7 +2186,10 @@ final class ViewportRenderer {
             }
             #endif
             if isPair {
-                commandBuffer.present(drawable, afterMinimumDuration: pending.hold)
+                // The generated frame waits out the last rendered one's
+                // share, the rendered frame the generated one's.
+                commandBuffer.present(drawable, afterMinimumDuration: index == 0 ? pending.renderedHold
+                                                                                 : pending.generatedHold)
             } else {
                 commandBuffer.present(drawable)
             }
@@ -2192,7 +2201,7 @@ final class ViewportRenderer {
         }
         if Self.fiLog {
             if isPair { fiStats.pairs += 1 } else { fiStats.singles += 1 }
-            logInterpolationCounts(hold: pending.hold)
+            logInterpolationCounts(hold: pending.generatedHold)
         }
         commandBuffer.commit()
         return true

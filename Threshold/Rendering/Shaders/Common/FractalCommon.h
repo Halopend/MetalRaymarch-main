@@ -2599,6 +2599,17 @@ FORCE_INLINE float applyWorldFields(float d, float3 pos, FractalParams params, b
     return d;
 }
 
+// The scene measured just across the nearer ring edge, and `d` limited by it
+// (see "Steps that cut space"). One copy for every march loop: inlined at
+// each of them it tripled the scene's distance code in the shader, and the
+// runtime compile of a custom formula did not finish.
+__attribute__((noinline))
+float warpCutProbe(float d, SpaceTransform w, float3 pos, FractalParams params, int type,
+                   FormulaParams fp, int loopCount) {
+    SpaceTransform across = applySpaceTransforms(pos, type, params, w.cutSide);
+    return warpCutDistance(d, baseFormulaDistance(across.point, params, type, fp, loopCount), w, across);
+}
+
 FORCE_INLINE float MapUnified(float3 pos, FractalParams params,
                                int iterations, int fractalType, FormulaParams fp,
                                bool applyBubble = true) {
@@ -2611,10 +2622,7 @@ FORCE_INLINE float MapUnified(float3 pos, FractalParams params,
     }
     int loopCount = is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations;
     float d = warpedDistance(baseFormulaDistance(w.point, params, type, fp, loopCount), w);
-    if (warpCutNeedsProbe(d, w)) {
-        SpaceTransform across = applySpaceTransforms(pos, type, params, w.cutSide);
-        d = warpCutDistance(d, baseFormulaDistance(across.point, params, type, fp, loopCount), w, across);
-    }
+    if (warpCutNeedsProbe(d, w)) d = warpCutProbe(d, w, pos, params, type, fp, loopCount);
     d = applyWorldFields(d, pos, params, applyBubble);
     return applyHandAttraction(d, pos, params);
 }
@@ -2630,10 +2638,7 @@ FORCE_INLINE float MapDistOnlyUnified(float3 pos, FractalParams params,
     }
     int loopCount = is_function_constant_defined(FC_SHADOW_ITERATIONS) ? FC_SHADOW_ITERATIONS : iterations;
     float d = warpedDistance(baseFormulaDistance(w.point, params, type, fp, loopCount), w);
-    if (warpCutNeedsProbe(d, w)) {
-        SpaceTransform across = applySpaceTransforms(pos, type, params, w.cutSide);
-        d = warpCutDistance(d, baseFormulaDistance(across.point, params, type, fp, loopCount), w, across);
-    }
+    if (warpCutNeedsProbe(d, w)) d = warpCutProbe(d, w, pos, params, type, fp, loopCount);
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
 }
@@ -2664,10 +2669,7 @@ FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params,
                         ? int(ceil(fractionalIterations))
                         : int(fractionalIterations), 1);
     float d = warpedDistance(baseFormulaDistance(w.point, params, type, fp, loopCount), w);
-    if (warpCutNeedsProbe(d, w)) {
-        SpaceTransform across = applySpaceTransforms(pos, type, params, w.cutSide);
-        d = warpCutDistance(d, baseFormulaDistance(across.point, params, type, fp, loopCount), w, across);
-    }
+    if (warpCutNeedsProbe(d, w)) d = warpCutProbe(d, w, pos, params, type, fp, loopCount);
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
 }

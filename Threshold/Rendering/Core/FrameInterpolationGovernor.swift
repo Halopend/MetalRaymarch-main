@@ -41,8 +41,8 @@ enum FrameInterpolationStatus: String, Sendable {
 /// running, and how long each shown frame stays up.
 ///
 /// A pair of frames, one generated and one rendered, takes
-/// `scene + interpolation` of GPU time, rounded up to an even number of
-/// display refreshes so both stay up equally long. Without it one frame takes
+/// `scene + interpolation` of GPU time, rounded up to whole display
+/// refreshes. Without it one frame takes
 /// `scene`. The gain is frames shown with it over frames shown without:
 ///
 ///     (1 + worth of a generated frame) x max(scene, refresh) / pair period
@@ -51,7 +51,7 @@ enum FrameInterpolationStatus: String, Sendable {
 /// frame carries no new input or shape, so it counts for less than a rendered
 /// one (`generatedFrameWorth`). The rounding decides most cases: a scene just
 /// too slow for one refresh pairs up over two (so a 77 a second scene shows
-/// 120), while one just too slow for two would pair over four and show fewer.
+/// 120), while one just too slow for two pairs over three and shows 80.
 /// Where the gain is small it stands down and says so
 /// (`FrameInterpolationStatus.gainsTooLittle`).
 ///
@@ -79,9 +79,8 @@ struct FrameInterpolationGovernor {
     /// so it stands down before every frame becomes a cut.
     static let tooSlowMs = 220.0
     /// Engaging also needs the gain to survive this much more scene time. The
-    /// pair length steps by two refreshes, so the gain falls by a quarter
-    /// across a step; a scene just under one would engage and stand down in
-    /// turn.
+    /// pair length steps by whole refreshes, so the gain drops at each step;
+    /// a scene just under one would engage and stand down in turn.
     static let engageMargin = 1.08
     /// A changed pair length must hold this long before the pacing follows.
     static let pacingDwell: TimeInterval = 0.5
@@ -92,8 +91,10 @@ struct FrameInterpolationGovernor {
     static let ratioSettle: TimeInterval = 0.75
 
     private(set) var engaged = false
-    /// Display refreshes one generated + rendered pair spans. Even, so both
-    /// frames stay up equally long: unequal holds read as stutter.
+    /// Display refreshes one generated + rendered pair spans. An odd count
+    /// cannot be split evenly (three is one refresh and two), but holding
+    /// every pair to an even count locked the display to 60, 30, ... shown
+    /// frames a second on a 120 Hz screen, whatever the scene could do.
     private(set) var pairRefreshes = 2
     /// False until the first measured decision, which is taken at once: the
     /// dwell is for changing a decision, not for making it.
@@ -108,10 +109,17 @@ struct FrameInterpolationGovernor {
     private var engagedAt: TimeInterval?
 
     /// Refreshes a pair needs: its GPU time (plus 1 ms of slack) rounded up
-    /// to an even number of refreshes.
+    /// to whole refreshes, and at least one for each of its two frames.
     static func pairRefreshes(sceneMs: Double, interpolationMs: Double, refreshMs: Double) -> Int {
         let refresh = max(refreshMs, 0.1)
-        return max(2, 2 * Int(((sceneMs + interpolationMs + 1) / (2 * refresh)).rounded(.up)))
+        return max(2, Int(((sceneMs + interpolationMs + 1) / refresh).rounded(.up)))
+    }
+
+    /// How a pair's refreshes are shared: the generated frame gets the
+    /// smaller half, the rendered one the rest.
+    static func holds(pairRefreshes: Int) -> (generated: Int, rendered: Int) {
+        let generated = max(1, pairRefreshes / 2)
+        return (generated, max(1, pairRefreshes - generated))
     }
 
     /// Frames shown with interpolation over frames shown without.
