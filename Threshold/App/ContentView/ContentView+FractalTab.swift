@@ -1393,6 +1393,7 @@ extension ContentView {
                 ))
                 .tint(.cyan)
                 .help(MetalFXModeSetting.frameInterpolationHelp)
+                LiveFrameInterpolationNote()
                 if explained {
                     Text(MetalFXModeSetting.frameInterpolationHelp)
                         .font(.caption2)
@@ -1585,6 +1586,21 @@ private struct LiveUpscalerPathText: View {
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
             .help("What the renderer is using right now.")
+    }
+}
+
+/// Why frame interpolation is on but not running, isolated like
+/// `LiveUpscalerPathText` so the renderer's updates redraw only this line.
+private struct LiveFrameInterpolationNote: View {
+    @Environment(AppModel.self) private var appModel
+
+    var body: some View {
+        if let note = appModel.renderMetrics.frameInterpolationStatus.note {
+            Text(note)
+                .font(.caption2)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

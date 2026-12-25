@@ -61,13 +61,17 @@ final class ViewportFrameInterpolator {
         let color: MTLTexture
     }
 
+    static let engine = "none"
     static func isSupported(_ device: MTLDevice) -> Bool { false }
+    var buildFailed: Bool { false }
 
     init(device: MTLDevice, colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat) {}
 
     func prepare(inputWidth: Int, inputHeight: Int, outputWidth: Int, outputHeight: Int) -> MTLTexture? { nil }
 
     func invalidate() {}
+
+    func warmUp() -> Bool { false }
 
     func encode(commandBuffer: MTLCommandBuffer, depth: MTLTexture, motion: MTLTexture,
                 jitterPixels: SIMD2<Float>, deltaTime: Float,

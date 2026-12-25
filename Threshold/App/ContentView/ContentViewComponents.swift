@@ -373,7 +373,7 @@ struct FPSIndicatorView: View {
                 }
                 Rectangle().fill(.white.opacity(0.3)).frame(width: 1, height: 12)
                 Text(metrics.upscalerPath.localizedDisplay)
-                    .foregroundStyle(metrics.upscalerPath == "Temporal" ? Color.mint : .white)
+                    .foregroundStyle(metrics.upscalerPath.hasPrefix("Temporal") ? Color.mint : .white)
                     .help("Active presentation path")
                 pipelineStatus
             }

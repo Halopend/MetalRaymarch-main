@@ -23,6 +23,7 @@
 #ifndef THRESHOLD_FRAGMENT_ONLY
 #include "Shaders/Post/MetalFXResolve.h"
 #include "Shaders/Temporal/MotionVectors.h"
+#include "Shaders/Temporal/FrameWarp.h"
 #include "Shaders/Overlays/SpatialRadialMenu.h"
 #include "Shaders/Overlays/TransformGroupPreview.h"
 #endif

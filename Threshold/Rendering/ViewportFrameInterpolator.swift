@@ -5,9 +5,9 @@ import MetalFX
 import Synchronization
 import simd
 
-/// MetalFX frame interpolation for the Mac/iOS viewport: from two finished
-/// frames it generates the one halfway between them, so the display shows
-/// twice the frames the raymarch renders.
+/// Frame interpolation for the Mac/iOS viewport: from two finished frames it
+/// generates the one halfway between them, so the display shows twice the
+/// frames the raymarch renders.
 ///
 /// It reads the final image (after the upscale and the output filters) at
 /// display size, plus the render-size depth and motion vectors the temporal
@@ -16,13 +16,20 @@ import simd
 /// the generated frame and then the real one from those (see
 /// `ViewportRenderer.flushPendingPresent`).
 ///
-/// Cost is per display pixel, not per rendered pixel: about 15 ms for a
-/// 3024x1964 output on an M1 Pro, 5.5 ms at 1920x1080 (Dec 2026).
+/// Two engines generate the frame:
+/// - `.reprojection` (the default): slides both images halfway along the
+///   motion vectors (FrameWarp.h). About 2 ms at 3024x1964 on an M1 Pro.
+/// - `.metalFX` (`THRESHOLD_FI_ENGINE=metalfx`): MTLFXFrameInterpolator. It
+///   cost 15 ms at that size (5.5 ms at 1920x1080), more than most scenes
+///   take to render, so it only paid off below about 30 frames a second. Kept
+///   to compare against.
+/// Either way `FrameInterpolationGovernor` stands it down where it would not
+/// show more frames.
 ///
-/// Building the effect blocks its thread (0.5 s measured cold), so it runs on
-/// a private queue, latest size wins, as in `ViewportTemporalUpscaler`. Until
-/// the requested size is ready `prepare` returns nil and the frame is drawn
-/// without interpolation.
+/// Building the MetalFX effect blocks its thread (0.5 s measured cold), so it
+/// runs on a private queue, latest size wins, as in `ViewportTemporalUpscaler`.
+/// Until the requested size is ready `prepare` returns nil and the frame is
+/// drawn without interpolation.
 ///
 /// AUDIT — @unchecked Sendable: the Mutex guards what the build queue
 /// touches; everything else is render-thread only.
@@ -42,21 +49,75 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
     /// AUDIT — @unchecked: immutable references to Metal objects; the
     /// interpolator's per-encode properties are set by the render thread only.
     private struct Pass: @unchecked Sendable {
-        let interpolator: MTLFXFrameInterpolator
+        /// Nil with the reprojection engine.
+        let interpolator: MTLFXFrameInterpolator?
         /// This frame's and the previous frame's image, swapped every frame.
         let colors: [MTLTexture]
         let output: MTLTexture
+        /// Reprojection only: the nearest surface's motion per 8x8 block.
+        var tiles: MTLTexture?
     }
 
     private struct State: Sendable {
         var ready: (key: Key, pass: Pass)?
         var wanted: Key?
+        /// The key the build queue is compiling now; asking for it again
+        /// must not queue a second build of the same effect.
+        var inFlight: Key?
         var building = false
         var failed: Set<Key> = []
     }
 
+    enum Engine: String, Sendable {
+        case reprojection, metalFX
+
+        /// Mirrors FrameWarpParams in FrameWarp.h.
+        struct WarpParams {
+            /// xy = 1 / motion size, zw = 1 / tile size.
+            var texels: SIMD4<Float>
+            /// xy = the motion and depth textures' jitter in UV; z, w = the
+            /// relative colour difference where the previous image starts to
+            /// be dropped, and where it is gone.
+            var jitterAndMismatch: SIMD4<Float>
+            var outputSize: SIMD4<Float>
+
+            static let mismatchLow: Float = 0.12
+            static let mismatchHigh: Float = 0.35
+
+            init(motion: MTLTexture, tiles: MTLTexture, output: MTLTexture, jitterPixels: SIMD2<Float>) {
+                let motionSize = SIMD2(Float(max(motion.width, 1)), Float(max(motion.height, 1)))
+                texels = SIMD4(1 / motionSize.x, 1 / motionSize.y,
+                               1 / Float(max(tiles.width, 1)), 1 / Float(max(tiles.height, 1)))
+                // The jittered projection moves the raster by this much
+                // (RenderPrecompute.temporalProjection).
+                let jitter = jitterPixels / motionSize
+                jitterAndMismatch = SIMD4(jitter.x, jitter.y, Self.mismatchLow, Self.mismatchHigh)
+                outputSize = SIMD4(Float(output.width), Float(output.height), 0, 0)
+            }
+        }
+
+        /// Mirrors frameWarpTileSize in FrameWarp.h.
+        static let tileSize = 8
+        static let tileFormat: MTLPixelFormat = .rgba16Float
+    }
+
+    private let warpPipeline = PostPassPipeline(fragment: "frameWarpFragment")
+    private let tilePipeline = PostPassPipeline(fragment: "frameWarpTileFragment")
+
+    /// Starts compiling the reprojection passes; true once they can draw.
+    /// MetalFX compiles its own with the effect.
+    func warmUp() -> Bool {
+        guard Self.engine == .reprojection else { return true }
+        let warp = warpPipeline.pipeline(device: device, format: colorFormat)
+        let tile = tilePipeline.pipeline(device: device, format: Engine.tileFormat)
+        return warp != nil && tile != nil
+    }
+
+    static let engine: Engine =
+        ProcessInfo.processInfo.environment["THRESHOLD_FI_ENGINE"]?.lowercased() == "metalfx" ? .metalFX : .reprojection
+
     static func isSupported(_ device: MTLDevice) -> Bool {
-        MTLFXFrameInterpolatorDescriptor.supportsDevice(device)
+        engine == .reprojection || MTLFXFrameInterpolatorDescriptor.supportsDevice(device)
     }
 
     private let device: MTLDevice
@@ -70,6 +131,10 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
     private var active: (key: Key, pass: Pass)?
     private var colorIndex = 0
     private var hasHistory = false
+    /// The last encode was skipped, so the effect's own history is stale.
+    private var effectNeedsReset = true
+    /// MetalFX refused the sizes `prepare` was last asked for.
+    private(set) var buildFailed = false
 
     init(device: MTLDevice, colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat) {
         self.device = device
@@ -83,14 +148,20 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
         let key = Key(inW: inputWidth, inH: inputHeight, outW: outputWidth, outH: outputHeight)
         if active?.key != key {
             hasHistory = false
-            let (found, startBuild): ((key: Key, pass: Pass)?, Bool) = state.withLock { s in
-                if let ready = s.ready, ready.key == key { return (ready, false) }
-                guard !s.failed.contains(key) else { return (nil, false) }
+            effectNeedsReset = true
+            let (found, startBuild, failed): ((key: Key, pass: Pass)?, Bool, Bool) = state.withLock { s in
+                if let ready = s.ready, ready.key == key { return (ready, false, false) }
+                guard !s.failed.contains(key) else { return (nil, false, true) }
+                guard s.inFlight != key else {
+                    s.wanted = nil
+                    return (nil, false, false)
+                }
                 s.wanted = key
-                guard !s.building else { return (nil, false) }
+                guard !s.building else { return (nil, false, false) }
                 s.building = true
-                return (nil, true)
+                return (nil, true, false)
             }
+            buildFailed = failed
             if startBuild {
                 buildQueue.async { [self] in drainBuilds() }
             }
@@ -103,6 +174,7 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
     /// another way, or too long ago.
     func invalidate() {
         hasHistory = false
+        effectNeedsReset = true
     }
 
     /// Encodes the in-between frame for the image just landed in `prepare`'s
@@ -118,10 +190,29 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
         let interpolates = hasHistory && !reset
         hasHistory = true
         colorIndex = 1 - colorIndex
-        guard interpolates else { return Frame(interpolated: nil, color: color) }
+        guard interpolates else {
+            effectNeedsReset = true
+            return Frame(interpolated: nil, color: color)
+        }
 
-        let effect = pass.interpolator
-        effect.shouldResetHistory = false
+        guard let effect = pass.interpolator else {
+            // Reprojection keeps no history of its own: two images suffice.
+            guard let tiles = pass.tiles,
+                  let warp = warpPipeline.pipeline(device: device, format: colorFormat),
+                  let tile = tilePipeline.pipeline(device: device, format: Engine.tileFormat),
+                  Self.encodeReprojection(commandBuffer: commandBuffer, tilePipeline: tile, warpPipeline: warp,
+                                          current: color, previous: previous, motion: motion, depth: depth,
+                                          tiles: tiles, output: pass.output, jitterPixels: jitterPixels)
+            else { return Frame(interpolated: nil, color: color) }
+            return Frame(interpolated: pass.output, color: color)
+        }
+
+        // The effect may keep its history only when its previous encode saw
+        // `previous` as the current image. After a skipped encode it has not,
+        // so this one restarts it; what it writes then is not shown.
+        let restarts = effectNeedsReset
+        effectNeedsReset = false
+        effect.shouldResetHistory = restarts
         effect.colorTexture = color
         effect.prevColorTexture = previous
         effect.depthTexture = depth
@@ -139,7 +230,57 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
         effect.nearPlane = nearPlane
         effect.farPlane = farPlane
         effect.encode(commandBuffer: commandBuffer)
-        return Frame(interpolated: pass.output, color: color)
+        return Frame(interpolated: restarts ? nil : pass.output, color: color)
+    }
+
+    /// The two reprojection passes: the per-block nearest motion, then the
+    /// frame itself. False when an encoder could not be made.
+    static func encodeReprojection(commandBuffer: MTLCommandBuffer,
+                                   tilePipeline: MTLRenderPipelineState, warpPipeline: MTLRenderPipelineState,
+                                   current: MTLTexture, previous: MTLTexture,
+                                   motion: MTLTexture, depth: MTLTexture,
+                                   tiles: MTLTexture, output: MTLTexture,
+                                   jitterPixels: SIMD2<Float>) -> Bool {
+        func pass(to target: MTLTexture, debugName: String, _ bind: (MTLRenderCommandEncoder) -> Void) -> Bool {
+            let descriptor = MTLRenderPassDescriptor()
+            descriptor.colorAttachments[0].texture = target
+            descriptor.colorAttachments[0].loadAction = .dontCare
+            descriptor.colorAttachments[0].storeAction = .store
+            guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return false }
+            encoder.label = debugName
+            bind(encoder)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+            return true
+        }
+        guard pass(to: tiles, debugName: "FrameInterpolationTiles", { encoder in
+            encoder.setRenderPipelineState(tilePipeline)
+            encoder.setFragmentTexture(motion, index: 0)
+            encoder.setFragmentTexture(depth, index: 1)
+        }) else { return false }
+        var params = Engine.WarpParams(motion: motion, tiles: tiles, output: output, jitterPixels: jitterPixels)
+        return pass(to: output, debugName: "FrameInterpolationReprojection") { encoder in
+            encoder.setRenderPipelineState(warpPipeline)
+            encoder.setFragmentTexture(current, index: 0)
+            encoder.setFragmentTexture(previous, index: 1)
+            encoder.setFragmentTexture(motion, index: 2)
+            encoder.setFragmentTexture(depth, index: 3)
+            encoder.setFragmentTexture(tiles, index: 4)
+            encoder.setFragmentBytes(&params, length: MemoryLayout<Engine.WarpParams>.stride, index: 0)
+        }
+    }
+
+    /// The tile texture for a motion texture of this size.
+    static func makeTileTexture(device: MTLDevice, motionWidth: Int, motionHeight: Int) -> MTLTexture? {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: Engine.tileFormat,
+            width: max(1, (motionWidth + Engine.tileSize - 1) / Engine.tileSize),
+            height: max(1, (motionHeight + Engine.tileSize - 1) / Engine.tileSize), mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .private
+        let texture = device.makeTexture(descriptor: descriptor)
+        texture?.label = "Frame Interpolation Tiles"
+        return texture
     }
 
     private func drainBuilds() {
@@ -147,14 +288,17 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
             let next: Key? = state.withLock { s in
                 guard let key = s.wanted else {
                     s.building = false
+                    s.inFlight = nil
                     return nil
                 }
                 s.wanted = nil
+                s.inFlight = key
                 return key
             }
             guard let key = next else { return }
             let built = build(key)
             state.withLock { s in
+                s.inFlight = nil
                 if let built {
                     s.ready = (key, built)
                 } else {
@@ -165,6 +309,21 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
     }
 
     private func build(_ key: Key) -> Pass? {
+        func texture(_ usage: MTLTextureUsage, _ label: String) -> MTLTexture? {
+            MetalFXTextureSupport.makeTexture(device: device, width: key.outW, height: key.outH,
+                                              format: colorFormat, usage: usage,
+                                              depthFormat: depthFormat, label: label)
+        }
+        if Self.engine == .reprojection {
+            let usage: MTLTextureUsage = [.renderTarget, .shaderRead]
+            guard let first = texture(usage, "Frame Interpolation Color 0"),
+                  let second = texture(usage, "Frame Interpolation Color 1"),
+                  let output = texture(usage, "Frame Interpolation Output"),
+                  let tiles = Self.makeTileTexture(device: device, motionWidth: key.inW, motionHeight: key.inH)
+            else { return nil }
+            return Pass(interpolator: nil, colors: [first, second], output: output, tiles: tiles)
+        }
+
         let descriptor = MTLFXFrameInterpolatorDescriptor()
         descriptor.inputWidth = key.inW
         descriptor.inputHeight = key.inH
@@ -174,6 +333,8 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
         descriptor.outputTextureFormat = colorFormat
         descriptor.depthTextureFormat = depthFormat
         descriptor.motionTextureFormat = ViewportTemporalUpscaler.motionFormat
+        // Linking `descriptor.scaler` to the temporal scaler was tried and
+        // measured no cheaper here (15.2 ms against 14.8 ms unlinked).
         guard let made = descriptor.makeFrameInterpolator(device: device) else {
             print("❌ MetalFX makeFrameInterpolator failed: input=\(key.inW)x\(key.inH) output=\(key.outW)x\(key.outH)")
             return nil
@@ -181,11 +342,6 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
         // Raymarch depth is standard 0 (near) … 1 (far).
         made.isDepthReversed = false
 
-        func texture(_ usage: MTLTextureUsage, _ label: String) -> MTLTexture? {
-            MetalFXTextureSupport.makeTexture(device: device, width: key.outW, height: key.outH,
-                                              format: colorFormat, usage: usage,
-                                              depthFormat: depthFormat, label: label)
-        }
         let colorUsage = made.colorTextureUsage.union([.renderTarget, .shaderRead])
         guard let first = texture(colorUsage, "Frame Interpolation Color 0"),
               let second = texture(colorUsage, "Frame Interpolation Color 1"),

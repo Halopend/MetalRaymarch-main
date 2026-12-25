@@ -246,6 +246,9 @@ private final class NonBlockingDrawableProvider: @unchecked Sendable {
     func discardReady() {
         lock.lock()
         readyDrawables = []
+        // Stop a request loop still fetching: the caller is about to ask the
+        // layer itself, and must not wait behind drawables nobody will take.
+        wantedCount = 0
         lock.unlock()
     }
 
@@ -281,10 +284,14 @@ private final class NonBlockingDrawableProvider: @unchecked Sendable {
                 while true {
                     self.lock.lock()
                     let missing = self.wantedCount - self.readyDrawables.count
+                    // Cleared with the check, so a take() that raises the
+                    // count right after starts a new loop.
+                    if missing <= 0 { self.requestInFlight = false }
                     self.lock.unlock()
-                    guard missing > 0, let drawable = self.layer?.nextDrawable() else { break }
+                    guard missing > 0 else { return }
+                    guard let drawable = self.layer?.nextDrawable() else { break }
                     self.lock.lock()
-                    self.readyDrawables.append(drawable)
+                    if self.readyDrawables.count < self.wantedCount { self.readyDrawables.append(drawable) }
                     self.lock.unlock()
                 }
                 self.lock.lock()
@@ -633,7 +640,17 @@ final class ViewportRenderer {
 
     private static let alignedUniformsSize = (MemoryLayout<UniformsArray>.size + 0xFF) & -0x100
     private static let maxBuffersInFlight = 2
+    /// Harness switches for frame interpolation. `THRESHOLD_FI_LOG=1` prints a
+    /// line of counts each second; `THRESHOLD_FI_AB=1` turns interpolation
+    /// off and on every 8 s.
+    private static let fiLog = ProcessInfo.processInfo.environment["THRESHOLD_FI_LOG"] == "1"
     private static let fiABTest = ProcessInfo.processInfo.environment["THRESHOLD_FI_AB"] == "1"
+    /// The governor's stand-down is off for now: with the toggle on,
+    /// interpolation runs on every frame that can take it, so it can be
+    /// judged on any scene. `THRESHOLD_FI_GOVERNOR=1` lets the governor pause
+    /// it again where it would show too few more frames. Its pacing (how many
+    /// refreshes a pair spans) is used either way.
+    private static let fiGovernorStandsDown = ProcessInfo.processInfo.environment["THRESHOLD_FI_GOVERNOR"] == "1"
     // The viewport camera's projection; frame interpolation is told the same.
     private static let projectionFovY: Float = .pi / 3
     private static let projectionNearZ: Float = 0.01
@@ -736,14 +753,71 @@ final class ViewportRenderer {
     private struct PendingPresent {
         let frame: ViewportFrameInterpolator.Frame
         /// How long each frame of the pair waits for the one before it.
-        let realFrameDelay: CFTimeInterval
+        let hold: CFTimeInterval
     }
     private var pendingPresent: PendingPresent?
-    // TEMP diagnostics: per-second counts while interpolating.
+    /// GPU time per command buffer, without the time it queued behind the one
+    /// before it. `gpuEndTime - gpuStartTime` includes that wait whenever two
+    /// buffers are in flight, and read 55 ms for 24 ms of work.
+    private struct GPUBusyTimes {
+        var lastEnd: CFTimeInterval = 0
+        /// The frame itself: raymarch, upscale and resolve. Smoothed.
+        var sceneMs = 0.0
+        /// Generating the in-between frame, and copying the pair to drawables.
+        var interpolateMs = 0.0
+        var presentMs = 0.0
+        /// The display pixels those two were measured at: the cost follows them.
+        var measuredPixels = 0
+
+        mutating func busyMs(_ buffer: MTLCommandBuffer) -> Double? {
+            let end = buffer.gpuEndTime
+            let start = max(buffer.gpuStartTime, lastEnd)
+            guard buffer.status == .completed, end > 0 else { return nil }
+            lastEnd = max(lastEnd, end)
+            return end > start ? (end - start) * 1000 : nil
+        }
+
+        /// What interpolation adds to a frame at this display size: the
+        /// measurement scaled by pixels, or `fallbackNsPerPixel` before the
+        /// first one this run.
+        func interpolationCostMs(pixels: Int, fallbackNsPerPixel: Double) -> Double {
+            guard interpolateMs > 0, measuredPixels > 0 else { return Double(pixels) * fallbackNsPerPixel * 1e-6 }
+            return (interpolateMs + presentMs) * Double(pixels) / Double(measuredPixels)
+        }
+
+        /// A measurement taken at another display size starts over.
+        mutating func measuring(at pixels: Int) {
+            guard measuredPixels != pixels else { return }
+            if measuredPixels > 0 {
+                let scale = Double(pixels) / Double(measuredPixels)
+                interpolateMs *= scale
+                presentMs *= scale
+            }
+            measuredPixels = pixels
+        }
+
+        static func smooth(_ value: inout Double, _ sample: Double) {
+            value = value <= 0 ? sample : value + (sample - value) * 0.1
+        }
+    }
+    private let gpuBusy = OSAllocatedUnfairLock(initialState: GPUBusyTimes())
+    private var interpolationGovernor = FrameInterpolationGovernor()
+    /// Recent share of rendered frames that got a generated one. Cuts (the
+    /// temporal history resetting, as on music-driven shapes) show theirs alone.
+    private var interpolatedPairShare = 1.0
+    /// What interpolation cost per display pixel the last time it ran on this
+    /// Mac, kept across launches, per engine. Before any run it is assumed
+    /// cheap (0.2 ns, about an M1 Pro's reprojection pass), so the first
+    /// scene gets to engage and be measured rather than stand down on a guess.
+    private static let interpolationCostKey = "frameInterpolationNsPerPixel.\(ViewportFrameInterpolator.engine)"
+    private var storedInterpolationNsPerPixel: Double = {
+        let stored = UserDefaults.standard.double(forKey: interpolationCostKey)
+        return stored > 0 ? stored : 0.2
+    }()
+    private var publishedInterpolationStatus: FrameInterpolationStatus?
+    // Harness counts (THRESHOLD_FI_LOG): per-second totals.
     private var fiStats = (start: CACurrentMediaTime(), pairs: 0, singles: 0, blockedTicks: 0, ticks: 0, noSlot: 0)
-    private let fiPresented = OSAllocatedUnfairLock<[CFTimeInterval]>(initialState: [])
-    /// Smoothed time between rendered frames while interpolating.
-    private var interpolatedFrameInterval: CFTimeInterval = 1.0 / 30.0
+    private let fiPresented = OSAllocatedUnfairLock<[(time: CFTimeInterval, generated: Bool)]>(initialState: [])
     /// Frame interpolation needs this Mac's GPU to support it.
     let supportsFrameInterpolation: Bool
     /// Frame-to-frame march warm start; see MarchGuide.swift.
@@ -1527,13 +1601,62 @@ final class ViewportRenderer {
         // target and reaches the display from flushPendingPresent, so it
         // takes no drawable here.
         var interpolationTarget: MTLTexture?
-        if let temporalPass, supportsFrameInterpolation, MetalFXModeSetting.renderFrameInterpolation,
-           !isLiveResizing, !BenchmarkManager.shared.isCapturing {
-            interpolationTarget = frameInterpolator.prepare(
-                inputWidth: temporalPass.color.width, inputHeight: temporalPass.color.height,
-                outputWidth: drawableWidth, outputHeight: drawableHeight)
+        var interpolationStatus = FrameInterpolationStatus.off
+        if supportsFrameInterpolation, MetalFXModeSetting.renderFrameInterpolation,
+           !BenchmarkManager.shared.isCapturing {
+            // Compiling the passes starts with the toggle, not with the first
+            // frame that needs them.
+            let passesReady = frameInterpolator.warmUp()
+            if sceneFrame.settings.usesFilterStack, sceneFrame.settings.filterLayers.contains(where: { $0.custom != nil }) {
+                // A custom filter layer may move the picture (Kaleidoscope's
+                // mirrored wedges turn the other way); the scene's motion
+                // vectors would slide it wrongly.
+                interpolationStatus = .filterLayers
+                interpolationGovernor.reset()
+            } else if !passesReady {
+                interpolationStatus = .standby
+            } else if let temporalPass, !isLiveResizing {
+                // It runs only where it shows more frames than rendering
+                // without it; see FrameInterpolationGovernor.
+                let pixels = drawableWidth * drawableHeight
+                let times = gpuBusy.withLock { $0 }
+                interpolationStatus = interpolationGovernor.update(
+                    sceneMs: times.sceneMs,
+                    interpolationMs: times.interpolationCostMs(pixels: pixels,
+                                                               fallbackNsPerPixel: storedInterpolationNsPerPixel),
+                    refreshMs: displayRefreshInterval * 1000, pairShare: interpolatedPairShare,
+                    now: drawStartTime)
+                if interpolationStatus == .active || !Self.fiGovernorStandsDown {
+                    interpolationTarget = frameInterpolator.prepare(
+                        inputWidth: temporalPass.color.width, inputHeight: temporalPass.color.height,
+                        outputWidth: drawableWidth, outputHeight: drawableHeight)
+                    // The status says what this frame does, not what was decided.
+                    interpolationStatus = interpolationTarget != nil ? .active
+                        : (frameInterpolator.buildFailed ? .unavailable : .standby)
+                }
+            } else if MetalFXModeSetting.renderMode != .temporal || resolutionScale >= 0.985 {
+                interpolationStatus = .needsTemporal
+                interpolationGovernor.reset()
+            } else if metalFXMode != .temporal {
+                interpolationStatus = .convolution
+                interpolationGovernor.reset()
+            } else {
+                // A window drag, or the temporal scaler for a new size still
+                // building: Temporal returns in a moment, the decision stands.
+                interpolationStatus = .standby
+            }
+        } else {
+            interpolationGovernor.reset()
         }
         if interpolationTarget == nil { frameInterpolator.invalidate() }
+        // Decided afresh where it cannot run at all; a stand-down keeps what
+        // it learned about cuts, or it would re-engage only to relearn it.
+        if interpolationStatus == .off || interpolationStatus == .needsTemporal
+            || interpolationStatus == .convolution || interpolationStatus == .filterLayers {
+            interpolatedPairShare = 1
+        }
+        let learnsCuts = interpolationStatus != .off
+        publishInterpolationStatus(interpolationStatus, appModel: appModel)
 
         let inFlightWaitTraceState = RenderTrace.begin("InFlight Wait")
         let inFlightWaitResult = inFlightSemaphore.wait(timeout: .now())
@@ -1629,13 +1752,16 @@ final class ViewportRenderer {
 
         // One handler for the in-flight gate, GPU time and error recovery: it is
         // the only one that signals the semaphore.
-        commandBuffer.addCompletedHandler { [inFlightSemaphore, gpuFrameMsHolder, renderLogger, gpuErrorRecovery] buffer in
+        commandBuffer.addCompletedHandler { [inFlightSemaphore, gpuFrameMsHolder, gpuBusy, renderLogger, gpuErrorRecovery] buffer in
             inFlightSemaphore.signal()
-            let gpuSeconds = buffer.gpuEndTime - buffer.gpuStartTime
-            if gpuSeconds > 0 {
+            let busyMs = gpuBusy.withLock { times -> Double? in
+                guard let ms = times.busyMs(buffer) else { return nil }
+                GPUBusyTimes.smooth(&times.sceneMs, ms)
+                return ms
+            }
+            if let ms = busyMs {
                 // Smooth on every frame (not just upscaled ones) so the HUD has a
                 // GPU-cost reading at native resolution too.
-                let ms = gpuSeconds * 1000.0
                 gpuFrameMsHolder.withLock { smoothed in
                     smoothed = smoothed <= 0 ? ms : smoothed + (ms - smoothed) * 0.1
                 }
@@ -1783,6 +1909,7 @@ final class ViewportRenderer {
         }
         attachWarpStackJudgeSample(commandBuffer)
 
+        var interpolationBuffer: MTLCommandBuffer?
         if let temporalPass, let selectedBlit, let motionPipelineState {
             // 1. Raymarch into the low-resolution offscreen target. Depth is
             //    stored (not discarded) so the motion pass + scaler can read it.
@@ -1838,23 +1965,43 @@ final class ViewportRenderer {
 
             // 5. Generate the frame between the last one and this one. Both
             //    are presented once their drawables are free.
-            if interpolationTarget != nil {
-                let interval = min(max(sweepFrameMs / 1000.0, 1.0 / 240.0), 1.0)
-                // A pause is not motion to fill in.
-                let cut = temporalUpscaler.lastEncodeDidReset || interval > 0.25
-                if !cut { interpolatedFrameInterval += (interval - interpolatedFrameInterval) * 0.2 }
+            //    In a command buffer of its own, so its GPU time is measured
+            //    apart from the scene's: the governor compares the two.
+            let interval = min(max(sweepFrameMs / 1000.0, 1.0 / 240.0), 1.0)
+            // A pause is not motion to fill in.
+            let cut = temporalUpscaler.lastEncodeDidReset || interval > 0.25
+            if learnsCuts, interpolationTarget == nil {
+                interpolatedPairShare += ((cut ? 0 : 1) - interpolatedPairShare) * 0.05
+            }
+            if interpolationTarget != nil, let buffer = commandQueue.makeCommandBuffer() {
                 if let frame = frameInterpolator.encode(
-                    commandBuffer: commandBuffer, depth: temporalPass.depth, motion: temporalPass.motion,
+                    commandBuffer: buffer, depth: temporalPass.depth, motion: temporalPass.motion,
                     jitterPixels: jitterPixels, deltaTime: Float(interval),
                     fieldOfViewDegrees: Self.projectionFovY * 180 / .pi,
                     nearPlane: Self.projectionNearZ, farPlane: Self.projectionFarZ, reset: cut) {
-                    // Half the frame time, on a whole number of refreshes:
-                    // every shown frame, generated or real, then stays up
-                    // equally long. Unequal holds read as stutter.
-                    let refresh = displayRefreshInterval
-                    let refreshes = max(1, (interpolatedFrameInterval / 2 / refresh).rounded())
-                    pendingPresent = PendingPresent(frame: frame,
-                                                    realFrameDelay: (refreshes - 0.5) * refresh)
+                    // Every buffer is timed, so its GPU time is not booked
+                    // to the scene buffer behind it; only one that produced
+                    // a frame to show counts as the cost of interpolating.
+                    let generated = frame.interpolated != nil
+                    let pixels = drawableWidth * drawableHeight
+                    interpolatedPairShare += ((generated ? 1 : 0) - interpolatedPairShare) * 0.05
+                    buffer.addCompletedHandler { [gpuBusy] buffer in
+                        gpuBusy.withLock { times in
+                            guard let ms = times.busyMs(buffer), generated else { return }
+                            times.measuring(at: pixels)
+                            GPUBusyTimes.smooth(&times.interpolateMs, ms)
+                        }
+                    }
+                    if generated { rememberInterpolationCost(pixels: pixels) }
+                    // Each frame of the pair stays up half the pair's
+                    // refreshes. The pair length comes from GPU time, never
+                    // from the time between draws: that time includes this
+                    // very hold, so one hitch used to lengthen it for
+                    // seconds and leave the GPU idle. A millisecond short,
+                    // so a refresh is not missed by a hair.
+                    let hold = Double(interpolationGovernor.pairRefreshes / 2) * displayRefreshInterval - 0.001
+                    pendingPresent = PendingPresent(frame: frame, hold: hold)
+                    interpolationBuffer = buffer
                 }
             }
 
@@ -1935,21 +2082,61 @@ final class ViewportRenderer {
         }
 
         presentFrame()
-        if drawable != nil {
+        if Self.fiLog, drawable != nil {
             fiStats.singles += 1
-            let fiNow = CACurrentMediaTime()
-            if fiNow - fiStats.start >= 1 {
-                print("🧪 plain/s: frames=\(fiStats.singles) ticks=\(fiStats.ticks) noSlot=\(fiStats.noSlot) gpuMs=\(Int(gpuFrameMsHolder.withLock { $0 })) path=\(publishedUpscalerPath ?? "")")
-                fiStats = (fiNow, 0, 0, 0, 0, 0)
-            }
+            logInterpolationCounts(hold: 0)
         }
         commandBuffer.commit()
+        interpolationBuffer?.commit()
         // Usually the drawables are free already; otherwise a later tick's.
         _ = flushPendingPresent()
     }
 
+    /// THRESHOLD_FI_LOG: one line a second of what was rendered and shown.
+    private func logInterpolationCounts(hold: CFTimeInterval) {
+        let now = CACurrentMediaTime()
+        guard now - fiStats.start >= 1 else { return }
+        let shown = fiPresented.withLock { t in defer { t = [] }; return t }.sorted { $0.time < $1.time }
+        // Each gap is how long the frame before it stayed up: g generated, r rendered.
+        let holds = zip(shown, shown.dropFirst()).map {
+            "\($0.generated ? "g" : "r")\(Int((($1.time - $0.time) * 1000).rounded()))"
+        }
+        let times = gpuBusy.withLock { $0 }
+        let cost = times.interpolationCostMs(pixels: Int(drawableSize.width * drawableSize.height),
+                                             fallbackNsPerPixel: storedInterpolationNsPerPixel)
+        let gain = FrameInterpolationGovernor.gain(sceneMs: times.sceneMs, interpolationMs: cost,
+                                                   refreshMs: displayRefreshInterval * 1000,
+                                                   pairShare: interpolatedPairShare)
+        print("🧪 FI \(publishedInterpolationStatus?.rawValue ?? "-") path=\(publishedUpscalerPath ?? "-")"
+              + " pairs=\(fiStats.pairs) singles=\(fiStats.singles) shown=\(shown.count)"
+              + " ticks=\(fiStats.ticks) blocked=\(fiStats.blockedTicks) noSlot=\(fiStats.noSlot)"
+              + String(format: " sceneMs=%.1f interpMs=%.1f copyMs=%.1f gain=%.2f", times.sceneMs, times.interpolateMs, times.presentMs, gain)
+              + " refreshes=\(interpolationGovernor.pairRefreshes) holdMs=\(Int(hold * 1000))"
+              + " holds=\(holds.prefix(24).joined(separator: " "))")
+        fiStats = (now, 0, 0, 0, 0, 0)
+    }
+
+    /// Keeps the measured cost per pixel for the next launch, once it has
+    /// settled away from the stored figure.
+    private func rememberInterpolationCost(pixels: Int) {
+        let times = gpuBusy.withLock { $0 }
+        guard times.interpolateMs > 0, times.presentMs > 0, times.measuredPixels == pixels, pixels > 0 else { return }
+        let nsPerPixel = (times.interpolateMs + times.presentMs) * 1e6 / Double(pixels)
+        guard abs(nsPerPixel - storedInterpolationNsPerPixel) > 0.2 * storedInterpolationNsPerPixel else { return }
+        storedInterpolationNsPerPixel = nsPerPixel
+        UserDefaults.standard.set(nsPerPixel, forKey: Self.interpolationCostKey)
+    }
+
+    private func publishInterpolationStatus(_ status: FrameInterpolationStatus, appModel: AppModel) {
+        guard publishedInterpolationStatus != status else { return }
+        publishedInterpolationStatus = status
+        Task { @MainActor [weak appModel] in
+            appModel?.renderMetrics.frameInterpolationStatus = status
+        }
+    }
+
     /// Shows a frame-interpolated frame: the generated in-between image, then
-    /// the rendered one a little under half a frame later. The frame was
+    /// the rendered one, each held for half the pair's refreshes. The frame was
     /// rendered into textures; this copies them into drawables in a command
     /// buffer of its own, so the drawables are held only for the copy and the
     /// next frame's raymarch need not wait for them. (A layer has three
@@ -1976,34 +2163,36 @@ final class ViewportRenderer {
         pendingPresent = nil
         guard let commandBuffer = commandQueue.makeCommandBuffer() else { return true }
         var copyParams = ViewportBlitParams()
-        for (image, drawable) in zip(images, drawables) {
-            _ = encodePostPass(commandBuffer: commandBuffer, destination: drawable.texture) { encoder in
+        let isPair = images.count > 1
+        for (index, (image, drawable)) in zip(images, drawables).enumerated() {
+            // A drawable nothing was drawn into is not shown.
+            guard encodePostPass(commandBuffer: commandBuffer, destination: drawable.texture, bind: { encoder in
                 encoder.setRenderPipelineState(copyPipeline)
                 encoder.setFragmentTexture(image, index: 0)
                 encoder.setFragmentBytes(&copyParams, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
-            }
+            }) else { continue }
             #if !targetEnvironment(simulator)
+            let generated = isPair && index == 0
+            let logs = Self.fiLog
             drawable.addPresentedHandler { [framePacingTracker, fiPresented] drawable in
                 _ = framePacingTracker.withLock { $0.recordPresentation(at: drawable.presentedTime) }
-                fiPresented.withLock { $0.append(drawable.presentedTime) }
+                if logs { fiPresented.withLock { $0.append((drawable.presentedTime, generated)) } }
             }
             #endif
+            if isPair {
+                commandBuffer.present(drawable, afterMinimumDuration: pending.hold)
+            } else {
+                commandBuffer.present(drawable)
+            }
         }
-        if drawables.count > 1 { fiStats.pairs += 1 } else { fiStats.singles += 1 }
-        let fiNow = CACurrentMediaTime()
-        if fiNow - fiStats.start >= 1 {
-            let times = fiPresented.withLock { t in defer { t = [] }; return t }.sorted()
-            let gaps = zip(times.dropFirst(), times).map { Int((($0 - $1) * 1000).rounded()) }
-            print("🧪 FI/s: pairs=\(fiStats.pairs) singles=\(fiStats.singles) ticks=\(fiStats.ticks) blocked=\(fiStats.blockedTicks) noSlot=\(fiStats.noSlot) presented=\(times.count) zeroTime=\(times.filter { $0 == 0 }.count) delayMs=\(Int(pending.realFrameDelay * 1000)) gpuMs=\(Int(gpuFrameMsHolder.withLock { $0 })) gapsMs=\(gaps.prefix(24))")
-            fiStats = (fiNow, 0, 0, 0, 0, 0)
+        commandBuffer.addCompletedHandler { [gpuBusy] buffer in
+            gpuBusy.withLock { times in
+                if let ms = times.busyMs(buffer), isPair { GPUBusyTimes.smooth(&times.presentMs, ms) }
+            }
         }
-        if drawables.count > 1 {
-            commandBuffer.present(drawables[0], afterMinimumDuration: pending.realFrameDelay)
-        } else {
-            commandBuffer.present(drawables[0])
-        }
-        if drawables.count > 1 {
-            commandBuffer.present(drawables[1], afterMinimumDuration: pending.realFrameDelay)
+        if Self.fiLog {
+            if isPair { fiStats.pairs += 1 } else { fiStats.singles += 1 }
+            logInterpolationCounts(hold: pending.hold)
         }
         commandBuffer.commit()
         return true
@@ -2012,7 +2201,6 @@ final class ViewportRenderer {
     private func publishUpscalerPath(_ path: String, appModel: AppModel) {
         guard publishedUpscalerPath != path else { return }
         publishedUpscalerPath = path
-        print("🧪 Viewport path: \(path)")
         Task { @MainActor [weak appModel] in
             appModel?.renderMetrics.upscalerPath = path
         }

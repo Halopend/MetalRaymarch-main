@@ -53,6 +53,8 @@ final class RenderMetrics {
     /// Active Mac presentation path. Updated only when the renderer switches
     /// between native rendering and a MetalFX scaler.
     var upscalerPath: String = "—"
+    /// Whether frame interpolation is running, or why it stood down.
+    var frameInterpolationStatus: FrameInterpolationStatus = .off
 
     /// Compute-path foveation rate-map decode dimensions (eye 0): physical texture
     /// size, rate-map screen size, and the per-eye viewport (size@origin), plus
