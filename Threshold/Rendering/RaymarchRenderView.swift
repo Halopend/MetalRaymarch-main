@@ -645,10 +645,10 @@ final class ViewportRenderer {
     /// off and on every 8 s.
     private static let fiLog = ProcessInfo.processInfo.environment["THRESHOLD_FI_LOG"] == "1"
     private static let fiABTest = ProcessInfo.processInfo.environment["THRESHOLD_FI_AB"] == "1"
-    /// Interpolate frames that take the Spatial or Basic upscale. That is
-    /// the only path on iPhone and iPad, which have no Temporal. The Mac
-    /// interpolates on Temporal; `THRESHOLD_FI_SPATIAL=1` runs the iOS path
-    /// there, to test it without a device.
+    /// Also interpolate frames that take the Spatial or Basic upscale, which
+    /// iPhone and iPad use at the low Render Scales Temporal cannot reach.
+    /// The Mac interpolates on Temporal only; `THRESHOLD_FI_SPATIAL=1` runs
+    /// the iOS behaviour there, to test it without a device.
     private static let interpolatesSpatialPath: Bool = {
         #if os(iOS)
         true
@@ -668,13 +668,6 @@ final class ViewportRenderer {
     private static let projectionFarZ: Float = 500.0
     private static let defaultTargetPosition = SIMD3<Float>(0.1, 0.1, 0.1)
     private static let minDetailScale: Float = 0.05
-    /// Physical iPads can reject MetalFX temporal's private history allocation
-    /// for a full-resolution HDR drawable (`mach_vm_allocate` error 0x4), most
-    /// commonly when a persisted sub-native Definition value activates the
-    /// scaler during launch. Spatial MetalFX uses a much smaller resource set
-    /// and preserves the requested render scale, so iPad stays on that path.
-    /// macOS retains temporal reconstruction where the larger pooled history is
-    /// supported and already performance-tested.
     /// Experiment (`THRESHOLD_MFX_DIRECT=1`, macOS): the temporal scaler writes
     /// the drawable itself when nothing filters the image afterwards, saving
     /// the full-resolution copy. Needs a drawable that is not framebuffer-only.
@@ -686,13 +679,14 @@ final class ViewportRenderer {
         #endif
     }()
     private var loggedMetalFXDirect: Bool?
-    private static let temporalUpscalingEnabled: Bool = {
-        #if os(iOS)
-        false
-        #else
-        true
-        #endif
-    }()
+    /// Temporal upscaling runs on the Mac, iPhone and iPad alike. iPads once
+    /// failed the scaler's history allocation (`mach_vm_allocate` error 0x4)
+    /// with four configurations pooled; iOS now keeps one and checks free
+    /// memory first (ViewportTemporalUpscaler), taking the spatial scaler
+    /// when there is too little. `-ThresholdDisableTemporalUpscaling YES`
+    /// forces the spatial path.
+    private static let temporalUpscalingEnabled =
+        !UserDefaults.standard.bool(forKey: "ThresholdDisableTemporalUpscaling")
     /// Depth clamp (`MTLDepthClipMode.clamp`) is unsupported by the Simulator's
     /// Metal implementation, and Metal has no runtime query for it — so calling
     /// `setDepthClipMode(.clamp)` there trips
@@ -777,9 +771,11 @@ final class ViewportRenderer {
     /// new shape): the two frames around it must not be blended.
     private var historyResetRequested = false
     #if os(iOS)
-    /// The device ran short of memory while interpolating. Stays off until
+    /// The system asked for memory back while interpolating. Stays off until
     /// the person turns the feature off and on again.
     private var interpolationMemoryDenied = false
+    /// Too little was free at the last check; look again after this time.
+    private var interpolationMemoryRetryAfter: CFTimeInterval = 0
     /// The sizes memory was last checked for, so the check does not count
     /// the textures it allowed against them.
     private var interpolationMemoryCheckedSize: SIMD4<Int>?
@@ -1598,6 +1594,9 @@ final class ViewportRenderer {
             )
             if Self.temporalUpscalingEnabled,
                metalFXMode == .temporal,
+               // Below a third, temporal would render more pixels than asked
+               // for: up to 11 times as many at the 10% iOS allows.
+               MetalFXModeSetting.temporalFits(scale: resolutionScale),
                motionPipelineState != nil,
                temporalUpscaler.prepare(inputWidth: temporalInputWidth,
                                         inputHeight: temporalInputHeight,
@@ -1680,8 +1679,8 @@ final class ViewportRenderer {
                         interpolationStatus = .lowMemory
                     }
                 }
-            } else if !Self.temporalUpscalingEnabled {
-                // No upscale ran, so no depth was kept.
+            } else if Self.interpolatesSpatialPath {
+                // Every upscale would do and none ran, so no depth was kept.
                 interpolationStatus = isLiveResizing ? .standby : .unavailable
             } else if MetalFXModeSetting.renderMode != .temporal || resolutionScale >= 0.985 {
                 interpolationStatus = .needsTemporal
@@ -2208,11 +2207,13 @@ final class ViewportRenderer {
             displayWidth: width, displayHeight: height,
             bytesPerPixel: colorPixelFormat == .rgba16Float ? 8 : 4,
             renderWidth: depth.width, renderHeight: depth.height)
-        // 0 means the system would not say; go by the memory warning then.
-        let available = os_proc_available_memory()
-        guard available == 0 || FrameInterpolationSupport.memoryAllows(
-            availableBytes: available, requiredBytes: required) else {
-            interpolationMemoryDenied = true
+        // Low memory passes: at launch, or while another texture set is
+        // being replaced. Look again in a moment instead of giving up.
+        let now = CACurrentMediaTime()
+        guard now >= interpolationMemoryRetryAfter else { return false }
+        guard FrameInterpolationSupport.memoryAllows(
+            availableBytes: Int(os_proc_available_memory()), requiredBytes: required) else {
+            interpolationMemoryRetryAfter = now + 3
             return false
         }
         interpolationMemoryCheckedSize = size

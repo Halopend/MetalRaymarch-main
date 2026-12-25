@@ -1386,6 +1386,13 @@ extension ContentView {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if method == .temporal, !MetalFXModeSetting.temporalFits(scale: cache.quality.resolutionScale) {
+                Text("Temporal starts at \(MetalFXModeSetting.temporalMinimumPercent)% Render Scale. Below that, each frame is smoothed on its own.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if MetalFXModeSetting.offersFrameInterpolation(for: method) {
                 Toggle("Frame Interpolation", isOn: Binding(
                     get: { MetalFXModeSetting.shared.frameInterpolation },

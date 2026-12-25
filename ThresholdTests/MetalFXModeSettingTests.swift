@@ -3,15 +3,28 @@ import Testing
 
 @Suite("Anti-aliasing method")
 struct MetalFXModeSettingTests {
-    @Test("Temporal is the Mac default; Off, Edge AA and Temporal are the choices")
-    func temporalLeadsOnMac() {
-        #if os(iOS)
-        #expect(MetalFXModeSetting.Method.defaultMethod == .edge)
-        #expect(MetalFXModeSetting.Method.available == [.off, .edge])
-        #else
+    @Test("Temporal is the default; Off, Edge AA and Temporal are the choices")
+    func temporalLeads() {
         #expect(MetalFXModeSetting.Method.defaultMethod == .temporal)
         #expect(MetalFXModeSetting.Method.available == [.off, .edge, .temporal])
-        #endif
+    }
+
+    @Test("Temporal takes scales down to a third, and never renders more pixels than a lower one asked for")
+    func temporalScaleLimit() {
+        #expect(MetalFXModeSetting.temporalFits(scale: 0.33))
+        #expect(MetalFXModeSetting.temporalFits(scale: 0.5))
+        // iPhone and iPad go lower: 32%, their 25% default and the 10% floor.
+        #expect(!MetalFXModeSetting.temporalFits(scale: 0.32))
+        #expect(!MetalFXModeSetting.temporalFits(scale: 0.25))
+        #expect(!MetalFXModeSetting.temporalFits(scale: 0.10))
+    }
+
+    @Test("The scaler's memory estimate covers its textures and history")
+    func temporalMemoryEstimate() {
+        // iPhone, half scale, half-float colour: about 136 MB.
+        let bytes = ViewportTemporalUpscaler.estimatedBytes(inputWidth: 660, inputHeight: 1434,
+                                                            outputWidth: 1320, outputHeight: 2868, colorBytes: 8)
+        #expect(bytes == 660 * 1434 * 16 + 1320 * 2868 * 32)
     }
 
     @Test("Each method picks its scaler and whether single-frame paths smooth edges")

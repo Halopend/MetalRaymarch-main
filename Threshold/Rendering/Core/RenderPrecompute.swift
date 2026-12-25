@@ -432,9 +432,9 @@ final class MetalFXModeSetting {
             case .temporal: String(localized: "Builds smoother, truer edges from earlier frames, the best look below 100% Render Scale. Fast shape changes can soften fine detail for a moment. Scenes with a Convolution effect use Edge AA instead.")
             }
         }
-        /// Temporal needs more memory than iPad/iPhone reliably grant.
+        /// The iOS Simulator has no MetalFX, so no Temporal.
         static var available: [Method] {
-            #if os(iOS)
+            #if os(iOS) && !canImport(MetalFX)
             [.off, .edge]
             #else
             [.off, .edge, .temporal]
@@ -443,7 +443,7 @@ final class MetalFXModeSetting {
         /// Temporal at 50% had the lowest error for its GPU time on the
         /// owner's M1 Pro (Dec 2026 comparison against a 4x supersampled frame).
         static var defaultMethod: Method {
-            #if os(iOS)
+            #if os(iOS) && !canImport(MetalFX)
             .edge
             #else
             .temporal
@@ -461,6 +461,16 @@ final class MetalFXModeSetting {
         return stored
     }()
 
+    /// MetalFX Temporal enlarges at most three times per side. A smaller
+    /// Render Scale (iPhone and iPad go down to 10%) takes the single-frame
+    /// upscale. The slack lets the 33% step count as a third.
+    static func temporalFits(scale: Float) -> Bool { scale * 3 >= 0.985 }
+
+    /// The smallest Render Scale Temporal runs at, as the slider shows it.
+    static var temporalMinimumPercent: Int {
+        QualityConfig.displayedResolutionPercent(0.33)
+    }
+
     /// The scaler for Render Scales below 100%.
     static var renderMode: Mode { renderMethod == .temporal ? .temporal : .spatial }
 
@@ -476,8 +486,8 @@ final class MetalFXModeSetting {
 
     static let frameInterpolationKey = "frameInterpolationEnabled"
 
-    /// On the Mac it rides the Temporal path, on iPhone and iPad the Spatial
-    /// one. The iOS Simulator has no MetalFX.
+    /// On the Mac it rides the Temporal path, on iPhone and iPad whichever
+    /// upscale runs. The iOS Simulator has no MetalFX.
     static let frameInterpolationAvailable: Bool = {
         #if (os(macOS) || os(iOS)) && canImport(MetalFX)
         true

@@ -31682,6 +31682,16 @@
         }
       }
     },
+    "Temporal starts at %lld%% Render Scale. Below that, each frame is smoothed on its own." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temporel fonctionne à partir d’une échelle de rendu de %lld %%. En dessous, chaque image est lissée séparément."
+          }
+        }
+      }
+    },
     "Temporal ×2" : {
       "localizations" : {
         "fr-CA" : {
