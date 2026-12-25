@@ -1,4 +1,4 @@
-// swift run -c release engine-demo [shapes] [folder for pictures]
+// swift run -c release engine-demo [shapes | polytopes] [folder for pictures]
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -23,14 +23,32 @@ func repeated(_ shape: RepeatShape, _ n: Int, _ levels: Int) -> Scene {
     return Scene(nodes: [Node(.cubeRepeat(CubeRepeat(shape: shape, dimension: n, levels: levels, ratio: 0.42, site: site, sliceTurns: turns, sliceOffset: [0.12, 0.08])),
                               placement: Placement(scale: 1.6, rotation: tilt), color: SIMD3(0.95, 0.6, 0.3))])
 }
-let scenes: [(String, Scene)] = shapes
+/// `engine-demo polytopes [folder]`: repeats on other polytopes, turned and mixed.
+let polytopes = CommandLine.arguments.dropFirst().first == "polytopes"
+typealias Level = PolytopeRepeat.Level
+func nested(_ shape: PolytopeRepeat.Shape, _ levels: [Level]) -> Scene {
+    Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(shape: shape, levels: levels, sliceTurns: turns, sliceOffset: [0.12])), placement: Placement(scale: 1.35, rotation: tilt), color: SIMD3(0.75, 0.6, 0.95))])
+}
+func same(_ g: MirrorGroup, _ corner: Int, _ solid: Int, _ n: Int, ratio: Float, distance: Float, turn: Float = 0) -> [Level] {
+    (0..<n).map { _ in Level(group: g, corner: corner, distance: distance, ratio: ratio, turn: turn, shape: .solid(corner: solid)) }
+}
+let mixed3 = [Level(group: .icosahedron, corner: 0, distance: 1.25, ratio: 0.38, turn: 0.4, shape: .solid(corner: 2)), Level(group: .cube, corner: 2, distance: 1.2, ratio: 0.42, turn: 0.5, shape: .solid(corner: 0)), Level(group: .tetrahedron, corner: 0, distance: 1.1, ratio: 0.45, shape: .ball)]
+let mixed4 = [Level(group: .cell24, corner: 0, distance: 1.2, ratio: 0.4, turn: 0.4, shape: .solid(corner: 1)), Level(group: .tesseract, corner: 3, distance: 1.2, ratio: 0.42, turn: 0.5, shape: .solid(corner: 0)), Level(group: .cell120, corner: 0, distance: 1.15, ratio: 0.4, shape: .ball)]
+let scenes: [(String, Scene)] = polytopes
+    ? [("tetrahedra, 4 levels", nested(.solid(corner: 0), same(.tetrahedron, 0, 0, 4, ratio: 0.5, distance: 0.9))),
+       ("dodecahedra, 3 levels", nested(.solid(corner: 0), same(.icosahedron, 0, 0, 3, ratio: 0.38, distance: 1.15))),
+       ("icosahedra turned 20 degrees, 3 levels", nested(.solid(corner: 2), same(.icosahedron, 0, 2, 3, ratio: 0.38, distance: 1.2, turn: 0.35))),
+       ("cubes turned 30 degrees, 4 levels", nested(.solid(corner: 2), same(.cube, 2, 2, 4, ratio: 0.45, distance: 0.85, turn: 0.52))),
+       ("mixed 3D, 3 levels", nested(.solid(corner: 1), mixed3)), ("mixed 4D, 3 levels", nested(.solid(corner: 0), mixed4))]
+    : shapes
     ? [3, 4].flatMap { n in RepeatShape.allCases.map { ("\(n)D \($0) repeat, 4 levels", repeated($0, n, 4)) } }
         + [RegularSolid.dodecahedron, .icosahedron, .cell24, .cell120].map { ("\($0) alone", Scene(nodes: [Node(.solid(Solid($0, sliceTurns: turns, sliceOffset: [0.12])), placement: Placement(scale: 1.6, rotation: tilt), color: SIMD3(0.35, 0.7, 0.95))])) }
     : [("together", Scene(nodes: together)), ("repeats only", Scene(nodes: [cube, tesseract])), ("mandelbox only", Scene(nodes: [box]))]
-let cameras: [(String, Camera)] = shapes ? [("", Camera(eye: SIMD3(1.0, 1.9, 5.2)))] : [("wide", Camera(eye: SIMD3(1.2, 2.6, 8.5), target: SIMD3(0, -0.1, 0))), ("close", Camera(eye: SIMD3(-1.6, 1.0, 4.3), target: SIMD3(-1.6, -0.1, 0)))]
-let size = (1920, 1080), folder = CommandLine.arguments.dropFirst(shapes ? 2 : 1).first
+let cameras: [(String, Camera)] = shapes || polytopes ? [("", Camera(eye: SIMD3(1.0, 1.9, 5.2)))] : [("wide", Camera(eye: SIMD3(1.2, 2.6, 8.5), target: SIMD3(0, -0.1, 0))), ("close", Camera(eye: SIMD3(-1.6, 1.0, 4.3), target: SIMD3(-1.6, -0.1, 0)))]
+let size = (1920, 1080), folder = CommandLine.arguments.dropFirst(shapes || polytopes ? 2 : 1).first
 typealias Options = Renderer.Options
-let ways: [(String, Options)] = [("march everything", Options(strategy: .marched, sharesRays: false, sharesShadows: false)), ("solve, share rays", Options(sharesShadows: false)), ("and share shadows", Options())]
+let ways: [(String, Options)] = [("march everything", Options(strategy: .marched, sharesRays: false, sharesShadows: false))]
+    + (polytopes ? [("march, share all", Options(strategy: .marched)), ("solve", Options())] : [("solve, share rays", Options(sharesShadows: false)), ("and share shadows", Options())])
 
 @MainActor func save(_ name: String) {
     guard let folder else { return }
@@ -69,7 +87,7 @@ for (sceneName, scene) in scenes { for (view, camera) in cameras {
         let share = { (n: Int) in String(format: "%.2f%%", 100 * Double(n) / Double(now.count)) }
         line += String(format: "\n    %@ %6.2f ms %5.2fx  light map %.2f ms once, look %.2f ms", label.padding(toLength: 17, withPad: " ", startingAt: 0), best.total, base / best.total, mapTime, best.look)
         if label != "march everything" { line += "  differs: object \(share(other)), depth \(share(depth)), shadow \(share(light))" }
-        if label == "march everything" || label == "and share shadows" { save("\(sceneName) \(view) \(label)") }
+        if label == "march everything" || label == "and share shadows" || label == "solve" { save("\(sceneName) \(view) \(label)") }
     }
     print(line)
 } }

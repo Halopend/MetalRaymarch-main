@@ -133,6 +133,33 @@ theorem foldAll_iterate_chamber {roots : Finset E} {walls : List E}
     have := hzero hroot
     rw [real_inner_smul_right, not_lt] at this
     exact nonneg_of_mul_nonneg_right this hl
+/-- LAW `fold_faces`. Folding a direction `z` never makes it look away from a point in the chamber. -/
+theorem inner_le_inner_foldAll {walls : List E} {x : E} (hx : ∀ n ∈ walls, 0 ≤ ⟪x, n⟫) (z : E) :
+    ⟪x, z⟫ ≤ ⟪x, foldAll walls z⟫ := by
+  induction walls generalizing z with
+  | nil => exact le_rfl
+  | cons n rest ih =>
+    refine le_trans ?_ (ih (fun m hm => hx m (List.mem_cons_of_mem _ hm)) (mirrorFold n z))
+    have h₁ := hx n List.mem_cons_self
+    simp only [mirrorFold, inner_sub_right, real_inner_smul_right]
+    nlinarith [mul_nonneg h₁ (neg_nonneg.2 (min_le_right ⟪z, n⟫ 0))]
+
+theorem inner_le_inner_iterate {walls : List E} {x : E} (hx : ∀ n ∈ walls, 0 ≤ ⟪x, n⟫) (k : ℕ)
+    (z : E) : ⟪x, z⟫ ≤ ⟪x, (foldAll walls)^[k] z⟫ := by
+  induction k with
+  | zero => exact le_rfl
+  | succ k ih =>
+    rw [Function.iterate_succ_apply']
+    exact ih.trans (inner_le_inner_foldAll hx _)
+
+/-- LAW `one_plane`. A solid whose faces all fold to the one direction `u`, such as the twelve of a
+dodecahedron, is a single plane inside the chamber. So one test replaces them all, however many
+faces it has. -/
+theorem mem_faces_iff_one_plane {ι : Type*} {walls : List E} {x : E}
+    (hx : ∀ n ∈ walls, 0 ≤ ⟪x, n⟫) {n : ι → E} {u : E} {k : ℕ}
+    (hfold : ∀ i, (foldAll walls)^[k] (n i) = u) {i₀ : ι} (hu : n i₀ = u) (h : ℝ) :
+    (∀ i, ⟪x, n i⟫ ≤ h) ↔ ⟪x, u⟫ ≤ h :=
+  ⟨fun H => hu ▸ H i₀, fun H i => ((inner_le_inner_iterate hx k (n i)).trans (by rw [hfold i])).trans H⟩
 end Limit
 
 /-! ### The groups themselves, exactly -/

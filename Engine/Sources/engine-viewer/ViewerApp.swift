@@ -58,6 +58,7 @@ struct Controls: View {
 
     var body: some View {
         Form {
+            Section { Picker("Scene", selection: $model.stage) { ForEach(ViewerModel.Stage.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden() }
             Section("Engine") {
                 Toggle("Solve repeats", isOn: $model.solves)
                 Toggle("Share rays", isOn: $model.sharesRays)
@@ -66,6 +67,17 @@ struct Controls: View {
                 Toggle("Turn slowly", isOn: $model.turns)
                 Button("Reset Camera") { model.resetCamera() }
             }
+            if model.stage == .polytopes { PolytopeControls(model: model) } else { overview }
+            Section("Light") {
+                Dial("Direction", $model.lightAngle, -180...180)
+                Dial("Height", $model.lightHeight, 5...90)
+                Dial("Ambient", $model.ambient, 0...1)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder private var overview: some View {
             Section("3D repeat") {
                 Toggle("Show", isOn: $model.showsCube)
                 ShapePicker(shape: $model.cubeShape, dimension: 3)
@@ -102,13 +114,62 @@ struct Controls: View {
                 Dial("Iterations", $model.boxIterations, 1...16, step: 1)
                 ColorPicker("Colour", selection: $model.boxColor, supportsOpacity: false)
             }
-            Section("Light") {
-                Dial("Direction", $model.lightAngle, -180...180)
-                Dial("Height", $model.lightHeight, 5...90)
-                Dial("Ambient", $model.ambient, 0...1)
+    }
+}
+
+struct PolytopeControls: View {
+    @Bindable var model: ViewerModel
+
+    var body: some View {
+        Section("Shape in the middle") {
+            Picker("Dimension", selection: $model.polyDimension) { Text(verbatim: "3D").tag(3); Text(verbatim: "4D").tag(4) }.pickerStyle(.segmented)
+            LevelShapePicker(shape: $model.polyShape, group: model.levels.first?.group ?? .cube)
+            Stepper("Levels: \(model.levels.count)", value: Binding { model.levels.count } set: { n in
+                if n < model.levels.count { model.levels.removeLast() } else if let last = model.levels.last { model.levels.append(last) }
+            }, in: 1...5)
+            if model.polyDimension == 4 {
+                Dial("Slice position", $model.polyOffset, -1...1)
+                Dial("Slice turn", $model.polyTurn, 0...1.57)
+            }
+            ColorPicker("Colour", selection: $model.polyColor, supportsOpacity: false)
+        }
+        ForEach(model.levels.indices, id: \.self) { k in
+            Section("Level \(k + 1)") {
+                Picker("Arranged as", selection: $model.levels[k].group) { ForEach(MirrorGroup.all(in: model.polyDimension), id: \.self) { Text($0.title).tag($0) } }
+                Picker("Copies", selection: $model.levels[k].corner) { ForEach(0..<model.polyDimension, id: \.self) { Text(verbatim: "\(model.levels[k].group.count(corner: $0))").tag($0) } }
+                // The copies' own faces come from the level that sits on them, or this one when it is the last.
+                LevelShapePicker(shape: $model.levels[k].shape, group: model.levels[min(k + 1, model.levels.count - 1)].group)
+                Dial("Size", value($model.levels[k].ratio), 0.15...0.6)
+                Dial("Distance", value($model.levels[k].distance), 0.5...1.8)
+                Dial("Turn (degrees)", Binding { Double(model.levels[k].turn) * 180 / .pi } set: { model.levels[k].turn = Float($0 * .pi / 180) }, 0...180)
             }
         }
-        .formStyle(.grouped)
+    }
+    private func value(_ b: Binding<Float>) -> Binding<Double> { Binding { Double(b.wrappedValue) } set: { b.wrappedValue = Float($0) } }
+}
+
+struct LevelShapePicker: View {
+    @Binding var shape: PolytopeRepeat.Shape
+    let group: MirrorGroup
+    var body: some View {
+        Picker("Shape", selection: $shape) {
+            Text("Ball").tag(PolytopeRepeat.Shape.ball)
+            ForEach(0..<group.dimension, id: \.self) { Text("\(group.count(corner: $0)) faces").tag(PolytopeRepeat.Shape.solid(corner: $0)) }
+        }
+    }
+}
+
+private extension MirrorGroup {
+    var title: String {
+        switch self {
+        case .tetrahedron: "Tetrahedron"
+        case .cube: "Cube"
+        case .icosahedron: "Icosahedron"
+        case .tesseract: "Tesseract"
+        case .demitesseract: "Demitesseract"
+        case .cell24: "24-cell"
+        case .cell120: "120-cell"
+        }
     }
 }
 

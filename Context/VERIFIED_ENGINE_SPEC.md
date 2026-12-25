@@ -353,7 +353,7 @@ Copies too large for their region are cut at the mirrors between them. The shape
 
 ### Turned levels
 
-A level may turn its copies. There are three kinds of turn, from cheapest to most general. **The engine does not have turned levels yet;** these laws come first.
+A level may turn its copies. There are three kinds of turn, from cheapest to most general. The engine uses the third kind for every polytope repeat, and the first for its cube repeats.
 
 | Kind | When | Regions | Going down a level |
 |---|---|---|---|
@@ -398,6 +398,8 @@ Fold by the walls of a chamber, over and over. Count the mirrors of the group th
 |---|---|---|
 | A fold counts down | A fold that moves the point leaves it behind fewer mirrors | `behind_mirrorFold_lt` |
 | **The limit** | As many passes as the group has mirrors, or more, end in the chamber. Any group, any dimension | `foldAll_iterate_chamber` |
+| Folding a direction | Never makes it look away from a point in the chamber | `inner_le_inner_foldAll` |
+| **One plane** | A solid whose faces all fold to one direction, such as a dodecahedron's twelve, is one plane inside the chamber | `mem_faces_iff_one_plane` |
 | A list can be checked | Reflecting any mirror of the list in a wall gives a mirror of the list. Exact arithmetic with the golden ratio | `MirrorList.Closed.isWall` |
 | A checked list has the limit | For every point of space | `MirrorList.Closed.chamber` |
 | **The groups** | All nine lists below check | `groups_closed` |
@@ -720,6 +722,27 @@ Repeats of balls, cubes, octahedra and rhombic solids, and any convex solid from
 - **Checked against plain arithmetic,** in double precision and in the solid's own dimension: all ten regular solids, and all four repeats with every copy listed, whole (ratio 0.35) and cut (0.55).
 - **Repeats still have only the cube's symmetry.** A dodecahedron or a tetrahedron can be drawn but not yet repeated on its own sites.
 
+### Polytope repeats in the engine (2026-12-25)
+
+Every level picks its own polytope (three in 3D, four in 4D), which of its sites the copies sit on, their size, distance, turn and shape. All of these are values. Only the dimension, the number of levels, and whether all levels share one polytope are compiled: a shared one has its mirrors compiled in.
+
+Milliseconds per 1920 × 1080 frame with shading and hard shadows, fastest of 8.
+
+| Shape | March, every ray alone | March, rays and shadows shared | Solve |
+|---|---|---|---|
+| Tetrahedra, 4 levels | 7.2 | **2.9** | 3.1 |
+| Dodecahedra, 3 levels | 11.6 | **6.0** | 7.0 |
+| Icosahedra turned 20°, 3 levels | 14.1 | **7.1** | 9.3 |
+| Cubes turned 30°, 4 levels | 7.1 | **3.3** | 4.1 |
+| Icosahedron, cube and tetrahedron, 3 levels | 17.5 | 7.5 | **6.9** |
+| 24-cell, tesseract and 120-cell, 3 levels | 48.0 | 25.1 | **20.2** |
+
+- **Solving does not clearly win here.** Marching with shared rays is 8 to 24% faster on four of the six, and slower on the two that mix polytopes. A ray crosses many chambers, and each asks for a plane, a container and the next wall.
+- **Both are sound.** This distance is proven never to overstep (`foldAll_dist_le`, `IsSafe.comp`), so marching it is safe too. Solving stays the default because its edges are exact: marching adds up to a pixel to every outline, which shows on shapes this full of edges.
+- **What made the solver fast enough:** keeping the current level in registers and only the levels above it on a stack. That alone halved its time.
+- **Checked** against every chamber listed one by one (24, 48 and 120), and, for three mixed and turned levels in 3D and 4D, point by point along each ray: nothing solid before a hit, solid just after.
+- **An assumption.** After crossing a mirror the solver folds the ray it had already folded, not the first one. That gives the same chamber because a point has only one place in it, which is a standard fact about mirror groups but not one of the laws here.
+
 ## 9. Order of work
 
 1. **Check** section 7. Done, and repeated on every change.
@@ -727,7 +750,7 @@ Repeats of balls, cubes, octahedra and rhombic solids, and any convex solid from
 3. **Re-read this spec** against the proofs, and drop what does not remove work.
 4. **Time each lever alone,** in the smallest program that shows it. Done: solving and shared rays won, long steps did not.
 5. **Build** the engine from the levers that won. Started: `Engine/`.
-6. **Next in the engine:** turned levels and other polytopes; `.threshfx` files. Done: shared shadow rays, the far stop, flat faces.
+6. **Next in the engine:** `.threshfx` files; intersect and subtract; locking. Done: shared shadow rays, the far stop, flat faces, turned levels and other polytopes.
 
 Step 4 is the gate. A lever that is proven but not faster is left out.
 

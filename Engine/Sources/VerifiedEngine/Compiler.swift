@@ -31,6 +31,18 @@ public enum SceneCompiler {
                 } else {
                     march += "    { float e = cubeDistance\(shape)(p, \(v)); if (e < best) { best = e; owner = \(index); } }\n"; hasMarched = true
                 }
+            case .polytopeRepeat(let r):
+                // When every level folds by one polytope, its mirrors are compiled in: most of their
+                // numbers are 0 or 1. Otherwise they are read as values.
+                let groups = Set((0...r.levels.count).map(r.group(ofFrame:)))
+                let known = groups.count == 1 ? 1 + MirrorGroup.allCases.firstIndex(of: groups.first!)! : 0
+                let shape = "<\(r.dimension), \(r.levels.count), \(known)>"
+                if strategy == .solved {
+                    solve += "    { SolvedHit h = chamberWalk\(shape)(o, d, best.t, \(v)); if (h.t < best.t) { best = h; owner = \(index); } }\n"
+                    occlude += "    if (chamberWalk\(shape)(o, d, 1e9f, \(v)).t < 1e9f) return true;\n"
+                } else {
+                    march += "    { float e = chamberDistance\(shape)(p, \(v)); if (e < best) { best = e; owner = \(index); } }\n"; hasMarched = true
+                }
             case .solid(let s):
                 let faces = "<\(s.normals.count)>"
                 if strategy == .solved {
@@ -50,6 +62,7 @@ public enum SceneCompiler {
         \(ShaderLibrary.common)
         struct Arena { float v[\(count)]; };
         \(ShaderLibrary.cubeRepeat)
+        \(ShaderLibrary.polytopeRepeat)
         \(functions.sorted { $0.key < $1.key }.map(\.value).joined(separator: "\n"))
         static SolvedHit solveAll(float3 o, float3 d, constant Arena& a, thread int& owner) {
             SolvedHit best = { 1e9f, float3(0) }; owner = -1;
@@ -76,7 +89,8 @@ public enum SceneCompiler {
             case .cubeRepeat(let c) where strategy == .marched: return SIMD4(node.placement.position, Float(containers(c)[0]) * node.placement.scale)
             case .solid(let s) where strategy == .marched:
                 return SIMD4(node.placement.position, Float(s.reach) * node.placement.scale)
-            case .cubeRepeat, .solid: return nil
+            case .polytopeRepeat(let r) where strategy == .marched: return SIMD4(node.placement.position, Float(r.containers[0]) * node.placement.scale)
+            case .cubeRepeat, .solid, .polytopeRepeat: return nil
             }
         }
         guard let first = balls.first else { return .zero }
@@ -100,6 +114,15 @@ public enum SceneCompiler {
     public static func pack(_ scene: Scene) -> [Float] {
         let words = scene.nodes.flatMap(pack)
         return words.isEmpty ? [0] : words
+    }
+
+    /// The slice and the placement in one: 4 words for each of the `n` coordinates.
+    private static func rows(_ n: Int, _ columns: [[Double]], _ offsets: [Float], _ turn: simd_double3x3, _ shift: SIMD3<Double>) -> [Double] {
+        (0..<n).flatMap { axis -> [Double] in
+            let row = SIMD3(columns[0][axis], columns[1][axis], columns[2][axis])
+            let offset = axis >= 3 && axis - 3 < offsets.count ? Double(offsets[axis - 3]) : 0
+            return [simd_dot(row, turn[0]), simd_dot(row, turn[1]), simd_dot(row, turn[2]), simd_dot(row, shift) + offset]
+        }
     }
 
     /// Where the three directions of the picture point in `n` dimensions, after the slice's turns.
@@ -141,15 +164,12 @@ public enum SceneCompiler {
         case .formula(let f):
             let rows = (0..<3).flatMap { r in [turn[0][r], turn[1][r], turn[2][r], shift[r]] }
             return rows.map(Float.init) + [node.placement.scale, f.container] + f.values
+        case .polytopeRepeat(let r):
+            return ([scale] + rows(r.dimension, slice(r.dimension, r.sliceTurns), r.sliceOffset, turn, shift) + r.words()).map(Float.init)
         case .cubeRepeat(let c):
             // The slice, with the placement already merged into it (law: ray_affine).
             let columns = slice(c.dimension, c.sliceTurns)
-            var words: [Double] = [scale, Double(c.site), Double(c.ratio)]
-            for axis in 0..<c.dimension {
-                let row = SIMD3(columns[0][axis], columns[1][axis], columns[2][axis])
-                let offset = axis >= 3 && axis - 3 < c.sliceOffset.count ? Double(c.sliceOffset[axis - 3]) : 0
-                words += [simd_dot(row, turn[0]), simd_dot(row, turn[1]), simd_dot(row, turn[2]), simd_dot(row, shift) + offset]
-            }
+            let words = [scale, Double(c.site), Double(c.ratio)] + rows(c.dimension, columns, c.sliceOffset, turn, shift)
             return (words + containers(c)).map(Float.init)
         }
     }

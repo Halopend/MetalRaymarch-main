@@ -183,6 +183,143 @@ enum ShaderLibrary {
         float e = length(q) - w[13]; if (e < 0.05f * w[13]) e = name(q, w + 14); e *= w[12];
     """
 
+    /// Words: scale, D rows of 4, then L + 1 frames (D walls, a plane, its height, a container) and
+    /// L links (a site, a turn undone by rows, a ratio).
+    static let polytopeRepeat = """
+    \(MirrorGroup.allCases.map { "constant float kWalls_\($0.rawValue)[] = { \($0.walls.flatMap { $0 }.map { "\(Float($0))f" }.joined(separator: ", ")) };" }.joined(separator: "\n"))
+    template<int G> static constant float* wallsOf(constant float* live) {
+        return \(MirrorGroup.allCases.enumerated().map { "G == \($0.offset + 1) ? kWalls_\($0.element.rawValue) : " }.joined())live;
+    }
+    template<int D> static float dotc(Vec<D> a, constant float* b) { float s = 0; for (int i = 0; i < D; ++i) s += a.v[i] * b[i]; return s; }
+    template<int D> struct Chamber { constant float* walls; constant float* plane; float height, around; };
+    template<int D, int G> static Chamber<D> frameAt(constant float* v, int k) {
+        constant float* f = v + 1 + 4 * D + k * (D * D + D + 2); return { wallsOf<G>(f), f + D * D, f[D * D + D], f[D * D + D + 1] };
+    }
+    template<int D, int L> static constant float* linkAt(constant float* v, int k) { return v + 1 + 4 * D + (L + 1) * (D * D + D + 2) + k * (D + D * D + 1); }
+    template<int D> static void reflect(thread Vec<D>& x, constant float* n, float k) { for (int i = 0; i < D; ++i) x.v[i] -= 2.0f * k * n[i]; }
+    // Folds the whole ray into the chamber its point at `t` belongs to. One rigid motion (foldAll_eq_motion),
+    // found within as many passes as the group has mirrors (foldAll_iterate_chamber).
+    template<int D> static void foldRay(thread Vec<D>& p, thread Vec<D>& d, float t, constant float* walls) {
+        for (int pass = 0; pass < 60; ++pass) {
+            bool moved = false;
+            for (int j = 0; j < D; ++j) {
+                constant float* n = walls + j * D; const float a = dotc(p, n), b = dotc(d, n);
+                if (a + t * b < 0) { reflect(p, n, a); reflect(d, n, b); moved = true; }
+            }
+            if (!moved) break;
+        }
+    }
+    template<int D> static Vec<D> turnedBack(Vec<D> x, constant float* rows) { Vec<D> r; for (int i = 0; i < D; ++i) r.v[i] = dotc(x, rows + i * D); return r; }
+
+    // The first hit. In one chamber there is one copy, and a solid is one plane, so each stretch asks for
+    // one plane or ball, one container and the next wall. Loop.lean covers the loop and Turn.lean the
+    // stretches (fold_piece, fold_skip, turned_ray_mem), for any turn and any polytope on each level.
+    template<int D, int L, int G> static SolvedHit chamberWalk(float3 eye, float3 rd, float limit, constant float* v) {
+        const SolvedHit nothing = { 1e9f, float3(0) };
+        const float size = v[0]; constant float* rows = v + 1;
+        // The current level lives in registers; the levels above it wait on a stack.
+        Vec<D> P[L + 1], E[L + 1]; float S[L + 1], U[L + 1], V[L + 1];
+        Vec<D> p = lift<D>(eye, 1, 1, rows), d = lift<D>(rd, 0, size, rows); float scale = 1, until, leaves;
+        const float2 whole = inBall(p, d, frameAt<D, G>(v, 0).around);
+        if (whole.x > whole.y || whole.y <= 0 || whole.x * size >= limit) return nothing;
+        float t = max(whole.x, 0.0f), best = 1e9f; int k = 0, owner = 0; bool found = false;
+        until = leaves = whole.y;
+        bool missed = false;   // the copy of this chamber was missed, and the ray only crossed mirrors through it
+        for (int i = 0; i < 1024; ++i) {
+            float end = until; int through = -1;
+            if (t < leaves) {
+                const Chamber<D> c = frameAt<D, G>(v, k); const float ahead = t + 2e-5f * max(t, 1.0f);
+                foldRay(p, d, ahead, c.walls);
+                for (int j = 0; j < D; ++j) {
+                    const float b = dotc(d, c.walls + j * D); if (b >= 0) continue;
+                    const float y = -dotc(p, c.walls + j * D) / b; if (y > ahead && y < end) { end = y; through = j; }
+                }
+                // The shape of this frame.
+                float x = 1e9f;
+                if (c.height > 0) {
+                    const float gap = c.height * scale - dotc(p, c.plane), slope = dotc(d, c.plane);
+                    if (gap - t * slope >= 0) x = t; else if (slope < 0) x = gap / slope;
+                } else {
+                    const float2 b = inBall(p, d, scale); if (b.x <= b.y && b.y > t) x = max(b.x, t);
+                }
+                if (x <= end && x < best && x > 0) { best = x; owner = k; }
+                if (k < L && !missed) {
+                    constant float* link = linkAt<D, L>(v, k);
+                    Vec<D> q = p; for (int j = 0; j < D; ++j) q.v[j] -= scale * link[j];
+                    q = turnedBack(q, link + D);
+                    const Vec<D> e = turnedBack(d, link + D);
+                    const float s = scale * link[D + D * D];
+                    const float2 inside = inBall(q, e, frameAt<D, G>(v, k + 1).around * s);
+                    if (inside.x <= inside.y && inside.y > ahead && inside.x < end) {
+                        t = max(t, inside.x);
+                        if (best <= t) { found = true; break; }
+                        P[k] = p; E[k] = d; S[k] = scale; U[k] = until; V[k] = leaves; ++k;
+                        p = q; d = e; scale = s; until = end; leaves = inside.y;
+                        continue;
+                    }
+                    // Missed for good, not only in this chamber: past a mirror through the site the copy's ball is
+                    // the same ball (image_closedBall, swap), so it need not be asked for again.
+                    missed = inside.x > inside.y || inside.y <= ahead;
+                }
+            }
+            if (best <= end) { found = true; break; }
+            if (through >= 0 && k < L && missed) {
+                constant float* link = linkAt<D, L>(v, k); constant float* n = wallsOf<G>(v + 1 + 4 * D + k * (D * D + D + 2)) + through * D;
+                float on = 0; for (int j = 0; j < D; ++j) on += link[j] * n[j];
+                missed = abs(on) < 1e-5f;
+            } else missed = false;
+            t = end;
+            if (t * size >= limit) break;
+            if (k > 0 && until <= t) {
+                do { --k; } while (k > 0 && U[k] <= t);
+                p = P[k]; d = E[k]; scale = S[k]; until = U[k]; leaves = V[k]; missed = false;
+            }
+            if (k == 0 && t >= whole.y) break;
+        }
+        if (!found || best <= 0) return nothing;
+        // The normal: carry the three directions of the picture down to the frame that was hit.
+        Vec<D> at = lift<D>(eye, 1, 1, rows), along = lift<D>(rd, 0, size, rows); float s = 1;
+        const float before = best - 2e-5f * max(best, 1.0f);
+        for (int i = 0; i < D; ++i) at.v[i] += before * along.v[i];
+        Vec<D> axes[3]; for (int a = 0; a < 3; ++a) for (int i = 0; i < D; ++i) axes[a].v[i] = rows[4 * i + a];
+        for (int f = 0; f <= owner; ++f) {
+            const Chamber<D> c = frameAt<D, G>(v, f);
+            for (int pass = 0; pass < 60; ++pass) {
+                bool moved = false;
+                for (int j = 0; j < D; ++j) {
+                    constant float* n = c.walls + j * D; const float a = dotc(at, n);
+                    if (a < 0) { reflect(at, n, a); for (int m = 0; m < 3; ++m) reflect(axes[m], n, dotc(axes[m], n)); moved = true; }
+                }
+                if (!moved) break;
+            }
+            if (f == owner) {
+                float3 n; for (int m = 0; m < 3; ++m) n[m] = c.height > 0 ? dotc(axes[m], c.plane) : dotv(axes[m], at);
+                return { best * size, normalize(n) };
+            }
+            constant float* link = linkAt<D, L>(v, f);
+            for (int j = 0; j < D; ++j) at.v[j] -= s * link[j];
+            at = turnedBack(at, link + D); for (int m = 0; m < 3; ++m) axes[m] = turnedBack(axes[m], link + D);
+            s *= link[D + D * D];
+        }
+        return nothing;
+    }
+    // The same shape as a distance, for comparison.
+    template<int D, int L, int G> static float chamberDistance(float3 world, constant float* v) {
+        Vec<D> q = lift<D>(world, 1, 1, v + 1); float s = 1, best = 1e9f;
+        for (int k = 0; k <= L; ++k) {
+            const Chamber<D> c = frameAt<D, G>(v, k); const float size = sqrt(dotv(q, q));
+            if (size - c.around * s >= best) break;
+            Vec<D> none = q; foldRay(q, none, 0.0f, c.walls);
+            best = min(best, c.height > 0 ? dotc(q, c.plane) - c.height * s : size - s);
+            if (k == L) break;
+            constant float* link = linkAt<D, L>(v, k);
+            for (int j = 0; j < D; ++j) q.v[j] -= s * link[j];
+            q = turnedBack(q, link + D); s *= link[D + D * D];
+        }
+        return best * v[0];
+    }
+    """
+
     static let geometryPasses = """
     struct Pass { uint block, parent; };
     // Shared rays: how far a whole block of pixels is clear. (Clear.of_neighbour)

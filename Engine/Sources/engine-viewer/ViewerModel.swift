@@ -5,6 +5,18 @@ import simd
 
 @Observable @MainActor
 final class ViewerModel {
+    enum Stage: String, CaseIterable { case overview = "Overview", polytopes = "Polytopes" }
+    /// `engine-viewer --polytopes` starts there.
+    var stage = CommandLine.arguments.contains("--polytopes") ? Stage.polytopes : .overview
+    // Polytope repeat
+    var polyDimension = 3 { didSet { if polyDimension != oldValue { levels = levels.map { var l = $0; l.group = MirrorGroup.all(in: polyDimension)[0]; l.corner = 0; if case .solid = l.shape { l.shape = .solid(corner: 0) }; return l }; if case .solid = polyShape { polyShape = .solid(corner: 0) } } } }
+    var polyShape = PolytopeRepeat.Shape.solid(corner: 1)
+    var levels = [PolytopeRepeat.Level(group: .icosahedron, corner: 0, distance: 1.25, ratio: 0.38, turn: 0.4, shape: .solid(corner: 2)),
+                  PolytopeRepeat.Level(group: .cube, corner: 2, distance: 1.2, ratio: 0.42, turn: 0.5, shape: .solid(corner: 0)),
+                  PolytopeRepeat.Level(group: .tetrahedron, corner: 0, distance: 1.1, ratio: 0.45, shape: .ball)]
+    var polyOffset = 0.12
+    var polyTurn = 0.5
+    var polyColor = Color(red: 0.75, green: 0.6, blue: 0.95)
     // Left repeat
     var showsCube = true
     var cubeShape = RepeatShape.ball
@@ -56,11 +68,18 @@ final class ViewerModel {
     private let cubeID = Node(.cubeRepeat(CubeRepeat(levels: 0)))
     private let sliceID = Node(.cubeRepeat(CubeRepeat(levels: 0)))
     private let boxID = Node(.formula(.mandelbox()))
+    private let polyID = Node(.cubeRepeat(CubeRepeat(levels: 0)))
     private let solidID = Node(.cubeRepeat(CubeRepeat(levels: 0)))
     private static let tilt = simd_quatf(angle: 0.5, axis: simd_normalize(SIMD3<Float>(1, 0.4, 0.2)))
 
     var scene: VerifiedEngine.Scene {
         var nodes: [Node] = []
+        if stage == .polytopes {
+            var node = polyID
+            node.content = .polytopeRepeat(PolytopeRepeat(shape: polyShape, levels: levels, sliceTurns: [(0, 3, Float(polyTurn)), (1, 3, 0.7 * Float(polyTurn))], sliceOffset: [Float(polyOffset)]))
+            node.placement = Placement(scale: 1.9, rotation: Self.tilt); node.color = linear(polyColor); nodes.append(node)
+        }
+        let showsCube = showsCube && stage == .overview, showsSlice = showsSlice && stage == .overview, showsBox = showsBox && stage == .overview, solid = stage == .overview ? solid : nil
         if showsCube {
             var node = cubeID
             node.content = .cubeRepeat(CubeRepeat(shape: cubeShape, levels: Int(cubeLevels), ratio: Float(cubeRatio), site: Float(cubeSite)))

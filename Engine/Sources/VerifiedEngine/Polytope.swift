@@ -1,0 +1,142 @@
+import Foundation
+import simd
+
+/// The mirror group of a regular polytope. Its walls bound one chamber; folding by them brings every
+/// point there (foldAll_iterate_chamber, groups_closed).
+public enum MirrorGroup: String, CaseIterable, Sendable {
+    case tetrahedron, cube, icosahedron
+    case tesseract, demitesseract, cell24, cell120
+
+    public var dimension: Int { switch self { case .tetrahedron, .cube, .icosahedron: 3; default: 4 } }
+    public static func all(in dimension: Int) -> [MirrorGroup] { allCases.filter { $0.dimension == dimension } }
+
+    /// Unit normals, pointing into the chamber: the lists of Proofs/ThresholdProofs/FoldLists.lean.
+    var walls: [[Double]] {
+        let phi = (1 + 5.0.squareRoot()) / 2
+        let lists: [[Double]] = switch self {
+        case .tetrahedron: [[0, 1, -1], [1, -1, 0], [0, 1, 1]]
+        case .cube: [[0, 0, 1], [0, 1, -1], [1, -1, 0]]
+        case .icosahedron: [[phi - 1, -phi, 1], [1 - phi, phi, 1], [1, 1 - phi, -phi]]
+        case .tesseract: [[0, 0, 0, 1], [0, 0, 1, -1], [0, 1, -1, 0], [1, -1, 0, 0]]
+        case .demitesseract: [[0, 0, 1, -1], [0, 0, 1, 1], [0, 1, -1, 0], [1, -1, 0, 0]]
+        case .cell24: [[0, 0, 0, 2], [0, 0, 2, -2], [1, -1, -1, -1], [0, 2, -2, 0]]
+        case .cell120: [[0, 1 - phi, 1, phi], [phi - 1, -1, 0, -phi], [0, 1, -phi, 1 - phi], [1 - phi, phi, 1, 0]]
+        }
+        return lists.map { v in let l = v.reduce(0) { $0 + $1 * $1 }.squareRoot(); return v.map { $0 / l } }
+    }
+
+    /// The corners of the chamber, as unit directions: corner `i` is on every wall but `i`. Copies sit
+    /// on them, and solids have their faces towards them. In 3D they are what one calls the
+    /// corners, edges and faces of the polytope.
+    public var corners: [[Double]] {
+        let w = walls, n = dimension
+        return (0..<n).map { i in
+            // The direction at right angles to the other walls: project a start vector off each of them.
+            var basis: [[Double]] = []
+            for (j, wall) in w.enumerated() where j != i {
+                var v = wall
+                for b in basis { let k = dot(v, b); v = zip(v, b).map { $0 - k * $1 } }
+                let l = dot(v, v).squareRoot(); basis.append(v.map { $0 / l })
+            }
+            var v = w[i]
+            for b in basis { let k = dot(v, b); v = zip(v, b).map { $0 - k * $1 } }
+            let l = dot(v, v).squareRoot(); return v.map { $0 / l }
+        }
+    }
+
+    /// How many places corner `i` is carried to: the copies of a level, or the faces of a solid.
+    public func count(corner i: Int) -> Int { Self.counts[self]![i] }
+    private static let counts: [MirrorGroup: [Int]] = Dictionary(uniqueKeysWithValues: allCases.map { g in
+        (g, g.corners.map { start in
+            func key(_ v: [Double]) -> [Int] { v.map { Int(($0 * 1e5).rounded()) } }
+            var seen: Set<[Int]> = [key(start)], todo = [start]
+            while let v = todo.popLast() {
+                for w in g.walls { let k = dot(v, w), image = zip(v, w).map { $0 - 2 * k * $1 }; if seen.insert(key(image)).inserted { todo.append(image) } }
+            }
+            return seen.count
+        })
+    })
+}
+
+func dot(_ a: [Double], _ b: [Double]) -> Double { zip(a, b).reduce(0) { $0 + $1.0 * $1.1 } }
+
+/// Shapes nested on the sites of polytopes, a polytope of its own for every level, turned as it likes.
+/// Solved by walking from chamber to chamber (Turn.lean). Only the dimension and the number of levels
+/// are structure; polytopes, sites, turns and shapes are values.
+public struct PolytopeRepeat: Sendable {
+    /// A ball, or the solid whose faces look at one corner of the chamber.
+    public enum Shape: Hashable, Sendable { case ball, solid(corner: Int) }
+    public struct Level: Sendable {
+        public var group: MirrorGroup
+        /// Which corner of the chamber the copies sit on.
+        public var corner: Int
+        /// From the parent's centre, in parent sizes.
+        public var distance: Float
+        public var ratio: Float
+        /// About the line to the site, in radians.
+        public var turn: Float
+        /// The shape of the copies.
+        public var shape: Shape
+        public init(group: MirrorGroup, corner: Int, distance: Float = 1.2, ratio: Float = 0.4, turn: Float = 0, shape: Shape = .ball) {
+            self.group = group; self.corner = corner; self.distance = distance; self.ratio = ratio; self.turn = turn; self.shape = shape
+        }
+    }
+    /// The shape in the middle. A solid takes its faces from the first level's polytope.
+    public var shape: Shape
+    public var levels: [Level]
+    public var sliceTurns: [(Int, Int, Float)]
+    public var sliceOffset: [Float]
+    public var dimension: Int { levels.first?.group.dimension ?? 3 }
+    public init(shape: Shape = .ball, levels: [Level], sliceTurns: [(Int, Int, Float)] = [], sliceOffset: [Float] = []) {
+        precondition(Set(levels.map(\.group.dimension)).count <= 1, "every level has the same dimension")
+        self.shape = shape; self.levels = levels; self.sliceTurns = sliceTurns; self.sliceOffset = sliceOffset
+    }
+
+    /// The frame of level `k` folds by the polytope of the copies that sit on it; the last by its own.
+    func group(ofFrame k: Int) -> MirrorGroup { levels.isEmpty ? .cube : levels[min(k, levels.count - 1)].group }
+    func shape(ofFrame k: Int) -> Shape { k == 0 ? shape : levels[k - 1].shape }
+
+    /// In the chamber a solid is one plane: its direction, and a height that makes the solid fit a ball
+    /// of radius 1. Height 0 stands for the ball.
+    func plane(ofFrame k: Int) -> (normal: [Double], height: Double) {
+        let corners = group(ofFrame: k).corners
+        guard case .solid(let c) = shape(ofFrame: k) else { return (corners[0], 0) }
+        let u = corners[min(c, corners.count - 1)]
+        return (u, corners.map { dot($0, u) }.min()!)
+    }
+    /// From the last level back. (level_subset, turned_subset_ball)
+    var containers: [Double] {
+        var around = [Double](repeating: 1, count: levels.count + 1)
+        for k in stride(from: levels.count - 1, through: 0, by: -1) { around[k] = max(1, Double(levels[k].distance) + Double(levels[k].ratio) * around[k + 1]) }
+        return around
+    }
+    /// The turn of level `k`, undone, by rows: a rotation in the first plane at right angles to the site.
+    func turnBack(_ k: Int) -> [[Double]] {
+        let n = dimension, site = levels[k].group.corners[levels[k].corner % n]
+        var plane: [[Double]] = []
+        for i in 0..<n where plane.count < 2 {
+            var v = (0..<n).map { $0 == i ? 1.0 : 0.0 }
+            for b in [site] + plane { let m = dot(v, b); v = zip(v, b).map { $0 - m * $1 } }
+            let l = dot(v, v).squareRoot(); if l > 0.1 { plane.append(v.map { $0 / l }) }
+        }
+        let c = cos(-Double(levels[k].turn)), s = sin(-Double(levels[k].turn)), a = plane[0], b = plane[1]
+        return (0..<n).map { i in (0..<n).map { j in
+            (i == j ? 1 : 0) + (c - 1) * (a[i] * a[j] + b[i] * b[j]) + s * (b[i] * a[j] - a[i] * b[j])
+        } }
+    }
+
+    /// Words after the slice's rows. For each frame: its walls, its plane and its container. Then for each
+    /// level: its site, its turn undone, and its ratio.
+    func words() -> [Double] {
+        let around = containers
+        var words: [Double] = []
+        for k in 0...levels.count {
+            let plane = plane(ofFrame: k)
+            words += group(ofFrame: k).walls.flatMap { $0 } + plane.normal + [plane.height, around[k]]
+        }
+        for (k, level) in levels.enumerated() {
+            words += level.group.corners[level.corner % dimension].map { $0 * Double(level.distance) } + turnBack(k).flatMap { $0 } + [Double(level.ratio)]
+        }
+        return words
+    }
+}

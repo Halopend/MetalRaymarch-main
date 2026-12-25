@@ -148,6 +148,116 @@ struct EngineTests {
         #expect(Double(apart) < 0.02 * Double(solved.count), "\(apart)")
     }
 
+    /// Every chamber of a group: the walls, carried there by a motion found by reflecting outwards.
+    func chambers(_ g: MirrorGroup) -> [[[Double]]] {
+        let w = g.walls, n = g.dimension, one = (0..<n).map { i in (0..<n).map { $0 == i ? 1.0 : 0.0 } }
+        func key(_ m: [[Double]]) -> [Int] { m.flatMap { $0.map { Int(($0 * 1e4).rounded()) } } }
+        var seen: Set<[Int]> = [key(one)], all = [one], next = 0
+        while next < all.count { let m = all[next]; next += 1
+            for v in w {   // m times the mirror of v
+                let image = m.map { row in let k = dot(row, v); return zip(row, v).map { $0 - 2 * k * $1 } }
+                if seen.insert(key(image)).inserted { all.append(image) }
+            }
+        }
+        return all   // each carries the first chamber to its own
+    }
+
+    @Test("Turned, mixed polytope repeats match every chamber listed", arguments: [
+        (MirrorGroup.icosahedron, 1, Float(0.3)), (.icosahedron, 0, 0), (.tetrahedron, 2, 0.9), (.cube, 1, 0.2)])
+    func everyChamber(group: MirrorGroup, corner: Int, turn: Float) throws {
+        let faces = group.corners.count - 1
+        let shape = PolytopeRepeat(shape: .solid(corner: faces), levels: [.init(group: group, corner: corner, distance: 1.15, ratio: 0.45, turn: turn, shape: .solid(corner: 0))])
+        let drawn = try draw(Scene(nodes: [Node(.polytopeRepeat(shape))])), all = chambers(group)
+        #expect(all.count == [MirrorGroup.tetrahedron: 24, .cube: 48, .icosahedron: 120][group]!)
+        // The child is a solid of the same group: a plane for each of its chambers. The parent likewise.
+        func planes(_ k: Int) -> [([Double], Double)] {
+            let p = shape.plane(ofFrame: k); var seen: Set<[Int]> = []
+            return all.compactMap { m in let n = m.map { dot($0, p.normal) }; return seen.insert(n.map { Int(($0 * 1e4).rounded()) }).inserted ? (n, p.height) : nil }
+        }
+        let parent = planes(0), child = planes(1), back = shape.turnBack(0), site = group.corners[corner].map { $0 * 1.15 }, ratio = 0.45
+        func clip(_ faces: [([Double], Double)], _ o: [Double], _ d: [Double], _ lo: inout Double, _ hi: inout Double) {
+            for (n, h) in faces { let gap = h - dot(o, n), slope = dot(d, n); if slope > 1e-14 { hi = min(hi, gap / slope) } else if slope < -1e-14 { lo = max(lo, gap / slope) } else if gap < 0 { hi = -.infinity } }
+        }
+        let forward = simd_normalize(SIMD3<Double>(camera.target - camera.eye)), right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0))), up = simd_cross(right, forward)
+        let eye = [Double(camera.eye.x), Double(camera.eye.y), Double(camera.eye.z)], pixel = 2 * tan(Double(camera.fieldOfView) / 2) / Double(size.1)
+        let every = all.count < 48 ? 4 : 8   // the tetrahedron is small and quick to check
+        var hits = 0, wrong = 0
+        for y in stride(from: 2, to: size.1, by: every) { for x in stride(from: 1, to: size.0, by: every) {
+            let v = simd_normalize(forward + (Double(x) + 0.5 - Double(size.0) / 2) * pixel * right - (Double(y) + 0.5 - Double(size.1) / 2) * pixel * up), d = [v.x, v.y, v.z]
+            var t = Double.infinity, lo = 0.0, hi = Double.infinity
+            clip(parent, eye, d, &lo, &hi); if lo <= hi { t = lo }
+            for m in all {   // bring the ray into this chamber's own frame: m transposed
+                let o = (0..<3).map { j in (0..<3).reduce(0) { $0 + m[$1][j] * eye[$1] } }, e = (0..<3).map { j in (0..<3).reduce(0) { $0 + m[$1][j] * d[$1] } }
+                var lo = 0.0, hi = Double.infinity
+                clip(group.walls.map { ($0.map { -$0 }, 0) }, o, e, &lo, &hi)
+                let q = back.map { dot($0, zip(o, site).map { $0 - $1 }) }, f = back.map { dot($0, e) }
+                clip(child.map { ($0.0, $0.1 * ratio) }, q, f, &lo, &hi)
+                if lo <= hi { t = min(t, lo) }
+            }
+            let mine = drawn[y * size.0 + x]
+            if t.isFinite { hits += 1 }
+            if t.isFinite != (mine.owner != Record.nothing) || (t.isFinite && abs(Double(mine.t) - t) > 3e-4 * t) { wrong += 1 }
+        } }
+        #expect(hits > 40)
+        #expect(wrong <= 1 + hits / 200, "\(wrong) of \(hits)")
+    }
+
+    /// Marching cannot judge shapes this full of edges: its hit threshold adds a pixel to every outline.
+    /// So walk along each ray in small steps, in double precision, and ask whether the point is inside.
+    @Test("Three mixed, turned levels: nothing solid before a hit, and solid just after it", arguments: [3, 4], [true, false])
+    func mixedLevels(n: Int, balls: Bool) throws {
+        let g = n == 3 ? [MirrorGroup.icosahedron, .cube, .tetrahedron] : [.cell24, .tesseract, .demitesseract]
+        let levels = (0..<3).map { PolytopeRepeat.Level(group: g[$0], corner: $0, distance: 1.2, ratio: 0.4, turn: 0.35 * Float($0 + 1), shape: balls ? .ball : .solid(corner: ($0 + 1) % n)) }
+        let shape = PolytopeRepeat(shape: balls ? .ball : .solid(corner: 0), levels: levels, sliceTurns: [(0, 3, 0.5)], sliceOffset: [0.1])
+        let scene = Scene(nodes: [Node(.polytopeRepeat(shape))]), solved = try draw(scene)
+        let walls = (0...3).map { shape.group(ofFrame: $0).walls }, planes = (0...3).map { shape.plane(ofFrame: $0) }
+        let sites = levels.map { l in l.group.corners[l.corner].map { $0 * Double(l.distance) } }, back = (0..<3).map { shape.turnBack($0) }
+        /// Below zero inside.
+        func depth(_ v: SIMD3<Double>) -> Double {
+            var q = [v.x, v.y, v.z], s = 1.0, best = Double.infinity
+            if n == 4 { q = [cos(0.5) * v.x, v.y, v.z, sin(0.5) * v.x + 0.1] }
+            for k in 0...3 {
+                var moved = true
+                while moved { moved = false; for w in walls[k] { let a = dot(q, w); if a < -1e-13 { for i in 0..<n { q[i] -= 2 * a * w[i] }; moved = true } } }
+                best = min(best, planes[k].height > 0 ? dot(q, planes[k].normal) - planes[k].height * s : dot(q, q).squareRoot() - s)
+                if k == 3 { break }
+                let x = (0..<n).map { q[$0] - s * sites[k][$0] }
+                q = back[k].map { dot($0, x) }; s *= Double(levels[k].ratio)
+            }
+            return best
+        }
+        let forward = simd_normalize(SIMD3<Double>(camera.target - camera.eye)), right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0))), up = simd_cross(right, forward)
+        let eye = SIMD3<Double>(camera.eye), pixel = 2 * tan(Double(camera.fieldOfView) / 2) / Double(size.1)
+        var hits = 0, early = 0, hollow = 0
+        for y in stride(from: 40, to: 140, by: 7) { for x in stride(from: 110, to: 210, by: 7) {
+            let d = simd_normalize(forward + (Double(x) + 0.5 - Double(size.0) / 2) * pixel * right - (Double(y) + 0.5 - Double(size.1) / 2) * pixel * up)
+            let mine = solved[y * size.0 + x], hit = mine.owner != Record.nothing, stop = hit ? Double(mine.t) - 1e-3 : 8
+            // `depth` never changes faster than distance, so half its size cannot step over anything of note.
+            var t = 2.0
+            while t < stop { let e = depth(eye + t * d); if e < -5e-4 { early += 1; break }; t += max(0.5 * e, 1e-3) }
+            if hit { hits += 1; if depth(eye + (Double(mine.t) + 1e-4) * d) > 1e-4 { hollow += 1 } }
+        } }
+        #expect(hits > 60)
+        #expect(early == 0 && hollow == 0, "\(early) early, \(hollow) hollow, of \(hits)")
+        // Marching may add to an outline. It may not miss what the solver finds.
+        let marched = try draw(scene, .init(strategy: .marched, sharesRays: false, sharesShadows: false))
+        #expect(zip(solved, marched).filter { $0.owner == 0 && $1.owner != 0 }.count < 5)
+    }
+
+    @Test("Copies and faces of every polytope")
+    func counts() {
+        #expect(Set((0..<3).map(MirrorGroup.tetrahedron.count)) == [4, 6]); #expect(Set((0..<3).map(MirrorGroup.cube.count)) == [6, 8, 12]); #expect(Set((0..<3).map(MirrorGroup.icosahedron.count)) == [12, 20, 30])
+        #expect(Set((0..<4).map(MirrorGroup.tesseract.count)) == [8, 16, 24, 32]); #expect(Set((0..<4).map(MirrorGroup.cell24.count)) == [24, 96]); #expect(Set((0..<4).map(MirrorGroup.cell120.count)) == [120, 600, 720, 1200])
+    }
+
+    @Test("Turning, resizing and rearranging a level of mixed polytopes does not compile")
+    func polytopeValues() throws {
+        var levels = [PolytopeRepeat.Level(group: .cube, corner: 0), .init(group: .icosahedron, corner: 1)]
+        _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(levels: levels)))])); #expect(renderer.geometryCompiles == 1)
+        levels[0].group = .tetrahedron; levels[0].turn = 1; levels[1].ratio = 0.3; levels[1].shape = .solid(corner: 2)
+        _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(shape: .solid(corner: 1), levels: levels)))])); #expect(renderer.geometryCompiles == 1)
+    }
+
     @Test("Only structure compiles: values, colours, light and camera do not")
     func compiles() throws {
         var scene = Scene(nodes: [Node(.cubeRepeat(CubeRepeat(levels: 2))), Node(.formula(.mandelbox()), placement: Placement(position: SIMD3(3, 0, 0), scale: 0.2))])

@@ -154,6 +154,7 @@ public struct Formula: Sendable {
 public enum Content: Sendable {
     case cubeRepeat(CubeRepeat)
     case solid(Solid)
+    case polytopeRepeat(PolytopeRepeat)
     case formula(Formula)
 }
 
