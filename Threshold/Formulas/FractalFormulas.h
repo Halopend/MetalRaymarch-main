@@ -277,6 +277,21 @@ FORCE_INLINE float DE_ConstructionPrimitive_Shape(float3 p, float selector, floa
     return length(p) - primary;
 }
 
+// Hollow: params[3] switches it on and params[4] is the thickness of the shell,
+// in scene units after the transforms, so copies of every size have equal walls.
+// Returns half that thickness in the units of a distance measured before the
+// divide by `deScale`, or a negative number for a solid shape.
+// |d| - t is safe to march wherever d is: it changes no faster than d does.
+// The Bulb Seed (13) stays solid. Its value is also zero at its centre, where
+// a shell would draw a ball that is not there.
+FORCE_INLINE float primitiveShellHalf(int type, FormulaParams fp, float deScale) {
+    return type == FractalTypeConstructionPrimitive && fp.params[3] > 0.5f && int(round(fp.params[0])) != 13
+        ? 0.5f * max(fp.params[4], 0.0f) * deScale : -1.0f;
+}
+FORCE_INLINE float applyPrimitiveShell(float d, float shellHalf) {
+    return shellHalf >= 0.0f ? abs(d) - shellHalf : d;
+}
+
 FORCE_INLINE float DE_ConstructionPrimitive_Dist(float3 pos, FormulaParams fp,
                                                   float3x3 rot, int iterations) {
     (void)iterations;

@@ -568,13 +568,16 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
     float raw = FractalDE_WithOrbit(w.point, type, fp,
         is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations,
         colorIterations, orbit, formulaContext(params));
+    const float shellHalf = primitiveShellHalf(type, fp, w.deScale);
     const bool repeated = primitiveRepeatActive(type, params);
-    if (repeated) {
+    if (!repeated) {
+        raw = applyPrimitiveShell(raw, shellHalf);
+    } else {
         // The level a copy belongs to is what the Iterations mapping reads, as
         // the middle of that level's share of the gradient. Level / count would
         // put the parent on the gradient's very first color, often black.
         PrimitiveRepeatSample copy = primitiveRepeatDistance(w.point,
-            params.sceneFields->primitiveRepeats, fp, iterations);
+            params.sceneFields->primitiveRepeats, fp, iterations, shellHalf);
         raw = copy.distance;
         orbit.trapIteration = copy.level == kPrimitiveRepeatOutlineLevel ? copy.level : 2 * copy.level + 1;
         orbit.iterationsUsed = 2 * copy.levels;
@@ -753,8 +756,15 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         // differentiating the raw primitive instead of its scaled distance
         // can even reverse the normal. Use each probe's own stretch.
         const bool repeated = primitiveRepeatActive(type, params);
+        // A shell's field folds back in the middle of its wall. A probe that
+        // crosses a thin wall reads the far side and turns the normal around,
+        // so probe the solid shape: a shell faces the same way outside it and
+        // the opposite way inside.
+        const bool shell = primitiveShellHalf(type, fp, 1.0f) >= 0.0f;
+        const bool solidProbes = shell && !worldFieldsActive;
+        if (solidProbes) fp.params[3] = 0.0f;
         const bool warpedPrimitive = isAnalyticPrimitiveType(type)
-            && (params.spaceWarpCount > 0 || params.spaceWarpStrength > 0.0f || blend > 0.0f || repeated);
+            && (params.spaceWarpCount > 0 || params.spaceWarpStrength > 0.0f || blend > 0.0f || repeated || shell);
         // Use the same surface gradient for the native sponge and a folded seed.
         const bool menger = type == FractalTypeMenger;
         const bool useSurfaceGradient = menger || warpedPrimitive;
@@ -769,8 +779,8 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
             // Menger probes use the full hit depth. Analytic primitives
             // ignore iteration count. Both can reuse the cached distance.
             // Other formulas follow the specialized pipeline rule above.
-            const bool reuseCenter = useSurfaceGradient ||
-                (FC_FULL_DEPTH_PROBES && type != FractalTypeCustom);
+            const bool reuseCenter = !solidProbes && (useSurfaceGradient ||
+                (FC_FULL_DEPTH_PROBES && type != FractalTypeCustom));
             const int probeIters = FC_LIVE_ITERATIONS_ON ? iterations : normalIters;
             float d0 = reuseCenter ? cache.distance : MapUnified(pos, params, probeIters, type, fp);
             float3 gradient = float3(
@@ -780,6 +790,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
             );
             // Normalize a derivative in model units, independent of probe size.
             if (useSurfaceGradient) gradient /= e;
+            if (solidProbes && d0 < 0.0f) gradient = -gradient;
             if (worldFieldsActive) {
                 float unit = useSurfaceGradient ? 1.0f : e;
                 gradient += unit * bubbleWallNormal(gradient / unit, pos, e, params);

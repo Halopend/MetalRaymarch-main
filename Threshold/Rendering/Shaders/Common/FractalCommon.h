@@ -2121,7 +2121,8 @@ static_assert(kMaxRepeatLevels == 8, "primitiveRepeatDistance lists one step per
     if ((k) > last || !primitiveRepeatLevel(best, q, scale,                                         \
             bakedPrimitiveRepeatLevel(r->levels, (k) - 1), (k), levels, fp, iterations)) break;
 FORCE_INLINE PrimitiveRepeatSample primitiveRepeatDistance(float3 p, constant PrimitiveRepeatGPU* r,
-                                                           FormulaParams fp, int iterations) {
+                                                           FormulaParams fp, int iterations,
+                                                           float shellHalf = -1.0f) {
     const float4 header = bakedPrimitiveRepeatHeader(r->header);
     const float levels = header.x;
     const int last = min(int(ceil(levels)), kMaxRepeatLevels);
@@ -2148,6 +2149,9 @@ FORCE_INLINE PrimitiveRepeatSample primitiveRepeatDistance(float3 p, constant Pr
         }
     }
 
+    // The whole repeat is one shape with one shell. The outline is a guide and
+    // keeps its own thickness.
+    best.distance = applyPrimitiveShell(best.distance, shellHalf);
     if (header.z > 0.0f) {
         float outline = primitiveRepeatOutlineDistance(p, bakedPrimitiveRepeatLevel(r->levels, 0), header.z);
         if (outline < best.distance) {
@@ -2565,13 +2569,14 @@ FORCE_INLINE float MapContinuous(float3 pos, FractalParams params, float fractio
 // native per-fold projection inside Map(); the custom space warp is universal.
 // (SpaceTransform is declared above, near the warp-stack functions.)
 
-// The base field at a point the space transforms have already moved.
-FORCE_INLINE float baseFormulaDistance(float3 point, FractalParams params, int type,
+// The base field at a point the space transforms in `w` have already moved.
+FORCE_INLINE float baseFormulaDistance(SpaceTransform w, FractalParams params, int type,
                                        FormulaParams fp, int iterations) {
+    const float shellHalf = primitiveShellHalf(type, fp, w.deScale);
     if (primitiveRepeatActive(type, params)) {
-        return primitiveRepeatDistance(point, params.sceneFields->primitiveRepeats, fp, iterations).distance;
+        return primitiveRepeatDistance(w.point, params.sceneFields->primitiveRepeats, fp, iterations, shellHalf).distance;
     }
-    return FractalDE_Dispatch(point, type, fp, iterations, formulaContext(params));
+    return applyPrimitiveShell(FractalDE_Dispatch(w.point, type, fp, iterations, formulaContext(params)), shellHalf);
 }
 
 // Fused sphere projection: the domain map and its DE divisor shared ALL their math
@@ -2642,7 +2647,7 @@ __attribute__((noinline))
 float warpCutProbe(float d, SpaceTransform w, float3 pos, FractalParams params, int type,
                    FormulaParams fp, int loopCount) {
     SpaceTransform across = applySpaceTransforms(pos, type, params, w.cutSide);
-    return warpCutDistance(d, baseFormulaDistance(across.point, params, type, fp, loopCount), w, across);
+    return warpCutDistance(d, baseFormulaDistance(across, params, type, fp, loopCount), w, across);
 }
 
 FORCE_INLINE float MapUnified(float3 pos, FractalParams params,
@@ -2656,7 +2661,7 @@ FORCE_INLINE float MapUnified(float3 pos, FractalParams params,
         return applyHandAttraction(d, pos, params);
     }
     int loopCount = is_function_constant_defined(FC_FRACTAL_ITERATIONS) ? FC_FRACTAL_ITERATIONS : iterations;
-    float d = warpedDistance(baseFormulaDistance(w.point, params, type, fp, loopCount), w);
+    float d = warpedDistance(baseFormulaDistance(w, params, type, fp, loopCount), w);
     if (warpCutNeedsProbe(d, w)) d = warpCutProbe(d, w, pos, params, type, fp, loopCount);
     d = applyWorldFields(d, pos, params, applyBubble);
     return applyHandAttraction(d, pos, params);
@@ -2672,7 +2677,7 @@ FORCE_INLINE float MapDistOnlyUnified(float3 pos, FractalParams params,
         return applyHandAttraction(d, pos, params);
     }
     int loopCount = is_function_constant_defined(FC_SHADOW_ITERATIONS) ? FC_SHADOW_ITERATIONS : iterations;
-    float d = warpedDistance(baseFormulaDistance(w.point, params, type, fp, loopCount), w);
+    float d = warpedDistance(baseFormulaDistance(w, params, type, fp, loopCount), w);
     if (warpCutNeedsProbe(d, w)) d = warpCutProbe(d, w, pos, params, type, fp, loopCount);
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);
@@ -2703,7 +2708,7 @@ FORCE_INLINE float MapContinuousUnified(float3 pos, FractalParams params,
     int loopCount = max(isMB
                         ? int(ceil(fractionalIterations))
                         : int(fractionalIterations), 1);
-    float d = warpedDistance(baseFormulaDistance(w.point, params, type, fp, loopCount), w);
+    float d = warpedDistance(baseFormulaDistance(w, params, type, fp, loopCount), w);
     if (warpCutNeedsProbe(d, w)) d = warpCutProbe(d, w, pos, params, type, fp, loopCount);
     d = applySafetyBubble(d, pos, params);
     return applyHandAttraction(d, pos, params);

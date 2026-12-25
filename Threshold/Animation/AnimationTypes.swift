@@ -845,10 +845,15 @@ struct AnimationScene: Codable, Identifiable, Equatable, Sendable {
                 let values = (0..<16).map {
                     FormulaCatalog.getParam(params, index: $0)
                 }
+                // Files that already use the primitive's own slots keep the
+                // sizes and shell they were saved with.
+                let isCurrent = fractalType == .constructionPrimitive
                 fractalType = .constructionPrimitive
-                baseline?.geometry.fractalType = .constructionPrimitive
-                baseline?.geometry.formulaParams = params
-                for index in keyframes.indices {
+                if !isCurrent || baseline?.geometry.fractalType != .constructionPrimitive {
+                    baseline?.geometry.fractalType = .constructionPrimitive
+                    baseline?.geometry.formulaParams = params
+                }
+                for index in keyframes.indices where !isCurrent || keyframes[index].formulaParamValues == nil {
                     keyframes[index].formulaParamValues = values
                 }
             } else if formula.effectKind == .fractal {

@@ -134,7 +134,7 @@ struct PrimitiveRepeatTests {
     private struct Probe {
         let device: MTLDevice, queue: MTLCommandQueue, library: MTLLibrary
         let repeated: MTLComputePipelineState, single: MTLComputePipelineState
-        let sample: MTLComputePipelineState, legacy: MTLComputePipelineState
+        let sample: MTLComputePipelineState, legacy: MTLComputePipelineState, normals: MTLComputePipelineState
 
         init() async throws {
             let device = try #require(MTLCreateSystemDefaultDevice())
@@ -153,6 +153,15 @@ struct PrimitiveRepeatTests {
             kernel void probeSingle(constant Uniforms& u [[buffer(0)]], constant float3* points [[buffer(1)]],
                                     device float2* result [[buffer(2)]], uint id [[thread_position_in_grid]]) {
                 result[id] = DE_ConstructionPrimitive_Dist(points[id], u.formulaParams, u.formulaParams.rotMatrix1, 8);
+            }
+            // The normal at a hit seen from 4 units away, where a probe steps 0.002.
+            kernel void probeNormal(constant Uniforms& u [[buffer(0)]], constant float3* points [[buffer(1)]],
+                                    device float4* result [[buffer(2)]], uint id [[thread_position_in_grid]]) {
+                FractalParams params = {};
+                params.sceneFields = &u.sceneFields;
+                OrbitCache cache;
+                MapWithOrbitCacheUnified(points[id], params, 8, FractalTypeConstructionPrimitive, u.formulaParams, 8, cache);
+                result[id] = float4(GetNormal(points[id], 4.0f, params, 8, FractalTypeConstructionPrimitive, u.formulaParams, cache), 0.0f);
             }
             // The level that owns each point and its color, straight from the walk and as shading reads them.
             kernel void probeSample(constant Uniforms& u [[buffer(0)]], constant float3* points [[buffer(1)]],
@@ -226,6 +235,7 @@ struct PrimitiveRepeatTests {
             single = try await pipeline("probeSingle")
             sample = try await pipeline("probeSample")
             legacy = try await pipeline("probeBeforeLevels")
+            normals = try await pipeline("probeNormal")
         }
 
         static func uniforms(_ formula: FormulaParams, _ record: PrimitiveRepeatGPU?) -> Uniforms {
@@ -278,6 +288,49 @@ struct PrimitiveRepeatTests {
         /// The repeat's distance at each point.
         func distances(_ recipe: PrimitiveRepeat, _ formula: FormulaParams, _ points: [SIMD3<Float>]) throws -> [Float] {
             try run(repeated, points, formula: formula, record: #require(recipe.gpuRecord(for: formula))).map(\.x)
+        }
+    }
+
+    private static func hollow(_ formula: FormulaParams, thickness: Float) -> FormulaParams {
+        var formula = formula
+        FormulaCatalog.setParam(&formula, index: FractalPrimitiveKind.hollowIndex, value: 1)
+        FormulaCatalog.setParam(&formula, index: FractalPrimitiveKind.shellThicknessIndex, value: thickness)
+        return formula
+    }
+
+    @Test("Hollow leaves a wall of the set thickness, alone and repeated")
+    func hollowShell() async throws {
+        let probe = try await Probe()
+        let points = Self.points(2_000, within: 2.5, seed: 41)
+        for kind in FractalPrimitiveKind.allCases {
+            let solid = kind.bundledFormulaParams
+            let record = kind.canRepeat ? PrimitiveRepeat(levels: 3).gpuRecord(for: solid) : nil
+            for record in kind.canRepeat ? [nil, record] : [nil] {
+                let before = try probe.run(probe.repeated, points, formula: solid, record: record)
+                let after = try probe.run(probe.repeated, points, formula: Self.hollow(solid, thickness: 0.06), record: record)
+                let worst = zip(before, after).map { b, a in
+                    abs(a.x - (kind.canBeHollow ? abs(b.x) - 0.03 : b.x))
+                }.max() ?? .infinity
+                #expect(worst < 1e-5, "\(kind) repeated: \(record != nil), off by \(worst)")
+                // -99 marks a point where the shading path measured something else.
+                #expect(!after.contains { $0.y == -99 }, "\(kind) shades a different surface")
+            }
+        }
+    }
+
+    @Test("A paper-thin wall faces outward outside and inward inside")
+    func hollowNormals() async throws {
+        let probe = try await Probe()
+        let directions = Self.directions(500, seed: 43)
+        for thickness: Float in [0, 0.0002, 0.05] {
+            let formula = Self.hollow(Self.formula(.sphere, 1), thickness: thickness)
+            for side: Float in [1, -1] {
+                let points = directions.map { $0 * (1 + side * (0.5 * thickness + 1e-4)) }
+                let normals = try probe.dispatch(probe.normals, points, uniforms: Probe.uniforms(formula, nil),
+                                                 as: SIMD4<Float>.self)
+                let worst = zip(directions, normals).map { simd_dot($0 * side, $1.xyz3) }.min() ?? -1
+                #expect(worst > 0.99, "thickness \(thickness), side \(side): \(worst)")
+            }
         }
     }
 

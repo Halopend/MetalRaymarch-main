@@ -1213,6 +1213,16 @@ enum FractalPrimitiveKind: String, CaseIterable, Identifiable {
         var id: Int { index }
     }
 
+    /// Hollow reads slot 3 as a switch and slot 4 as the shell's thickness
+    /// (primitiveShellHalf in FractalFormulas.h). Zero in scenes saved before it.
+    static let hollowIndex = 3
+    static let shellThicknessIndex = 4
+    static let shellThicknessRange: ClosedRange<Float> = 0...1
+    static let defaultShellThickness: Float = 0.02
+
+    /// The Bulb Seed's value is an escape potential, with no wall to draw.
+    var canBeHollow: Bool { self != .mandelbulbSeed }
+
     /// Shape-specific labels for the statically compiled parameter slots.
     var dimensions: [Dimension] {
         switch self {

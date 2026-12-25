@@ -84,6 +84,26 @@ struct PrimitiveLibraryTests {
     }
 
     @MainActor
+    @Test("A hollow shape stays hollow when the seed changes, until its dimensions are reset")
+    func hollowFollowsTheSeed() {
+        let settings = RenderSettings()
+        let store = ControlStateStore(renderSettings: settings)
+        let thickness = FractalPrimitiveKind.shellThicknessIndex
+        settings.withPersistenceSuppressed {
+            store.pushConstructionPrimitive(.box)
+            #expect(!store.isPrimitiveHollow)
+            store.setPrimitiveHollow(true)
+            #expect(store.isPrimitiveHollow)
+            #expect(FormulaCatalog.getParam(settings.formulaParams, index: thickness) == FractalPrimitiveKind.defaultShellThickness)
+            store.pushConstructionPrimitive(.sphere)
+            #expect(store.selectedPrimitive == .sphere && store.isPrimitiveHollow)
+            store.pushConstructionPrimitive(.sphere, resetsShell: true)
+            #expect(!store.isPrimitiveHollow)
+            #expect(FormulaCatalog.getParam(settings.formulaParams, index: thickness) == 0)
+        }
+    }
+
+    @MainActor
     @Test("Reset Transforms empties the stack and nothing else")
     func resetTransforms() {
         let settings = RenderSettings()

@@ -37709,6 +37709,57 @@
           }
         }
       }
+    },
+    "Shell Thickness" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épaisseur de la coque"
+          }
+        }
+      }
+    },
+    "Hollow" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creux"
+          }
+        }
+      }
+    },
+    "Repeat settings" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réglages de la répétition"
+          }
+        }
+      }
+    },
+    "Draws only the surface, with empty space inside." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dessine seulement la surface, avec du vide à l’intérieur."
+          }
+        }
+      }
+    },
+    "Walls keep this thickness after transforms and repeats. At 0 the surface is as thin as it can be drawn." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les parois gardent cette épaisseur après les transformations et les répétitions. À 0, la surface est aussi mince que l’affichage le permet."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

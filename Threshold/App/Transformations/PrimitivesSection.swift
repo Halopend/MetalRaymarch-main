@@ -87,29 +87,8 @@ struct PrimitivesSection: View {
                 ShapeNameGuide(primitive: selectedPrimitive)
             }
 
-            ForEach(FractalPrimitiveKind.Family.allCases) { family in
-                let members = family.members
-                if !members.isEmpty {
-                    seedGroup(title: family.title, subtitle: family.subtitle) {
-                        ForEach(members) { primitive in
-                            primitiveCard(primitive)
-                        }
-                    }
-                }
-            }
-
-            if !userPrimitives.isEmpty || onNewPrimitive != nil {
-                seedGroup(title: String(localized: "Your Primitives"),
-                          subtitle: String(localized: "Written in Metal Studio. Right-click or long-press one to edit it.")) {
-                    if let onNewPrimitive {
-                        newPrimitiveCard(onNewPrimitive)
-                    }
-                    ForEach(userPrimitives, id: \.shortHash) { formula in
-                        userPrimitiveCard(formula)
-                    }
-                }
-            }
-
+            // The chosen shape's own settings come before the library, so they
+            // are in view without scrolling past every card.
             if cache.activeFormulaIsUserPrimitive {
                 Text("This primitive's parameters are in the Formula section.")
                     .font(.caption2)
@@ -133,6 +112,29 @@ struct PrimitivesSection: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
                 .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            }
+
+            ForEach(FractalPrimitiveKind.Family.allCases) { family in
+                let members = family.members
+                if !members.isEmpty {
+                    seedGroup(title: family.title, subtitle: family.subtitle) {
+                        ForEach(members) { primitive in
+                            primitiveCard(primitive)
+                        }
+                    }
+                }
+            }
+
+            if !userPrimitives.isEmpty || onNewPrimitive != nil {
+                seedGroup(title: String(localized: "Your Primitives"),
+                          subtitle: String(localized: "Written in Metal Studio. Right-click or long-press one to edit it.")) {
+                    if let onNewPrimitive {
+                        newPrimitiveCard(onNewPrimitive)
+                    }
+                    ForEach(userPrimitives, id: \.shortHash) { formula in
+                        userPrimitiveCard(formula)
+                    }
+                }
             }
 
             sceneAssemblyEditor
@@ -277,7 +279,7 @@ struct PrimitivesSection: View {
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 Button {
-                    cache.pushConstructionPrimitive(primitive)
+                    cache.pushConstructionPrimitive(primitive, resetsShell: true)
                 } label: {
                     Label("Reset", systemImage: AppIcons.arrowCounterclockwise)
                         .font(.caption)
@@ -302,6 +304,8 @@ struct PrimitivesSection: View {
                     )?.id
                 )
             }
+
+            if primitive.canBeHollow { hollowEditor }
         }
         .padding(10)
         .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
@@ -309,6 +313,39 @@ struct PrimitivesSection: View {
             RoundedRectangle(cornerRadius: 10)
                 .stroke(Color.accentColor.opacity(0.22), lineWidth: 1)
         )
+    }
+
+    @ViewBuilder
+    private var hollowEditor: some View {
+        Toggle(isOn: Binding(get: { cache.isPrimitiveHollow }, set: { cache.setPrimitiveHollow($0) })) {
+            Label("Hollow", systemImage: "square.dashed.inset.filled")
+                .font(.subheadline)
+        }
+        .toggleStyle(.switch)
+        .help("Draws only the surface, with empty space inside.")
+
+        if cache.isPrimitiveHollow {
+            let thickness = FractalPrimitiveKind.Dimension(
+                index: FractalPrimitiveKind.shellThicknessIndex, name: "Shell Thickness",
+                icon: "circle.circle", range: FractalPrimitiveKind.shellThicknessRange)
+            EffectSliderRow(
+                icon: thickness.icon,
+                label: thickness.name,
+                value: dimensionBinding(thickness),
+                range: thickness.range,
+                enabled: .constant(true),
+                onChanged: {},
+                showToggle: false,
+                valueFormat: { String(format: "%.3f", locale: .current, $0) },
+                rangeKey: ParameterNodeRegistry.shared.node(
+                    for: .constructionPrimitive, formulaIndex: thickness.index
+                )?.id
+            )
+            Text("Walls keep this thickness after transforms and repeats. At 0 the surface is as thin as it can be drawn.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func dimensionBinding(_ dimension: FractalPrimitiveKind.Dimension) -> Binding<Float> {

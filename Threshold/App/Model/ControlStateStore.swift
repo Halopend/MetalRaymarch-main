@@ -517,6 +517,22 @@ final class ControlStateStore {
         settings?.primitiveRepeats = primitiveRepeats
     }
 
+    /// Whether the primitive is drawn as a shell with empty space inside.
+    var isPrimitiveHollow: Bool {
+        FormulaCatalog.getParam(formulaParams, index: FractalPrimitiveKind.hollowIndex) > 0.5
+    }
+
+    func setPrimitiveHollow(_ on: Bool) {
+        guard fractalType == .constructionPrimitive, let settings else { return }
+        settings.setManualFormulaParamOverride(index: FractalPrimitiveKind.hollowIndex, value: on ? 1 : 0)
+        let thickness = FractalPrimitiveKind.shellThicknessIndex
+        // A scene that was never hollow has no thickness yet.
+        if on, FormulaCatalog.getParam(settings.formulaParams, index: thickness) <= 0 {
+            settings.setManualFormulaParamOverride(index: thickness, value: FractalPrimitiveKind.defaultShellThickness)
+        }
+        formulaParams = settings.formulaParams
+    }
+
     var hasTransformsToRemove: Bool { !spaceWarpStack.isEmpty }
 
     /// Empties the Transform stack, with the music mappings that drove it.
@@ -650,9 +666,17 @@ final class ControlStateStore {
     ///
     /// The repeat stays while seeds are switched, even where the type's stored
     /// defaults replace the geometry. `recipe` sets a new one with the seed.
+    /// A hollow shape stays hollow too, unless `resetsShell`.
     @MainActor
-    func pushConstructionPrimitive(_ primitive: FractalPrimitiveKind, repeating recipe: PrimitiveRepeat? = nil) {
-        let authoredParams = primitive.bundledFormulaParams
+    func pushConstructionPrimitive(_ primitive: FractalPrimitiveKind, repeating recipe: PrimitiveRepeat? = nil,
+                                   resetsShell: Bool = false) {
+        var authoredParams = primitive.bundledFormulaParams
+        if fractalType == .constructionPrimitive, !resetsShell {
+            for index in [FractalPrimitiveKind.hollowIndex, FractalPrimitiveKind.shellThicknessIndex] {
+                FormulaCatalog.setParam(&authoredParams, index: index,
+                                        value: FormulaCatalog.getParam(formulaParams, index: index))
+            }
+        }
         let repeats = recipe.map { [$0] } ?? primitiveRepeats
 
         guard let appModel = _appModel else {
@@ -663,7 +687,7 @@ final class ControlStateStore {
             return
         }
 
-        Task { @MainActor in
+        Task { @MainActor [authoredParams] in
             // Switch first: the canonical built-in path detaches any previous
             // runtime custom fractal. Apply type defaults before writing the
             // selected primitive params so defaults cannot replace it with Sphere.

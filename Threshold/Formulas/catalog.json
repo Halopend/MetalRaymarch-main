@@ -10,7 +10,9 @@
       "params": [
         { "index": 0, "name": "Primitive", "default": 0.0, "min": 0.0, "max": 12.0, "step": 1.0, "isHidden": true },
         { "index": 1, "name": "Primary Size", "default": 1.0, "min": 0.05, "max": 30.0, "step": 0.05 },
-        { "index": 2, "name": "Secondary Size", "default": 0.25, "min": 0.0, "max": 2.0, "step": 0.01 }
+        { "index": 2, "name": "Secondary Size", "default": 0.25, "min": 0.0, "max": 2.0, "step": 0.01 },
+        { "index": 3, "name": "Hollow", "default": 0.0, "min": 0.0, "max": 1.0, "step": 1.0, "isHidden": true },
+        { "index": 4, "name": "Shell Thickness", "default": 0.0, "min": 0.0, "max": 1.0, "step": 0.001 }
       ]
     },
     {

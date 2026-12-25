@@ -405,6 +405,15 @@ struct AnimationSceneStateTests {
         #expect(decodedPrimitive.keyframes.allSatisfy {
             $0.formulaParamValues?[0] == 4 && $0.formulaParamValues?[1] == 2.5
         })
+        // A file already in the primitive's own slots keeps its sizes and shell.
+        var values = [Float](repeating: 0, count: 16)
+        values[0] = 4; values[1] = 1.25
+        values[FractalPrimitiveKind.hollowIndex] = 1
+        values[FractalPrimitiveKind.shellThicknessIndex] = 0.05
+        for index in primitiveScene.keyframes.indices { primitiveScene.keyframes[index].formulaParamValues = values }
+        let reopened = try JSONDecoder().decode(AnimationScene.self, from: JSONEncoder().encode(primitiveScene))
+        #expect(!reopened.keyframes.isEmpty)
+        #expect(reopened.keyframes.allSatisfy { $0.formulaParamValues == values })
         let settings = RenderSettings()
         let manager = AnimationManager(renderSettings: settings)
         manager.currentScene = decodedPrimitive

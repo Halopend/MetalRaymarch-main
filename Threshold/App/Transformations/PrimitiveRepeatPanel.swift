@@ -13,6 +13,9 @@ struct PrimitiveRepeatPanel: View {
     let primitive: FractalPrimitiveKind
 
     @State private var showsMore = false
+    /// Closed until asked for: the panel sits above the shape library, and the
+    /// open editor would push the library off the page.
+    @State private var showsEditor = false
     /// The level whose own settings are open.
     @State private var openLevel: Int?
     /// Color mapping to go back to when Color by Level is switched off.
@@ -26,7 +29,10 @@ struct PrimitiveRepeatPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle(isOn: Binding(get: { isOn }, set: { on in cache.updatePrimitiveRepeat { $0.isEnabled = on } })) {
+            Toggle(isOn: Binding(get: { isOn }, set: { on in
+                cache.updatePrimitiveRepeat { $0.isEnabled = on }
+                showsEditor = on
+            })) {
                 Label("Repeat This Primitive", systemImage: "circle.hexagongrid")
                     .font(.subheadline.weight(.semibold))
             }
@@ -38,7 +44,12 @@ struct PrimitiveRepeatPanel: View {
                     ? "Bulb Seed cannot repeat. It needs Mandelbulb Steps to give a true distance."
                     : "This shape cannot repeat, because it goes on without end.")
             } else if isOn {
-                editor
+                DisclosureGroup(isExpanded: $showsEditor) {
+                    VStack(alignment: .leading, spacing: 10) { editor }
+                        .padding(.top, 8)
+                } label: {
+                    Text("Repeat settings").font(.caption.weight(.semibold))
+                }
             } else {
                 note("Grow smaller copies on the shape, then smaller copies on those.")
             }
