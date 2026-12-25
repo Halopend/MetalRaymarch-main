@@ -84,6 +84,7 @@ typedef NS_ENUM(EnumBackingType, FunctionConstantIndex)
     FCIndexConeCoverageAA      = 23, // bool: Bake the cone-coverage silhouette AA toggle
     FCIndexMarchGuide          = 24, // bool: Entry point takes the frame-to-frame march guide buffers
     FCIndexFoldSeams           = 25, // bool: Compile in the glowing fold seams (Coloring > Mapping toggle)
+    FCIndexLiveIterations      = 26, // bool: The iteration count is read per frame (music drives it); set instead of index 0
 };
 
 // Fractal type selection

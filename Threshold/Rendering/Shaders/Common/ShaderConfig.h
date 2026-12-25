@@ -101,6 +101,15 @@ using namespace metal;
 // Fractal iteration counts - controls loop unrolling in hot Map() function
 constant int FC_FRACTAL_ITERATIONS [[function_constant(FCIndexFractalIterations)]];
 
+// Baked true instead of FC_FRACTAL_ITERATIONS for a scene whose iteration count
+// music drives: a pipeline per count would recompile as it moves. The count is
+// the frame's uniform, and every depth is the one a baked count would use.
+constant bool FC_LIVE_ITERATIONS [[function_constant(FCIndexLiveIterations)]];
+constant bool FC_LIVE_ITERATIONS_ON = is_function_constant_defined(FC_LIVE_ITERATIONS) ? FC_LIVE_ITERATIONS : false;
+// The specialized pipelines evaluate MapUnified at the hit's full depth whatever
+// depth a caller asks for; the generic one honors the caller.
+constant bool FC_FULL_DEPTH_PROBES = is_function_constant_defined(FC_FRACTAL_ITERATIONS) || FC_LIVE_ITERATIONS_ON;
+
 // Shadow iteration counts (typically fractalIterations - 2)
 constant int FC_SHADOW_ITERATIONS [[function_constant(FCIndexShadowIterations)]];
 

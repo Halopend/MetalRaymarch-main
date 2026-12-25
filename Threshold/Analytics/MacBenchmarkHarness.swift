@@ -67,6 +67,8 @@
 //                                          (the first compile's, FirstCompileSwitches).
 //                                          parameterLiterals alone still bakes the
 //                                          switches; skip both for no baking at all.
+//                                          iterations, power and sphereProjection take
+//                                          the path of a value that music drives.
 //    THRESHOLD_BENCHMARK_BAKE_PLAN=/p.json time groups of baked parameters against
 //                                          each other (MacBakeBenchmark.swift,
 //                                          driven by Scripts/perf_bake.py).
@@ -1093,7 +1095,8 @@ enum MacBenchmarkHarness {
         } while CACurrentMediaTime() < specializedDeadline
         log("  specialized pipeline \(appModel.isUsingSpecializedPipeline ? "ready" : "NOT READY (measuring the generic pipeline)") "
             + "after \(specializationFrames) frame(s)"
-            + (ViewportRenderer.benchDeviceParity ? " [device parity]" : ""))
+            + (ViewportRenderer.benchDeviceParity ? " [device parity]" : "")
+            + " \(renderer.scenePipelineKey ?? "")")
         if waitForLiterals && !renderer.usingParameterLiterals {
             log("  parameter-literal pipeline missed the warmup deadline")
         }

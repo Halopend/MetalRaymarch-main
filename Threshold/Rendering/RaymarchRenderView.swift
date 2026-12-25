@@ -851,7 +851,7 @@ final class ViewportRenderer {
     private struct PipelineKeyInputs: Equatable {
         var customHash: String?
         var fractalType: Int32
-        var iterations: Int32
+        var iterations: Int32?
         var power: Int32?
         var safetyBubbleEnabled: Bool
         var shadowsEnabled: Bool
@@ -868,6 +868,8 @@ final class ViewportRenderer {
         var deviceShadowIterations: Int32?
     }
     private var cachedPipelineKey: (inputs: PipelineKeyInputs, key: String)?
+    /// Names the structural constants of the last frame, for benchmark logs.
+    var scenePipelineKey: String? { cachedPipelineKey?.key }
     var parameterLiteralStatistics: ViewportSpecializedPipelineCache.Statistics {
         specializedPipelineBuilder.literalCache.statistics
     }
@@ -2354,18 +2356,17 @@ final class ViewportRenderer {
         // first-launch compile isn't competing with itself for the GPU compiler.
         guard let genericPipeline = genericPipelineSlot.current else { return nil }
         let settings = evaluatedFrame?.settings ?? appModel.renderSettings.snapshot()
-        let iterations = Int32(settings.fractalIterations)
+        // Nil for a value music drives: it is read per frame instead.
+        let iterations = Self.benchSkipsConstant("iterations") ? nil : settings.bakedIterations
         let fractalType = settings.fractalType.rawValue
-        let power = FormulaCatalog.specializedMandelbulbPower(
-            fractalType: settings.fractalType,
-            formulaParams: settings.formulaParams
-        )
+        let power = Self.benchSkipsConstant("power") ? nil : settings.bakedMandelbulbPower
         // Match the values written to the per-frame uniforms so feature-off
         // variants can dead-code-eliminate their hot-path branches. Mandelbulb
         // uses the same scene-authored bubble state as external formulas.
         let safetyBubbleEnabled = settings.safetyBubbleEnabled
         let shadowsEnabled = settings.shadowsEnabled
-        let sphereProjectionEnabled = settings.sphereProjectionEnabled && settings.sphereProjectionBlend > 0
+        let sphereProjectionEnabled = settings.compilesSphereProjection
+            || (settings.sphereProjectionEnabled && Self.benchSkipsConstant("sphereProjection"))
 
         // Atomic (library, hash) read so the cache-key hash and the build library
         // always come from the SAME activation. Namespace custom-formula pipelines
@@ -2404,10 +2405,11 @@ final class ViewportRenderer {
         let coneCoverageAA: Bool? = Self.benchBakesConeCoverageAA ? settings.coneCoverageAAEnabled : nil
         // The seam toggle alone, never its sliders: dragging one must not recompile.
         let foldSeams = settings.foldSeams.enabled
+        let tierIterations = iterations == nil ? settings.baseFractalIterations : settings.fractalIterations
         let deviceTier: (shadowIterations: Int32, qualityMode: Int32)? = Self.benchDeviceParity
-            ? (reducedSecondaryIterationsForShader(iterations: settings.fractalIterations,
+            ? (reducedSecondaryIterationsForShader(iterations: tierIterations,
                                                    fractalType: settings.fractalType, forShadow: true),
-               FragmentPipelineIdentity.qualityMode(forIterations: settings.fractalIterations))
+               FragmentPipelineIdentity.qualityMode(forIterations: tierIterations))
             : nil
         // The key only changes when a structural input does, so the string is
         // rebuilt on a change instead of on every frame.
@@ -2427,7 +2429,7 @@ final class ViewportRenderer {
             // space warp riding a built-in), not only fractalType == .custom.
             let customPrefix = custom.hash.map { "CX\($0)_" } ?? ""
             let powerKey = power.map { "_P\($0)" } ?? ""
-            key = customPrefix + "FT\(fractalType)_FI\(iterations)\(powerKey)_B\(safetyBubbleEnabled ? 1 : 0)_SH\(shadowsEnabled ? 1 : 0)_SP\(sphereProjectionEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)_HF\(hasHandField ? 1 : 0)"
+            key = customPrefix + "FT\(fractalType)_FI\(iterations.map(String.init) ?? "L")\(powerKey)_B\(safetyBubbleEnabled ? 1 : 0)_SH\(shadowsEnabled ? 1 : 0)_SP\(sphereProjectionEnabled ? 1 : 0)_SW\(hasSpaceWarp ? 1 : 0)_HF\(hasHandField ? 1 : 0)"
                 + (warpTypeMask.map { "_WM\(String($0, radix: 16))" } ?? "")
                 + (hasScenePrimitives.map { "_PR\($0 ? 1 : 0)" } ?? "") + (bubbleSphere ? "_BS1" : "")
                 + (smartAdvance.map { "_SA\($0 ? 1 : 0)" } ?? "") + (coneCoverageAA.map { "_CA\($0 ? 1 : 0)" } ?? "")

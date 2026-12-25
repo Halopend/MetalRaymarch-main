@@ -40,6 +40,38 @@ struct ShaderParameterDrivers: Equatable, Sendable {
     var fractalType = FractalModelType.mandelbox
     var formulaBinding: UUID?
     var geometryBindings: FormulaGeometryBindings?
+
+    /// The mappings music plays, whether or not their channel makes a sound now.
+    var activeMappings: some Sequence<MusicReactiveMapping> {
+        let isolated = isolatedMapping
+        return mappings.lazy.filter { mapping in isolated == nil ? mapping.isEnabled : mapping.id == isolated }
+    }
+}
+
+/// Values every pipeline of a scene builds in, or nil for one that music drives.
+/// Those stay uniforms: built in, each new value was a compile of its own, with
+/// the generic shader drawing meanwhile.
+extension RenderSettingsSnapshot {
+    /// Nil bakes FC_LIVE_ITERATIONS instead.
+    var bakedIterations: Int32? {
+        shaderParameterDrivers.activeMappings.contains { $0.target == .iterations } ? nil : Int32(self.fractalIterations)
+    }
+
+    var bakedMandelbulbPower: Int32? {
+        let power = FormulaCatalog.specializedMandelbulbPower(fractalType: self.fractalType, formulaParams: self.formulaParams)
+        guard power != nil else { return nil }
+        let driven = shaderParameterDrivers.activeMappings.contains {
+            $0.target.formulaDescriptor(for: self.fractalType)?.index == 0
+        }
+        return driven ? nil : power
+    }
+
+    /// Whether the sphere projection is compiled in. Its blend resting at zero
+    /// compiles it out, unless music will move it.
+    var compilesSphereProjection: Bool {
+        self.sphereProjectionEnabled && (self.sphereProjectionBlend > 0
+            || shaderParameterDrivers.activeMappings.contains { $0.target == .sphereProjectionBlend })
+    }
 }
 
 /// Immutable GPU resources retained by the scene snapshot that selected them.
@@ -228,7 +260,8 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
 
     var shaderHash: String?
     var fractalType: Int32
-    var iterations: Int32
+    /// Nil: music drives the count, so it is a uniform (FC_LIVE_ITERATIONS).
+    var iterations: Int32?
     var shadowIterations: Int32
     var qualityMode: Int32
     var neon: Bool
@@ -259,13 +292,16 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
     init(settings: RenderSettingsSnapshot, iterations: Int, neon: Bool) {
         shaderHash = settings.shaderBinding?.hash
         fractalType = settings.fractalType.rawValue
-        self.iterations = Int32(iterations)
-        shadowIterations = reducedSecondaryIterationsForShader(iterations: iterations,
+        let live = settings.bakedIterations == nil
+        self.iterations = live ? nil : Int32(iterations)
+        // The shadow and occlusion tier follows the count the scene was authored
+        // with, so music does not switch tiers mid-song.
+        let tier = live ? settings.baseFractalIterations : iterations
+        shadowIterations = reducedSecondaryIterationsForShader(iterations: tier,
             fractalType: settings.fractalType, forShadow: true)
-        qualityMode = Self.qualityMode(forIterations: iterations)
+        qualityMode = Self.qualityMode(forIterations: tier)
         self.neon = neon
-        power = FormulaCatalog.specializedMandelbulbPower(fractalType: settings.fractalType,
-                                                         formulaParams: settings.formulaParams)
+        power = settings.bakedMandelbulbPower
         bubble = settings.safetyBubbleEnabled
         spaceWarp = settings.hasSpaceWarp
         warpTypeMask = settings.shaderBinding == nil ? settings.spaceWarpTypeMask : nil
@@ -339,7 +375,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         if foldSeams == true { features += "_FS1" }
         // Secondary iteration count is derived from type and primary count.
         let prefix = shaderHash.map { "CX\($0)_" } ?? ""
-        return prefix + "FT\(fractalType)_FI\(iterations)" + features
+        return prefix + "FT\(fractalType)_FI\(iterations.map(String.init) ?? "L")" + features
             + "_N\(neon ? 1 : 0)" + suffix
     }
 
@@ -353,7 +389,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
             guard var value else { return }
             constants.setConstantValue(&value, type: .bool, index: index.rawValue)
         }
-        integer(iterations, .FCIndexFractalIterations)
+        if let iterations { integer(iterations, .FCIndexFractalIterations) } else { boolean(true, .FCIndexLiveIterations) }
         integer(shadowIterations, .FCIndexShadowIterations)
         integer(fractalType, .FCIndexFractalType)
         integer(qualityMode, .FCIndexQualityMode)

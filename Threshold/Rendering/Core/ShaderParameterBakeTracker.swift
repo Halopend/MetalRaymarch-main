@@ -554,7 +554,7 @@ private extension ShaderParameterDrivers {
             }
         }
         if let animatedRepeatSlot { warpTarget(animatedRepeatSlot, field: .param2) }
-        for mapping in mappings where isolatedMapping.map({ $0 == mapping.id }) ?? mapping.isEnabled {
+        for mapping in activeMappings {
             if let slot = mapping.target.spaceWarpSlot {
                 warpTarget(slot, field: mapping.spaceWarpField)
             } else if let id = mapping.target.parameterTargetID(for: fractalType) {

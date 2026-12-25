@@ -157,7 +157,8 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
     struct Request: @unchecked Sendable {
         let ticket: PipelineBuildTicket
         var key: String { ticket.key }
-        let iterations: Int32
+        /// Nil: read per frame (FC_LIVE_ITERATIONS).
+        let iterations: Int32?
         let fractalType: Int32
         let power: Int32?
         let safetyBubbleEnabled: Bool
@@ -353,8 +354,12 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         if let plan = request.variant.plan {
             ShaderParameterLayout.apply(plan.words, to: constants)
         }
-        var iterations = request.iterations
-        constants.setConstantValue(&iterations, type: .int, index: FunctionConstantIndex.fractalIterations.rawValue)
+        if var iterations = request.iterations {
+            constants.setConstantValue(&iterations, type: .int, index: FunctionConstantIndex.fractalIterations.rawValue)
+        } else {
+            var live = true
+            constants.setConstantValue(&live, type: .bool, index: FunctionConstantIndex.liveIterations.rawValue)
+        }
         var fractalType = request.fractalType
         constants.setConstantValue(&fractalType, type: .int, index: FunctionConstantIndex.fractalType.rawValue)
         if var power = request.power {

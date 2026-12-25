@@ -704,7 +704,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
     float gradientGuard = kPowEpsilon * normalScale * normalScale;
     if (formulaUsesContext(type)) {
         // Fallback: use cached center distance, reduced iterations.
-        int normalIters = ReducedSecondaryIterations(iterations, type, false);
+        int normalIters = FC_LIVE_ITERATIONS_ON ? iterations : ReducedSecondaryIterations(iterations, type, false);
         // Probe the same final composed field as the primary march. In
         // particular, the hand field stays anchored in original model/world
         // space instead of being sampled at the warped Mandelbox coordinates.
@@ -717,8 +717,7 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
         // fourth full DE evaluation is redundant. Generic pipelines (reduced
         // probes) and Custom formulas (orbit and distance variants are not
         // guaranteed equal) keep the evaluated centre.
-        const bool reuseCenter = is_function_constant_defined(FC_FRACTAL_ITERATIONS)
-            && type != FractalTypeCustom;
+        const bool reuseCenter = FC_FULL_DEPTH_PROBES && type != FractalTypeCustom;
         float d0 = reuseCenter ? cache.distance : MapUnified(pos, params, normalIters, type, fp);
         float dx = MapUnified(pos + float3(e, 0, 0), params,
                               normalIters, type, fp);
@@ -768,12 +767,13 @@ FORCE_INLINE float3 GetNormal(float3 pos, float distance, FractalParams params, 
             // ignore iteration count. Both can reuse the cached distance.
             // Other formulas follow the specialized pipeline rule above.
             const bool reuseCenter = useSurfaceGradient ||
-                (is_function_constant_defined(FC_FRACTAL_ITERATIONS) && type != FractalTypeCustom);
-            float d0 = reuseCenter ? cache.distance : MapUnified(pos, params, normalIters, type, fp);
+                (FC_FULL_DEPTH_PROBES && type != FractalTypeCustom);
+            const int probeIters = FC_LIVE_ITERATIONS_ON ? iterations : normalIters;
+            float d0 = reuseCenter ? cache.distance : MapUnified(pos, params, probeIters, type, fp);
             float3 gradient = float3(
-                MapUnified(pos + float3(e,0,0), params, normalIters, type, fp) - d0,
-                MapUnified(pos + float3(0,e,0), params, normalIters, type, fp) - d0,
-                MapUnified(pos + float3(0,0,e), params, normalIters, type, fp) - d0
+                MapUnified(pos + float3(e,0,0), params, probeIters, type, fp) - d0,
+                MapUnified(pos + float3(0,e,0), params, probeIters, type, fp) - d0,
+                MapUnified(pos + float3(0,0,e), params, probeIters, type, fp) - d0
             );
             // Normalize a derivative in model units, independent of probe size.
             if (useSurfaceGradient) gradient /= e;
