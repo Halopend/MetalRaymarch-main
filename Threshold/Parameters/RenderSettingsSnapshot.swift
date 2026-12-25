@@ -150,7 +150,11 @@ struct RenderSettingsSnapshot: Sendable {
     let spaceWarpStack: SpaceWarpStack
     /// `spaceWarpTypeMask` of the authored stack (FC_WARP_TYPE_MASK); always a
     /// superset of the types in the packed `spaceWarpStack` of the same snapshot.
-    let spaceWarpTypeMask: Int32
+    var spaceWarpTypeMask: Int32
+    /// Vision Pro: the Kaleidoscope layer, drawn as a head-anchored fold of
+    /// space instead of a Post Processing pass (HeadKaleidoscopeFold). The
+    /// renderer prepends the fold's ops to `spaceWarpStack` each frame.
+    var headKaleidoscope: CustomFilterSettings? = nil
     /// A slider or audio offset can bring an enabled transform out of identity on the next frame.
     var hasSpaceWarp: Bool { spaceWarpTypeMask != 0 || shaderBinding != nil }
     let audioLevel: Float

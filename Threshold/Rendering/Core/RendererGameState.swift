@@ -402,5 +402,46 @@ extension Renderer {
         if drawable.views.count > 1 {
             self.uniforms[0].uniforms.1 = uniforms(forViewIndex: 1)
         }
+
+        // Kaleidoscope: one fold for both eyes, so they see the same geometry.
+        if let kaleidoscope = settingsSnapshot.headKaleidoscope {
+            let head = Self.kaleidoscopeHead(kaleidoscope, drawable: drawable,
+                                             deviceTransform: deviceTransform, modelMatrix: modelMatrix)
+            let ops = HeadKaleidoscopeFold.ops(kaleidoscope, head: head, time: frameTime)
+            HeadKaleidoscopeFold.prepend(ops, to: &self.uniforms[0].uniforms.0.spaceWarpStack)
+            if drawable.views.count > 1 {
+                HeadKaleidoscopeFold.prepend(ops, to: &self.uniforms[0].uniforms.1.spaceWarpStack)
+            }
+        }
+    }
+
+    /// The wearer's head in model space, with the fold's axis aimed where the
+    /// layer's Centre X/Y sits in the view: each eye's ray through that point,
+    /// averaged.
+    private static func kaleidoscopeHead(_ settings: CustomFilterSettings, drawable: LayerRenderer.Drawable,
+                                         deviceTransform: simd_float4x4,
+                                         modelMatrix: simd_float4x4) -> HeadKaleidoscopeFold.Head {
+        let worldToModel = modelMatrix.inverse
+        func modelDirection(_ world: SIMD4<Float>) -> SIMD3<Float> {
+            let v = worldToModel * SIMD4(world.x, world.y, world.z, 0)
+            return SIMD3(v.x, v.y, v.z)
+        }
+        let ndc = SIMD2<Float>(settings.value(at: 3) * 2 - 1, 1 - settings.value(at: 4) * 2)
+        var aim = SIMD3<Float>.zero
+        for index in drawable.views.indices {
+            let unprojected = drawable.computeProjection(viewIndex: index).inverse * SIMD4(ndc.x, ndc.y, 0.5, 1)
+            guard abs(unprojected.w) > 1e-8 else { continue }
+            let viewRay = simd_normalize(SIMD3(unprojected.x, unprojected.y, unprojected.z) / unprojected.w)
+            let worldRay = deviceTransform * drawable.views[index].transform * SIMD4(viewRay, 0)
+            aim += simd_normalize(modelDirection(worldRay))
+        }
+        let forward = modelDirection(-deviceTransform.columns.2)
+        let axis = simd_length(aim) > 1e-6 ? aim : forward
+        let centre = worldToModel * deviceTransform.columns.3
+        return HeadKaleidoscopeFold.Head(
+            centre: SIMD3(centre.x, centre.y, centre.z) / max(centre.w, 1e-8),
+            axis: simd_normalize(axis),
+            up: modelDirection(deviceTransform.columns.1),
+            right: modelDirection(deviceTransform.columns.0))
     }
 }

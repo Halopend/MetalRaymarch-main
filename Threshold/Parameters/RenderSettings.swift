@@ -2913,7 +2913,7 @@ final class RenderSettings: @unchecked Sendable {
                 let phase = packedWarps.ops.0.p2 + Float(dynamics.repeatZoomPhase)
                 packedWarps.ops.0.p2 = phase - floorf(phase)
             }
-            return RenderSettingsSnapshot(
+            var snapshot = RenderSettingsSnapshot(
                 shaderParameterDrivers: ShaderParameterDrivers(
                     mappings: authored.audioReactive.fractalAudioReactiveEnabled
                         ? authored.audioReactive.musicReactiveMappings : [],
@@ -2988,6 +2988,10 @@ final class RenderSettings: @unchecked Sendable {
                 stepMultiplier: dynamics.stepMultiplier,
                 leftHandedMode: device.leftHandedMode
             )
+            #if os(visionOS)
+            snapshot.foldKaleidoscopeIntoSpace()
+            #endif
+            return snapshot
         }
     }
 
