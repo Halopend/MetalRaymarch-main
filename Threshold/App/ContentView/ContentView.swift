@@ -33,9 +33,14 @@ struct ContentView: View {
     /// The detached Mac controls window puts the workspace tabs in its title
     /// bar, beside the stoplights, and drops the card around the controls.
     let dockInTitleBar: Bool
+    /// Non-nil when the panel can be dismissed in place (the Mac slide-over);
+    /// draws a close button in its top-right corner.
+    let onClose: (() -> Void)?
 
     init(showsOuterNavigation: Bool = true, handlesStorageChoice: Bool = true,
-         hostsSceneEditsReview: Bool = true, dockInTitleBar: Bool = false) {
+         hostsSceneEditsReview: Bool = true, dockInTitleBar: Bool = false,
+         onClose: (() -> Void)? = nil) {
+        self.onClose = onClose
         self.dockInTitleBar = dockInTitleBar
         self.showsOuterNavigation = showsOuterNavigation
         self.handlesStorageChoice = handlesStorageChoice
@@ -925,6 +930,9 @@ struct ContentView: View {
         .padding(.vertical, usesCompactWorkspaceLayout ? 0 : 10)
         .frame(minWidth: immersiveLayoutMinimumWidth, minHeight: immersiveLayoutMinimumHeight)
         #if os(macOS)
+        .overlay(alignment: .topTrailing) {
+            if !showsOuterNavigation { closeControlsButton.padding(8) }
+        }
         .toolbar { if dockInTitleBar && showsOuterNavigation { titleBarDock } }
         #endif
     }
@@ -1444,7 +1452,24 @@ struct ContentView: View {
             workspaceTrack
             Spacer(minLength: 10)
             trailingDockButtons
-                .padding(.trailing, 6)
+                .padding(.trailing, onClose == nil ? 6 : 0)
+            closeControlsButton
+        }
+    }
+
+    @ViewBuilder
+    private var closeControlsButton: some View {
+        if let onClose {
+            Button(action: onClose) {
+                Image(systemName: AppIcons.xmark)
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 30, height: 30)
+                    .modifier(MacDockButtonPlate())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Close Controls")
+            .accessibilityLabel("Close Controls")
         }
     }
 

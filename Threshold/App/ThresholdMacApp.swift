@@ -454,6 +454,11 @@ private struct ThresholdMacRootView: View {
     @State private var isHoverVisible = false
     @State private var isPaneHovering = false
     @State private var isEdgeRevealHovering = false
+    /// Set on close: the close button sits inside the reveal edge, so edge
+    /// hover stays off until the pointer has left that strip.
+    @State private var isEdgeRevealSuppressed = false
+    /// A camera drag, scroll or pinch is under way; the panel steps aside.
+    @State private var isViewportInteracting = false
     @State private var radialMenu = RadialMenuModel(interactionProfile: .pointer)
     @State private var isShiftPressed = false
     /// Live parameter mirror backing the launcher's hierarchy sliders. Synced
@@ -618,13 +623,19 @@ private struct ThresholdMacRootView: View {
                     if shouldShowControls {
                         controlsHoverRegion(width: controlsWidth)
                             .padding(.vertical, panelPadding)
+                            // Moved aside rather than removed, so scroll
+                            // position and editor state survive the gesture.
+                            .offset(x: isViewportInteracting && !reduceMotion
+                                    ? controlsWidth + panelPadding : 0)
+                            .opacity(isViewportInteracting ? 0 : 1)
+                            .animation(motionSensitivePanelAnimation, value: isViewportInteracting)
                             .opacity(isShiftPressed ? 0.16 : 1)
                             .animation(.easeOut(duration: 0.12), value: isShiftPressed)
                             .transition(panelTransition)
                     }
                 }
                 .animation(motionSensitivePanelAnimation, value: shouldShowControls)
-                .allowsHitTesting(shouldShowControls)
+                .allowsHitTesting(shouldShowControls && !isViewportInteracting)
 
                 // The pin toggles the slide-over sidebar, which doesn't exist while
                 // the controls are broken out or recording mode is active.
@@ -744,6 +755,15 @@ private struct ThresholdMacRootView: View {
                     ),
                     windowSize: proxy.size
                 )
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: ThresholdMacInteractiveView.didChangeInteractionNotification
+                )
+            ) { notification in
+                isViewportInteracting = notification.userInfo?[
+                    ThresholdMacInteractiveView.isInteractingUserInfoKey
+                ] as? Bool ?? false
             }
             .onChange(of: appModel.isViewportChromeHidden) { _, isHidden in
                 // Inside the GeometryReader so the exit path can re-clamp the
@@ -947,7 +967,8 @@ private struct ThresholdMacRootView: View {
         ContentView(
             showsOuterNavigation: launcherStyle != .radial,
             handlesStorageChoice: false,
-            hostsSceneEditsReview: false
+            hostsSceneEditsReview: false,
+            onClose: closeControls
         )
             .environment(appModel)
             .environment(\.parameterSliderPreview, sliderPreview)
@@ -1081,7 +1102,9 @@ private struct ThresholdMacRootView: View {
             return
         }
 
-        guard isInsideRevealEdge else {
+        if !isInsideRevealEdge { isEdgeRevealSuppressed = false }
+
+        guard isInsideRevealEdge, !isEdgeRevealSuppressed else {
             if isEdgeRevealHovering {
                 isEdgeRevealHovering = false
                 pendingRadialReveal?.cancel()
@@ -1286,6 +1309,27 @@ private struct ThresholdMacRootView: View {
         showControls(animated: true)
     }
 
+    /// Opens the panel to stay: only the close button, the Controls toggle or
+    /// a double-click on the viewport puts it away.
+    private func openControls() {
+        withMotionSensitivePanelAnimation { isControlsPinnedOpen = true }
+        showControls(animated: true)
+    }
+
+    private func closeControls() {
+        pendingAutoHide?.cancel()
+        pendingAutoHide = nil
+        pendingRadialReveal?.cancel()
+        pendingRadialReveal = nil
+        isPaneHovering = false
+        isEdgeRevealHovering = false
+        isEdgeRevealSuppressed = true
+        // The panel is removed from under the pointer, so no hover exit arrives.
+        appModel.setMenuHovering(false)
+        withMotionSensitivePanelAnimation { isControlsPinnedOpen = false }
+        setHoverVisible(false, animated: true)
+    }
+
     private func toggleSelectedNavigation(windowSize: CGSize) {
         switch launcherStyle {
         case .separateWindow:
@@ -1294,10 +1338,9 @@ private struct ThresholdMacRootView: View {
         case .controlPanel:
             guard !hasDetachedControls else { return }
             if shouldShowControls {
-                isControlsPinnedOpen = false
-                setHoverVisible(false, animated: true)
+                closeControls()
             } else {
-                showControls(animated: true)
+                openControls()
             }
 
         case .radial:
@@ -1358,10 +1401,9 @@ private struct ThresholdMacRootView: View {
 
         case .controlPanel:
             if shouldShowControls {
-                isControlsPinnedOpen = false
-                setHoverVisible(false, animated: true)
+                closeControls()
             } else {
-                showControls(animated: true)
+                openControls()
             }
 
         case .radial:

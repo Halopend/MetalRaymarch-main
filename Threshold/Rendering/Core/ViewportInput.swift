@@ -280,6 +280,15 @@ final class ViewportInputAccumulator: ViewportInputSink, Sendable {
 final class ThresholdMacInteractiveView: MTKView {
     static let didClickViewportNotification = Notification.Name("ThresholdMacInteractiveView.didClickViewport")
     static let clickLocationUserInfoKey = "locationInWindow"
+    /// Posted when a camera gesture (drag, scroll, pinch) starts or ends, so
+    /// chrome drawn over the viewport can get out of the way for its duration.
+    static let didChangeInteractionNotification = Notification.Name("ThresholdMacInteractiveView.didChangeInteraction")
+    static let isInteractingUserInfoKey = "isInteracting"
+    /// Scroll and pinch have no reliable release event across mice and
+    /// trackpads, so they count as over after this much quiet.
+    private static let zoomIdleDelay: TimeInterval = 0.45
+    /// Movement below this is a click, not a drag (matches double-click slop).
+    private static let dragSlop: CGFloat = 4
 
     private enum DragMode {
         case orbit
@@ -291,6 +300,10 @@ final class ThresholdMacInteractiveView: MTKView {
     private var dragMode: DragMode?
     private var primaryMouseDownLocation: CGPoint?
     private var primaryDragDistance: CGFloat = 0
+    private var dragDistance: CGFloat = 0
+    private var isDragInteracting = false
+    private var pendingZoomEnd: DispatchWorkItem?
+    private var reportedInteracting = false
 
     // When the window is dragged fully off-screen (or hidden/minimized) on a
     // single-display setup, AppKit clears `.visible` from the window's
@@ -363,7 +376,7 @@ final class ThresholdMacInteractiveView: MTKView {
 
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
-        dragMode = nil
+        endDragInteraction()
         inputSink?.setFocus(false)
         return resigned
     }
@@ -381,7 +394,7 @@ final class ThresholdMacInteractiveView: MTKView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        dragMode = nil
+        endDragInteraction()
         defer {
             primaryMouseDownLocation = nil
             primaryDragDistance = 0
@@ -409,7 +422,7 @@ final class ThresholdMacInteractiveView: MTKView {
     }
 
     override func rightMouseUp(with event: NSEvent) {
-        dragMode = nil
+        endDragInteraction()
     }
 
     override func otherMouseDown(with event: NSEvent) {
@@ -422,7 +435,7 @@ final class ThresholdMacInteractiveView: MTKView {
     }
 
     override func otherMouseUp(with event: NSEvent) {
-        dragMode = nil
+        endDragInteraction()
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -431,6 +444,7 @@ final class ThresholdMacInteractiveView: MTKView {
         inputSink?.setFocus(true)
         let multiplier: Float = event.hasPreciseScrollingDeltas ? 1.0 : 6.0
         inputSink?.addZoom(delta: Float(event.scrollingDeltaY) * multiplier)
+        if event.scrollingDeltaY != 0 { noteZoomInteraction() }
     }
 
     override func magnify(with event: NSEvent) {
@@ -438,6 +452,7 @@ final class ThresholdMacInteractiveView: MTKView {
         _ = window?.makeFirstResponder(self)
         inputSink?.setFocus(true)
         inputSink?.addZoom(delta: -Float(event.magnification) * 18.0)
+        noteZoomInteraction()
     }
 
     override func keyDown(with event: NSEvent) {
@@ -465,12 +480,47 @@ final class ThresholdMacInteractiveView: MTKView {
         _ = window?.makeFirstResponder(self)
         inputSink?.setFocus(true)
         dragMode = mode
+        dragDistance = 0
+    }
+
+    private func endDragInteraction() {
+        dragMode = nil
+        isDragInteracting = false
+        reportInteraction()
+    }
+
+    private func noteZoomInteraction() {
+        pendingZoomEnd?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.pendingZoomEnd = nil
+            self?.reportInteraction()
+        }
+        pendingZoomEnd = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.zoomIdleDelay, execute: workItem)
+        reportInteraction()
+    }
+
+    private func reportInteraction() {
+        let isInteracting = isDragInteracting || pendingZoomEnd != nil
+        guard isInteracting != reportedInteracting else { return }
+        reportedInteracting = isInteracting
+        NotificationCenter.default.post(
+            name: Self.didChangeInteractionNotification,
+            object: window,
+            userInfo: [Self.isInteractingUserInfoKey: isInteracting]
+        )
     }
 
     private func handleDrag(_ event: NSEvent, fallbackMode: DragMode) {
         guard shouldAcceptViewportInput() else { return }
         let delta = SIMD2<Float>(Float(event.deltaX), Float(event.deltaY))
         guard simd_length_squared(delta) > 0 else { return }
+
+        dragDistance += hypot(event.deltaX, event.deltaY)
+        if !isDragInteracting && dragDistance > Self.dragSlop {
+            isDragInteracting = true
+            reportInteraction()
+        }
 
         let activeMode: DragMode
         if event.modifierFlags.contains(.option) {
