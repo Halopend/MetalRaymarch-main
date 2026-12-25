@@ -1110,7 +1110,7 @@ enum ParameterCatalog {
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.quality.zoomFog"), name: "Zoom Fog Comp", icon: "cloud.fog",
-            placement: .presented(route: .quality(.tuning), section: "Performance", order: 3, presentations: [.fullControls, .quickToggles, .radial2D]),
+            placement: .presented(route: .shape(.space), section: "Viewport", order: 2, presentations: [.fullControls, .radial2D]),
             requiredPlatformCapabilities: [],
             isAvailable: { _ in PlatformProfile.current.platform != .visionOS },
             read: { $0.quality.zoomFogCompensationEnabled },

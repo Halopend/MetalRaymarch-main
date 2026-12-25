@@ -645,6 +645,16 @@ extension ContentView {
                     onChanged: {},
                     showToggle: false, allowsRangeOverride: false)
 
+                #if !os(visionOS)
+                Toggle("Zoom Fog Comp", isOn: Binding(
+                    get: { cache.quality.zoomFogCompensationEnabled },
+                    set: { appModel.controlAccessService.writeToggle($0, to: ControlID("toggle.quality.zoomFog")) }
+                ))
+                .font(.caption)
+                .controlSize(.small)
+                .help("Keeps fog at the same distance when you zoom out.")
+                #endif
+
                 HStack {
                     #if os(visionOS)
                     Text("Pinch with both hands to rotate and zoom.")
