@@ -2,7 +2,7 @@
 
 > Status: draft, 2026-12-25, branch `lean-verified-refactor`. Written from first principles. It takes nothing from the existing engine or its notes, and how old scenes open is decided later.
 >
-> **Every law in section 7 is checked by Lean** (`Scripts/check_proofs.sh`). The items under "To prove next" are not. No engine code exists yet, and nothing has been timed on a GPU.
+> **Every law in section 7 is checked by Lean** (`Scripts/check_proofs.sh`). The items under "To prove next" are not. A first engine exists in `Engine/`; section 8 holds what has been measured.
 
 ## 0. Goals
 
@@ -105,6 +105,7 @@ Scene  =  Shape
         | Union, Intersect, Subtract (Scene, Scene)
         | Symmetric(Group, Scene)    // repetition
         | Similar(Maps, Scene)       // smaller versions of itself, to a depth
+        | Formula(file)              // a custom distance estimate, from a .threshfx file
 ```
 
 - Every node states its dimension and has a permanent identity. Nothing has a slot number.
@@ -115,6 +116,26 @@ Scene  =  Shape
 **Self-similar shapes** are a union of smaller copies of themselves. Each copy sits in a container, so a ray that clears the container skips everything inside it, at every depth.
 
 **Shapes defined by iteration** (does an orbit escape?) are different. Each iteration raises the polynomial degree or adds a branch, so they have no practical equation. They need a distance bound, and without a proven one they are estimates. The equation method does not speed them up. Sharing rays, using fewer levels and longer steps can (section 0).
+
+### Two homes: the engine and formula files
+
+**The engine holds only what is both proven and fast.** Anything that must give up one for the other moves out, into a custom distance formula in a `.threshfx` file.
+
+| | Engine | `.threshfx` formula |
+|---|---|---|
+| Holds | Shapes, maps, mirrors, repeats, combinations | Iterated fractals, curved and torn maps, shortcuts tuned for one look |
+| Step | Exact or proven safe, always | The author's choice: fast, or accurate |
+| Label | Exact or safe | Estimated, unless it names a proof |
+| Dimension | Any | Whatever its author wrote |
+| Speed comes from | Solving, containers, sharing rays | Its own shortcuts, and sharing rays where its distance allows |
+
+- **The test for a feature:** if its proven rule costs little, it belongs in the engine. If the rule makes scenes slower with nothing to show for it, it belongs in a formula file.
+- The engine never needs a switch between fast and exact, and never carries a check for a formula's sake.
+- A formula states its label and its step limit. It may use the proven rules (`formula_step` and the growth laws) as a library, so an accurate version is easy to write.
+- **What a scene gives up:** a formula is compiled when it loads, and folds inside it are parameters of the formula, not transforms that can be reordered.
+- In a plain union, a formula's wrong estimate can only leave holes in its own shape, because each part is stepped by its own rule (`Clear.union`). Intersecting, subtracting or blending with a formula spreads its label to the result.
+
+First candidates to move: Mandelbox, Mandelbulb and Kleinian; the Mandelbox, Mandelbulb and Julia Steps; Vortex, Bend and Ring Wrap if their rules prove slow. The *Noise Series* idea in section 8 is the same rule applied to one scene.
 
 ## 7. Laws
 
@@ -225,6 +246,7 @@ A tear is where a repeat jumps to its next copy, or an iteration stops.
 | Folded ray | Straight on each side of a mirror | `folded_ray` |
 | Any mirrors | Any list of mirrors never increases distance | `foldAll_dist_le` |
 | Folding finishes | Repeating the folds of a finite group always ends inside the chamber, in any dimension | `foldAll_reaches_chamber` |
+| Unturned copies | A copy of a child that has the group's symmetry is moved, not turned | `image_copy_unturned` |
 | Ray pieces | A ray is cut into at most (mirrors + 1) straight pieces, however many copies there are | `crossings_le` |
 | Drop a fold | Symmetric shapes do not need it | `drop_fold` |
 | Fold past a map | A fold after a similarity equals another before it | `planeFold_similarity` |
@@ -361,6 +383,8 @@ The current step uses the stretch at the starting point. The stretch grows along
 | Möbius | 4.4, only where a point is sent to infinity | The formula is right (`inversion_dist_le` between two similarities); the excess is most likely `Float` rounding at that point |
 | 4D Rotate | 833 | Its step assumes all content lies within 12 radii. The exact Möbius rule applies and needs no such assumption |
 
+**Idea, not done: a fast or an accurate *Noise Series*.** The scene is a built-in Kleinian behind a Sphere Fold and a Menger Fold, with no formula of its own. Its slowdown comes from the Sphere Fold's safe step, not from the Kleinian. It could carry its own `.threshfx` formula inside the scene file, with the folds and the Kleinian in one distance estimate, and so choose its step: the old one (12.2 ms) or the accurate one (15.1 ms). To weigh first: a custom formula is compiled when the scene loads, and the folds would no longer be editable as transforms.
+
 **A true rotation in 4D is rigid** and stretches nothing. 4D Rotate stretches only because it stays in 3D and projects.
 
 Program: `Proofs/Experiments/transform_steps.swift`.
@@ -392,13 +416,92 @@ Program: `Proofs/Experiments/levers.c`.
 
 Programs: `Proofs/Experiments/`.
 
+### First picture: solving against marching (2026-12-25)
+
+A ball with smaller balls on it, repeated with the symmetry of the n-cube and cut to 3D. Milliseconds per 1920 × 1080 frame on the development Mac's GPU, fastest of 30, primary rays only. All start at the same container.
+
+- **March:** sphere tracing on the exact distance.
+- **Solve:** fold the ray and compute every hit, starting again from the top level at each step.
+- **Walk:** the same hits without folding. A copy is moved and not turned (`image_copy_unturned`), so going down or up a level adds one number.
+
+| View | Levels | 3D march | 3D solve | 3D walk | 5D march | 5D solve | 5D walk |
+|---|---|---|---|---|---|---|---|
+| Whole shape | 3 | 0.78 | 0.63 | **0.47** | 0.60 | 0.60 | **0.44** |
+| Whole shape | 5 | 1.30 | 1.31 | **0.76** | 0.85 | 0.80 | **0.54** |
+| Close-up | 1 | 0.86 | **0.41** | 0.42 | 0.74 | 0.54 | **0.52** |
+| Close-up | 3 | 1.53 | 1.11 | **0.81** | 1.39 | 1.24 | **0.90** |
+| Close-up | 5 | 2.35 | 2.17 | **1.25** | 1.77 | 1.58 | **1.06** |
+
+- **The walk beats marching everywhere it was tried:** 1.3 to 2.1 times faster, and 1.6 to 1.9 times at five levels. 4D falls in the same range (1.4 to 1.8).
+- **The lead no longer fades with depth.** Solve took as many steps as the walk; the walk's steps are cheaper.
+- **The walk and the solver agree on every pixel,** to 0.001 in depth. Neither drew a pixel that marching did not. Marching drew up to 0.24% more, as expected from its hit threshold.
+- **The surface is exact.** Marching leaves faint contour rings.
+- **More dimensions did not cost more** here: each extra dimension also leaves less of the shape in the slice.
+- **Limits.** Balls favour marching, because their distance is exact and cheap. The walk needs children that share the parent's symmetry, so a level that is turned, or has another polytope, still folds the ray. Flat faces, shadows and shading are not tested yet.
+
+**Next:** flat-faced shapes and shadow rays, then turned levels.
+
+Program: `Proofs/Experiments/first_picture.swift`.
+
+### Shared rays on the GPU (2026-12-25)
+
+The Mandelbox with its usual estimate, 12 iterations, primary rays only, no shading. Milliseconds per 1920 × 1080 frame on the development Mac's GPU, fastest of 10. A block of pixels marches as one ray until the shape is near, then smaller blocks go on from there, then single pixels.
+
+| View | Each ray alone | Blocks 16, 4 | Blocks 16, 4, 2 | Gain (16, 4, 2) | Pixels changed |
+|---|---|---|---|---|---|
+| Scale 2, whole | 15.27 | 8.74 | **8.04** | 1.90 | 0.02% |
+| Scale 2, close-up | 18.41 | 12.94 | **12.19** | 1.51 | 0.06% |
+| Scale 3, whole | 19.18 | 14.33 | **13.96** | 1.37 | 0.22% |
+| Scale 3, close-up | 30.01 | 21.83 | **21.19** | 1.42 | 0.39% |
+| Scale −1.5, whole | 2.82 | **0.71** | 0.74 | 3.79 | 0.00% |
+| Scale −1.5, close-up | 4.81 | **2.80** | 2.85 | 1.69 | 0.00% |
+
+- **It is faster everywhere it was tried,** by 1.4 to 4 times. The largest gain is a view that is mostly empty.
+- **It makes no holes here.** Changed means more than 1% in depth. At most 0.01% of pixels vanished and 0.01% appeared; the rest split evenly between nearer and further, on fine edges.
+- **Three small passes are enough.** Blocks of 32 or five passes add nothing.
+- **Time falls less than work.** Iterations drop to about half in the close-ups, time to about 60 or 70%.
+- **It is not a proof for this shape.** `Clear.of_neighbour` needs a true bound, and the usual estimate is only nearly one. For a proven distance the same passes are exact.
+
+**Decision:** shared rays are part of the engine, for every shape that is marched, `.threshfx` formulas included.
+
+**Not known yet:** the gain with a moving camera against the current engine's own sharing between frames, and on Vision Pro. There the block passes would run first and the final pixels stay a fragment pass, so that foveation still applies.
+
+Program: `Proofs/Experiments/shared_rays.swift`.
+
+### The first version of the engine (2026-12-25)
+
+[`Engine/`](../Engine/README.md) puts the parts together: a scene of nodes with permanent IDs, a compiler that writes the source for exactly those nodes, values packed on the CPU with the slice and placement merged, shared rays, solved repeats, a hit record, and a look pass in its own library. It shares no code with the app.
+
+Milliseconds per 1920 × 1080 frame on the development Mac's GPU, fastest of 8, with shading and hard shadows. "March everything" is the same engine with solving and sharing turned off.
+
+| Scene | March everything | Solve only | Share only | Both | Gain |
+|---|---|---|---|---|---|
+| Two repeats and a Mandelbox, wide | 10.6 | 6.2 | 7.2 | **5.0** | 2.1 |
+| The same, close-up | 27.4 | 17.6 | 22.9 | **15.1** | 1.8 |
+| Two repeats, wide | 3.6 | 1.7 | 1.8 | **1.7** | 2.1 |
+| Two repeats, close-up | 4.6 | 1.9 | 2.9 | **1.8** | 2.6 |
+| Mandelbox, wide | 5.0 | 5.0 | 3.9 | **3.9** | 1.3 |
+| Mandelbox, close-up | 16.2 | 16.2 | 13.4 | **13.4 to 14.1** | 1.2 |
+
+- **Solving pays more with shadows,** because a shadow ray is solved too.
+- **Sharing pays less with shadows** (1.2 to 1.3 times for the Mandelbox, against 1.4 to 4 without). Shadow rays and the four samples of a normal are not shared yet. That is where the time now goes.
+- **Compiling is quick:** 0.08 to 0.17 s for the whole scene from source, where nothing could be cached.
+- **Only structure compiles.** Moving, resizing, recolouring and relighting reuse the program. A look edit cannot reach geometry: the look pass has its own library and sees only the hit record.
+- **Solved hits were checked against a list of every ball,** up to three levels, with nothing from the engine's math. They agree. That test found a real fault first: a ball that is its own container lost hits to rounding.
+- **The pictures agree** on over 98.5% of pixels. The differences are at outlines and shadow edges.
+
+**What the design got right:** no slots, no fixed counts, addresses that survive reordering, and a look pass that is cheap (0.3 ms) and separate.
+
+**Not in it yet:** other shapes and symmetries, turned levels, intersect and subtract, curved maps, `.threshfx` files, locking, foveation and stereo.
+
 ## 9. Order of work
 
 1. **Check** section 7. Done, and repeated on every change.
 2. **Prove** items 1 to 4, in that order.
 3. **Re-read this spec** against the proofs, and drop what does not remove work.
-4. **Time each lever alone,** in the smallest program that shows it: shared rays, shallow levels, long steps, solving.
-5. **Build** the engine from the levers that won.
+4. **Time each lever alone,** in the smallest program that shows it. Done: solving and shared rays won, long steps did not.
+5. **Build** the engine from the levers that won. Started: `Engine/`.
+6. **Next in the engine:** share or shorten shadow rays; flat-faced shapes; other polytopes and turned levels; `.threshfx` files.
 
 Step 4 is the gate. A lever that is proven but not faster is left out.
 

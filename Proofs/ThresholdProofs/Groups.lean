@@ -98,4 +98,13 @@ theorem crossings_le (N : Finset E) (o d : E) (h : ∀ n ∈ N, ⟪d, n⟫ ≠ 0
     calc _ ≤ 1 + (N.card : ℕ∞) := add_le_add h₁ h₂
       _ = ((N.card + 1 : ℕ) : ℕ∞) := by push_cast; exact add_comm _ _
 
+/-- LAW `unturned_copy`. When the child `D` already has the symmetry `g`, the copy that `g`
+makes of "`D` scaled by `s` and moved to `c`" is `D` scaled by `s` and moved to `g c`: moved,
+and not turned. So a ray can step between copies and levels by adding a vector. -/
+theorem image_copy_unturned (g : E ≃ₗᵢ[ℝ] E) {D : Set E} (hD : g '' D = D) (s : ℝ) (c : E) :
+    g '' ((fun x => s • x + c) '' D) = (fun x => s • x + g c) '' D := by
+  conv_rhs => rw [← hD]
+  rw [Set.image_image, Set.image_image]
+  exact Set.image_congr fun x _ => by simp
+
 end Threshold
