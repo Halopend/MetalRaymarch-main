@@ -75,12 +75,14 @@ public enum SceneCompiler {
         static bool occludedBySolved(float3 o, float3 d, constant Arena& a) {
         \(occlude)    return false;
         }
-        static float marchAll(float3 p, constant Arena& a, thread int& owner) {
+        constant bool kClears = \(scene.clearing != nil);
+        static float marchAll(float3 p, constant Frame& f, constant Arena& a, thread int& owner) {
+            const bool clearing = kClears;
             float best = 1e9f; owner = -1;
         \(march)    return best;
         }
         // The same for a block of rays: a formula that is not good for its neighbours is only its container.
-        static float marchBlocks(float3 p, constant Arena& a) {
+        static float marchBlocks(float3 p, constant Frame& f, constant Arena& a, bool clearing) {
             float best = 1e9f; int owner;
         \(blocks)    return best;
         }
@@ -172,7 +174,7 @@ public enum SceneCompiler {
             }
         case .formula(let f):
             let rows = (0..<3).flatMap { r in [turn[0][r], turn[1][r], turn[2][r], shift[r]] }
-            return rows.map(Float.init) + [node.placement.scale * f.step, f.container] + f.values
+            return rows.map(Float.init) + [node.placement.scale, f.container, f.step] + f.values
         case .polytopeRepeat(let r):
             return ([scale] + rows(r.dimension, slice(r.dimension, r.sliceTurns), r.sliceOffset, turn, shift) + r.words()).map(Float.init)
         case .cubeRepeat(let c):

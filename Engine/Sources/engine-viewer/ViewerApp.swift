@@ -72,6 +72,7 @@ struct Controls: View {
             case .overview: overview
             case .polytopes: PolytopeControls(model: model)
             case .formulas: FormulaControls(model: model)
+            case .scenes: SceneControls(model: model)
             }
             Section("Light") {
                 Dial("Direction", $model.lightAngle, -180...180)
@@ -179,6 +180,25 @@ struct FormulaControls: View {
                 }
                 Button("Use the File's Values") { model.useDefaults() }
             }
+        }
+    }
+}
+
+struct SceneControls: View {
+    @Bindable var model: ViewerModel
+    @State private var isOpening = false
+
+    var body: some View {
+        Section("Scene from the app") {
+            Picker("Scene", selection: $model.sceneName) { ForEach(model.sceneFiles, id: \.name) { Text($0.name).tag($0.name) } }
+            Button("Open a .thresh Scene…") { isOpening = true }
+                .fileImporter(isPresented: $isOpening, allowedContentTypes: ["thresh", "threshx"].compactMap { UTType(filenameExtension: $0) }) { if case .success(let url) = $0 { model.openScene(url) } }
+            if let problem = model.sceneProblem { Text(problem).font(.callout).foregroundStyle(.red) }
+            if let missing = model.sceneFile?.missing, !missing.isEmpty {
+                Label("Not drawn yet: \(missing.formatted()). The shape will differ from the app.", systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
+            }
+            if model.sceneFile?.scene.clearing != nil { Toggle("Safety bubble", isOn: $model.clears) }
+            Text("Drag to look around, scroll to move. Colours, lights and music are not read.").font(.callout).foregroundStyle(.secondary)
         }
     }
 }

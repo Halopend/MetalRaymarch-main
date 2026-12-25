@@ -90,6 +90,33 @@ theorem smin_isBlend {w : ℝ} (hw : 0 < w) : IsBlend (smin w) where
   shift a b s := by
     simp only [smin, add_sub_add_right_eq_sub, min_add_add_right]; ring
 
+/-- Space cleared around the viewer. `d` is the scene, `b` how far inside the cleared shape, `w` the
+width of the soft edge, and `s` how strongly it is cleared. -/
+noncomputable def cleared (w s d b : ℝ) : ℝ := (1 - s) * d + s * -smin w (-d) (-b)
+
+/-- LAW `clearing_safe`. The scene can still be marched: this is one more such combination. -/
+theorem cleared_isBlend {w s : ℝ} (hw : 0 < w) (hs₀ : 0 ≤ s) (hs₁ : s ≤ 1) :
+    IsBlend (cleared w s) where
+  mono {a a' b b'} ha hb := by
+    have h := (smin_isBlend hw).mono (neg_le_neg ha) (neg_le_neg hb)
+    have h₁ := mul_le_mul_of_nonneg_left ha (sub_nonneg.2 hs₁)
+    have h₂ := mul_le_mul_of_nonneg_left (neg_le_neg h) hs₀
+    exact add_le_add h₁ h₂
+  shift a b t := by
+    have h := (smin_isBlend hw).shift (-a) (-b) (-t)
+    rw [← neg_add, ← neg_add] at h
+    simp only [cleared, h]; ring
+
+/-- LAW `clearing_adds`. Clearing only ever adds room. So a stretch known to be clear in the scene as
+it was, such as one in the light's map, stays clear wherever the viewer goes. -/
+theorem le_cleared {w s : ℝ} (hw : 0 < w) (hs : 0 ≤ s) (d b : ℝ) : d ≤ cleared w s d b := by
+  have h : smin w (-d) (-b) ≤ -d := by
+    unfold smin
+    have : 0 ≤ (max (w - |(-d) - (-b)|) 0) ^ 2 / (4 * w) := by positivity
+    linarith [min_le_left (-d) (-b)]
+  unfold cleared
+  nlinarith
+
 theorem min_isBlend : IsBlend min := ⟨min_le_min, fun a b s => min_add_add_right a b s⟩
 theorem max_isBlend : IsBlend max := ⟨max_le_max, fun a b s => max_add_add_right a b s⟩
 

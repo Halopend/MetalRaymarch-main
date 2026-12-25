@@ -4,11 +4,13 @@ import simd
 public struct Frame {
     var eye = SIMD4<Float>(), right = SIMD4<Float>(), up = SIMD4<Float>(), forward = SIMD4<Float>(), light = SIMD4<Float>()
     var lightRight = SIMD4<Float>(), lightUp = SIMD4<Float>(), marched = SIMD4<Float>()
+    /// The clearing: radius, squareness, fade, strength.
+    var clearing = SIMD4<Float>()
     var pixel: Float = 0, far: Float = 200, size = SIMD2<UInt32>()
     var lightCells: UInt32 = 0
     /// The shortest step any formula asks for. Hits are as near as with full steps.
     var step: Float = 1
-    var pad = (UInt32(0), UInt32(0))
+    var shadows: UInt32 = 1, pad: UInt32 = 0
 }
 
 /// What the geometry pass leaves for the look pass, one per pixel.
@@ -19,9 +21,9 @@ public struct Record: Sendable {
 
 public final class Renderer {
     public struct Options: Sendable {
-        public var strategy = Strategy.solved, sharesRays = true, sharesShadows = true
-        public init(strategy: Strategy = .solved, sharesRays: Bool = true, sharesShadows: Bool = true) {
-            self.strategy = strategy; self.sharesRays = sharesRays; self.sharesShadows = sharesShadows
+        public var strategy = Strategy.solved, sharesRays = true, sharesShadows = true, castsShadows = true
+        public init(strategy: Strategy = .solved, sharesRays: Bool = true, sharesShadows: Bool = true, castsShadows: Bool = true) {
+            self.castsShadows = castsShadows; self.strategy = strategy; self.sharesRays = sharesRays; self.sharesShadows = sharesShadows
         }
     }
     public struct Timing: Sendable { public var light = 0.0, geometry = 0.0, look = 0.0; public var total: Double { light + geometry + look } }
@@ -93,10 +95,12 @@ public final class Renderer {
         let sideways = abs(scene.light.y) < 0.9 ? SIMD3<Float>(0, 1, 0) : SIMD3(1, 0, 0), lightRight = simd_normalize(simd_cross(sideways, scene.light))
         frame.lightRight = SIMD4(lightRight, 0); frame.lightUp = SIMD4(simd_cross(scene.light, lightRight), 0)
         frame.marched = SceneCompiler.marchedBounds(scene, strategy: options.strategy)
+        frame.far = camera.far; frame.shadows = options.castsShadows ? 1 : 0
+        if let c = scene.clearing { frame.clearing = SIMD4(c.radius, min(max(c.squareness, 0), 1), max(c.fade, 1e-4), min(max(c.strength, 0), 1)) }
         for case .formula(let f) in scene.nodes.map(\.content) { frame.step = min(frame.step, f.step) }
         var timing = Timing()
         if lightBuffers.isEmpty { lightBuffers = Self.lightSizes.map { let n = Int(Self.fineCells / $0); return device.makeBuffer(length: n * n * 4, options: .storageModePrivate)! } }
-        if options.sharesShadows && compiled.hasMarchedNodes {
+        if options.castsShadows && options.sharesShadows && compiled.hasMarchedNodes {
             let key = LightKey(source: compiled.geometrySource, arena: arena, light: scene.light)
             let wanted = key == lightKey ? Self.fineCells : Self.quickCells
             frame.lightCells = wanted

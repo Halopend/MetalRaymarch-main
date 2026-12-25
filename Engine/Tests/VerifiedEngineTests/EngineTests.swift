@@ -371,6 +371,56 @@ struct EngineTests {
         #expect(try draw(Scene(nodes: [Node(.cubeRepeat(CubeRepeat(levels: 1)))])).contains { $0.owner == 0 })
     }
 
+    @Test("Room cleared around the viewer is empty, and the rest is as it was", arguments: [0, 1] as [Float])
+    func clearing(squareness: Float) throws {
+        let file = Self.formulas["Menger Sponge"]!, eye = SIMD3<Double>(camera.eye)
+        var scene = Scene(nodes: [Node(.formula(file.formula(iterations: 3)), placement: Placement(scale: 1.5))])
+        let whole = try draw(scene)
+        scene.clearing = Clearing(radius: 4.4, squareness: squareness, fade: 0)
+        let cut = try draw(scene); var emptied = 0, kept = 0, moved = 0, insideFace = 0
+        for i in cut.indices where cut[i].owner == 0 || whole[i].owner == 0 {
+            let d = ray(i % size.0, i / size.0), far = { (r: Record) -> Double in let v = Double(r.t) * d; return squareness == 0 ? simd_length(v) : simd_reduce_max(simd_abs(v)) }
+            if cut[i].owner == 0 { #expect(far(cut[i]) > 4.4 - 0.02) }          // nothing left inside
+            if whole[i].owner == 0, far(whole[i]) < 4.38 { emptied += 1 }
+            // Beyond it nothing moves, but for rays that graze an edge: they may stop there or slip past.
+            if whole[i].owner == 0, far(whole[i]) > 4.42 {
+                kept += 1
+                if cut[i].owner != 0 || abs(cut[i].t - whole[i].t) > 0.01 * whole[i].t {
+                    moved += 1
+                    let x = i % size.0, y = i / size.0, around = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)].filter { (0..<size.0).contains($0.0) && (0..<size.1).contains($0.1) }.map { whole[$0.1 * size.0 + $0.0] }
+                    if !around.contains(where: { $0.owner != 0 || abs($0.t - whole[i].t) > 0.01 * whole[i].t }) { insideFace += 1 }
+                }
+            }
+        }
+        #expect(insideFace == 0 && Double(moved) < 0.01 * Double(kept), "\(moved), \(insideFace) away from an edge, of \(kept)")
+        #expect(emptied > 500 && kept > 500, "\(emptied) \(kept)"); #expect(eye != .zero)
+        // The light's map leaves the clearing out, so walking about keeps it, and shadows are the same.
+        let maps = renderer.lightMaps, alone = try draw(scene, .init(sharesShadows: false)), shared = try draw(scene)
+        let apart = zip(alone, shared).filter { ($0.light > 0) != ($1.light > 0) }.count
+        #expect(Double(apart) < 0.002 * Double(alone.count), "\(apart)")
+        _ = try draw(scene); let settled = renderer.lightMaps
+        try renderer.render(scene, camera: Camera(eye: SIMD3(2, 2, 4)), width: 64, height: 36); #expect(renderer.lightMaps == settled && settled > 0 && maps >= 0)
+        scene.clearing!.radius = 1; let compiles = renderer.geometryCompiles; _ = try draw(scene); #expect(renderer.geometryCompiles == compiles)
+    }
+
+    /// The numbers are what the app's own code packs for the same files.
+    @Test("Scenes open where the app opens them, and say what is not drawn")
+    func scenes() throws {
+        func open(_ name: String) throws -> SceneFile { try SceneFile(data: Data(contentsOf: Self.repository.appending(path: "Threshold/Examples/Scenes/\(name).thresh")), formulas: ["kleinian": Self.formulas["Kleinian"]!, "Pseudo Knightyan": Self.formulas["Pseudo Knightyan"]!]) }
+        let palace = try open("Crystal Palace"), node = palace.scene.nodes[0], turn = simd_float3x3(node.placement.rotation) * node.placement.scale
+        #expect(simd_distance(turn.columns.0, SIMD3(1.6304601, -0.04794254, -0.16536044)) < 1e-4 && simd_distance(turn.columns.2, SIMD3(-0.1080629, 0.9409125, -1.3383008)) < 1e-4)
+        #expect(node.placement.position == SIMD3(0.10291105, -4.620385, 2.089306) && palace.missing.isEmpty)
+        #expect(abs(palace.camera.far / node.placement.scale - 24) < 1e-3)
+        let c = try #require(palace.scene.clearing), size = node.placement.scale
+        #expect(abs(c.radius / size - 1.0061697) < 1e-5 && abs(c.fade / size - 0.060993265) < 1e-5 && c.strength == 0.097609855 && c.squareness == 0.5)
+        #expect(abs(try open("Ladybug two").camera.far / 0.8150382 - 29.447723) < 0.01)
+        #expect(try open("Noise_Series_E16ED7E1").missing == ["2 space transforms", "Linear Rail"])
+        #expect(try open("Pseudo_Knightyan_F2F53E77").missing.isEmpty)
+        #expect(throws: SceneFile.Problem.self) { try open("Menger_Sponge_74E75FBE") }
+        #expect(throws: SceneFile.Problem.self) { try SceneFile(data: Data([0x1f, 0x8b, 1, 2]), formulas: [:]) }
+        #expect(throws: SceneFile.Problem.self) { try SceneFile(data: Data([0x1f, 0x8b, 8, 4] + [UInt8](repeating: 0xff, count: 40)), formulas: [:]) }
+    }
+
     @Test("Only structure compiles: values, colours, light and camera do not")
     func compiles() throws {
         var scene = Scene(nodes: [Node(.cubeRepeat(CubeRepeat(levels: 2))), Node(.formula(.mandelbox()), placement: Placement(position: SIMD3(3, 0, 0), scale: 0.2))])

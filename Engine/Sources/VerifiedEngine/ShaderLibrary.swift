@@ -3,7 +3,7 @@ enum ShaderLibrary {
     static let common = """
     #include <metal_stdlib>
     using namespace metal;
-    struct Frame { float4 eye, right, up, forward, light, lightRight, lightUp, marched; float pixel, far; uint2 size; uint lightCells; float step; uint pad0, pad1; };
+    struct Frame { float4 eye, right, up, forward, light, lightRight, lightUp, marched, clearing; float pixel, far; uint2 size; uint lightCells; float step; uint shadows, pad0; };
     struct Record { float t; uint normal, owner; float light; };   // the hit record: all the look pass knows
     struct SolvedHit { float t; float3 normal; };
     constant uint kNothing = 0xffffffff;
@@ -175,16 +175,24 @@ enum ShaderLibrary {
         }
         return best * size;
     }
-    // A placed formula. Words: 3 rows of 4, scale times step, container, then its own. Well outside the
-    // container the distance to that is enough, and the formula is not run. (Clear.mono) A cut formula ends at its container. (Clear.inter)
-    static float outsideOf(float3 p, constant float* w) {
-        return w[12] * (length(float3(dot(float4(w[0], w[1], w[2], w[3]), float4(p, 1)), dot(float4(w[4], w[5], w[6], w[7]), float4(p, 1)), dot(float4(w[8], w[9], w[10], w[11]), float4(p, 1)))) - w[13]);
+    // From the world to a node's own space, turned, moved and scaled.
+    static float3 placed(float4 p, constant float* w) { return float3(dot(float4(w[0], w[1], w[2], w[3]), p), dot(float4(w[4], w[5], w[6], w[7]), p), dot(float4(w[8], w[9], w[10], w[11]), p)); }
+    // Room cleared around the viewer, `v` away along the node's axes. (clearing_safe, clearing_adds)
+    static float cleared(float d, float3 v, constant Frame& f) {
+        const float radius = f.clearing.x, fade = f.clearing.z; const float3 c = abs(v) - radius;
+        const float inside = -mix(length(v) - radius, length(max(c, 0.0f)) + min(max(c.x, max(c.y, c.z)), 0.0f), f.clearing.y);
+        const float soft = max(fade - abs(d - inside), 0.0f);
+        return mix(d, max(d, inside) + soft * soft / (4.0f * fade), f.clearing.w);
     }
-    #define CONTAINER(words) outsideOf(p, words)
+    // A placed formula. Words: 3 rows of 4, scale, container, step, then its own. Well outside the
+    // container the distance to that is enough, and the formula is not run. (Clear.mono) A cut
+    // formula ends at its container. (Clear.inter)
+    #define CONTAINER(w) ((w)[12] * (w)[14] * (length(placed(float4(p, 1), w)) - (w)[13]))
     #define FORMULA(name, words, cut) \\
-        constant float* w = words; \\
-        float3 q = float3(dot(float4(w[0], w[1], w[2], w[3]), float4(p, 1)), dot(float4(w[4], w[5], w[6], w[7]), float4(p, 1)), dot(float4(w[8], w[9], w[10], w[11]), float4(p, 1))); \\
-        float e = length(q) - w[13]; if (e < 0.05f * w[13]) { float inner = name(q, w + 14); e = cut ? max(e, inner) : inner; } e *= w[12];
+        constant float* w = words; const float3 q = placed(float4(p, 1), w); \\
+        float e = length(q) - w[13]; if (e < 0.05f * w[13]) { float inner = name(q, w + 15); e = cut ? max(e, inner) : inner; } e *= w[12]; \\
+        if (clearing) e = cleared(e, w[12] * placed(float4(p - f.eye.xyz, 0), w), f); \\
+        e *= w[14];
     """
 
     /// Words: scale, D rows of 4, then L + 1 frames (D walls, a plane, its height, a container) and
@@ -334,7 +342,7 @@ enum ShaderLibrary {
         const float3 rd = rayDirection((float2(id) + 0.5f) * float(pass.block), f);
         const float spread = 0.7072f * float(pass.block) * f.pixel;
         for (int i = 0; i < 300 && t < f.far; ++i) {
-            float e = marchBlocks(f.eye.xyz + t * rd, a), gap = spread * t;
+            float e = marchBlocks(f.eye.xyz + t * rd, f, a, kClears), gap = spread * t;
             if (e < 3.0f * gap) break;
             t += e - gap;
         }
@@ -342,7 +350,8 @@ enum ShaderLibrary {
     }
     // Shared shadow rays: the same from the light. Its rays run side by side, so a block keeps one
     // width at every depth (light_block). `out` is how deep each cell is clear, from the light's side
-    // of the ball that holds every marched node. The camera plays no part, so it is reused.
+    // of the ball that holds every marched node. The camera plays no part, so it is reused:
+    // room cleared around the viewer is left out, which only makes it more careful. (clearing_adds)
     kernel void lightBlocks(constant Frame& f [[buffer(0)]], constant Arena& a [[buffer(1)]], constant Pass& pass [[buffer(2)]],
                             device const float* in [[buffer(3)]], device float* out [[buffer(4)]], uint2 id [[thread_position_in_grid]]) {
         const uint wide = f.lightCells / pass.block; const float radius = f.marched.w, cell = 2.0f * radius / float(wide), spread = 0.7072f * cell;
@@ -351,7 +360,7 @@ enum ShaderLibrary {
         const float2 at = (float2(id) + 0.5f) * cell - radius;
         const float3 o = f.marched.xyz + at.x * f.lightRight.xyz + at.y * f.lightUp.xyz + radius * f.light.xyz;
         for (int i = 0; i < 300 && t < 2.0f * radius; ++i) {
-            float e = marchBlocks(o - t * f.light.xyz, a);
+            float e = marchBlocks(o - t * f.light.xyz, f, a, false);
             if (e < 3.0f * spread) break;
             t += e - spread;
         }
@@ -369,10 +378,10 @@ enum ShaderLibrary {
         }
         return radius - t - height;
     }
-    static float3 slope(float3 p, float e, constant Arena& a) {
+    static float3 slope(float3 p, float e, constant Frame& f, constant Arena& a) {
         int o; const float2 k = float2(1, -1);
-        return normalize(k.xyy * marchAll(p + k.xyy * e, a, o) + k.yyx * marchAll(p + k.yyx * e, a, o)
-                       + k.yxy * marchAll(p + k.yxy * e, a, o) + k.xxx * marchAll(p + k.xxx * e, a, o));
+        return normalize(k.xyy * marchAll(p + k.xyy * e, f, a, o) + k.yyx * marchAll(p + k.yyx * e, f, a, o)
+                       + k.yxy * marchAll(p + k.yxy * e, f, a, o) + k.xxx * marchAll(p + k.xxx * e, f, a, o));
     }
     kernel void geometry(constant Frame& f [[buffer(0)]], constant Arena& a [[buffer(1)]], constant Pass& pass [[buffer(2)]],
                          device const float* in [[buffer(3)]], device Record* out [[buffer(4)]],
@@ -385,23 +394,23 @@ enum ShaderLibrary {
             float t = 0; int who = -1; bool landed = false;
             if (pass.parent) { uint2 q = id / pass.parent; t = in[q.y * ((f.size.x + pass.parent - 1) / pass.parent) + q.x]; }
             for (int i = 0; i < 400 && t < stop; ++i) {
-                float e = marchAll(eye + t * rd, a, who);
+                float e = marchAll(eye + t * rd, f, a, who);
                 if (e < 0.5f * f.pixel * t * f.step) { landed = true; break; }
                 t += e;
             }
-            if (landed) { hit.t = t; owner = who; hit.normal = slope(eye + t * rd, 0.5f * f.pixel * t, a); }
+            if (landed) { hit.t = t; owner = who; hit.normal = slope(eye + t * rd, 0.5f * f.pixel * t, f, a); }
         }
         Record r = { -1.0f, 0, kNothing, 0 };
         if (owner >= 0) {
             r.t = hit.t; r.owner = uint(owner); r.normal = packNormal(hit.normal);
             r.light = max(dot(hit.normal, light), 0.0f);
-            if (r.light > 0) {
+            if (r.light > 0 && f.shadows) {
                 const float lift = 1.5f * f.pixel * hit.t; const float3 p = eye + hit.t * rd + lift * hit.normal;
                 if (occludedBySolved(p, light, a)) r.light = 0;
                 else if (kMarches) {
                     const float stop = shadowLength(p, f, cleared);
                     float t = lift; int who;
-                    for (int i = 0; i < 160 && t < stop; ++i) { float e = marchAll(p + t * light, a, who); if (e < 0.25f * lift * f.step) { r.light = 0; break; } t += e; }
+                    for (int i = 0; i < 160 && t < stop; ++i) { float e = marchAll(p + t * light, f, a, who); if (e < 0.25f * lift * f.step) { r.light = 0; break; } t += e; }
                 }
             }
         }

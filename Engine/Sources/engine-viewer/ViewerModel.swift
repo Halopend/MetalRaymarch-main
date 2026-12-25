@@ -5,9 +5,19 @@ import simd
 
 @Observable @MainActor
 final class ViewerModel {
-    enum Stage: String, CaseIterable { case overview = "Overview", polytopes = "Polytopes", formulas = "Formulas" }
-    /// `engine-viewer --polytopes` or `--formulas` starts there.
-    var stage = CommandLine.arguments.contains("--polytopes") ? Stage.polytopes : CommandLine.arguments.contains("--formulas") ? .formulas : .overview
+    enum Stage: String, CaseIterable { case overview = "Overview", polytopes = "Polytopes", formulas = "Formulas", scenes = "Scenes" }
+    /// `engine-viewer --polytopes`, `--formulas` or `--scenes` starts there.
+    var stage = CommandLine.arguments.contains("--polytopes") ? Stage.polytopes : CommandLine.arguments.contains("--formulas") ? .formulas : CommandLine.arguments.contains("--scenes") ? .scenes : .overview
+    // A scene of the app
+    var sceneFiles: [SceneFile] = []
+    var sceneName = "" { didSet { if sceneName != oldValue { resetCamera() } } }
+    var clears = true
+    var sceneProblem: String?
+    var sceneFile: SceneFile? { sceneFiles.first { $0.name == sceneName } }
+    /// In a scene the viewer stands inside: drag to look around, scroll to move.
+    var look = SIMD2<Double>()
+    var walked = SIMD3<Double>()
+    private var ahead: SIMD3<Double> { SIMD3(cos(look.y) * sin(look.x), sin(look.y), -cos(look.y) * cos(look.x)) }
     // A formula file
     var files: [FormulaFile] = []
     var fileID = "" { didSet { if fileID != oldValue { useDefaults() } } }
@@ -89,8 +99,24 @@ final class ViewerModel {
             for url in urls.filter({ $0.pathExtension == "threshfx" }).sorted(by: { ($0.lastPathComponent != "Kleinian.threshfx" ? 1 : 0, $0.path) < ($1.lastPathComponent != "Kleinian.threshfx" ? 1 : 0, $1.path) }) { open(url) }
         }
         fileProblem = files.isEmpty ? "No formulas were found next to the engine's source. Open one instead." : fileProblem
+        for url in (try? FileManager.default.contentsOfDirectory(at: root.appending(path: "Threshold/Examples/Scenes"), includingPropertiesForKeys: nil)) ?? [] {
+            if let file = try? read(url), file.missing.isEmpty { sceneFiles.append(file) }
+        }
+        sceneFiles.sort { $0.name < $1.name }; sceneName = (sceneFiles.first { $0.name == "Crystal Palace" } ?? sceneFiles.first)?.name ?? ""
         fileID = (files.first { $0.name == "Kleinian" } ?? files.first)?.id ?? ""
         useDefaults()
+    }
+    /// The app's names for its own fractals, and each file's name for those a scene brings along.
+    private func read(_ url: URL) throws -> SceneFile {
+        let own = ["Kleinian": "kleinian", "Theli Pseudo Kleinian": "theliPseudoKleinian", "Mandelbulb": "mandelbulb", "Menger Sponge": "menger", "Quaternion Julia": "quaternionJulia", "Octahedron": "octahedron", "Menger Sphere": "mengerSphere"]
+        return try SceneFile(data: Data(contentsOf: url), formulas: Dictionary(files.map { (own[$0.name] ?? $0.name, $0) }) { a, _ in a })
+    }
+    func openScene(_ url: URL) {
+        do {
+            let file = try read(url)
+            sceneFiles.removeAll { $0.name == file.name }; sceneFiles.append(file); sceneFiles.sort { $0.name < $1.name }
+            sceneProblem = nil; sceneName = file.name
+        } catch { sceneProblem = "\(url.lastPathComponent): \(error.localizedDescription)" }
     }
     func open(_ url: URL) {
         do {
@@ -143,21 +169,29 @@ final class ViewerModel {
             node.content = .formula(.mandelbox(scale: Float(boxScale), innerRadiusSquared: Float(boxInner), iterations: Int(boxIterations)))
             node.placement = Placement(position: SIMD3(0, 0, -1.5), scale: 0.3); node.color = linear(boxColor); nodes.append(node)
         }
+        if stage == .scenes, let file = sceneFile { nodes = file.scene.nodes }
         let a = lightAngle * .pi / 180, h = lightHeight * .pi / 180
-        return VerifiedEngine.Scene(nodes: nodes, light: SIMD3(Float(cos(h) * sin(a)), Float(sin(h)), Float(cos(h) * cos(a))), ambient: Float(ambient))
+        return VerifiedEngine.Scene(nodes: nodes, light: SIMD3(Float(cos(h) * sin(a)), Float(sin(h)), Float(cos(h) * cos(a))), ambient: Float(ambient), clearing: stage == .scenes && clears ? sceneFile?.scene.clearing : nil)
     }
 
     var camera: Camera {
+        if stage == .scenes, var seen = sceneFile?.camera {
+            seen.eye += SIMD3<Float>(walked); seen.target = seen.eye + SIMD3<Float>(ahead); return seen
+        }
         let c = cos(orbit.y)
         return Camera(eye: SIMD3(Float(distance * c * sin(orbit.x)), Float(distance * sin(orbit.y)), Float(distance * c * cos(orbit.x))))
     }
 
     func drag(_ dx: Double, _ dy: Double) {
+        if stage == .scenes { look.x -= dx * 0.003; look.y = min(max(look.y + dy * 0.003, -1.5), 1.5); return }
         orbit.x -= dx * 0.006
         orbit.y = min(max(orbit.y + dy * 0.006, -1.5), 1.5)
     }
-    func zoom(_ amount: Double) { distance = min(max(distance * exp(-amount * 0.01), 2.2), 40) }
-    func resetCamera() { orbit = SIMD2(0.14, 0.3); distance = 9 }
+    func zoom(_ amount: Double) {
+        if stage == .scenes { walked += ahead * (amount * 0.01); return }
+        distance = min(max(distance * exp(-amount * 0.01), 2.2), 40)
+    }
+    func resetCamera() { orbit = SIMD2(0.14, 0.3); distance = 9; look = .zero; walked = .zero }
 
     private func linear(_ color: Color) -> SIMD3<Float> {
         let c = color.resolve(in: EnvironmentValues())

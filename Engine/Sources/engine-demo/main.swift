@@ -1,4 +1,4 @@
-// swift run -c release engine-demo [shapes | polytopes | formulas] [folder for pictures]
+// swift run -c release engine-demo [shapes | polytopes | formulas | scenes] [folder for pictures]
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -55,6 +55,48 @@ let scenes: [(String, Scene)] = formulas ? try formulaScenes() : polytopes
     ? [3, 4].flatMap { n in RepeatShape.allCases.map { ("\(n)D \($0) repeat, 4 levels", repeated($0, n, 4)) } }
         + [RegularSolid.dodecahedron, .icosahedron, .cell24, .cell120].map { ("\($0) alone", Scene(nodes: [Node(.solid(Solid($0, sliceTurns: turns, sliceOffset: [0.12])), placement: Placement(scale: 1.6, rotation: tilt), color: SIMD3(0.35, 0.7, 0.95))])) }
     : [("together", Scene(nodes: together)), ("repeats only", Scene(nodes: [cube, tesseract])), ("mandelbox only", Scene(nodes: [box]))]
+@MainActor func save(_ name: String, width: Int, height: Int, in folder: String) {
+    let data = Data(bytes: renderer.picture.contents(), count: width * height * 4) as CFData
+    let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: CGDataProvider(data: data)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+    let out = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "\(folder)/\(name).png") as CFURL, UTType.png.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(out, image, nil); CGImageDestinationFinalize(out)
+}
+/// `engine-demo scenes folder`: scenes of the app that need no space transform, opened as they are.
+/// With `<scene>.depth` files in the folder (1024 x 1024 floats, the app's own depth), compares every pixel.
+if CommandLine.arguments.dropFirst().first == "scenes", let folder = CommandLine.arguments.dropFirst(2).first {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let kleinian = try FormulaFile(contentsOf: root.appending(path: "Engine/Formulas/Kleinian.threshfx")), side = 1024
+    try FileManager.default.createDirectory(atPath: folder + "/engine", withIntermediateDirectories: true)
+    print("Scene: GPU ms at \(side) x \(side) without shadows, every ray alone / rays shared, then the same with shadows")
+    for url in try FileManager.default.contentsOfDirectory(at: root.appending(path: "Threshold/Examples/Scenes"), includingPropertiesForKeys: nil).sorted(by: { $0.path < $1.path }) {
+        guard let file = try? SceneFile(data: Data(contentsOf: url), formulas: ["kleinian": kleinian]), file.missing.isEmpty else { continue }
+        func fastest(_ o: Renderer.Options) throws -> Double {
+            _ = try renderer.render(file.scene, camera: file.camera, width: side, height: side, options: o)
+            return try (0..<12).map { _ in let t = try renderer.render(file.scene, camera: file.camera, width: side, height: side, options: o); return t.geometry + t.look }.min()!
+        }
+        let times = try [fastest(.init(sharesRays: false, castsShadows: false)), fastest(.init(castsShadows: false)), fastest(.init(sharesRays: false, sharesShadows: false)), fastest(.init())]
+        var line = file.name.padding(toLength: 22, withPad: " ", startingAt: 0) + String(format: "%6.2f /%6.2f   %6.2f /%6.2f", times[0], times[1], times[2], times[3])
+        let name = url.deletingPathExtension().lastPathComponent
+        try renderer.render(file.scene, camera: file.camera, width: side, height: side)
+        let mine = Array(UnsafeBufferPointer(start: renderer.records.contents().bindMemory(to: Record.self, capacity: side * side), count: side * side))
+        if let data = try? Data(contentsOf: URL(fileURLWithPath: "\(folder)/\(name).depth")), data.count == side * side * 4 {
+            let depth = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }, half = tan(Double(file.camera.fieldOfView) / 2)
+            var both = 0, same = 0, close = 0, nearer = 0, onlyApp = 0, onlyMine = 0
+            for y in 0..<side { for x in 0..<side {
+                // The app's depth: 1.00002 - 0.0100002 / z, with z straight ahead.
+                let d = Double(depth[y * side + x]), r = mine[y * side + x], hit = r.owner != Record.nothing
+                let px = (Double(x) + 0.5 - 512) / 512 * half, py = (Double(y) + 0.5 - 512) / 512 * half
+                let theirs = 0.0100002 / (1.00002 - d) * (1 + px * px + py * py).squareRoot(), found = d < 0.99999 
+                if found, hit { both += 1; let off = Double(r.t) / theirs - 1; if abs(off) < 0.003 { same += 1 }; if abs(off) < 0.02 { close += 1 } else if off < 0 { nearer += 1 } } else if found { onlyApp += 1 } else if hit { onlyMine += 1 }
+            } }
+            let share = { (n: Int, of: Int) in String(format: "%.1f%%", 100 * Double(n) / Double(max(of, 1))) }
+            line += "   both hit \(share(both, side * side)): depth within 0.3% \(share(same, both)), 2% \(share(close, both)), nearer here \(share(nearer, both)); only the app \(share(onlyApp, side * side)), only here \(share(onlyMine, side * side))"
+        }
+        save(name, width: side, height: side, in: folder + "/engine"); print(line)
+    }
+    exit(0)
+}
 let cameras: [(String, Camera)] = formulas ? [("whole", Camera(eye: SIMD3(1.0, 1.9, 5.2))), ("filling the view", Camera(eye: SIMD3(0.35, 0.7, 1.95)))]
     : shapes || polytopes ? [("", Camera(eye: SIMD3(1.0, 1.9, 5.2)))] : [("wide", Camera(eye: SIMD3(1.2, 2.6, 8.5), target: SIMD3(0, -0.1, 0))), ("close", Camera(eye: SIMD3(-1.6, 1.0, 4.3), target: SIMD3(-1.6, -0.1, 0)))]
 let size = (1920, 1080), folder = CommandLine.arguments.dropFirst(shapes || polytopes || formulas ? 2 : 1).first
@@ -62,14 +104,7 @@ typealias Options = Renderer.Options
 let ways: [(String, Options)] = [("march everything", Options(strategy: .marched, sharesRays: false, sharesShadows: false))]
     + (formulas ? [("share rays", Options(sharesShadows: false)), ("and share shadows", Options())] : polytopes ? [("march, share all", Options(strategy: .marched)), ("solve", Options())] : [("solve, share rays", Options(sharesShadows: false)), ("and share shadows", Options())])
 
-@MainActor func save(_ name: String) {
-    guard let folder else { return }
-    let data = Data(bytes: renderer.picture.contents(), count: size.0 * size.1 * 4) as CFData
-    let image = CGImage(width: size.0, height: size.1, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size.0 * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: CGDataProvider(data: data)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
-    let out = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "\(folder)/\(name).png") as CFURL, UTType.png.identifier as CFString, 1, nil)!
-    CGImageDestinationAddImage(out, image, nil); CGImageDestinationFinalize(out)
-}
+@MainActor func save(_ name: String) { if let folder { save(name, width: size.0, height: size.1, in: folder) } }
 @MainActor func records() -> [Record] { Array(UnsafeBufferPointer(start: renderer.records.contents().bindMemory(to: Record.self, capacity: size.0 * size.1), count: size.0 * size.1)) }
 
 // Compile time: the name of the formula changes on every launch, so no cache can answer.

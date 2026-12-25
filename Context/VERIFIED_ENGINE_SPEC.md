@@ -291,6 +291,8 @@ For a formula that expands: at `x` it multiplies sizes by at most `a(x)`, never 
 | After a fold | Folding first keeps a field safe | `IsSafe.comp` |
 | Blend | An increasing, shift-compatible combination is safe | `IsSafe.blend` |
 | Smooth union | Is such a combination | `smin_isBlend` |
+| Room cleared around the viewer | Is such a combination, at any strength and softness | `cleared_isBlend` |
+| Clearing only adds room | What was clear before stays clear, so the light's map holds as the viewer moves | `le_cleared` |
 
 ### The engine, step by step
 
@@ -771,6 +773,34 @@ Milliseconds per 1920 × 1080 frame with shading and hard shadows, fastest of 8,
 - **Checked** on every pixel against exact truth for two files: a sphere in a ring, and the Menger sponge listed ball by ball at 1 and 2 levels. No hit is more than half a pixel from the surface, and no ray goes past one.
 - **A file is refused** when it is not a distance formula, uses signature 2, includes other files, or declares its own passes.
 
+### The app's own scenes, in both engines (2026-12-25)
+
+Of the 23 Kleinian scenes, 12 use no space transform. The engine opens ten of them (the ones in `Scenes/`) from their `.thresh` files: fractal, placement, safety bubble, viewing distance. Colours, lights and music are not read.
+
+**Same shape.** The depth of every pixel was compared with the depth today's app writes, at 1024 × 1024, with the app allowed 1000 steps and its Cone Marching off.
+
+- Where both hit, 88 to 99% of pixels agree within 0.3%, and 94 to 100% within 2%.
+- At most 0.6% of the picture is hit by the app only, and none by the new engine only.
+- With its saved settings the app misses 2.6% of *Blooming Blue*: it runs out of steps. Cone Marching makes *Flowers* and *Kettle* stop up to a few percent early.
+- In *Ladybug Two* 1.8% of hits are nearer here. The cause was not looked for.
+
+**Speed.** GPU milliseconds per frame at 1024 × 1024, shadows off in both, each engine's fastest frame, nothing else running. App: a Debug build, whose shaders are the shipping ones, with the scene's values compiled in, 120 frames, one launch. New engine: 12 frames, values live.
+
+| Scene | App, starting fresh | App, reusing the last frame | New engine, rays alone | New engine | Against fresh |
+|---|---|---|---|---|---|
+| Crystal Palace | 5.8 | 4.4 | 7.3 | 4.5 | 1.3× |
+| Blooming Blue | 6.9 | 4.9 | 6.0 | 3.2 | 2.1× |
+| Wings | 6.5 | 5.4 | 7.4 | 5.0 | 1.3× |
+| Pace Yourself | 6.6 | 4.9 | 6.8 | 3.6 | 1.8× |
+| Skeleton Accordian | 5.4 | 3.2 | 6.1 | 3.3 | 1.6× |
+| Ladybug Two | 4.1 | 2.1 | 5.1 | 3.3 | 1.3× |
+| A Space Ring Odyssey | 4.0 | 1.4 | 3.1 | 0.7 | 5.5× |
+
+- **The app does more in that time:** fog, glow, gradients and orbit colours. How much was not measured, so some of the gain is not the engine's.
+- **A still view is close to even,** and *Ladybug Two* is slower here. The app skips what the last frame found empty. The new engine works every frame out afresh, so it could do the same on top.
+- **Ray for ray the new engine is no faster** on a Kleinian. All of the gain is shared rays. The formula is the same, and the app has its values compiled in.
+- **Shadows were not compared.** They cost the new engine 0.1 to 7.7 ms here, and the two light the scenes differently.
+
 ## 9. Order of work
 
 1. **Check** section 7. Done, and repeated on every change.
@@ -778,7 +808,7 @@ Milliseconds per 1920 × 1080 frame with shading and hard shadows, fastest of 8,
 3. **Re-read this spec** against the proofs, and drop what does not remove work.
 4. **Time each lever alone,** in the smallest program that shows it. Done: solving and shared rays won, long steps did not.
 5. **Build** the engine from the levers that won. Started: `Engine/`.
-6. **Next in the engine:** intersect and subtract; locking. Done: shared shadow rays, the far stop, flat faces, turned levels and other polytopes, `.threshfx` files.
+6. **Next in the engine:** the space transforms the app's scenes use, reusing the last frame, intersect and subtract; locking. Done: shared shadow rays, the far stop, flat faces, turned levels and other polytopes, `.threshfx` files, opening scenes that need no space transform.
 
 Step 4 is the gate. A lever that is proven but not faster is left out.
 

@@ -36,7 +36,7 @@ struct EngineView: NSViewRepresentable {
             let wanted = CGSize(width: max(16, (view.bounds.width * scale).rounded()), height: max(16, (view.bounds.height * scale).rounded()))
             if view.drawableSize != wanted { view.drawableSize = wanted }
             guard let drawable = view.currentDrawable else { return }
-            if model.turns { model.orbit.x += 0.004 }
+            if model.turns { if model.stage == .scenes { model.look.x += 0.002 } else { model.orbit.x += 0.004 } }
             let w = drawable.texture.width, h = drawable.texture.height
             do {
                 let time = try renderer.render(model.scene, camera: model.camera, width: w, height: h,

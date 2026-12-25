@@ -182,8 +182,25 @@ public struct Camera: Sendable {
     public var eye: SIMD3<Float>, target: SIMD3<Float>
     /// Vertical field of view, in radians.
     public var fieldOfView: Float
-    public init(eye: SIMD3<Float>, target: SIMD3<Float> = .zero, fieldOfView: Float = 0.9) {
-        self.eye = eye; self.target = target; self.fieldOfView = fieldOfView
+    /// Nothing further than this is drawn.
+    public var far: Float
+    public init(eye: SIMD3<Float>, target: SIMD3<Float> = .zero, fieldOfView: Float = 0.9, far: Float = 200) {
+        self.eye = eye; self.target = target; self.fieldOfView = fieldOfView; self.far = far
+    }
+}
+
+/// Space kept clear around the viewer. It cuts marched nodes only: a solved one would need its own rule.
+/// Whether there is one is structure. The rest are values.
+public struct Clearing: Sendable {
+    public var radius: Float
+    /// 0 is a ball, 1 a cube, along each node's own axes.
+    public var squareness: Float
+    /// Width of the soft edge.
+    public var fade: Float
+    /// 1 clears it fully. Less leaves some of the shape. (clearing_safe)
+    public var strength: Float
+    public init(radius: Float, squareness: Float = 0, fade: Float = 0.1, strength: Float = 1) {
+        self.radius = radius; self.squareness = squareness; self.fade = fade; self.strength = strength
     }
 }
 
@@ -194,8 +211,9 @@ public struct Scene: Sendable {
     public var light: SIMD3<Float>
     public var sky: SIMD3<Float>
     public var ambient: Float
-    public init(nodes: [Node], light: SIMD3<Float> = SIMD3(0.5, 0.8, 0.45), sky: SIMD3<Float> = SIMD3(0.55, 0.68, 0.85), ambient: Float = 0.25) {
-        self.nodes = nodes; self.light = simd_normalize(light); self.sky = sky; self.ambient = ambient
+    public var clearing: Clearing?
+    public init(nodes: [Node], light: SIMD3<Float> = SIMD3(0.5, 0.8, 0.45), sky: SIMD3<Float> = SIMD3(0.55, 0.68, 0.85), ambient: Float = 0.25, clearing: Clearing? = nil) {
+        self.clearing = clearing; self.nodes = nodes; self.light = simd_normalize(light); self.sky = sky; self.ambient = ambient
     }
     /// The weakest guarantee of its parts.
     public var guarantee: Guarantee {
