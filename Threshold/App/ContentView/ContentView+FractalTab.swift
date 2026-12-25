@@ -1394,10 +1394,20 @@ extension ContentView {
             }
 
             if method == .temporal, MetalFXModeSetting.frameInterpolationAvailable {
-                Toggle("Frame Interpolation", isOn: Binding(
+                Toggle(isOn: Binding(
                     get: { MetalFXModeSetting.shared.frameInterpolation },
                     set: { MetalFXModeSetting.shared.frameInterpolation = $0 }
-                ))
+                )) {
+                    HStack(spacing: 6) {
+                        Text("Frame Interpolation")
+                        Text("Experimental")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.orange.opacity(0.15)))
+                    }
+                }
                 .tint(.cyan)
                 .help(MetalFXModeSetting.frameInterpolationHelp)
                 LiveFrameInterpolationNote()

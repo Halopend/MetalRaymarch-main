@@ -110,18 +110,11 @@ extension ExternalFileImportRequest {
     }
 }
 
-/// Progress of the import the open-file sheet is confirming.
-enum ExternalImportStatus: Equatable {
-    /// The effect is compiling before anything is saved.
-    case working(UUID)
-    /// The import failed; nothing was saved. The sheet shows the message.
-    case failed(UUID, String)
-
-    var requestID: UUID {
-        switch self {
-        case .working(let id), .failed(let id, _): return id
-        }
-    }
+/// Why an import that ran in the background did not land. Nothing was saved;
+/// the open-file sheet comes back and shows the message.
+struct ExternalImportFailure: Equatable {
+    let requestID: UUID
+    let message: String
 }
 
 struct ExternalFileImportRequest: Identifiable {
@@ -539,8 +532,11 @@ class AppModel {
     let errorReporter = ErrorReporter()
 
     var pendingExternalImport: ExternalFileImportRequest?
-    /// Compile progress or failure of `pendingExternalImport`, for its sheet.
-    var externalImportStatus: ExternalImportStatus?
+    /// Why `pendingExternalImport` failed when it was last tried, for its sheet.
+    var externalImportFailure: ExternalImportFailure?
+    /// The confirmed import still compiling. Its sheet closed when Import was
+    /// chosen; the viewport's compile status shows it and can cancel it.
+    @ObservationIgnored var backgroundExternalImport: ExternalFileImportRequest?
     @ObservationIgnored var externalEffectImportTask: Task<Void, Never>?
     /// Non-nil while an externally opened Threshold file is being read and
     /// decoded. External scenes can be large enough that synchronous parsing
@@ -748,8 +744,49 @@ class AppModel {
     struct CustomFormulaCompileStatus: Equatable {
         let id: UUID
         let stage: ShaderCompileStage
+        /// Stops waiting for the compile, which then ends as a
+        /// `CancellationError`. Nil where the scene on screen depends on it.
+        var cancel: (@MainActor () -> Void)?
+
+        static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.stage == b.stage }
     }
     var customFormulaCompileStatus: CustomFormulaCompileStatus?
+
+    /// Whether the work `shaderCompileStage` reports can be cancelled.
+    var canCancelShaderCompile: Bool {
+        rendererStartupWarmupComplete && customFormulaCompileStatus?.cancel != nil
+    }
+
+    /// Runs `compile` as the compile the viewport shows, with a cancel button.
+    /// Cancelled, it throws `CancellationError` even if the compile itself
+    /// went on to finish or fail: Metal cannot be stopped midway, so its
+    /// result is dropped.
+    func runCancellableCompile<T: Sendable>(
+        _ stage: ShaderCompileStage, _ compile: @escaping @MainActor () async throws -> T
+    ) async throws -> T {
+        let task = Task { @MainActor in
+            try Task.checkCancellation()
+            return try await compile()
+        }
+        let id = UUID()
+        customFormulaCompileStatus = .init(id: id, stage: stage, cancel: { task.cancel() })
+        defer { if customFormulaCompileStatus?.id == id { customFormulaCompileStatus = nil } }
+        let result = await withTaskCancellationHandler { await task.result } onCancel: { task.cancel() }
+        if task.isCancelled { throw CancellationError() }
+        return try result.get()
+    }
+
+    /// The compile status's cancel button: the scene stays as it is, and an
+    /// import that was compiling saves nothing.
+    func cancelShaderCompile() {
+        guard canCancelShaderCompile, let status = customFormulaCompileStatus else { return }
+        customFormulaCompileStatus = nil
+        status.cancel?()
+        if isCompilingEffectSelection { cancelEffectSelection() }
+        externalEffectImportTask?.cancel()
+        externalEffectImportTask = nil
+        backgroundExternalImport = nil
+    }
 
     /// The faster variant the viewport's build queue is working on, if any
     /// (set by ViewportRenderer).
@@ -1005,7 +1042,7 @@ class AppModel {
                     String(localized: "Your last scene could not be reopened: \(reason)")
                 )))
             } else {
-                installEmbeddedFormulaIfNeeded(formula)
+                installEmbeddedFormulaIfNeeded(formula, isCancellable: false)
             }
         }
         // Reset needs a target after a relaunch too. Without one it fell back

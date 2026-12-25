@@ -663,6 +663,7 @@ private struct ThresholdMacRootView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         if showFPSInHUD && !hasDetachedControls && isFPSMeterVisible {
                             FPSIndicatorView().transition(.opacity)
+                                .allowsHitTesting(false)
                         }
                         ShaderCompileStatusView()
                     }
@@ -670,7 +671,6 @@ private struct ThresholdMacRootView: View {
                         .padding(.top, panelPadding)
                         .padding(.leading, panelPadding)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .allowsHitTesting(false)
                         .animation(viewportHUDAnimation, value: isViewportHUDVisible)
                         .animation(viewportHUDAnimation, value: appModel.rendererStartupWarmupComplete)
                 }

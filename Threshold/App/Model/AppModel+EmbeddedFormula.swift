@@ -67,7 +67,7 @@ extension AppModel {
     /// `.deferred` when the renderer isn't up yet (caller must wait and retry),
     /// or `.failed` on validation / compile errors.
     @discardableResult
-    func installEmbeddedFormulaIfNeededAndWait(_ formula: EmbeddedFormula?, selectForRendering: Bool = false, surfaceEffect: SurfaceEffectConfig? = nil) async -> EmbeddedFormulaInstallResult {
+    func installEmbeddedFormulaIfNeededAndWait(_ formula: EmbeddedFormula?, selectForRendering: Bool = false, surfaceEffect: SurfaceEffectConfig? = nil, isCancellable: Bool = true) async -> EmbeddedFormulaInstallResult {
         customSceneDiagnostic("🔬 [CSDiag] installEmbeddedFormulaIfNeededAndWait ENTRY formula=\(formula?.name ?? "nil") hash=\(formula?.shortHash ?? "nil") activeHash=\(activeEmbeddedFormulaHash ?? "nil") handlerReady=\(activateEmbeddedFormulaHandler != nil)")
         guard let formula else { return .ready }
         if formula.effectKind == .surface {
@@ -109,16 +109,26 @@ extension AppModel {
         // seconds on current Apple Silicon, and the scene-load path awaits it
         // — surface that so the tap doesn't read as dead (see
         // `customFormulaCompileStatus`).
-        let compileStatusID = UUID()
-        customFormulaCompileStatus = .init(id: compileStatusID, stage: .formula(name: formula.name))
-        defer { if customFormulaCompileStatus?.id == compileStatusID { customFormulaCompileStatus = nil } }
-        do {
-            if let surfaceEffect, let prepare = prepareSurfaceEffectHandler {
+        let prepare = prepareSurfaceEffectHandler
+        let compile: @MainActor () async throws -> Void = {
+            if let surfaceEffect, let prepare {
                 // Validate the whole incoming effect set before publishing the
                 // new formula. A bad surface must not replace its saved metadata.
                 try await prepare(rendererFormula, surfaceEffect)
             } else {
                 try await handler(rendererFormula)
+            }
+        }
+        do {
+            // A bundled primitive's type is already selected when it gets here,
+            // so stopping would leave the scene half switched.
+            if isCancellable, !formula.isBundledConstructionPrimitive {
+                try await runCancellableCompile(.formula(name: formula.name), compile)
+            } else {
+                let compileStatusID = UUID()
+                customFormulaCompileStatus = .init(id: compileStatusID, stage: .formula(name: formula.name))
+                defer { if customFormulaCompileStatus?.id == compileStatusID { customFormulaCompileStatus = nil } }
+                try await compile()
             }
             try Task.checkCancellation()
             guard generation == embeddedFormulaActivationGeneration else { return .failed }
@@ -146,7 +156,7 @@ extension AppModel {
         }
     }
 
-    private func publishEmbeddedFormula(_ formula: EmbeddedFormula) {
+    func publishEmbeddedFormula(_ formula: EmbeddedFormula) {
         if formula.isBundledConstructionPrimitive || formula.effectKind == .spaceWarp {
             FormulaCatalog.shared.unregisterEphemeral()
         } else {
@@ -199,9 +209,9 @@ extension AppModel {
     /// Install a custom formula at runtime: register with FormulaCatalog +
     /// FormulaCatalog, then ask the renderer to compile and swap in the
     /// MTLLibrary. No-op when `formula` is nil or already active.
-    func installEmbeddedFormulaIfNeeded(_ formula: EmbeddedFormula?) {
+    func installEmbeddedFormulaIfNeeded(_ formula: EmbeddedFormula?, isCancellable: Bool = true) {
         Task { @MainActor in
-            _ = await self.installEmbeddedFormulaIfNeededAndWait(formula)
+            _ = await self.installEmbeddedFormulaIfNeededAndWait(formula, isCancellable: isCancellable)
         }
     }
 

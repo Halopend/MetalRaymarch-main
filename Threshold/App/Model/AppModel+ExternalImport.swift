@@ -45,7 +45,8 @@ extension AppModel {
         let generation = externalImportDecodeGeneration
 
         clearExternalPreview(restorePreviewedState: true)
-        cancelExternalEffectImport()
+        // A confirmed import still compiling carries on.
+        externalImportFailure = nil
         pendingExternalImport = nil
 
         guard let format = ThresholdExportFormat(fileExtension: url.pathExtension) else {
@@ -427,7 +428,8 @@ extension AppModel {
     /// "Discard Preview" from the preview card: restore what was on screen
     /// before Preview was chosen.
     func discardExternalPreview() {
-        guard externalPreviewSession != nil else { return }
+        guard let session = externalPreviewSession else { return }
+        if backgroundExternalImport?.id == session.id { backgroundExternalImport = nil }
         // A preview that is still loading (e.g. waiting on a shader compile)
         // must not land on top of the restored scene afterwards.
         staticSceneLoadTask?.cancel()
@@ -436,7 +438,13 @@ extension AppModel {
         ensureWindowContentVisible()
     }
 
+    /// Imports a confirmed file. Its sheet closes at once: compiling can take
+    /// tens of seconds, and goes on in the background behind the viewport's
+    /// compile status. If it fails, the sheet comes back.
     func importExternalFile(_ request: ExternalFileImportRequest) {
+        externalImportFailure = nil
+        backgroundExternalImport = request
+        if pendingExternalImport?.id == request.id { pendingExternalImport = nil }
         customSceneDiagnostic("🔬 [CSDiag] importExternalFile id=\(request.id)")
         switch request.payload {
         case .preset(let preset):
@@ -447,6 +455,12 @@ extension AppModel {
             // handles all of those when asked, otherwise behaves like the
             // in-app scene load.
             loadStaticScene(preset, options: [.saveToLibrary, .persistLastState, .closeExternalSheet])
+            let load = staticSceneLoadTask
+            Task { @MainActor [self] in
+                await load?.value
+                // Already reported in the error banner.
+                externalImportDidFail(request, message: nil)
+            }
             return
 
         case .animation(let scene):
@@ -454,9 +468,7 @@ extension AppModel {
                 uninstallEmbeddedFormula(selectForRendering: false)
                 let importedScene = animationManager?.importScene(scene)
                 animationManager?.currentScene = importedScene
-                clearExternalPreview(restorePreviewedState: false)
-                pendingExternalImport = nil
-                ensureWindowContentVisible()
+                finishExternalImport()
                 return
             }
 
@@ -475,9 +487,7 @@ extension AppModel {
                         // activation handler so it loads when they enter the
                         // immersive space instead of being silently dropped.
                         let importedScene = self.animationManager?.importScene(scene)
-                        self.clearExternalPreview(restorePreviewedState: false)
-                        self.pendingExternalImport = nil
-                        self.ensureWindowContentVisible()
+                        self.finishExternalImport()
                         queueSceneApplyAfterFormulaActivation(formulaHash: formula.shortHash) { [self] in
                             animationManager?.currentScene = importedScene
                         }
@@ -486,34 +496,63 @@ extension AppModel {
                 case .failed:
                     ready = false
                 }
-                guard ready else { return }
+                guard ready else {
+                    externalImportDidFail(request, message: nil)
+                    return
+                }
+                // Cancelled or replaced by a newer import while compiling.
+                guard backgroundExternalImport?.id == request.id else { return }
                 let importedScene = animationManager?.importScene(scene)
                 animationManager?.currentScene = importedScene
-                clearExternalPreview(restorePreviewedState: false)
-                pendingExternalImport = nil
-                ensureWindowContentVisible()
+                finishExternalImport()
             }
             return
 
         case .effect(let formula):
-            guard externalImportStatus != .working(request.id) else { return }
-            externalEffectImportTask?.cancel()
-            externalImportStatus = .working(request.id)
             externalEffectImportTask = Task { @MainActor [self] in
                 let failure = await importConfirmedEffect(formula)
-                // Cancel, or a newer file, already retired this request.
-                guard !Task.isCancelled, pendingExternalImport?.id == request.id else { return }
+                guard !Task.isCancelled else { return }
+                guard backgroundExternalImport?.id == request.id else {
+                    // A newer import took over; its sheet or compile stays.
+                    if let failure { errorReporter.report(.preset(.importFailed(failure))) }
+                    return
+                }
                 externalEffectImportTask = nil
                 if let failure {
-                    externalImportStatus = .failed(request.id, failure)
+                    externalImportDidFail(request, message: failure)
                 } else {
-                    externalImportStatus = nil
-                    pendingExternalImport = nil
-                    ensureWindowContentVisible()
+                    backgroundExternalImport = nil
                 }
             }
             return
         }
+    }
+
+    /// An import landed: end its preview, and its sheet if that is still open.
+    /// A sheet opened meanwhile for another file is left alone.
+    func finishExternalImport() {
+        let finished = backgroundExternalImport?.id
+        backgroundExternalImport = nil
+        if finished == nil || activeExternalPreviewID == nil || activeExternalPreviewID == finished {
+            clearExternalPreview(restorePreviewedState: false)
+        }
+        if finished == nil || pendingExternalImport?.id == finished { pendingExternalImport = nil }
+        ensureWindowContentVisible()
+    }
+
+    /// Brings the sheet of a failed import back to try again or cancel. Does
+    /// nothing when the import landed, was cancelled or was replaced.
+    private func externalImportDidFail(_ request: ExternalFileImportRequest, message: String?) {
+        guard backgroundExternalImport?.id == request.id else { return }
+        backgroundExternalImport = nil
+        // The preview card is still up for a retry; or another file is waiting.
+        guard externalPreviewSession?.id != request.id, pendingExternalImport == nil else {
+            if let message { errorReporter.report(.preset(.importFailed(message))) }
+            return
+        }
+        externalImportFailure = message.map { ExternalImportFailure(requestID: request.id, message: $0) }
+        pendingExternalImport = request
+        ensureWindowContentVisible()
     }
 
     /// What importing `formula` would displace right now, for the sheet.
@@ -585,7 +624,10 @@ extension AppModel {
             }
 
         case .filter:
-            switch await compileFilterEffect(formula) {
+            var outcome = LiveEditCompileOutcome.compileFailed(CancellationError())
+            do { outcome = try await runCancellableCompile(.filter) { [self] in await compileFilterEffect(formula) } }
+            catch { return nil }
+            switch outcome {
             case .ready: break
             case .invalid(let error), .compileFailed(let error): return error.localizedDescription
             case .rendererUnavailable, .disabled:
@@ -618,18 +660,8 @@ extension AppModel {
         }
     }
 
-    /// Stop an effect import that is still compiling, so it cannot land after
-    /// its sheet was cancelled or replaced.
-    private func cancelExternalEffectImport() {
-        externalEffectImportTask?.cancel()
-        externalEffectImportTask = nil
-        externalImportStatus = nil
-    }
-
     func cancelExternalImport(_ request: ExternalFileImportRequest) {
-        if externalImportStatus?.requestID == request.id {
-            cancelExternalEffectImport()
-        }
+        if externalImportFailure?.requestID == request.id { externalImportFailure = nil }
         if activeExternalPreviewID == request.id {
             clearExternalPreview(restorePreviewedState: true)
         }

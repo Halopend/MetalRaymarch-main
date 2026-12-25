@@ -54,10 +54,8 @@ struct ExternalFileImportSheet: View {
         effect?.effectKind.displayName ?? format?.displayName ?? String(localized: "Threshold File")
     }
     private var effect: EmbeddedFormula? { request.importedEffect }
-    private var isWorking: Bool { appModel.externalImportStatus == .working(request.id) }
     private var failureMessage: String? {
-        if case .failed(request.id, let message) = appModel.externalImportStatus { return message }
-        return nil
+        appModel.externalImportFailure.flatMap { $0.requestID == request.id ? $0.message : nil }
     }
     /// Only scenes and animations can be tried before they are imported.
     private var canPreview: Bool {
@@ -197,12 +195,6 @@ struct ExternalFileImportSheet: View {
 
                 Spacer()
 
-                if isWorking {
-                    ProgressView("Compiling…")
-                        .controlSize(.small)
-                        .font(.caption)
-                }
-
                 if canPreview {
                     Button {
                         onPreview()
@@ -219,7 +211,6 @@ struct ExternalFileImportSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(accentColor)
-                .disabled(isWorking)
             }
         }
         .padding(18)

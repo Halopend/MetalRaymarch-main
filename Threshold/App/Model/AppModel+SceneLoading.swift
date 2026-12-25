@@ -54,12 +54,24 @@ extension AppModel {
         let generation = staticSceneLoadGeneration
         staticSceneLoadTask?.cancel()
         let source = options.contains(.currentSceneDraft) ? "draft" : (options.isEmpty ? "keyboard" : "external")
+        let importRequest = options.contains(.closeExternalSheet) ? backgroundExternalImport : nil
         staticSceneLoadTask = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
                 if self.staticSceneLoadGeneration == generation { self.staticSceneLoadTask = nil }
             }
             var preset = preset
+            // An import whose sheet has closed is still filed when another scene
+            // or import takes over before it compiled: only its place on screen
+            // was given up. Landing and cancelling both clear the request.
+            defer {
+                if let importRequest, let current = backgroundExternalImport,
+                   current.id != importRequest.id || staticSceneLoadGeneration != generation {
+                    if current.id == importRequest.id { backgroundExternalImport = nil }
+                    _ = persistImportedPreset(preset, options: options)
+                }
+            }
+            let outgoingFormula = activeEmbeddedFormula
             if libraryWasUnread {
                 // Something the scene names was not found, and the library
                 // had not been read. Wait for it and look again before a
@@ -112,12 +124,17 @@ extension AppModel {
             pendingPresetSceneNavigationRequest = nil
             pendingSceneApplyAfterActivation = nil
             guard !Task.isCancelled, staticSceneLoadGeneration == generation else { return }
-            await applyLoadedScene(
+            let applied = await applyLoadedScene(
                 preset,
                 options: options,
                 manualSceneNavigationRequest: manualSceneNavigationRequest,
                 loadGeneration: generation
             )
+            // The outgoing scene stays on screen, so it keeps its formula.
+            if !applied, staticSceneLoadGeneration == generation, preset.embeddedFormula == nil,
+               activeEmbeddedFormula == nil, let outgoingFormula {
+                publishEmbeddedFormula(outgoingFormula)
+            }
         }
     }
 
@@ -152,9 +169,7 @@ extension AppModel {
             saveLastState()
         }
         if options.contains(.closeExternalSheet) {
-            clearExternalPreview(restorePreviewedState: false)
-            pendingExternalImport = nil
-            ensureWindowContentVisible()
+            finishExternalImport()
         }
         // Stash the preset so the activateEmbeddedFormulaHandler.didSet
         // (and the renderer's startup deferred-activation block) can apply
@@ -256,40 +271,44 @@ extension AppModel {
     /// `queuePresetApplyAfterFormulaActivation`. Runs the eased preset
     /// transition, gesture overrides, and sheet/library/lastState cleanup
     /// exactly once per scene load. Caller is responsible for ensuring the
-    /// formula is compiled before invoking this.
+    /// formula is compiled before invoking this. False when the scene was not
+    /// applied (nor queued) and the previous one is still in place.
     @MainActor
+    @discardableResult
     func applyLoadedScene(
         _ preset: FractalPreset,
         options: StaticSceneLoadOptions,
         manualSceneNavigationRequest: ManualSceneNavigationRequest? = nil,
         loadGeneration: UInt64? = nil
-    ) async {
+    ) async -> Bool {
         // Activation already prepared a correct generic pipeline. Commit scene
         // parameters without another specialization await: otherwise the new
         // formula could render for seconds with the outgoing scene's settings.
         // Exact variants are optimized lazily by the renderer for both bundled
         // and external scenes.
         guard !Task.isCancelled,
-              loadGeneration.map({ $0 == staticSceneLoadGeneration }) ?? true else { return }
+              loadGeneration.map({ $0 == staticSceneLoadGeneration }) ?? true else { return false }
         if let prepare = prepareSurfaceEffectHandler {
-            let compileStatusID = UUID()
-            if preset.resolvedSurfaceEffect.needsCustomLibrary {
-                customFormulaCompileStatus = .init(id: compileStatusID, stage: .effects(in: preset.resolvedSurfaceEffect))
-            }
-            defer { if customFormulaCompileStatus?.id == compileStatusID { customFormulaCompileStatus = nil } }
+            let surface = preset.resolvedSurfaceEffect
             do {
-                try await prepare(preset.embeddedFormula, preset.resolvedSurfaceEffect)
-            } catch is CancellationError { return }
+                if surface.needsCustomLibrary {
+                    try await runCancellableCompile(.effects(in: surface)) {
+                        try await prepare(preset.embeddedFormula, surface)
+                    }
+                } else {
+                    try await prepare(preset.embeddedFormula, surface)
+                }
+            } catch is CancellationError { return false }
             catch {
                 errorReporter.report(.preset(.importFailed(String(localized: "Failed to compile surface effect: \(error.localizedDescription)"))))
-                return
+                return false
             }
         } else if preset.resolvedSurfaceEffect.needsCustomLibrary {
             queuePresetApplyAfterFormulaActivation(preset, options: options, manualSceneNavigationRequest: manualSceneNavigationRequest)
-            return
+            return true
         }
-        guard !Task.isCancelled, loadGeneration.map({ $0 == staticSceneLoadGeneration }) ?? true else { return }
-        guard persistImportedPreset(preset, options: options) else { return }
+        guard !Task.isCancelled, loadGeneration.map({ $0 == staticSceneLoadGeneration }) ?? true else { return false }
+        guard persistImportedPreset(preset, options: options) else { return false }
         customSceneDiagnostic("🔬 [CSDiag] applyLoadedScene committing prepared scene")
         // This device's own view, when the scene keeps one. Reopened edits are
         // snapshots with no device views, so they come back exactly as left.
@@ -336,9 +355,7 @@ extension AppModel {
         // from it, also for a load that waited for the renderer.
         refreshMissingContent(force: true)
         if options.contains(.closeExternalSheet) {
-            clearExternalPreview(restorePreviewedState: false)
-            pendingExternalImport = nil
-            ensureWindowContentVisible()
+            finishExternalImport()
         }
         if let manualSceneNavigationRequest {
             completeManualSceneNavigation(
@@ -346,6 +363,7 @@ extension AppModel {
                 sceneName: preset.name
             )
         }
+        return true
     }
 
     /// Commit an external static scene whose preview is already applied: save

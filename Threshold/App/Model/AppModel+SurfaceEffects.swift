@@ -49,10 +49,7 @@ extension AppModel {
         let formula = activeEmbeddedFormula
         // Standard and bundled Simple need no runtime library on a built-in fractal.
         if let prepare = prepareSurfaceEffectHandler {
-            let compileStatusID = UUID()
-            customFormulaCompileStatus = .init(id: compileStatusID, stage: stage ?? .effects(in: config))
-            defer { if customFormulaCompileStatus?.id == compileStatusID { customFormulaCompileStatus = nil } }
-            do { try await prepare(formula, config) }
+            do { try await runCancellableCompile(stage ?? .effects(in: config)) { try await prepare(formula, config) } }
             catch { return .compileFailed(error) }
         } else if config.needsCustomLibrary { return .rendererUnavailable }
         guard !Task.isCancelled, generation == embeddedFormulaActivationGeneration else {
@@ -88,6 +85,7 @@ extension AppModel {
             }
             switch await installAtmosphereForLiveEdit(formula) {
             case .ready: saveLastState()
+            case .compileFailed(let error) where error is CancellationError: break
             case .invalid(let error), .compileFailed(let error):
                 errorReporter.report(.preset(.importFailed(error.localizedDescription)))
             default:
@@ -121,6 +119,7 @@ extension AppModel {
             let outcome = await installSurfaceEffectForLiveEdit(formula)
             switch outcome {
             case .ready: saveLastState()
+            case .compileFailed(let error) where error is CancellationError: break
             case .invalid(let error), .compileFailed(let error):
                 errorReporter.report(.preset(.importFailed(error.localizedDescription)))
             default:

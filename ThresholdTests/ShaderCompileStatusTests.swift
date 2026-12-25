@@ -75,6 +75,71 @@ struct ShaderCompileStatusTests {
         }
     }
 
+    @Test("The status button cancels a compile at once, and a late failure is not reported")
+    func cancelFromStatus() async throws {
+        let gate = Gate()
+        try await withApp(prepare: { _, _ in
+            await gate.wait()
+            throw CocoaError(.featureUnsupported)
+        }) { app in
+            app.renderSettings.surfaceEffect = .standard
+            app.chooseSurfaceEffect(.simple(), for: .surface)
+            let task = try #require(app.effectSelectionTask)
+            while await gate.arrivals == 0 { await Task.yield() }
+            #expect(app.canCancelShaderCompile)
+            app.cancelShaderCompile()
+            #expect(app.customFormulaCompileStatus == nil)
+            #expect(!app.isCompilingEffectSelection)
+            await gate.open()
+            await task.value
+            #expect(app.renderSettings.surfaceEffect.effect == nil)
+            #expect(app.effectSelection == nil)
+        }
+    }
+
+    private func surfaceImport() -> ExternalFileImportRequest {
+        var effect = BundledSurfaceEffects.simple
+        effect.id = "test.background-import.\(UUID().uuidString)"
+        return ExternalFileImportRequest(fileName: "test.threshfx", fileExtension: "threshfx", payload: .effect(effect))
+    }
+
+    @Test("Import closes its sheet while compiling, and cancelling saves nothing")
+    func importRunsInBackground() async throws {
+        let gate = Gate()
+        try await withApp(prepare: { _, _ in await gate.wait() }) { app in
+            app.renderSettings.surfaceEffect = .standard
+            let request = surfaceImport()
+            let entries = app.formulaLibrary.entries.count
+            app.pendingExternalImport = request
+            app.importExternalFile(request)
+            #expect(app.pendingExternalImport == nil)
+            let task = try #require(app.externalEffectImportTask)
+            while await gate.arrivals == 0 { await Task.yield() }
+            #expect(app.shaderCompileStage == .surface)
+            app.cancelShaderCompile()
+            await gate.open()
+            await task.value
+            #expect(app.pendingExternalImport == nil)
+            #expect(app.renderSettings.surfaceEffect.effect == nil)
+            #expect(app.formulaLibrary.entries.count == entries)
+        }
+    }
+
+    @Test("A failed background import brings its sheet back with the reason")
+    func failedImportReturns() async throws {
+        try await withApp(prepare: { _, _ in throw CocoaError(.featureUnsupported) }) { app in
+            let request = surfaceImport()
+            app.pendingExternalImport = request
+            app.importExternalFile(request)
+            await app.externalEffectImportTask?.value
+            #expect(app.pendingExternalImport?.id == request.id)
+            #expect(app.externalImportFailure?.requestID == request.id)
+            app.cancelExternalImport(request)
+            #expect(app.pendingExternalImport == nil)
+            #expect(app.externalImportFailure == nil)
+        }
+    }
+
     @Test("A failure is kept for the panel to show when it opens again")
     func failureIsKept() async throws {
         try await withApp(prepare: { _, _ in throw CocoaError(.featureUnsupported) }) { app in

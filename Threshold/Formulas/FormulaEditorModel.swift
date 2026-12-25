@@ -511,6 +511,10 @@ final class FormulaEditorModel {
             status = .disabled
         case .rendererUnavailable:
             status = .rendererUnavailable
+        case .compileFailed(let error) where error is CancellationError:
+            // Cancelled from the viewport: the draft is not at fault.
+            compileDiagnostics = []
+            status = .idle
         case .invalid(let error):
             compileDiagnostics = [MetalCompileDiagnostic(
                 userLine: nil, column: nil, severity: .error,

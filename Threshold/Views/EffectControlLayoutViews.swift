@@ -443,6 +443,7 @@ struct EffectUpdateNotice: View {
                 defer { isWorking = false }
                 switch await appModel.useLatestVersion(of: effect) {
                 case .ready: break
+                case .compileFailed(let error) where error is CancellationError: break
                 case .invalid(let error), .compileFailed(let error): errorMessage = error.localizedDescription
                 default: errorMessage = String(localized: "Open the renderer to apply this effect.")
                 }
