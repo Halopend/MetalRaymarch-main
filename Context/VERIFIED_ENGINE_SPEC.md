@@ -316,7 +316,32 @@ Proven before any code uses them.
 - The viewer lets the ratio reach 0.55, where copies are visibly cut.
 - Cutting is what folding draws, and marching draws the same. But such a picture is not "smaller copies placed whole", so the engine must say so, or look at the neighbouring regions too.
 
-**Not proven about the engine:** the bookkeeping of its loop (which level it returns to), that the loop ends, the step limit, and rounding. Tests cover those.
+### The engine's loop
+
+`walk`, as a machine with the shader's own state: the place on the ray, the nearest hit so far, and a stack of levels.
+
+| Law | Statement | Lean |
+|---|---|---|
+| Every turn is sound | Going down a level, moving on and dropping finished levels all keep the state true | `LoopStep.preserves` |
+| Any number of turns | So does any run | `LoopInv.run` |
+| The start is sound | The state the shader starts in is true | `LoopInv.initial` |
+| **The answer is right** | When it stops with a hit, that is the first point of the ray in the shape | `LoopInv.first_hit` |
+| **A miss is a miss** | When the stack runs out, the ray misses the whole shape | `LoopInv.miss` |
+| **It ends** | Every turn leaves less to do | `LoopStep.workLeft_lt` |
+| How long it can take | At most (places a stretch can end + 1) × (levels + 1) turns | `loop_length` |
+| What going down needs | In a site's region, once the parent is seen, only that copy is new | `repeat_piece` |
+| What moving on needs | If that copy is missed, the level has nothing to add there | `repeat_skip` |
+| A ball is seen once its entry is known | Nothing of it comes before | `seen_of_entry` |
+| A missed part is seen | A missed container, or one already left | `seen_of_clear` |
+
+The step cap of 512 is not part of the proof. The longest walk measured was 96 steps: seven levels, ratio 0.55, whole frames in 3D, 4D and 5D.
+
+**What the proof asks of the scene:**
+
+- Copies are uncut (`cube_uncut`, or `ratio · B ≤ site / √2` for the levels at hand). A cut ball can already contain the ray where it enters a region, and the shader then does not see it. Past the limit the picture is therefore not covered by the proof.
+- The eye is outside the shape.
+
+**Not proven about the engine:** that the Metal text is this machine, which was compared by hand, and rounding. The shader looks a hair ahead of `t` to choose a region and allows `1e-5` when it accepts a hit. Tests cover both.
 
 ### To prove next, by expected speed
 

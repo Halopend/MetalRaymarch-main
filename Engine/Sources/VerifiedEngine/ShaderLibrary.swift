@@ -31,6 +31,9 @@ enum ShaderLibrary {
     }
     // The first hit of a repeat, without folding the ray: copies are moved, not turned
     // (image_copy_unturned), and a missed container clears all it holds (Clear.mono).
+    // Proofs/ThresholdProofs/Loop.lean models this loop: it misses nothing, returns the first hit
+    // and ends, for an eye outside the shape and copies that no mirror cuts (cube_uncut).
+    // Keep the two in step.
     template<int D, int L> static SolvedHit walk(float3 eye, float3 rd, float limit, constant float* v) {
         const SolvedHit nothing = { 1e9f, float3(0) };
         const float size = v[0], site = v[1], ratio = v[2]; constant float* rows = v + 3; constant float* around = rows + 4 * D;
