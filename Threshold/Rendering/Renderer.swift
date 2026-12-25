@@ -42,16 +42,9 @@ actor Renderer {
     
     /// Unified pipeline cache - all specialized pipelines keyed by function constant signature
     var pipelineCache = BoundedPipelineCache<MTLRenderPipelineState>()
-    var parameterBakeTracker = ShaderParameterBakeTracker()
-    /// The last Bake press acted on (`AppModel.shaderBakeRequests`), and
-    /// whether its bake is held while Bake Parameters is off.
-    var seenBakeRequest: UInt64?
-    var manualBake = false
-    /// Per structural pipeline: bake the transform stack or not (measured).
-    var warpStackJudge = WarpStackBakeJudge()
-    var warpStackLightPlan: (fullKey: String, plan: ShaderParameterBakePlan?)?
-    /// What `literalFragmentPipeline` drew for a running trial, this frame.
-    var warpStackTrialTag: WarpStackTrialTag?
+    /// Shared with the Mac/iPhone/iPad renderer: which pipeline draws, and
+    /// which to build next.
+    var pipelineSelector = ScenePipelineSelector()
     var literalPipelineCache = BoundedPipelineCache<MTLRenderPipelineState>(capacity: 2)
 
     /// Cache keys currently being built asynchronously by `enqueueBackgroundPipelineBuild`.
@@ -731,19 +724,17 @@ actor Renderer {
     // Track last logged pipeline to avoid spam
     var lastLoggedPipelineKey: String = ""
     
-    // === PIPELINE SELECTION FAST-PATH CACHE ===
-    // Avoids per-frame String interpolation + Dictionary lookup when parameters haven't changed.
-    // selectPipeline() is called every frame; caching the last result short-circuits the common case.
-    var lastSelectedIdentity: FragmentPipelineIdentity?
-    var lastSelectionExpiresAt: TimeInterval = 0
-    var lastSelectedVariant = "generic"
+    /// The frame being prepared: its structural constants and the pipelines
+    /// built for them. `selectScenePipeline` picks among them.
+    var selectedIdentity: FragmentPipelineIdentity?
+    var selectedStructural: ScenePipelineSelector.Structural<MTLRenderPipelineState>?
+    /// What stands in for the scene's own pipelines; nil once one is built.
+    var fallbackVariant: String?
     /// When the current selection started being served by a fallback (generic
-    /// or runtime-gated) pipeline; nil while the exact one is bound.
+    /// or runtime-gated) pipeline; nil while one of the scene's own is bound.
     var fallbackPipelineSince: TimeInterval?
     static let fallbackPipelineGovernorHold: TimeInterval = 8
-    var lastSelectedPipeline: MTLRenderPipelineState?
-    var lastSelectedIsSpecialized: Bool = false
-    
+
     static func buildMesh(device: MTLDevice,
                           mtlVertexDescriptor: MTLVertexDescriptor) throws -> MTKMesh {
         /// Create and condition mesh data to feed into a pipeline using the given vertex descriptor
@@ -1090,18 +1081,18 @@ actor Renderer {
         // What the scene draw binds whichever target it renders into: the
         // direct pass below and the upscale's low-resolution pass share the
         // pipeline, uniforms, bench counters and proxy mesh.
-        let bakedPipeline = literalFragmentPipeline(settings: settingsSnapshot, sceneGeneration: evaluatedFrame.sceneGeneration,
-                                                    eyeCount: drawable.views.count)
-        frameBreakdown.warpStackTrial = bakedPipeline == nil ? nil : warpStackTrialTag
-        var scenePipeline = bakedPipeline ?? prepared.pipeline
+        let selection = selectScenePipeline(settings: settingsSnapshot, sceneGeneration: evaluatedFrame.sceneGeneration,
+                                            eyeCount: drawable.views.count)
+        frameBreakdown.warpStackTrial = selection?.trial
+        var scenePipeline = selection?.pipeline ?? prepared.pipeline
         // Fallback-pipeline frames are not steady-state cost for the governor.
         // Bounded, so a build that keeps failing does not blind it for good.
         frameBreakdown.fallbackPipeline = fallbackPipelineSince.map {
             CFAbsoluteTimeGetCurrent() - $0 < Self.fallbackPipelineGovernorHold
         } ?? false
         if BenchmarkManager.shared.isCapturing {
-            frameBreakdown.fragmentSpecializationKey = lastSelectedIdentity?.cacheKey
-            frameBreakdown.pipelineVariant = bakedPipeline == nil ? lastSelectedVariant : "parameter-literals"
+            frameBreakdown.fragmentSpecializationKey = selectedIdentity?.cacheKey
+            frameBreakdown.pipelineVariant = selection?.source?.rawValue ?? fallbackVariant ?? "generic"
         }
         // Benchmark iteration counter (BufferIndexBenchCounters). Always bound —
         // the fragmentShader pipeline declares the buffer; it's only zeroed (and
@@ -1333,8 +1324,8 @@ actor Renderer {
 
     private func prepareFrameResources(_ frame: EvaluatedSceneFrame, drawable: LayerRenderer.Drawable) -> PreparedFrame? {
         guard !scenePreparation.needsStartupPipeline(for: frame)
-                || prepareStartupFragmentPipeline(for: frame.settings) else { return nil }
-        guard let pipeline = selectFragmentPipeline(for: frame.settings) else { return nil }
+                || prepareStartupFragmentPipeline(for: frame) else { return nil }
+        guard let pipeline = selectFragmentPipeline(for: frame) else { return nil }
         if frame.settings.usesFilterStack {
             return prepareFilterStack(frame, pipeline: pipeline, drawable: drawable)
         }

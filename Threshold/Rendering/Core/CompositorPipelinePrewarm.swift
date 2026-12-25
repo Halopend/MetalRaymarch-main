@@ -134,10 +134,17 @@ enum CompositorPipelinePrewarm {
 
         if settings.shaderBinding == nil, settings.fractalType != .custom {
             let identity = FragmentPipelineIdentity.mainPass(for: settings)
+            // The renderer's first compile: the scene's switches are baked in.
+            var selector = ScenePipelineSelector()
+            let structural: ScenePipelineSelector.Structural<MTLRenderPipelineState> = selector.structural(
+                key: identity.cacheKey, settings: settings,
+                platform: .init(passthroughBackground: appModel.immersionStyleForRenderer == .mixed),
+                at: ProcessInfo.processInfo.systemUptime, lookup: { _ in nil })
             timed("scene pipeline \(identity.cacheKey)") {
                 try Renderer.buildSpecializedPipeline(
                     device: device, target: target, rasterSampleCount: sampleCount,
-                    mtlVertexDescriptor: vertexDescriptor, identity: identity, archive: archive)
+                    mtlVertexDescriptor: vertexDescriptor, identity: identity, archive: archive,
+                    bakePlan: structural.firstCompile.plan)
             }
             // Persist now: a kill during onboarding should not lose the compile.
             serializeIfStillAlone(archive)

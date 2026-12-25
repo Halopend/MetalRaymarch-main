@@ -79,6 +79,11 @@ final class SpecializationCache<Value: Sendable>: Sendable {
         }
     }
 
+    /// Queued or being built. False after a failure, while it waits to retry.
+    func isBuilding(_ key: String) -> Bool {
+        state.withLock { $0.pending[key] != nil }
+    }
+
     func store(_ pipeline: Value, ticket: PipelineBuildTicket) {
         state.withLock { current in
             guard current.pending[ticket.key] == ticket else {
@@ -171,7 +176,9 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         var deviceShadowIterations: Int32? = nil
         var deviceQualityMode: Int32? = nil
         let customLibrary: MTLLibrary?
-        var bakePlan: ShaderParameterBakePlan? = nil
+        let variant: ScenePipelineVariant
+        /// Every other kind is kept in the structural cache and archived.
+        var isParameterBake: Bool { variant.kind == .parameters }
     }
 
     private struct State: @unchecked Sendable {
@@ -292,7 +299,7 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         // newer request replaced it before work began, release that pending mark
         // so revisiting the configuration can schedule it again.
         if let superseded {
-            (superseded.bakePlan == nil ? cache : literalCache).cancelBuild(superseded.ticket)
+            (superseded.isParameterBake ? literalCache : cache).cancelBuild(superseded.ticket)
         }
 
         if shouldStart {
@@ -317,7 +324,7 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
                     return nil
                 }
                 current.wanted = nil
-                current.buildStage = request.bakePlan == nil ? .optimizing : .baking
+                current.buildStage = request.isParameterBake ? .baking : .optimizing
                 return request
             }
             guard let request else {
@@ -327,7 +334,7 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
                 return
             }
 
-            let destination = request.bakePlan == nil ? cache : literalCache
+            let destination = request.isParameterBake ? literalCache : cache
             if let pipeline = autoreleasepool(invoking: { build(request) }) {
                 destination.store(pipeline, ticket: request.ticket)
             } else {
@@ -343,7 +350,7 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         else { return nil }
 
         let constants = MTLFunctionConstantValues()
-        if let plan = request.bakePlan {
+        if let plan = request.variant.plan {
             ShaderParameterLayout.apply(plan.words, to: constants)
         }
         var iterations = request.iterations
@@ -411,13 +418,13 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         // Metal from compiling several stale variants concurrently while the
         // generic pipeline continues rendering frames.
         let pipeline: MTLRenderPipelineState?
-        if request.bakePlan == nil, let archive {
+        if !request.isParameterBake, let archive {
             pipeline = try? archive.makeRenderPipeline(device: device, descriptor: descriptor)
         } else {
             pipeline = try? device.makeRenderPipelineState(descriptor: descriptor)
         }
         if BakeArmControl.isActive {
-            BakeArmControl.note(.init(key: request.key, literal: request.bakePlan != nil,
+            BakeArmControl.note(.init(key: request.key, literal: request.isParameterBake,
                                       functionMs: (functionDone - buildStart) * 1000,
                                       pipelineMs: (ProcessInfo.processInfo.systemUptime - functionDone) * 1000,
                                       succeeded: pipeline != nil))

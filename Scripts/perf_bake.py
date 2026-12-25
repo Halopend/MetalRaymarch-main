@@ -13,7 +13,7 @@ Compile times are cold only the first time a machine builds a pipeline.
 import argparse, collections, gzip, json, os, pathlib, random, shutil, statistics, subprocess, sys, tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from shader_parameter_layout import ROOT, uniform_layout  # noqa: E402
+from shader_parameter_layout import ROOT, switch_words, uniform_layout  # noqa: E402
 
 GROUPS = {
     "formula": "minDistance fractalScale fractalIterations foldingLimit sphereRadius fractalType "
@@ -37,7 +37,7 @@ LOOK = ["color", "light", "surface"]
 
 def make_arms():
     group_of = {name: group for group, names in GROUPS.items() for name in names.split()}
-    words, switches = collections.defaultdict(set), set()
+    words, switches, dragged = collections.defaultdict(set), set(), set()
     for field in uniform_layout().children:
         for leaf in field.scalars():
             if leaf.padding or leaf.always_live:
@@ -45,6 +45,10 @@ def make_arms():
             words[group_of[field.name]].add(leaf.word_index)  # KeyError: a new field needs a group
             if leaf.metal_type in ("int", "uint"):
                 switches.add(leaf.word_index)
+            if leaf.path in ("fractalIterations", "maxRaySteps"):
+                dragged.add(leaf.word_index)
+    # What the app's first compile bakes (FirstCompileSwitches).
+    toggles = set(switch_words(uniform_layout()))
     every = set().union(*words.values())
     geometry = set().union(*(words[g] for g in GEOMETRY))
     arms = [("none", set(), set()), ("full", every, set()), ("full-again", every, set()),
@@ -54,6 +58,10 @@ def make_arms():
             ("geometry+switches+neutral", geometry | switches, every)]
     arms += [(f"only-{g}", words[g], set()) for g in GROUPS]
     arms += [(f"no-{g}", every - words[g], set()) for g in GROUPS]
+    arms += [("toggles", toggles, set()), ("toggles+neutral", toggles, every),
+             ("toggles+iterations", toggles | dragged, set())]
+    arms += [(f"toggles+{g}", toggles | words[g], set()) for g in ("bounds", "formula", "warp")]
+    arms += [("toggles-warp", toggles - words["warp"], set())]
     return [{"name": n, "words": sorted(w), "neutralWords": sorted(z)} for n, w, z in arms]
 
 

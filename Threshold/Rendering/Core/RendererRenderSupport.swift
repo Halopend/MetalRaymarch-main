@@ -389,7 +389,7 @@ extension Renderer {
         // model that was reset when this frame was encoded.
         if frameBreakdown.upscaleCostModelReset { adaptiveRenderQuality.resetCostModel() }
         if let trial = frameBreakdown.warpStackTrial {
-            warpStackJudge.record(key: trial.key, variant: trial.variant, gpuMs: gpuMs)
+            pipelineSelector.judge.record(key: trial.key, variant: trial.variant, gpuMs: gpuMs)
         }
         adaptiveRenderQuality.recordGPUFrame(
             ms: gpuMs,

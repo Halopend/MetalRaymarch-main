@@ -239,8 +239,8 @@ extension Renderer {
     /// Reset the one-entry pipeline fast paths so a stale cached pointer from
     /// the previous formula can't be returned after a switch/deactivation.
     func resetPipelineFastPaths() {
-        lastSelectedPipeline = nil
-        lastSelectedIdentity = nil
+        selectedIdentity = nil
+        selectedStructural = nil
     }
 
     /// Preserve the spatial renderer's process-wide compiler/binding ownership.

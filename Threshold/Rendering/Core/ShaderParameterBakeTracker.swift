@@ -58,6 +58,12 @@ struct ShaderParameterBakePlan: Sendable {
         return words.indices.allSatisfy { words[$0] == nil || words[$0] == current[$0] }
     }
 
+    /// Whether every baked value equals what a draw binds, in each eye.
+    func matches(_ first: Uniforms, _ second: Uniforms? = nil) -> Bool {
+        withUnsafePointer(to: first) { matchesUniforms($0) }
+            && (second.map { eye in withUnsafePointer(to: eye) { matchesUniforms($0) } } ?? true)
+    }
+
     /// Compare contiguous runs of baked bytes directly to the draw buffer.
     /// Any mismatch falls through to a full observation on this draw.
     fileprivate func matchesUniforms(_ uniforms: UnsafePointer<Uniforms>) -> Bool {
@@ -166,10 +172,7 @@ struct ShaderParameterBakeTracker {
     /// literals first. While the current plan settles or compiles, a pipeline
     /// already built for one of them draws the same image as the unbaked variant.
     func standIns(_ first: Uniforms, second: Uniforms? = nil) -> [ShaderParameterBakePlan] {
-        history.filter { candidate in
-            withUnsafePointer(to: first) { candidate.matchesUniforms($0) }
-                && (second.map { eye in withUnsafePointer(to: eye) { candidate.matchesUniforms($0) } } ?? true)
-        }.sorted { $0.bakedCount > $1.bakedCount }
+        history.filter { $0.matches(first, second) }.sorted { $0.bakedCount > $1.bakedCount }
     }
 
     /// The first break is free: one edit re-bakes after the normal settle time.
@@ -316,6 +319,92 @@ struct ShaderParameterBakeTracker {
                 nextBuild = time + rebuildInterval
             }
         }
+        return plan
+    }
+}
+
+/// The switches (`ShaderParameterLayout.switchWords`) a scene's first compile
+/// bakes. They carry most of what baking gains and change only on a click, so
+/// they need no settle time: a flipped switch is a new pipeline at once, and
+/// the variant without them draws meanwhile.
+struct FirstCompileSwitches {
+    /// A switch that changes this often without a `calmTime` between changes is
+    /// being driven by something. It stays a uniform, so it cannot compile forever.
+    static let maxChanges: UInt8 = 3
+    private static let calmTime: TimeInterval = 60
+
+    private var plan: ShaderParameterBakePlan?
+    private var drivers: ShaderParameterDrivers?
+    private var dynamicWords = IndexSet()
+    private var sceneGeneration: UInt64?
+    private var capture: [UInt32?] = []
+    /// By position in `switchWords`.
+    private var previous: [UInt32?] = []
+    private var changes: [UInt8] = []
+    private var lastChange: [TimeInterval] = []
+
+    /// Switches the settings do not hold.
+    struct PlatformInputs {
+        var benchCollectSteps: Int32 = 0
+        var benchAblate: UInt32 = 0
+        var passthroughBackground = false
+    }
+
+    /// Only the switches of the `Uniforms` that `assembleUniforms` builds for a
+    /// frame, without its cameras and derived values.
+    static func uniforms(for settings: RenderSettingsSnapshot, platform: PlatformInputs = .init()) -> Uniforms {
+        var result = Uniforms()
+        result.safetyBubbleEnabled = settings.safetyBubbleEnabled ? 1 : 0
+        result.safetyBubbleFadeEnabled = settings.safetyBubbleFadeEnabled ? 1 : 0
+        result.fractalType = settings.fractalType.rawValue
+        result.sphericalInversionMode = settings.sphericalInversionMode.rawValue
+        result.spaceWarpStack = settings.spaceWarpStack
+        result.smartAdvanceEnabled = settings.smartAdvanceEnabled ? 1 : 0
+        result.shadowsEnabled = settings.shadowsEnabled ? 1 : 0
+        result.benchCollectSteps = platform.benchCollectSteps
+        result.benchAblate = platform.benchAblate
+        result.formulaParams = settings.formulaParams
+        result.surfaceEffect = settings.surfaceEffect.uniforms
+        result.colorScheme = settings.colorSchemeParams
+        result.passthroughBackground = platform.passthroughBackground ? 1 : 0
+        result.boundingFogEnabled = Int32(settings.boundingShapeFogMode)
+        result.boundToSpaceMode = settings.resolvedBoundToSpaceMode
+        result.sceneFields.scenePrimitiveCount = Int32(min(settings.scenePrimitives.count, Int(kMaxScenePrimitives)))
+        result.sceneFields.primitiveRepeatCount = settings.fractalType == .constructionPrimitive
+            && settings.primitiveRepeats.first?.gpuRecord(for: settings.formulaParams) != nil ? 1 : 0
+        result.atmosphereEffect = settings.surfaceEffect.atmosphereUniforms
+        return result
+    }
+
+    mutating func observe(_ uniforms: Uniforms, drivers: ShaderParameterDrivers,
+                          sceneGeneration: UInt64? = nil, at time: TimeInterval) -> ShaderParameterBakePlan? {
+        let switches = ShaderParameterLayout.switchWords
+        let isNewScene = sceneGeneration != self.sceneGeneration || previous.count != switches.count
+        if !isNewScene, self.drivers == drivers, let plan,
+           plan.matches(uniforms) { return plan }
+
+        if self.drivers != drivers {
+            self.drivers = drivers
+            dynamicWords = drivers.excludedWords()
+        }
+        ShaderParameterLayout.capture(uniforms, into: &capture)
+        if isNewScene {
+            self.sceneGeneration = sceneGeneration
+            previous = switches.map { capture[$0] }
+            changes = Array(repeating: 0, count: switches.count)
+            lastChange = Array(repeating: -.infinity, count: switches.count)
+        }
+        var words = [UInt32?](repeating: nil, count: capture.count)
+        for (position, word) in switches.enumerated() where !dynamicWords.contains(word) {
+            if time - lastChange[position] >= Self.calmTime { changes[position] = 0 }
+            if capture[word] != previous[position] {
+                previous[position] = capture[word]
+                changes[position] = min(Self.maxChanges, changes[position] + 1)
+                lastChange[position] = time
+            }
+            if changes[position] < Self.maxChanges { words[word] = capture[word] }
+        }
+        plan = words.contains { $0 != nil } ? ShaderParameterBakePlan(words: words) : nil
         return plan
     }
 }

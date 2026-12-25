@@ -30,6 +30,19 @@ LIVE = {
     "handField.rightForearmA", "handField.rightForearmB",
 }
 
+# Every baked integer is an on/off flag, a type or a count, which only changes on
+# a click, and is baked by a scene's first compile (FirstCompileSwitches in
+# Swift). Except these:
+NOT_SWITCHES = {
+    # Dragged or picked.
+    "fractalIterations", "maxRaySteps", "foldSeams.depth",
+    "colorScheme.edgeDetectionWindowRadius",
+    "colorScheme.glowColorRGB10", "colorScheme.bloomColorRGB10",
+    # Decided by the renderer frame by frame: whether a hand is tracked, and
+    # whether a later pass draws the edge outline instead of the scene.
+    "handField.enabled", "colorScheme.edgeDetectionEnabled",
+}
+
 
 @dataclass
 class Field:
@@ -120,6 +133,15 @@ def uniform_layout():
     return build("Uniforms", "", "", 0)
 
 
+def switch_words(layout):
+    bakeable = [f for f in layout.scalars() if not (f.always_live or f.padding)]
+    unknown = NOT_SWITCHES - {f.path for f in bakeable}
+    if unknown:
+        raise ValueError(f"NOT_SWITCHES names no bakeable field: {sorted(unknown)}")
+    return [f.word_index for f in bakeable
+            if f.metal_type in ("int", "uint") and f.path not in NOT_SWITCHES]
+
+
 def emit_swift_layout():
     """Emit compact ranges into each target's generated EmbeddedMetalSources."""
     layout = uniform_layout()
@@ -135,6 +157,7 @@ def emit_swift_layout():
     for span in ranges:
         print(f"        {span},")
     print("    ]")
+    print(f"    static let uniformBakeSwitches: [Int] = {switch_words(layout)}")
 
 
 if __name__ == "__main__":

@@ -40,6 +40,20 @@ struct PipelineCacheLifecycleTests {
         #expect(cache.statistics.staleCompletions == 1)
     }
 
+    @Test("A failed build is no longer building, so the next variant can be requested")
+    func buildingState() throws {
+        let cache = SpecializationCache<Int>()
+        #expect(!cache.isBuilding("a"))
+        let first = try #require(cache.beginBuildIfNeeded("a", now: 10))
+        #expect(cache.isBuilding("a"))
+        cache.failBuild(first, now: 10)
+        #expect(!cache.isBuilding("a"))
+        #expect(cache.beginBuildIfNeeded("a", now: 10) == nil)
+        let second = try #require(cache.beginBuildIfNeeded("a", now: 20))
+        cache.store(1, ticket: second)
+        #expect(!cache.isBuilding("a"))
+    }
+
     @Test("Stale success and failure cannot consume a new build of the same key")
     func sameKeyRebuild() throws {
         let cache = SpecializationCache<Int>()

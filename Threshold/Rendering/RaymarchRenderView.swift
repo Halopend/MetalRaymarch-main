@@ -842,18 +842,10 @@ final class ViewportRenderer {
     /// before the scaler reads it.
     private let preUpscaleTarget = ViewportScaledRenderTarget()
     private var resolvedConvolutionCache: ResolvedConvolution?
-    private var parameterBakeTracker = ShaderParameterBakeTracker()
-    /// The last Bake press acted on (`AppModel.shaderBakeRequests`), and
-    /// whether its bake is held while Bake Parameters is off.
-    private var seenBakeRequest: UInt64?
-    private var manualBake = false
+    private var pipelineSelector = ScenePipelineSelector()
     private(set) var usingParameterLiterals = false
-    /// Picks, per structural pipeline, whether the transform stack is baked
-    /// (see WarpStackBakeJudge). The tag names what this frame drew while a
-    /// trial runs, for the GPU-time sample.
-    private let warpStackJudge = LockedWarpStackBakeJudge()
-    private var warpStackJudgeTag: (key: String, variant: WarpStackBakeJudge.Variant)?
-    private var warpStackLightPlan: (fullKey: String, plan: ShaderParameterBakePlan?)?
+    /// What this frame drew while a WarpStackBakeJudge trial runs, for its GPU time.
+    private var warpStackTrial: WarpStackTrialTag?
     /// Every input of the structural pipeline cache key, compared per frame in
     /// place of rebuilding the key string.
     private struct PipelineKeyInputs: Equatable {
@@ -891,6 +883,9 @@ final class ViewportRenderer {
     /// Harness switch, `THRESHOLD_BENCHMARK_ALL_STEPS=1`: also count the march
     /// steps of rays that miss (one more atomic per pixel, so not on by default).
     private static let benchCountsAllRays = ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK_ALL_STEPS"] == "1"
+    private static var benchCollectSteps: Int32 {
+        BenchmarkManager.shared.shouldCollectSteps ? (benchCountsAllRays ? 2 : 1) : 0
+    }
     private let inFlightSemaphore = DispatchSemaphore(value: maxBuffersInFlight)
     private let baseRotationMatrix = matrix4x4_rotation(radians: -.pi / 2, axis: [0, 1, 0])
     private let startTime = CACurrentMediaTime()
@@ -2344,8 +2339,8 @@ final class ViewportRenderer {
     /// Updates `appModel.isUsingSpecializedPipeline` (drives the bolt indicator).
     /// While a WarpStackBakeJudge trial runs, report this frame's GPU time to it.
     private func attachWarpStackJudgeSample(_ commandBuffer: MTLCommandBuffer) {
-        guard let tag = warpStackJudgeTag else { return }
-        commandBuffer.addCompletedHandler { [warpStackJudge] buffer in
+        guard let tag = warpStackTrial else { return }
+        commandBuffer.addCompletedHandler { [warpStackJudge = pipelineSelector.judge] buffer in
             let seconds = buffer.gpuEndTime - buffer.gpuStartTime
             warpStackJudge.record(key: tag.key, variant: tag.variant,
                                   gpuMs: buffer.status == .completed && seconds > 0 ? seconds * 1000 : nil)
@@ -2354,7 +2349,7 @@ final class ViewportRenderer {
 
     private func resolveActivePipeline(appModel: AppModel, uniformBuffer: MTLBuffer? = nil) -> MTLRenderPipelineState? {
         usingParameterLiterals = false
-        warpStackJudgeTag = nil
+        warpStackTrial = nil
         // No generic pipeline yet: don't queue specialized builds either, so the
         // first-launch compile isn't competing with itself for the GPU compiler.
         guard let genericPipeline = genericPipelineSlot.current else { return nil }
@@ -2441,180 +2436,63 @@ final class ViewportRenderer {
             cachedPipelineKey = (keyInputs, key)
         }
 
-        // Compare the final bytes this draw binds, including platform overrides.
-        // A prewarm call has no buffer and only prepares the structural pipeline.
-        let bakeRequest = appModel.shaderBakeRequests.load(ordering: .relaxed)
-        if bakeRequest != seenBakeRequest, uniformBuffer != nil {
-            // Presses from before this renderer existed are not for it.
-            if seenBakeRequest != nil {
-                parameterBakeTracker.bakeNow()
-                manualBake = true
-            }
-            seenBakeRequest = bakeRequest
+        let literalCache = specializedPipelineBuilder.literalCache
+        func lookup(_ variant: ScenePipelineVariant) -> MTLRenderPipelineState? {
+            (variant.kind == .parameters ? literalCache : specializedPipelineCache).pipeline(for: variant.key)
         }
-        let shouldBake = (settings.bakeStableShaderParameters || manualBake)
-            && !Self.benchSkipsConstant("parameterLiterals")
-        let plan = shouldBake ? uniformBuffer.flatMap { buffer in
-            let uniforms = buffer.contents().assumingMemoryBound(to: UniformsArray.self)
-            return parameterBakeTracker.observe(uniforms.pointee.uniforms.0, settings: settings,
-                                                sceneGeneration: evaluatedFrame?.sceneGeneration,
-                                                automatic: settings.bakeStableShaderParameters,
-                                                at: CACurrentMediaTime())
-        } : nil
-        // With Bake Parameters off, a pressed bake lasts until a value it holds changes.
-        if manualBake, uniformBuffer != nil, plan == nil, !parameterBakeTracker.isBakeRequested { manualBake = false }
-        // A prewarm call draws nothing, so it leaves the reported state alone.
-        var bakeState: ShaderBakeState = !shouldBake ? .off : (plan == nil ? .settling : .compiling)
-        defer { if uniformBuffer != nil { appModel.shaderBakeState = bakeState } }
-        let structural = specializedPipelineCache.pipeline(for: key)
-        // While the wanted literals settle or compile, an earlier literal
-        // pipeline whose values all still hold draws the same image faster than
-        // the unbaked variant. `usingParameterLiterals` stays false: benchmark
-        // captures wait for the pipeline of their own values.
-        func literalStandIn() -> MTLRenderPipelineState? {
-            guard shouldBake, let uniformBuffer else { return nil }
-            let uniforms = uniformBuffer.contents().assumingMemoryBound(to: UniformsArray.self)
-            let literalCache = specializedPipelineBuilder.literalCache
-            for earlier in parameterBakeTracker.standIns(uniforms.pointee.uniforms.0) {
-                if let pipeline = literalCache.pipeline(for: key + "_LB" + earlier.cacheKey) {
-                    bakeState = .standIn
-                    return pipeline
-                }
-            }
-            return nil
-        }
-        var buildKey = key
-        var buildCache = specializedPipelineCache
-        var buildPlan: ShaderParameterBakePlan?
-        if let structural {
-            appModel.isUsingSpecializedPipeline = true
-            guard let plan else { return literalStandIn() ?? structural }
-            buildCache = specializedPipelineBuilder.literalCache
-            let fullKey = key + "_LB" + plan.cacheKey
-            // The same plan with the transform stack left as uniforms, when
-            // it bakes stack words: the judge times both and keeps the faster.
-            if warpStackLightPlan?.fullKey != fullKey {
-                warpStackLightPlan = (fullKey, plan.leavingWarpStackUnbaked())
-            }
-            let light = warpStackLightPlan?.plan
-            let lightKey = light.map { key + "_LB" + $0.cacheKey }
-            let fullPipeline = buildCache.pipeline(for: fullKey)
-            let lightPipeline = lightKey.flatMap { buildCache.pipeline(for: $0) }
-            let variant: WarpStackBakeJudge.Variant
-            if light == nil {
-                variant = .full
-            } else if let decided = warpStackJudge.decision(for: key) {
-                variant = decided
-            } else {
-                variant = warpStackJudge.variantToDraw(for: key, fullReady: fullPipeline != nil,
-                                                       unbakedReady: lightPipeline != nil)
-                if fullPipeline != nil, lightPipeline != nil { warpStackJudgeTag = (key, variant) }
-            }
-            let drawn = variant == .full ? fullPipeline : lightPipeline
-            // Build the variant drawn, then (for an undecided trial) the other.
-            if light != nil, warpStackJudge.decision(for: key) == nil, drawn != nil {
-                let missingFull = fullPipeline == nil
-                buildPlan = missingFull ? plan : light
-                buildKey = missingFull ? fullKey : (lightKey ?? fullKey)
-            } else {
-                buildPlan = variant == .full ? plan : light
-                buildKey = variant == .full ? fullKey : (lightKey ?? fullKey)
-            }
-            if let drawn {
-                usingParameterLiterals = true
-                bakeState = .baked
-                if fullPipeline == nil || (light != nil && lightPipeline == nil),
-                   let ticket = buildCache.beginBuildIfNeeded(buildKey) {
-                    buildSpecializedPipeline(
+        // The builder keeps only the latest request, so nothing is asked for
+        // behind a build still in flight; one that failed lets the next have its turn.
+        func build(_ variants: [ScenePipelineVariant]) {
+            for variant in variants where lookup(variant) == nil {
+                let cache = variant.kind == .parameters ? literalCache : specializedPipelineCache
+                if let ticket = cache.beginBuildIfNeeded(variant.key) {
+                    specializedPipelineBuilder.request(.init(
                         ticket: ticket, iterations: iterations, fractalType: fractalType, power: power,
                         safetyBubbleEnabled: safetyBubbleEnabled, shadowsEnabled: shadowsEnabled,
                         sphereProjectionEnabled: sphereProjectionEnabled, hasSpaceWarp: hasSpaceWarp,
                         hasHandField: hasHandField, warpTypeMask: warpTypeMask,
                         hasScenePrimitives: hasScenePrimitives, bubbleSphere: bubbleSphere,
                         smartAdvance: smartAdvance, coneCoverageAA: coneCoverageAA, foldSeams: foldSeams,
-                        deviceTier: deviceTier, customLibrary: custom.library, bakePlan: buildPlan)
+                        deviceShadowIterations: deviceTier?.shadowIterations,
+                        deviceQualityMode: deviceTier?.qualityMode,
+                        customLibrary: custom.library, variant: variant
+                    ), urgent: isLoadingScreenVisible)
+                    return
                 }
-                return drawn
+                if cache.isBuilding(variant.key) { return }
             }
         }
-
-        // Not ready yet — schedule a background build and use the generic
-        // pipeline for this frame.
-        if let ticket = buildCache.beginBuildIfNeeded(buildKey) {
-            buildSpecializedPipeline(
-                ticket: ticket,
-                iterations: iterations,
-                fractalType: fractalType,
-                power: power,
-                safetyBubbleEnabled: safetyBubbleEnabled,
-                shadowsEnabled: shadowsEnabled,
-                sphereProjectionEnabled: sphereProjectionEnabled,
-                hasSpaceWarp: hasSpaceWarp,
-                hasHandField: hasHandField,
-                warpTypeMask: warpTypeMask,
-                hasScenePrimitives: hasScenePrimitives,
-                bubbleSphere: bubbleSphere,
-                smartAdvance: smartAdvance,
-                coneCoverageAA: coneCoverageAA,
-                foldSeams: foldSeams,
-                deviceTier: deviceTier,
-                customLibrary: custom.library,
-                bakePlan: buildPlan
-            )
+        let options = ScenePipelineSelector.Options(
+            bakesSwitches: !Self.benchSkipsConstant("switches"),
+            bakesParameters: !Self.benchSkipsConstant("parameterLiterals"))
+        let structural = pipelineSelector.structural(
+            key: key, settings: settings,
+            platform: .init(benchCollectSteps: Self.benchCollectSteps, benchAblate: Self.benchAblateMode),
+            sceneGeneration: evaluatedFrame?.sceneGeneration, options: options,
+            at: CACurrentMediaTime(), lookup: lookup)
+        var resolved = structural.pipeline
+        if let uniformBuffer {
+            let uniforms = uniformBuffer.contents().assumingMemoryBound(to: UniformsArray.self)
+            let selection = pipelineSelector.select(
+                structural, first: uniforms.pointee.uniforms.0, settings: settings,
+                sceneGeneration: evaluatedFrame?.sceneGeneration,
+                bakeRequest: appModel.shaderBakeRequests.load(ordering: .relaxed), options: options,
+                at: CACurrentMediaTime(), lookup: lookup)
+            resolved = selection.pipeline
+            // Benchmark captures wait for the pipeline of their own values.
+            usingParameterLiterals = selection.source == .parameters
+            warpStackTrial = selection.trial
+            appModel.shaderBakeState = selection.bakeState
+            build(selection.builds)
+        } else {
+            // Nothing is drawn (the viewport is covered): only prepare.
+            build(structural.builds)
         }
-        if let structural { return literalStandIn() ?? structural }
         // Same shader with extra warp kernels compiled in: draws identically
         // and far faster than generic while the exact mask variant compiles.
-        if custom.hash == nil, let standIn = specializedPipelineCache.warpMaskSuperset(for: key) {
-            appModel.isUsingSpecializedPipeline = true
-            return standIn
-        }
-        appModel.isUsingSpecializedPipeline = false
-        return custom.pipeline ?? genericPipeline
-    }
-
-    /// Asynchronously compiles a specialized `fragmentShaderMono` pipeline and
-    /// stores it in the cache. Function-constant specialization unrolls the
-    /// iteration/ray-step loops and devirtualizes the fractal DE dispatch.
-    private func buildSpecializedPipeline(ticket: PipelineBuildTicket,
-                                          iterations: Int32,
-                                          fractalType: Int32,
-                                          power: Int32?,
-                                          safetyBubbleEnabled: Bool,
-                                          shadowsEnabled: Bool,
-                                          sphereProjectionEnabled: Bool,
-                                          hasSpaceWarp: Bool,
-                                          hasHandField: Bool,
-                                          warpTypeMask: Int32?,
-                                          hasScenePrimitives: Bool?,
-                                          bubbleSphere: Bool,
-                                          smartAdvance: Bool?,
-                                          coneCoverageAA: Bool?,
-                                          foldSeams: Bool,
-                                          deviceTier: (shadowIterations: Int32, qualityMode: Int32)?,
-                                          customLibrary: MTLLibrary?,
-                                          bakePlan: ShaderParameterBakePlan?) {
-        specializedPipelineBuilder.request(.init(
-            ticket: ticket,
-            iterations: iterations,
-            fractalType: fractalType,
-            power: power,
-            safetyBubbleEnabled: safetyBubbleEnabled,
-            shadowsEnabled: shadowsEnabled,
-            sphereProjectionEnabled: sphereProjectionEnabled,
-            hasSpaceWarp: hasSpaceWarp,
-            hasHandField: hasHandField,
-            warpTypeMask: warpTypeMask,
-            hasScenePrimitives: hasScenePrimitives,
-            bubbleSphere: bubbleSphere,
-            smartAdvance: smartAdvance,
-            coneCoverageAA: coneCoverageAA,
-            foldSeams: foldSeams,
-            deviceShadowIterations: deviceTier?.shadowIterations,
-            deviceQualityMode: deviceTier?.qualityMode,
-            customLibrary: customLibrary,
-            bakePlan: bakePlan
-        ), urgent: isLoadingScreenVisible)
+        if resolved == nil, custom.hash == nil { resolved = specializedPipelineCache.warpMaskSuperset(for: key) }
+        appModel.isUsingSpecializedPipeline = resolved != nil
+        return resolved ?? custom.pipeline ?? genericPipeline
     }
 
     /// A `@Sendable` activation closure for `AppModel.activateEmbeddedFormulaHandler`,
@@ -3389,7 +3267,7 @@ final class ViewportRenderer {
             colorScheme: colorScheme,
             floorPlane: SIMD4<Float>(0, 1, 0, 0),
             floorCenterRadius: SIMD4<Float>(0, 0, 0, 0),
-            benchCollectSteps: BenchmarkManager.shared.shouldCollectSteps ? (Self.benchCountsAllRays ? 2 : 1) : 0,
+            benchCollectSteps: Self.benchCollectSteps,
             benchAblate: Self.benchAblateMode,
             passthroughBackground: 0,
             boundingFogEnabled: Int32(settings.boundingShapeFogMode),

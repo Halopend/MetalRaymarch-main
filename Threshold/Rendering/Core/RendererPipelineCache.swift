@@ -34,28 +34,6 @@ extension Renderer {
         }
     }
 
-    @inline(__always)
-    fileprivate func cacheSelectedRenderPipeline(
-        _ pipeline: MTLRenderPipelineState,
-        identity: FragmentPipelineIdentity,
-        isSpecialized: Bool
-    ) -> MTLRenderPipelineState {
-        lastSelectedIdentity = identity
-        // Retry throttled/failed builds even if this fallback remains unchanged.
-        let exactReady = pipelineCache[identity.cacheKey] != nil
-        lastSelectionExpiresAt = exactReady ? .infinity : CFAbsoluteTimeGetCurrent() + 0.25
-        lastSelectedVariant = exactReady ? "exact" : (isSpecialized ? "preset" : "generic")
-        if exactReady {
-            fallbackPipelineSince = nil
-        } else if fallbackPipelineSince == nil {
-            fallbackPipelineSince = CFAbsoluteTimeGetCurrent()
-        }
-        lastSelectedPipeline = pipeline
-        lastSelectedIsSpecialized = isSpecialized
-        appModel.isUsingSpecializedPipeline = isSpecialized
-        return pipeline
-    }
-
     // MARK: - Unified Pipeline Management
 
     /// Gets or asynchronously builds a specialized pipeline for a given preset.
@@ -84,9 +62,7 @@ extension Renderer {
         if RENDERER_DEBUG { print("🔧 [ShaderCompilation] Queueing NEW pipeline for: \(preset.name) [\(cacheKey)]") }
 
         await waitForBackgroundRenderPipelineBuild(
-            cacheKey: cacheKey,
-            identity: identity
-        )
+            ScenePipelineVariant(kind: .plain, key: cacheKey), identity: identity)
 
         if let pipeline = pipelineCache[cacheKey] {
             if RENDERER_DEBUG { print("✅ [ShaderCompilation] SUCCESS: Built pipeline [\(cacheKey)]") }
@@ -106,190 +82,136 @@ extension Renderer {
         guard settings.fractalType != .custom || renderingLibrary() != nil else { return pipelineState }
         let identity = FragmentPipelineIdentity(settings: settings,
             iterations: iterations, neon: settings.colorSchemeParams.neonIntensity > 0)
-        let cacheKey = identity.cacheKey
-        if let cached = pipelineCache[cacheKey] { return cached }
-        await waitForBackgroundRenderPipelineBuild(
-            cacheKey: cacheKey,
-            identity: identity
-        )
-        return pipelineCache[cacheKey] ?? pipelineState
+        // A selector of its own: this only names the scene's first compile, and
+        // must not count as a frame of the one being drawn.
+        var selector = ScenePipelineSelector()
+        let structural = selector.structural(key: identity.cacheKey, settings: settings, platform: switchInputs,
+                                             at: CACurrentMediaTime(), lookup: builtPipeline)
+        if let ready = structural.pipeline { return ready }
+        await waitForBackgroundRenderPipelineBuild(structural.firstCompile, identity: identity)
+        return builtPipeline(structural.firstCompile) ?? pipelineState
     }
 
     /// Startup must not dispatch a heavy restored scene through the generic
     /// shader while its optimized variant is compiling. Use the same identity
     /// as the eventual fragment draw; retries and concurrency remain bounded by
     /// the normal background build registry. This never compiles on this actor.
-    func prepareStartupFragmentPipeline(for settings: RenderSettingsSnapshot) -> Bool {
+    func prepareStartupFragmentPipeline(for frame: EvaluatedSceneFrame) -> Bool {
+        let settings = frame.settings
         bindFrameShader(settings.shaderBinding)
         if settings.fractalType == .custom, settings.shaderBinding == nil {
             scheduleCustomLibrarySelfHeal()
             return false
         }
-        let identity = fragmentIdentity(for: settings)
-        let fragmentReady = pipelineCache[identity.cacheKey] != nil
-        if !fragmentReady {
-            enqueueBackgroundPipelineBuild(cacheKey: identity.cacheKey, identity: identity)
-        }
-        return fragmentReady
+        let (identity, structural) = structuralPipelines(for: frame)
+        if structural.pipeline == nil { build(structural.builds, identity: identity, urgent: true) }
+        return structural.pipeline != nil
     }
 
-    /// Select the best specialized pipeline for the current render settings.
-    /// Uses the unified pipelineCache for all lookups - no separate cache tiers.
-    ///
-    /// OPTIMIZATION: Fast-path returns cached result when parameters haven't changed,
-    /// avoiding String interpolation + Dictionary lookup on every frame.
-    ///
-    /// Pipeline lookup order:
-    /// 1. Fast-path: same params as last frame → return cached result
-    /// 2. FT-specific exact match in unified cache
-    /// 3. Compatible preset variant with runtime feature gates
-    /// 4. Generic pipeline fallback
-    func selectFragmentPipeline(for settings: RenderSettingsSnapshot) -> MTLRenderPipelineState? {
-        bindFrameShader(settings.shaderBinding)
-        let fractalType = settings.fractalType
-        let identity = fragmentIdentity(for: settings)
-        // Equality covers exactly the inputs that construct constants and keys.
-        if identity == lastSelectedIdentity, CFAbsoluteTimeGetCurrent() < lastSelectionExpiresAt,
-           let cached = lastSelectedPipeline {
-            recordPipelineTelemetry(renderHit: true, renderSource: "fast-path")
-            appModel.isUsingSpecializedPipeline = lastSelectedIsSpecialized
-            return cached
-        }
-        let cacheKey = identity.cacheKey
-
-        let result: MTLRenderPipelineState
-        var isSpecialized = true
-
-        // 1. Check unified cache (includes both quality presets and saved presets)
-        if let pipeline = pipelineCache[cacheKey] {
+    /// The pipeline `frame` can be drawn with before its uniforms are written:
+    /// its first compile, or a fallback while that builds. `selectScenePipeline`
+    /// settles on the pipeline actually drawn. Nil: nothing can draw it yet.
+    func selectFragmentPipeline(for frame: EvaluatedSceneFrame) -> MTLRenderPipelineState? {
+        bindFrameShader(frame.settings.shaderBinding)
+        let (identity, structural) = structuralPipelines(for: frame)
+        selectedIdentity = identity
+        selectedStructural = structural
+        if let pipeline = structural.pipeline {
             recordPipelineTelemetry(renderHit: true, renderSource: "exact")
-            if RENDERER_DEBUG && lastLoggedPipelineKey != cacheKey {
-                print("🎯 [Pipeline] Using cached pipeline: \(cacheKey)")
-                lastLoggedPipelineKey = cacheKey
-            }
-            if fractalType == .custom, lastLoggedPipelineKey != cacheKey + "_csdiag" {
-                customSceneDiagnostic("🔬 [CSDiag] ✅ selectPipeline FT=custom CACHE HIT — key=\(cacheKey)")
-                lastLoggedPipelineKey = cacheKey + "_csdiag"
-            }
-            result = pipeline
+            fallbackPipelineSince = nil
+            fallbackVariant = nil
+            appModel.isUsingSpecializedPipeline = true
+            return pipeline
         }
-        // 2. Cache miss: kick off a background build for the exact config and
-        //    serve this frame from the best available fallback below. Prior
-        //    revisions compiled the specialized pipeline **synchronously** here,
-        //    which could stall the render actor for 50–500 ms the first time a
-        //    new preset / fractal type / slider value was seen. Metal pipeline
-        //    compilation is thread-safe; we build off-actor and hop back to the
-        //    Renderer actor to insert into `pipelineCache` so next frame hits.
-        else {
-            recordPipelineTelemetry(renderHit: false, renderMissKey: cacheKey)
+        // Metal compilation never runs on this actor: it would stall the
+        // render loop for 50 to 500 ms the first time a configuration is seen.
+        recordPipelineTelemetry(renderHit: false, renderMissKey: identity.cacheKey)
+        build(structural.builds, identity: identity, urgent: true)
+        if fallbackPipelineSince == nil { fallbackPipelineSince = CFAbsoluteTimeGetCurrent() }
+        let (pipeline, variant) = fallbackPipeline(for: identity)
+        recordPipelineTelemetry(renderSource: variant)
+        fallbackVariant = variant
+        appModel.isUsingSpecializedPipeline = variant.hasPrefix("preset") || variant == "warp-mask-superset"
+        return pipeline
+    }
 
-            enqueueBackgroundPipelineBuild(cacheKey: cacheKey, identity: identity)
-            if let generic = frameShaderBinding?.pipeline {
-                recordPipelineTelemetry(renderSource: "custom-generic-ready")
-                return cacheSelectedRenderPipeline(generic, identity: identity, isSpecialized: false)
-            }
-            if fractalType == .custom { scheduleCustomLibrarySelfHeal() }
-
-            // A prewarmed variant has identical baked geometry/neon settings,
-            // with new feature gates left runtime-controlled. Shared quality
-            // pipelines also bake lighting/secondary counts and are not generally
-            // equivalent to this exact request; use the fully generic shader otherwise.
-            //
-            // Before either: a variant that differs only by a superset warp-type
-            // mask is the same shader with extra (unused) warp kernels compiled
-            // in, so enabling/disabling a warp kind does not drop to generic.
-            let prewarmedKey = identity.prewarmed.cacheKey
-            if let key = WarpMaskPipelineFallback.supersetKey(of: cacheKey, in: pipelineCache.keys),
-               let pipeline = pipelineCache[key] {
-                recordPipelineTelemetry(renderSource: "warp-mask-superset")
-                result = pipeline
-            } else if let pipeline = pipelineCache[prewarmedKey] {
-                recordPipelineTelemetry(renderSource: "preset-runtime-features")
-                result = pipeline
-            } else if let key = WarpMaskPipelineFallback.supersetKey(of: prewarmedKey, in: pipelineCache.keys),
-                      let pipeline = pipelineCache[key] {
-                recordPipelineTelemetry(renderSource: "preset-warp-mask-superset")
-                result = pipeline
-            } else {
-                recordPipelineTelemetry(renderSource: "generic-fallback")
-                isSpecialized = false
-                guard let generic = prepareGenericFragmentPipeline() else { return nil }
-                result = generic
-            }
-        }
-
-        // Cache for next frame's fast-path
-        return cacheSelectedRenderPipeline(result, identity: identity, isSpecialized: isSpecialized)
+    /// What can draw `identity`'s scene while none of its own pipelines is ready.
+    private func fallbackPipeline(for identity: FragmentPipelineIdentity) -> (MTLRenderPipelineState?, String) {
+        if let generic = frameShaderBinding?.pipeline { return (generic, "custom-generic") }
+        if identity.fractalType == FractalModelType.custom.rawValue { scheduleCustomLibrarySelfHeal() }
+        // A prewarmed variant has identical baked geometry/neon settings, with
+        // new feature gates left runtime-controlled. Shared quality pipelines
+        // also bake lighting/secondary counts and are not generally equivalent
+        // to this exact request; use the fully generic shader otherwise.
+        //
+        // Before either: a variant that differs only by a superset warp-type
+        // mask is the same shader with extra (unused) warp kernels compiled
+        // in, so enabling/disabling a warp kind does not drop to generic.
+        let key = identity.cacheKey, prewarmed = identity.prewarmed.cacheKey
+        if let superset = WarpMaskPipelineFallback.supersetKey(of: key, in: pipelineCache.keys),
+           let pipeline = pipelineCache[superset] { return (pipeline, "warp-mask-superset") }
+        if let pipeline = pipelineCache[prewarmed] { return (pipeline, "preset-runtime-features") }
+        if let superset = WarpMaskPipelineFallback.supersetKey(of: prewarmed, in: pipelineCache.keys),
+           let pipeline = pipelineCache[superset] { return (pipeline, "preset-warp-mask-superset") }
+        return (prepareGenericFragmentPipeline(), "generic")
     }
 
     private func fragmentIdentity(for settings: RenderSettingsSnapshot) -> FragmentPipelineIdentity {
         FragmentPipelineIdentity.mainPass(for: settings)
     }
 
-    /// Selection runs after updateGameState has written the acquired ring slot.
-    /// Both eyes must agree on every literal in a vertex-amplified draw.
-    func literalFragmentPipeline(settings: RenderSettingsSnapshot, sceneGeneration: UInt64? = nil,
-                                 eyeCount: Int) -> MTLRenderPipelineState? {
-        let bakeRequest = appModel.shaderBakeRequests.load(ordering: .relaxed)
-        if bakeRequest != seenBakeRequest {
-            // Presses from before this renderer existed are not for it.
-            if seenBakeRequest != nil {
-                parameterBakeTracker.bakeNow()
-                manualBake = true
-            }
-            seenBakeRequest = bakeRequest
+    private var switchInputs: FirstCompileSwitches.PlatformInputs {
+        .init(benchCollectSteps: BenchmarkManager.shared.collectIterations ? 1 : 0,
+              passthroughBackground: passthroughBackgroundActive)
+    }
+
+    private func structuralPipelines(for frame: EvaluatedSceneFrame)
+        -> (FragmentPipelineIdentity, ScenePipelineSelector.Structural<MTLRenderPipelineState>) {
+        let identity = fragmentIdentity(for: frame.settings)
+        // Equality covers exactly the inputs that construct constants and keys.
+        let key = identity == selectedIdentity ? selectedStructural?.key : nil
+        return (identity, pipelineSelector.structural(
+            key: key ?? identity.cacheKey, settings: frame.settings, platform: switchInputs,
+            sceneGeneration: frame.sceneGeneration, at: CACurrentMediaTime(), lookup: builtPipeline))
+    }
+
+    private func builtPipeline(_ variant: ScenePipelineVariant) -> MTLRenderPipelineState? {
+        variant.kind == .parameters ? literalPipelineCache[variant.key] : pipelineCache[variant.key]
+    }
+
+    /// Builds the first variant that is missing and not waiting to retry.
+    /// `urgent`: the scene has nothing of its own to draw, so do not queue
+    /// behind another build.
+    private func build(_ variants: [ScenePipelineVariant], identity: FragmentPipelineIdentity, urgent: Bool) {
+        for variant in variants where builtPipeline(variant) == nil {
+            if pendingPipelineBuildKeys.contains(variant.key) { return }
+            if shouldDelayRenderPipelineBuild(forKey: variant.key) { continue }
+            guard urgent || pendingPipelineBuildKeys.count == 0 else { return }
+            enqueueBackgroundPipelineBuild(variant, identity: identity)
+            return
         }
-        guard settings.bakeStableShaderParameters || manualBake else {
-            appModel.shaderBakeState = .off
-            return nil
+    }
+
+    /// The pipeline of the frame `selectFragmentPipeline` prepared, once its
+    /// uniforms are in the acquired ring slot. Both eyes must agree on every
+    /// baked value in a vertex-amplified draw.
+    func selectScenePipeline(settings: RenderSettingsSnapshot, sceneGeneration: UInt64? = nil,
+                             eyeCount: Int) -> ScenePipelineSelector.Selection<MTLRenderPipelineState>? {
+        guard let structural = selectedStructural, let identity = selectedIdentity else { return nil }
+        var selection = pipelineSelector.select(
+            structural, first: uniforms.pointee.uniforms.0,
+            second: eyeCount > 1 ? uniforms.pointee.uniforms.1 : nil,
+            settings: settings, sceneGeneration: sceneGeneration,
+            bakeRequest: appModel.shaderBakeRequests.load(ordering: .relaxed),
+            at: CACurrentMediaTime(), lookup: builtPipeline)
+        build(selection.builds, identity: identity, urgent: structural.pipeline == nil)
+        appModel.shaderBakeState = selection.bakeState
+        // Prepared with switches that no longer hold, and nothing else of the
+        // scene's own is built: draw the fallback, not the stale switches.
+        if selection.pipeline == nil, structural.pipeline != nil {
+            selection.pipeline = fallbackPipeline(for: identity).0
         }
-        let plan = parameterBakeTracker.observe(uniforms.pointee.uniforms.0,
-                                                second: eyeCount > 1 ? uniforms.pointee.uniforms.1 : nil,
-                                                settings: settings, sceneGeneration: sceneGeneration,
-                                                automatic: settings.bakeStableShaderParameters,
-                                                at: CACurrentMediaTime())
-        // With Bake Parameters off, a pressed bake lasts until a value it holds changes.
-        if manualBake, plan == nil, !parameterBakeTracker.isBakeRequested { manualBake = false }
-        appModel.shaderBakeState = plan == nil ? .settling : .compiling
-        warpStackTrialTag = nil
-        guard lastSelectedVariant == "exact", let identity = lastSelectedIdentity, let plan else { return nil }
-        let structuralKey = identity.cacheKey
-        let fullKey = structuralKey + "_LB" + plan.cacheKey
-        // The same plan with the transform stack left as uniforms, when it
-        // bakes stack words: the judge times both and keeps the faster
-        // (see WarpStackBakeJudge).
-        if warpStackLightPlan?.fullKey != fullKey {
-            warpStackLightPlan = (fullKey, plan.leavingWarpStackUnbaked())
-        }
-        let light = warpStackLightPlan?.plan
-        let lightKey = light.map { structuralKey + "_LB" + $0.cacheKey }
-        let fullPipeline = literalPipelineCache[fullKey]
-        let lightPipeline = lightKey.flatMap { literalPipelineCache[$0] }
-        let variant: WarpStackBakeJudge.Variant
-        if light == nil {
-            variant = .full
-        } else if let decided = warpStackJudge.decision(for: structuralKey) {
-            variant = decided
-        } else {
-            variant = warpStackJudge.variantToDraw(for: structuralKey, fullReady: fullPipeline != nil,
-                                                   unbakedReady: lightPipeline != nil)
-            if fullPipeline != nil, lightPipeline != nil {
-                warpStackTrialTag = WarpStackTrialTag(key: structuralKey, variant: variant)
-            }
-        }
-        let drawn = variant == .full ? fullPipeline : lightPipeline
-        // Build what is drawn first; for an undecided trial, then the other.
-        var wanted: (key: String, plan: ShaderParameterBakePlan)?
-        if drawn == nil {
-            wanted = variant == .full ? (fullKey, plan) : (lightKey.flatMap { k in light.map { (k, $0) } })
-        } else if let light, let lightKey, warpStackJudge.decision(for: structuralKey) == nil {
-            if fullPipeline == nil { wanted = (fullKey, plan) } else if lightPipeline == nil { wanted = (lightKey, light) }
-        }
-        if let wanted, pendingPipelineBuildKeys.count == 0 {
-            enqueueBackgroundPipelineBuild(cacheKey: wanted.key, identity: identity, bakePlan: wanted.plan)
-        }
-        if drawn != nil { appModel.shaderBakeState = .baked }
-        return drawn
+        return selection
     }
 
     private func acceptsCompletedCustomPipelineBuild(forKey key: String) -> Bool {
@@ -325,9 +247,6 @@ extension Renderer {
             return
         }
         pipelineCache[key] = pipeline
-        // Nudge the fast-path so the next frame picks the specialized pipeline
-        // immediately instead of remembering the previous fallback.
-        lastSelectedPipeline = nil
         if RENDERER_DEBUG { print("✅ [Pipeline] Async-built and cached: \(key)") }
         // The render PSO was captured into the archive inside buildSpecializedPipeline;
         // persist it once this burst of interaction-driven builds settles.
@@ -372,21 +291,18 @@ extension Renderer {
     /// Waits for an existing single-flight build, or for capacity to enqueue one,
     /// without holding the Renderer actor while Metal compiles.
     fileprivate func waitForBackgroundRenderPipelineBuild(
-        cacheKey: String,
+        _ variant: ScenePipelineVariant,
         identity: FragmentPipelineIdentity
     ) async {
-        while pipelineCache[cacheKey] == nil, !Task.isCancelled, !hasStopped {
-            if let buildTask = enqueueBackgroundPipelineBuild(
-                cacheKey: cacheKey,
-                identity: identity
-            ) {
+        while builtPipeline(variant) == nil, !Task.isCancelled, !hasStopped {
+            if let buildTask = enqueueBackgroundPipelineBuild(variant, identity: identity) {
                 await buildTask.value
                 return
             }
 
             // A retry backoff means the previous attempt failed; preserve the
             // old preparation behavior by returning rather than retry-looping.
-            guard !shouldDelayRenderPipelineBuild(forKey: cacheKey) else { return }
+            guard !shouldDelayRenderPipelineBuild(forKey: variant.key) else { return }
 
             // All background slots are busy with other keys. Suspend briefly so
             // their completion callbacks and the render loop can run on this
@@ -407,10 +323,11 @@ extension Renderer {
     /// it never preempts the render loop.
     @discardableResult
     fileprivate func enqueueBackgroundPipelineBuild(
-        cacheKey: String,
-        identity: FragmentPipelineIdentity,
-        bakePlan: ShaderParameterBakePlan? = nil
+        _ variant: ScenePipelineVariant,
+        identity: FragmentPipelineIdentity
     ) -> Task<Void, Never>? {
+        let cacheKey = variant.key
+        let isParameterBake = variant.kind == .parameters
         guard !hasStopped else { return nil }
         if pendingPipelineBuildKeys.contains(cacheKey) {
             return backgroundRenderPipelineBuildTasks[cacheKey]
@@ -434,7 +351,7 @@ extension Renderer {
             cacheKey.hasPrefix("CX") ? frameShaderBinding?.library : nil
         // PipelineBinaryArchive is Sendable + internally locked, so it crosses
         // safely into the detached build.
-        let archiveTask = bakePlan == nil ? pipelineArchiveTask() : nil
+        let archiveTask = isParameterBake ? nil : pipelineArchiveTask()
 
         let buildTask = Task.detached(priority: .utility) { [weak self] in
             guard !Task.isCancelled else { return }
@@ -448,9 +365,9 @@ extension Renderer {
                     fragmentFunctionName: fragmentName,
                     library: customLibrary,
                     archive: await archiveTask?.value,
-                    bakePlan: bakePlan
+                    bakePlan: variant.plan
                 )
-                await self?.insertBuiltRenderPipeline(pipeline, ticket: ticket, parameterLiterals: bakePlan != nil)
+                await self?.insertBuiltRenderPipeline(pipeline, ticket: ticket, parameterLiterals: isParameterBake)
             } catch {
                 if RENDERER_DEBUG {
                     print("❌ [Pipeline] Background build failed for \(cacheKey): \(error)")

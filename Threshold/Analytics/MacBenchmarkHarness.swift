@@ -63,7 +63,10 @@
 //                                          palm near the camera (hand-field tail).
 //    THRESHOLD_BENCHMARK_FC_SKIP=a,b       leave function constants undefined for an
 //                                          A/B: warpMask, scenePrimitives, bubbleSphere,
-//                                          smartAdvance, parameterLiterals.
+//                                          smartAdvance, parameterLiterals, switches
+//                                          (the first compile's, FirstCompileSwitches).
+//                                          parameterLiterals alone still bakes the
+//                                          switches; skip both for no baking at all.
 //    THRESHOLD_BENCHMARK_BAKE_PLAN=/p.json time groups of baked parameters against
 //                                          each other (MacBakeBenchmark.swift,
 //                                          driven by Scripts/perf_bake.py).

@@ -7,6 +7,9 @@ enum ShaderParameterLayout {
     static let wordCount = EmbeddedMetalSources.uniformBakeWordCount
     static let functionConstantBase = EmbeddedMetalSources.uniformBakeConstantBase
 
+    /// On/off flags, types and counts: the integer words nobody drags.
+    static let switchWords = EmbeddedMetalSources.uniformBakeSwitches
+
     private static let candidates: [Bool] = {
         var flags = Array(repeating: false, count: wordCount)
         for range in EmbeddedMetalSources.uniformBakeCandidates {
