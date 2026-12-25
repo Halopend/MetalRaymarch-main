@@ -100,6 +100,7 @@ FORCE_INLINE float MandelboxOrbit(float3 pos, FormulaEvaluationContext params,
 
     // Analytic Jacobian for zero-cost normals
     float3x3 J = float3x3(1.0f);
+    float3 gradW = float3(0.0f);   // ∇p.w, tracked for exactJacobian only
 
     // min(max()) rather than clamp: see ShaderConfig.h on reversed limits.
     const int loopCount = iterations;
@@ -143,6 +144,20 @@ FORCE_INLINE float MandelboxOrbit(float3 pos, FormulaEvaluationContext params,
 
             float t = min(max(1.0f / max(r2, params.sphereRadiusSq), 1.0f), invSphereRadiusSq);
 
+            // In the shell the scale is 1/r², and its own slope enters both J
+            // and the derivative w. Scenes with no transform stack keep the
+            // approximation they were authored with; under a stack this stands
+            // in for exact probes. See Context/TRANSFORM_JACOBIAN.md.
+            if (params.exactJacobian) {
+                float3 slope = float3(0.0f);   // ∇t / t
+                if (r2 > params.sphereRadiusSq && r2 < 1.0f) {
+                    slope = (-2.0f / r2) * (p.xyz * J);
+                    J[0] += p.xyz * slope.x;
+                    J[1] += p.xyz * slope.y;
+                    J[2] += p.xyz * slope.z;
+                }
+                gradW = (t * params.scale.w) * (gradW + p.w * slope);
+            }
             J *= t;
 
             // --- Scale + translate with Jacobian (t folded into the scale) ---
@@ -158,7 +173,15 @@ FORCE_INLINE float MandelboxOrbit(float3 pos, FormulaEvaluationContext params,
 
     float d = (length(p.xyz) - params.absScalem1) / p.w - params.absScalePow;
 
-
+    if (params.exactJacobian) {
+        // d = (|p| − a)/w − c, so ∇d ∝ Jᵀp̂ − ((|p| − a)/w)·∇w, and on the surface
+        // (|p| − a)/w is c, not 0. Folding the second term into J along p̂ makes
+        // Jᵀp̂, which is what GetNormal reads, the whole gradient.
+        float3 pull = p.xyz * ((d + params.absScalePow) * rsqrt(max(dot(p.xyz, p.xyz), 1e-20f)));
+        J[0] -= pull * gradW.x;
+        J[1] -= pull * gradW.y;
+        J[2] -= pull * gradW.z;
+    }
 
     cache.finalP = p.xyz;
     cache.derivativeW = p.w;

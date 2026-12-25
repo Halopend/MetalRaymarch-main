@@ -549,15 +549,13 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
         float d = warpedDistance(raw, w);
         d = applySafetyBubble(d, pos, params);
         d = applyHandAttraction(d, pos, params);
-        if (params.spaceWarpStrength > 0.0f || params.spaceWarpCount > 0
-            || worldFieldsMayAlterDistance(pos, params)) {
-            // The analytic Jacobian in `cache` is now in warped space — invalidate
-            // it so GetNormal uses the (correct) warped finite-difference path.
-            // The world-fields check is position-aware: this Map is only called
-            // at hit points, and GetNormal re-evaluates the same predicate at
-            // the same pos, so the two gates always agree.
-            cache.hasJacobian = false;
-        }
+        // The Jacobian in `cache` is in warped space. Carry it back through the
+        // transform stack, or let GetNormal probe when a step has no derivative
+        // or a world field shapes the surface here. The world-fields check is
+        // position-aware: this Map is only called at hit points, and GetNormal
+        // re-evaluates the same predicate at the same pos, so the two agree.
+        cache.hasJacobian = cache.hasJacobian && !worldFieldsMayAlterDistance(pos, params)
+            && composeSpaceWarpJacobian(pos, params, cache.jacobian);
         // The base evaluator cached its raw, pre-scale distance. Downstream
         // normal probes must compare against the final composed model-space DE.
         cache.distance = d;
@@ -606,12 +604,17 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
     cache.trapIteration = orbit.trapIteration;
     cache.trapPosition = orbit.trapPosition;
     cache.jacobian = orbit.jacobian;
-    // A formula's Jacobian describes its own DE at w.point. It is the normal
-    // only when nothing moved the point on the way in (sphere projection, the
-    // space warp, a transform stack) and no world field reshapes the result.
-    cache.hasJacobian = orbit.hasJacobian && params.spaceWarpStrength <= 0.0f
-        && params.spaceWarpCount <= 0 && !worldFieldsMayAlterDistance(pos, params)
-        && !(FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f);
+    // A formula's Jacobian describes its own DE at w.point. It gives the normal
+    // once carried back through the transform stack, unless a step there has no
+    // derivative, the hit is on a cut face, sphere projection moved the point,
+    // or a world field reshapes the result.
+    cache.hasJacobian = orbit.hasJacobian && !worldFieldsMayAlterDistance(pos, params)
+        && !(FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f)
+        && !warpCutNeedsProbe(warpedDistance(raw, w), w)
+        // Nothing vouches for how exact a custom formula's Jacobian is, so
+        // under a stack those keep the probes they had.
+        && (type != FractalTypeCustom || params.spaceWarpCount <= 0)
+        && composeSpaceWarpJacobian(pos, params, cache.jacobian);
 
     if (isAnalyticPrimitiveType(type) && params.spaceWarpCount > 0 && !repeated) {
         // Same input the stack saw in applySpaceTransforms above.

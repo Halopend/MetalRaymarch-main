@@ -12,6 +12,7 @@
 #include "Shaders/Rendering/VertexShaders.h"
 #include "Shaders/Common/ShaderMath.h"
 #include "Shaders/Common/FractalCommon.h"
+#include "Shaders/Common/SpaceWarpJacobian.h"
 #include "Shaders/Common/Color.h"
 #include "Shaders/Rendering/SceneRaymarch.h"
 #include "Shaders/Post/PostEffects.h"

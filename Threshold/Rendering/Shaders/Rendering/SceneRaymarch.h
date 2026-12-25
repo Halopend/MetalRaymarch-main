@@ -219,13 +219,30 @@ FORCE_INLINE float marchStepClearance(float h, float threshold, float previousDi
     return min(h, 2.0f * h - 1.8f * threshold);
 }
 
+// The constant part of the hit threshold, in model units.
+//
+// A sample p = origin + t·dir is rounded to Float, so the distance measured
+// there is uncertain by about the spacing of floats at p, however fine the
+// zoom asks the threshold to be. Below that spacing a hit is rounding noise:
+// the ray stalls or slips through. Two units in the last place of the largest
+// origin coordinate bound it for the whole ray, because the slope term
+// (0.0008·t) already exceeds two ulps of whatever t adds. The same floor sizes
+// the normal probes (GetNormal). It first exceeds the zoom's own floor near
+// 2000× for a surface one unit from the origin, and never at ordinary zoom.
+FORCE_INLINE float marchThresholdFloor(float3 origin, float quality, float epsilonScale, float deHitThresholdScale)
+{
+    float3 magnitude = abs(origin);
+    float ulps = 2.0f * FLT_EPSILON * max(max(magnitude.x, magnitude.y), magnitude.z);
+    return max(fma(1.0f - quality, 0.003f, 0.0005f * epsilonScale), ulps) * deHitThresholdScale;
+}
+
 // Linear upper bound of the band, .x + .y·t, for code that needs it before
 // the march (quality 1 outside SceneWithCache).
-FORCE_INLINE float2 marchGuideBand(float deHitThresholdScale, float quality, float epsilonScale,
+FORCE_INLINE float2 marchGuideBand(float3 origin, float deHitThresholdScale, float quality, float epsilonScale,
                                    float coneMarchScale, float footprintPerDist, float glowIntensity)
 {
     return float2(max(marchGuideGlowFloor(glowIntensity),
-                      kMarchGuideThresholdMargin * deHitThresholdScale * fma(1.0f - quality, 0.003f, 0.0005f * epsilonScale)),
+                      kMarchGuideThresholdMargin * marchThresholdFloor(origin, quality, epsilonScale, deHitThresholdScale)),
                   kMarchGuideThresholdMargin * max(0.0008f * deHitThresholdScale, coneMarchScale)
                       + 2.0f * footprintPerDist);
 }
@@ -396,7 +413,7 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     // first one that came within the guide band of a surface (the next frame may
     // start there). See MARCH GUIDE BAND above.
     const float glowFloor = marchGuideGlowFloor(glowIntensity) * localUnits;
-    const float2 guideBand = marchGuideBand(deHitThresholdScale, quality, epsilonScale, coneMarchScale,
+    const float2 guideBand = marchGuideBand(rO, deHitThresholdScale, quality, epsilonScale, coneMarchScale,
                                             guideFootprint, glowIntensity);
     float openT = t;
     bool inBand = false;
@@ -412,8 +429,9 @@ FORCE_INLINE SceneResult SceneWithCache(float3 rO, float3 rD, float2 fragCoord, 
     float evaluations = float(maxSteps);
     // Hit threshold = (0.0008 t + 0.0005 epsilonScale + 0.003 (1 - quality))
     // * deHitThresholdScale, split into its per-ray constant slope and floor.
+    // The floor never drops below float spacing (see marchThresholdFloor).
     const float thresholdSlope = 0.0008f * deHitThresholdScale;
-    const float thresholdFloor = fma(1.0f - quality, 0.003f, 0.0005f * epsilonScale) * deHitThresholdScale * localUnits;
+    const float thresholdFloor = marchThresholdFloor(rO, quality, epsilonScale, deHitThresholdScale) * localUnits;
     // Past this t the safety bubble cannot change a sample (see
     // safetyBubbleReach); a sample deeper inside a surface than the margin is
     // a hit with or without it.

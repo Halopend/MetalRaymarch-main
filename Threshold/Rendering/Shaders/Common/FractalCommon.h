@@ -2483,7 +2483,8 @@ FORCE_INLINE FractalParams makeFractalParamsFromPrecomputed(
 // No pragma hints needed - the compiler is smart enough to optimize constant-bound loops.
 FORCE_INLINE FormulaEvaluationContext formulaContext(FractalParams p) {
     return {p.scale, p.absScalem1, p.absScalePow, p.sphereRadiusSq,
-            p.foldingLimit, p.sphereProjBlend, p.sphereProjRadius, 0.0f, false};
+            p.foldingLimit, p.sphereProjBlend, p.sphereProjRadius, 0.0f, false,
+            FC_HAS_SPACEWARP_ON && p.spaceWarpCount > 0};
 }
 FORCE_INLINE bool formulaUsesContext(int type) {
 #ifdef THRESHOLD_CONTEXT_FORMULA

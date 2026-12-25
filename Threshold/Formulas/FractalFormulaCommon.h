@@ -156,6 +156,7 @@ struct FormulaEvaluationContext {
     float sphereProjRadius;
     float fractionalIterations;
     bool fractional;
+    bool exactJacobian;   // a transform stack will be composed with the orbit's Jacobian
 };
 
 struct OrbitData {
