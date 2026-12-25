@@ -20,6 +20,7 @@ Lean 4 proofs of the laws the verified engine relies on. The laws, and what each
 | `StepForm.lean` | The two numbers a shader carries to take a safe step through folds |
 | `Tears.lean` | Where repeats jump from copy to copy, and how to step past |
 | `Groups.lean` | Mirror folds always finish, and how often they cut a ray |
+| `Engine.lean` | One law for each step `Engine/` takes, and for its next features |
 | `Quotient.lean` | When a fold gives the exact distance, and when only a safe one |
 | `Mirror.lean` | Mirror folds, in any dimension |
 | `Chain.lean` | Any chain is folds on the original point, then one similarity |

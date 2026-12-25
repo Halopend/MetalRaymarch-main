@@ -276,6 +276,48 @@ A tear is where a repeat jumps to its next copy, or an iteration stops.
 | Blend | An increasing, shift-compatible combination is safe | `IsSafe.blend` |
 | Smooth union | Is such a combination | `smin_isBlend` |
 
+### The engine, step by step
+
+What `Engine/` does to a ray, and the theorem that allows it.
+
+| Step in the engine | Statement | Lean |
+|---|---|---|
+| `inBall`: enter and leave a ball | The ray is inside exactly while `(t + b)² ≤ h` | `ball_interval` |
+| A negative `h` skips the ball | The ray never enters | `ball_missed` |
+| `around`: containers, from the last level back | A copy of size `s` at `c` fits in a ball of radius `abs(c) + s·B` | `copy_in_container` |
+| The container of a whole level | `max(1, site + ratio·B)` holds the parent and every copy | `level_subset` |
+| Copies are moved, not turned, at every depth | A level built on symmetric parts is symmetric | `level_symmetric` |
+| Look at one child at a time | In a site's own region only its copy and the parent can be hit. Any sites at equal distance, any dimension | `level_inter_nearest` |
+| Advance to the next region | Clear of the parent and that copy is clear of everything | `Clear.of_child` |
+| Restrict to where the ray is | Only what reaches into a region can be hit while in it | `Clear.of_region` |
+| Is a copy cut by a mirror? | Not if its container is no larger than the distance to the mirror | `ball_clears_mirror` |
+| That distance for the cube family | `site / √2` | `cube_mirror_distance` |
+| Cube copies that are never cut | Size at most `1 / (1 + √2)`, about 0.414, at any depth and in any dimension | `cube_uncut` |
+| Block width from pixel positions | Making two rays unit length brings them no further apart | `normalize_dist_le` |
+| `gap = spread·t` | Rays from one eye are `t·abs(d − d')` apart | `ray_spread` |
+| One step of a block | Clears `δ − t·w` for every ray in it | `block_step` |
+
+### For the next features
+
+Proven before any code uses them.
+
+| Feature | Statement | Lean |
+|---|---|---|
+| Shadow rays from the light | A stretch cleared from the light is clear for the shadow ray too | `Clear.from_light` |
+| Stop a shadow ray early | It may stop where the light has already cleared the rest | `Clear.meets_light` |
+| Blocks of light rays | Parallel rays keep one width at every depth | `light_block` |
+| Enter, leave or follow a flat face | One division each | `face_enter`, `face_leave`, `face_beside` |
+| Flat-faced solids | Inside exactly between the latest entry and the earliest exit; any number of faces | `ray_mem_faces` |
+| Repeating a flat-faced solid | A symmetry that only swaps faces leaves it unchanged, so copies need no turning | `faces_symmetric` |
+
+**What this shows about the engine as built.** "One child at a time" needs `ratio · B ≤ site / √2`. When it fails, copies are cut off at the mirrors between them. For the cube family, a ratio of at most `1 / (1 + √2)`, about 0.414, is uncut at every depth (`cube_uncut`).
+
+- The demo's 3D repeat (ratio 0.42, five levels) is just past the limit: 0.925 against 0.919. At four levels it is uncut.
+- The viewer lets the ratio reach 0.55, where copies are visibly cut.
+- Cutting is what folding draws, and marching draws the same. But such a picture is not "smaller copies placed whole", so the engine must say so, or look at the neighbouring regions too.
+
+**Not proven about the engine:** the bookkeeping of its loop (which level it returns to), that the loop ends, the step limit, and rounding. Tests cover those.
+
 ### To prove next, by expected speed
 
 1. **Sharing rays, exactly:** when to split a block, and a limit on the total work.
