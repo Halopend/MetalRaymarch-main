@@ -1,6 +1,7 @@
 // A development window onto the verified engine: swift run -c release engine-viewer
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import VerifiedEngine
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -67,7 +68,11 @@ struct Controls: View {
                 Toggle("Turn slowly", isOn: $model.turns)
                 Button("Reset Camera") { model.resetCamera() }
             }
-            if model.stage == .polytopes { PolytopeControls(model: model) } else { overview }
+            switch model.stage {
+            case .overview: overview
+            case .polytopes: PolytopeControls(model: model)
+            case .formulas: FormulaControls(model: model)
+            }
             Section("Light") {
                 Dial("Direction", $model.lightAngle, -180...180)
                 Dial("Height", $model.lightHeight, 5...90)
@@ -146,6 +151,36 @@ struct PolytopeControls: View {
         }
     }
     private func value(_ b: Binding<Float>) -> Binding<Double> { Binding { Double(b.wrappedValue) } set: { b.wrappedValue = Float($0) } }
+}
+
+struct FormulaControls: View {
+    @Bindable var model: ViewerModel
+    @State private var isOpening = false
+
+    var body: some View {
+        Section("Formula") {
+            Picker("File", selection: $model.fileID) { ForEach(model.files) { Text($0.name).tag($0.id) } }
+            Button("Open a .threshfx File…") { isOpening = true }
+                .fileImporter(isPresented: $isOpening, allowedContentTypes: [UTType(filenameExtension: "threshfx") ?? .json, .json]) { if case .success(let url) = $0 { model.open(url) } }
+            if let problem = model.fileProblem { Text(problem).font(.callout).foregroundStyle(.red) }
+            ForEach(model.file?.notes ?? [], id: \.self) { Label($0, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary) }
+            Dial("Iterations", $model.formulaIterations, 1...30, step: 1)
+            Dial("Cut to radius", $model.formulaRadius, 0.3...4)
+            Dial("Step length", $model.formulaStep, 0.2...1)
+            ColorPicker("Colour", selection: $model.formulaColor, supportsOpacity: false)
+        }
+        if let file = model.file {
+            Section(file.name) {
+                ForEach(file.parameters) { p in
+                    let value = Binding { model.formulaValues[p.index] ?? p.initial } set: { model.formulaValues[p.index] = $0 }
+                    if p.isSwitch { Toggle(p.name, isOn: Binding { value.wrappedValue >= 0.5 } set: { value.wrappedValue = $0 ? 1 : 0 }) }
+                    else if !p.choices.isEmpty { Picker(p.name, selection: value) { ForEach(p.choices, id: \.value) { Text($0.name).tag($0.value) } } }
+                    else { Dial(p.name, Binding { Double(value.wrappedValue) } set: { value.wrappedValue = Float($0) }, Double(p.range.lowerBound)...Double(p.range.upperBound)) }
+                }
+                Button("Use the File's Values") { model.useDefaults() }
+            }
+        }
+    }
 }
 
 struct LevelShapePicker: View {

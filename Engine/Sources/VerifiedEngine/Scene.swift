@@ -146,8 +146,17 @@ public struct Formula: Sendable {
     /// A ball around the origin that holds the whole shape.
     public var container: Float
     public var guarantee: Guarantee
-    public init(function: String, source: String, values: [Float], container: Float, guarantee: Guarantee = .estimated) {
+    /// Whether the container cuts the shape, for one that goes on past it. (Clear.inter)
+    public var isCut: Bool
+    /// How much of each distance to move.
+    public var step: Float
+    /// Whether its distance holds for a ray's neighbours too. If not, shared rays stop at its container.
+    public var sharesRays: Bool
+    /// Source shared by every formula that names the same.
+    public var prelude: String
+    public init(function: String, source: String, values: [Float], container: Float, guarantee: Guarantee = .estimated, isCut: Bool = false, step: Float = 1, sharesRays: Bool = true, prelude: String = "") {
         self.function = function; self.source = source; self.values = values; self.container = container; self.guarantee = guarantee
+        self.isCut = isCut; self.step = step; self.sharesRays = sharesRays; self.prelude = prelude
     }
 }
 

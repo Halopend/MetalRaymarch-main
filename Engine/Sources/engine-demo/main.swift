@@ -1,4 +1,4 @@
-// swift run -c release engine-demo [shapes | polytopes] [folder for pictures]
+// swift run -c release engine-demo [shapes | polytopes | formulas] [folder for pictures]
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -34,7 +34,18 @@ func same(_ g: MirrorGroup, _ corner: Int, _ solid: Int, _ n: Int, ratio: Float,
 }
 let mixed3 = [Level(group: .icosahedron, corner: 0, distance: 1.25, ratio: 0.38, turn: 0.4, shape: .solid(corner: 2)), Level(group: .cube, corner: 2, distance: 1.2, ratio: 0.42, turn: 0.5, shape: .solid(corner: 0)), Level(group: .tetrahedron, corner: 0, distance: 1.1, ratio: 0.45, shape: .ball)]
 let mixed4 = [Level(group: .cell24, corner: 0, distance: 1.2, ratio: 0.4, turn: 0.4, shape: .solid(corner: 1)), Level(group: .tesseract, corner: 3, distance: 1.2, ratio: 0.42, turn: 0.5, shape: .solid(corner: 0)), Level(group: .cell120, corner: 0, distance: 1.15, ratio: 0.4, shape: .ball)]
-let scenes: [(String, Scene)] = polytopes
+/// `engine-demo formulas [folder]`: every distance formula in the repository, from its .threshfx file.
+let formulas = CommandLine.arguments.dropFirst().first == "formulas"
+@MainActor func formulaScenes(step: Float = 1) throws -> [(String, Scene)] {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let kleinian = try FormulaFile(contentsOf: root.appending(path: "Engine/Formulas/Kleinian.threshfx"))
+    return try ["Engine/Formulas", "Threshold/Examples/Formulas/DE"].flatMap { try FileManager.default.contentsOfDirectory(at: root.appending(path: $0), includingPropertiesForKeys: nil) }
+        .filter { $0.pathExtension == "threshfx" }.sorted { $0.lastPathComponent < $1.lastPathComponent }.map { url in
+            let file = try FormulaFile(contentsOf: url, helpers: [kleinian])
+            return (file.name, Scene(nodes: [Node(.formula(file.formula(container: 1.6, step: step)), color: SIMD3(0.9, 0.7, 0.45))]))
+        }
+}
+let scenes: [(String, Scene)] = formulas ? try formulaScenes() : polytopes
     ? [("tetrahedra, 4 levels", nested(.solid(corner: 0), same(.tetrahedron, 0, 0, 4, ratio: 0.5, distance: 0.9))),
        ("dodecahedra, 3 levels", nested(.solid(corner: 0), same(.icosahedron, 0, 0, 3, ratio: 0.38, distance: 1.15))),
        ("icosahedra turned 20 degrees, 3 levels", nested(.solid(corner: 2), same(.icosahedron, 0, 2, 3, ratio: 0.38, distance: 1.2, turn: 0.35))),
@@ -44,11 +55,12 @@ let scenes: [(String, Scene)] = polytopes
     ? [3, 4].flatMap { n in RepeatShape.allCases.map { ("\(n)D \($0) repeat, 4 levels", repeated($0, n, 4)) } }
         + [RegularSolid.dodecahedron, .icosahedron, .cell24, .cell120].map { ("\($0) alone", Scene(nodes: [Node(.solid(Solid($0, sliceTurns: turns, sliceOffset: [0.12])), placement: Placement(scale: 1.6, rotation: tilt), color: SIMD3(0.35, 0.7, 0.95))])) }
     : [("together", Scene(nodes: together)), ("repeats only", Scene(nodes: [cube, tesseract])), ("mandelbox only", Scene(nodes: [box]))]
-let cameras: [(String, Camera)] = shapes || polytopes ? [("", Camera(eye: SIMD3(1.0, 1.9, 5.2)))] : [("wide", Camera(eye: SIMD3(1.2, 2.6, 8.5), target: SIMD3(0, -0.1, 0))), ("close", Camera(eye: SIMD3(-1.6, 1.0, 4.3), target: SIMD3(-1.6, -0.1, 0)))]
-let size = (1920, 1080), folder = CommandLine.arguments.dropFirst(shapes || polytopes ? 2 : 1).first
+let cameras: [(String, Camera)] = formulas ? [("whole", Camera(eye: SIMD3(1.0, 1.9, 5.2))), ("filling the view", Camera(eye: SIMD3(0.35, 0.7, 1.95)))]
+    : shapes || polytopes ? [("", Camera(eye: SIMD3(1.0, 1.9, 5.2)))] : [("wide", Camera(eye: SIMD3(1.2, 2.6, 8.5), target: SIMD3(0, -0.1, 0))), ("close", Camera(eye: SIMD3(-1.6, 1.0, 4.3), target: SIMD3(-1.6, -0.1, 0)))]
+let size = (1920, 1080), folder = CommandLine.arguments.dropFirst(shapes || polytopes || formulas ? 2 : 1).first
 typealias Options = Renderer.Options
 let ways: [(String, Options)] = [("march everything", Options(strategy: .marched, sharesRays: false, sharesShadows: false))]
-    + (polytopes ? [("march, share all", Options(strategy: .marched)), ("solve", Options())] : [("solve, share rays", Options(sharesShadows: false)), ("and share shadows", Options())])
+    + (formulas ? [("share rays", Options(sharesShadows: false)), ("and share shadows", Options())] : polytopes ? [("march, share all", Options(strategy: .marched)), ("solve", Options())] : [("solve, share rays", Options(sharesShadows: false)), ("and share shadows", Options())])
 
 @MainActor func save(_ name: String) {
     guard let folder else { return }
@@ -91,3 +103,15 @@ for (sceneName, scene) in scenes { for (view, camera) in cameras {
     }
     print(line)
 } }
+
+// How far each author's distance can be trusted: the same picture with steps a quarter as long.
+if formulas {
+    print("Against steps a quarter as long, every ray alone:")
+    let alone = Options(sharesRays: false, sharesShadows: false)
+    for ((name, scene), (_, careful)) in zip(scenes, try formulaScenes(step: 0.25)) {
+        try renderer.render(careful, camera: cameras[0].1, width: size.0, height: size.1, options: alone); let truth = records()
+        try renderer.render(scene, camera: cameras[0].1, width: size.0, height: size.1, options: alone); let mine = records()
+        let hits = truth.count { $0.owner != Record.nothing }, passed = zip(truth, mine).count { $0.owner != Record.nothing && ($1.owner == Record.nothing || $1.t > 1.01 * $0.t) }
+        print(String(format: "    %@ goes past %.2f%% of what it should hit", name.padding(toLength: 24, withPad: " ", startingAt: 0), 100 * Double(passed) / Double(max(hits, 1))))
+    }
+}

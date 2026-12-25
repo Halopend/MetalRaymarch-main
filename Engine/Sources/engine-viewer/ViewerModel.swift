@@ -5,9 +5,19 @@ import simd
 
 @Observable @MainActor
 final class ViewerModel {
-    enum Stage: String, CaseIterable { case overview = "Overview", polytopes = "Polytopes" }
-    /// `engine-viewer --polytopes` starts there.
-    var stage = CommandLine.arguments.contains("--polytopes") ? Stage.polytopes : .overview
+    enum Stage: String, CaseIterable { case overview = "Overview", polytopes = "Polytopes", formulas = "Formulas" }
+    /// `engine-viewer --polytopes` or `--formulas` starts there.
+    var stage = CommandLine.arguments.contains("--polytopes") ? Stage.polytopes : CommandLine.arguments.contains("--formulas") ? .formulas : .overview
+    // A formula file
+    var files: [FormulaFile] = []
+    var fileID = "" { didSet { if fileID != oldValue { useDefaults() } } }
+    var formulaValues: [Int: Float] = [:]
+    var formulaIterations = 8.0
+    var formulaRadius = 1.6
+    var formulaStep = 1.0
+    var formulaColor = Color(red: 0.95, green: 0.8, blue: 0.55)
+    var fileProblem: String?
+    var file: FormulaFile? { files.first { $0.id == fileID } }
     // Polytope repeat
     var polyDimension = 3 { didSet { if polyDimension != oldValue { levels = levels.map { var l = $0; l.group = MirrorGroup.all(in: polyDimension)[0]; l.corner = 0; if case .solid = l.shape { l.shape = .solid(corner: 0) }; return l }; if case .solid = polyShape { polyShape = .solid(corner: 0) } } } }
     var polyShape = PolytopeRepeat.Shape.solid(corner: 1)
@@ -68,6 +78,33 @@ final class ViewerModel {
     private let cubeID = Node(.cubeRepeat(CubeRepeat(levels: 0)))
     private let sliceID = Node(.cubeRepeat(CubeRepeat(levels: 0)))
     private let boxID = Node(.formula(.mandelbox()))
+    private let formulaID = Node(.formula(.mandelbox()))
+
+    /// The repository's own formulas, found next to this source file: this is a tool for development.
+    init() {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        for folder in ["Engine/Formulas", "Threshold/Examples/Formulas/DE"] {
+            // Kleinian first: another file calls it.
+            let urls = (try? FileManager.default.contentsOfDirectory(at: root.appending(path: folder), includingPropertiesForKeys: nil)) ?? []
+            for url in urls.filter({ $0.pathExtension == "threshfx" }).sorted(by: { ($0.lastPathComponent != "Kleinian.threshfx" ? 1 : 0, $0.path) < ($1.lastPathComponent != "Kleinian.threshfx" ? 1 : 0, $1.path) }) { open(url) }
+        }
+        fileProblem = files.isEmpty ? "No formulas were found next to the engine's source. Open one instead." : fileProblem
+        fileID = (files.first { $0.name == "Kleinian" } ?? files.first)?.id ?? ""
+        useDefaults()
+    }
+    func open(_ url: URL) {
+        do {
+            let file = try FormulaFile(contentsOf: url, helpers: files)
+            files.removeAll { $0.id == file.id }; files.append(file); files.sort { $0.name < $1.name }
+            fileProblem = nil
+            if fileID == file.id { useDefaults() } else { fileID = file.id }
+        } catch { fileProblem = "\(url.lastPathComponent): \(error.localizedDescription)" }
+    }
+    func useDefaults() {
+        formulaValues = [:]; formulaStep = 1
+        if let file { formulaIterations = Double(min(max(file.iterations, 1), 30)) }
+    }
+
     private let polyID = Node(.cubeRepeat(CubeRepeat(levels: 0)))
     private let solidID = Node(.cubeRepeat(CubeRepeat(levels: 0)))
     private static let tilt = simd_quatf(angle: 0.5, axis: simd_normalize(SIMD3<Float>(1, 0.4, 0.2)))
@@ -78,6 +115,11 @@ final class ViewerModel {
             var node = polyID
             node.content = .polytopeRepeat(PolytopeRepeat(shape: polyShape, levels: levels, sliceTurns: [(0, 3, Float(polyTurn)), (1, 3, 0.7 * Float(polyTurn))], sliceOffset: [Float(polyOffset)]))
             node.placement = Placement(scale: 1.9, rotation: Self.tilt); node.color = linear(polyColor); nodes.append(node)
+        }
+        if stage == .formulas, let file {
+            var node = formulaID
+            node.content = .formula(file.formula(formulaValues, iterations: Int(formulaIterations), container: Float(formulaRadius), step: Float(formulaStep)))
+            node.placement = Placement(scale: 1.8, rotation: Self.tilt); node.color = linear(formulaColor); nodes.append(node)
         }
         let showsCube = showsCube && stage == .overview, showsSlice = showsSlice && stage == .overview, showsBox = showsBox && stage == .overview, solid = stage == .overview ? solid : nil
         if showsCube {

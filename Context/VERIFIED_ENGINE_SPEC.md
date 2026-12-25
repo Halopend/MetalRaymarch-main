@@ -743,6 +743,34 @@ Milliseconds per 1920 × 1080 frame with shading and hard shadows, fastest of 8.
 - **Checked** against every chamber listed one by one (24, 48 and 120), and, for three mixed and turned levels in 3D and 4D, point by point along each ray: nothing solid before a hit, solid just after.
 - **An assumption.** After crossing a mirror the solver folds the ray it had already folded, not the first one. That gives the same chamber because a point has only one place in it, which is a standard fact about mirror groups but not one of the laws here.
 
+### Formula files in the engine (2026-12-25)
+
+The engine reads `.threshfx` distance formulas, both versions of the format. Eleven are in the repository: the two that ship as files, two that lived inside scenes, and seven of the app's built-in fractals, written out by `Scripts/export_builtin_formulas.py`. Every parameter is a value, so only opening a new file compiles.
+
+**What the bundled scenes use.** Of 68, 7 use a custom formula, 42 a built-in that is now a file (Kleinian 23, Theli Pseudo Kleinian 15, Mandelbulb 2, Menger Sponge 2), 18 the Mandelbox (6 of them with its sphere projection, which the engine does not have), and 1 a plain solid. Opening the scenes themselves also needs their transforms, colours and lights.
+
+Milliseconds per 1920 × 1080 frame with shading and hard shadows, fastest of 8, default values, cut to a ball of radius 1.6, the camera close enough to fill the view.
+
+| Formula | Every ray alone | Share rays | And shadows | Gain |
+|---|---|---|---|---|
+| Kleinian | 18.9 | 14.8 | 11.9 | 1.6× |
+| Theli Pseudo Kleinian | 14.9 | 12.7 | 11.3 | 1.3× |
+| Pseudo Knightyan | 14.1 | 11.2 | 8.8 | 1.6× |
+| Mandelbulb | 37.3 | 35.2 | 32.7 | 1.1× |
+| Menger Sponge | 20.5 | 19.1 | 14.7 | 1.4× |
+| Menger Sphere | 17.4 | 16.7 | 13.0 | 1.3× |
+| Octahedron | 8.0 | 4.4 | 3.7 | 2.2× |
+| Quaternion Julia | 8.4 | 5.9 | 5.1 | 1.6× |
+| Uniform Polychora | 42.6 | 35.4 | 29.7 | 1.4× |
+| Clowning Around | 5.4 | 5.0 | 4.0 | 1.3× |
+
+- **Cut to a ball.** Many of these go on forever, so each is intersected with its container (`Clear.inter`).
+- **The author's distance is only an estimate.** Against steps a quarter as long, ten of the eleven go past at most 1.1% of what they should hit (Pseudo Knightyan 1.1%, Kleinian and Theli 0.5%, the rest under 0.1%). A step length below 1 trades speed for that.
+- **Sharing moves some shadows.** Up to 2.2% of pixels for Kleinian and Pseudo Knightyan, 1% for the Mandelbulb. Which hit is right was not checked.
+- **Clowning Around is not drawn faithfully.** Its distance jumps at every scale step, and it asks the marcher to stop there, which the engine does not do. It goes past 16% of what it should hit. Shared rays treat it as its container only, and the file carries a warning.
+- **Checked** on every pixel against exact truth for two files: a sphere in a ring, and the Menger sponge listed ball by ball at 1 and 2 levels. No hit is more than half a pixel from the surface, and no ray goes past one.
+- **A file is refused** when it is not a distance formula, uses signature 2, includes other files, or declares its own passes.
+
 ## 9. Order of work
 
 1. **Check** section 7. Done, and repeated on every change.
@@ -750,7 +778,7 @@ Milliseconds per 1920 × 1080 frame with shading and hard shadows, fastest of 8.
 3. **Re-read this spec** against the proofs, and drop what does not remove work.
 4. **Time each lever alone,** in the smallest program that shows it. Done: solving and shared rays won, long steps did not.
 5. **Build** the engine from the levers that won. Started: `Engine/`.
-6. **Next in the engine:** `.threshfx` files; intersect and subtract; locking. Done: shared shadow rays, the far stop, flat faces, turned levels and other polytopes.
+6. **Next in the engine:** intersect and subtract; locking. Done: shared shadow rays, the far stop, flat faces, turned levels and other polytopes, `.threshfx` files.
 
 Step 4 is the gate. A lever that is proven but not faster is left out.
 

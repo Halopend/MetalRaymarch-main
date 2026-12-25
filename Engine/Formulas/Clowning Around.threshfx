@@ -1,0 +1,102 @@
+{
+  "formula": {
+    "author": "Threshold · Knighty",
+    "category": "Hybrid Folds",
+    "defaultColorIterations": 15,
+    "defaultIterations": 6,
+    "description": "Kleinian with the original Scale Repeat, Kaleidoscope, Box Fold and Sphere Inversion built into the distance estimator.",
+    "functionStem": "ClowningAround",
+    "id": "com.puppypower.threshold.clowningAround",
+    "kind": "fractal",
+    "metalSource": "// Clowning Around. Apply the original domain transforms once, before the\n// Kleinian loop. The fourth lane carries the distance divisor for both paths.\n// Let the marcher stop at the same octave boundaries as the live stack.\n#define THRESHOLD_CUSTOM_RADIAL_REPEAT float2(0.7255769968f, 0.0f)\n\nFORCE_INLINE float4 clowningAroundDomain(float3 p) {\n    // Scale Repeat, factor 2.0659227, phase zero.\n    const float2 repeatParams = THRESHOLD_CUSTOM_RADIAL_REPEAT;\n    const float repeatAmount = 0.15138534f;\n    float radius = length(p);\n    float octave = floor(log(max(radius, 1e-10f)) / repeatParams.x - repeatParams.y);\n    float scale = exp(-(octave + repeatParams.y) * repeatParams.x);\n    float divisor = max(mix(1.0f, scale, repeatAmount), 1e-3f);\n    if (radius >= 1e-10f) p = mix(p, p * scale, repeatAmount);\n\n    // Legacy eight-way Kaleidoscope about Y. Keep the signed wrap at\n    // each edge: the Kleinian cross-section depends on the sign of z.\n    const float segment = 0.39269906282f; // original packed Float.pi / 8\n    float r = length(p.xz);\n    float angle = r == 0.0f ? 0.0f : atan2(p.z, p.x);\n    float a = fmod(fabs(angle) + segment, 2.0f * segment) - segment;\n    float c;\n    float s = sincos(a, c);\n    p.xz = float2(c, s) * r;\n\n    // Single Box Fold on all three axes.\n    const float3 limit = float3(1.938062f);\n    p = clamp(p, -limit, limit) * 2.0f - p;\n\n    // Sphere Inversion about the origin, radius 2.2428055.\n    float factor = clamp(5.03017664f / max(dot(p, p), 1e-6f), 0.05f, 20.0f);\n    float inversion = mix(1.0f, factor, 0.80227697f);\n    return float4(p * inversion, divisor * inversion);\n}\n\nFORCE_INLINE float DE_ClowningAround(float3 pos, FormulaParams fp, float3x3 rot,\n                                     int iterations, int colorIterations,\n                                     thread OrbitData& orbit) {\n    float4 domain = clowningAroundDomain(pos);\n    return DE_Kleinian(domain.xyz, fp, rot, iterations, colorIterations, orbit) / domain.w;\n}\n\nFORCE_INLINE float DE_ClowningAround_Dist(float3 pos, FormulaParams fp, float3x3 rot,\n                                          int iterations) {\n    float4 domain = clowningAroundDomain(pos);\n    return DE_Kleinian_Dist(domain.xyz, fp, rot, iterations) / domain.w;\n}\n\n// Keep the original Kleinian lighting. Difference reduced, unscaled probes\n// against the full-iteration hit in the same folded coordinates.\nFORCE_INLINE float clowningAroundProbe(float3 pos, FormulaParams fp, int iterations) {\n    return DE_Kleinian_Dist(clowningAroundDomain(pos).xyz, fp, fp.rotMatrix1, iterations);\n}\n\n#define THRESHOLD_CUSTOM_NORMAL_GRADIENT clowningAroundGradient\nFORCE_INLINE float3 clowningAroundGradient(float3 pos, FormulaParams fp, int iterations,\n                                           float e, float hitDistance) {\n    float center = hitDistance * clowningAroundDomain(pos).w;\n    return float3(clowningAroundProbe(pos + float3(e, 0, 0), fp, iterations),\n                  clowningAroundProbe(pos + float3(0, e, 0), fp, iterations),\n                  clowningAroundProbe(pos + float3(0, 0, e), fp, iterations)) - center;\n}\n",
+    "name": "Clowning Around",
+    "params": [
+      {
+        "default": -0.86612666,
+        "index": 0,
+        "max": 2,
+        "min": -2,
+        "name": "Mins.x",
+        "step": 0.01
+      },
+      {
+        "default": 1.532474,
+        "index": 1,
+        "max": 2,
+        "min": -2,
+        "name": "Mins.y",
+        "step": 0.01
+      },
+      {
+        "default": -1.3212147,
+        "index": 2,
+        "max": 2,
+        "min": -2,
+        "name": "Mins.z",
+        "step": 0.01
+      },
+      {
+        "default": 2.8209133,
+        "index": 3,
+        "max": 3,
+        "min": 0.01,
+        "name": "SphFold",
+        "step": 0.01
+      },
+      {
+        "default": 1.0503275,
+        "index": 4,
+        "max": 2,
+        "min": -2,
+        "name": "Maxs.x",
+        "step": 0.01
+      },
+      {
+        "default": 1.8450382,
+        "index": 5,
+        "max": 2,
+        "min": -2,
+        "name": "Maxs.y",
+        "step": 0.01
+      },
+      {
+        "default": 2,
+        "index": 6,
+        "max": 2,
+        "min": -2,
+        "name": "Maxs.z",
+        "step": 0.01
+      },
+      {
+        "default": 4,
+        "index": 7,
+        "max": 4,
+        "min": 0.01,
+        "name": "CrossR",
+        "step": 0.01
+      }
+    ],
+    "schemaVersion": 2,
+    "shaderContract": {
+      "dependencies": [
+        "kleinian"
+      ],
+      "marchProfile": {
+        "hitThresholdScale": 1,
+        "omegaCap": 1.2,
+        "startDistance": 0.05
+      },
+      "version": 1
+    },
+    "supportedEffectTags": [
+      "BLM",
+      "FOG",
+      "GLW",
+      "GRC",
+      "HUE",
+      "LNR",
+      "PLS"
+    ]
+  },
+  "version": 1
+}

@@ -5,7 +5,10 @@ public struct Frame {
     var eye = SIMD4<Float>(), right = SIMD4<Float>(), up = SIMD4<Float>(), forward = SIMD4<Float>(), light = SIMD4<Float>()
     var lightRight = SIMD4<Float>(), lightUp = SIMD4<Float>(), marched = SIMD4<Float>()
     var pixel: Float = 0, far: Float = 200, size = SIMD2<UInt32>()
-    var lightCells: UInt32 = 0, pad = (UInt32(0), UInt32(0), UInt32(0))
+    var lightCells: UInt32 = 0
+    /// The shortest step any formula asks for. Hits are as near as with full steps.
+    var step: Float = 1
+    var pad = (UInt32(0), UInt32(0))
 }
 
 /// What the geometry pass leaves for the look pass, one per pixel.
@@ -30,6 +33,8 @@ public final class Renderer {
     private let queue: MTLCommandQueue, lookPipeline: MTLComputePipelineState, showPipeline: MTLComputePipelineState
     private struct Program { let blocks, lightBlocks, geometry: MTLComputePipelineState }
     private var programs: [String: Program] = [:]
+    /// Source that did not compile, so a window asking 60 times a second is told, not kept waiting.
+    private var failures: [String: any Error] = [:]
     /// What the light's map was made for. The camera is not in it.
     private struct LightKey: Equatable { let source: String, arena: [Float], light: SIMD3<Float> }
     private var lightKey: LightKey?, lightBuffers: [MTLBuffer] = [], lightCells: UInt32 = 0
@@ -52,8 +57,10 @@ public final class Renderer {
 
     private func program(_ compiled: CompiledScene) throws -> Program {
         if let known = programs[compiled.geometrySource] { return known }
+        if let failure = failures[compiled.geometrySource] { throw failure }
         let start = ContinuousClock.now
-        let library = try device.makeLibrary(source: compiled.geometrySource, options: nil)
+        let library: MTLLibrary
+        do { library = try device.makeLibrary(source: compiled.geometrySource, options: nil) } catch { failures[compiled.geometrySource] = error; throw error }
         func pipeline(_ name: String) throws -> MTLComputePipelineState { try device.makeComputePipelineState(function: library.makeFunction(name: name)!) }
         let built = Program(blocks: try pipeline("blocks"), lightBlocks: try pipeline("lightBlocks"), geometry: try pipeline("geometry"))
         geometryCompiles += 1
@@ -86,6 +93,7 @@ public final class Renderer {
         let sideways = abs(scene.light.y) < 0.9 ? SIMD3<Float>(0, 1, 0) : SIMD3(1, 0, 0), lightRight = simd_normalize(simd_cross(sideways, scene.light))
         frame.lightRight = SIMD4(lightRight, 0); frame.lightUp = SIMD4(simd_cross(scene.light, lightRight), 0)
         frame.marched = SceneCompiler.marchedBounds(scene, strategy: options.strategy)
+        for case .formula(let f) in scene.nodes.map(\.content) { frame.step = min(frame.step, f.step) }
         var timing = Timing()
         if lightBuffers.isEmpty { lightBuffers = Self.lightSizes.map { let n = Int(Self.fineCells / $0); return device.makeBuffer(length: n * n * 4, options: .storageModePrivate)! } }
         if options.sharesShadows && compiled.hasMarchedNodes {

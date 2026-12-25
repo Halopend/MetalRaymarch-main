@@ -258,6 +258,119 @@ struct EngineTests {
         _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(shape: .solid(corner: 1), levels: levels)))])); #expect(renderer.geometryCompiles == 1)
     }
 
+    static let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    /// Every distance formula in the repository, by file name.
+    static let formulas: [String: FormulaFile] = {
+        func files(_ folder: String) -> [URL] { try! FileManager.default.contentsOfDirectory(at: repository.appending(path: folder), includingPropertiesForKeys: nil).filter { $0.pathExtension == "threshfx" } }
+        func name(_ url: URL) -> String { url.deletingPathExtension().lastPathComponent }
+        let kleinian = try! FormulaFile(contentsOf: repository.appending(path: "Engine/Formulas/Kleinian.threshfx"))
+        return Dictionary(uniqueKeysWithValues: (files("Engine/Formulas") + files("Threshold/Examples/Formulas/DE")).map { (name($0), try! FormulaFile(contentsOf: $0, helpers: [kleinian])) })
+    }()
+    /// The rays of `camera`, in double precision.
+    func ray(_ x: Int, _ y: Int) -> SIMD3<Double> {
+        let forward = simd_normalize(SIMD3<Double>(camera.target - camera.eye)), right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0))), up = simd_cross(right, forward)
+        let pixel = 2 * tan(Double(camera.fieldOfView) / 2) / Double(size.1), px = (Double(x) + 0.5 - Double(size.0) / 2) * pixel, py = (Double(y) + 0.5 - Double(size.1) / 2) * pixel
+        return simd_normalize(forward + px * right - py * up)
+    }
+
+    /// Marching may stop up to half a pixel short of a surface, and must never pass one.
+    func agrees(_ mine: Record, _ truth: Double, slack: Double = 1, _ distance: (Double) -> Double) -> Bool {
+        guard mine.owner != Record.nothing else { return truth == .infinity }
+        let t = Double(mine.t), half = tan(Double(camera.fieldOfView) / 2) / Double(size.1)
+        return t < truth + 1e-4 * t && distance(t) < slack * half * t + 1e-4
+    }
+
+    @Test("A formula file draws the sphere and ring it describes, with its own values")
+    func sphereAndRing() throws {
+        let file = try FormulaFile(contentsOf: Self.repository.appending(path: "ThresholdTests/Fixtures/test-distance-estimator.threshfx"))
+        #expect(file.parameters.map(\.name) == ["Sphere Radius", "Ring Radius", "Ring Thickness", "Tilt"] && file.parameters[3].initial == 0.3)
+        for (radius, ring, thick, tilt) in [(0.45, 0.85, 0.11, 0.3), (0.6, 1.2, 0.2, -0.7)] {
+            let drawn = try draw(Scene(nodes: [Node(.formula(file.formula([0: Float(radius), 1: Float(ring), 2: Float(thick), 3: Float(tilt)])))]))
+            func distance(_ q: SIMD3<Double>) -> Double {
+                let p = SIMD3(q.x, cos(tilt) * q.y - sin(tilt) * q.z, sin(tilt) * q.y + cos(tilt) * q.z)
+                return min(simd_length(p) - radius, simd_length(SIMD2(simd_length(SIMD2(p.x, p.z)) - ring, p.y)) - thick)
+            }
+            let eye = SIMD3<Double>(camera.eye); var hits = 0, wrong = 0
+            for y in 0..<size.1 { for x in 0..<size.0 {
+                let d = ray(x, y); var t = 0.0, e = 1.0
+                while t < 12, e > 1e-9 { e = distance(eye + t * d); t += e }
+                if t < 12 { hits += 1 }
+                if !agrees(drawn[y * size.0 + x], t < 12 ? t : .infinity, { distance(eye + $0 * d) }) { wrong += 1 }
+            } }
+            #expect(hits > 1000); #expect(wrong == 0, "\(wrong) of \(hits)")
+        }
+    }
+
+    /// The app's sponge ends in balls: one inside every small cube that is left.
+    @Test("The Menger file matches the sponge listed ball by ball", arguments: 1...2)
+    func sponge(levels: Int) throws {
+        let drawn = try draw(Scene(nodes: [Node(.formula(Self.formulas["Menger Sponge"]!.formula(iterations: levels)))]))
+        var centres = [SIMD3<Double>.zero], half = 1.0
+        for _ in 0..<levels {
+            half /= 3
+            centres = centres.flatMap { c in (0..<27).compactMap { i -> SIMD3<Double>? in
+                let k = SIMD3(Double(i % 3 - 1), Double(i / 3 % 3 - 1), Double(i / 9 - 1)); return abs(k.x) + abs(k.y) + abs(k.z) < 2 ? nil : c + 2 * half * k
+            } }
+        }
+        #expect(centres.count == [20, 400][levels - 1])
+        let eye = SIMD3<Double>(camera.eye); var hits = 0, wrong = 0
+        for y in stride(from: 0, to: size.1, by: 2) { for x in stride(from: 0, to: size.0, by: 2) {
+            let d = ray(x, y); var t = Double.infinity
+            for c in centres { let b = simd_dot(c - eye, d), h = half * half - simd_length_squared(c - eye - b * d); if h >= 0 { t = min(t, b - sqrt(h)) } }
+            if t.isFinite { hits += 1 }
+            // Its distance is a little short, 13/9 at two levels, so it stops that much earlier.
+            if !agrees(drawn[y * size.0 + x], t, slack: 1.5, { s in centres.reduce(.infinity) { min($0, simd_length(eye + s * d - $1) - half) } }) { wrong += 1 }
+        } }
+        #expect(hits > 700); #expect(wrong == 0, "\(wrong) of \(hits)")
+    }
+
+    @Test("Every formula file loads, draws inside its container, and shares rays without changing the picture", arguments: formulas.keys.sorted())
+    func everyFormula(name: String) throws {
+        let file = Self.formulas[name]!, scene = Scene(nodes: [Node(.formula(file.formula(container: 1.5)))])
+        #expect(!file.parameters.isEmpty && file.parameters.allSatisfy { $0.range.contains($0.initial) })
+        let alone = try draw(scene, .init(sharesRays: false, sharesShadows: false)), shared = try draw(scene)
+        let hits = alone.filter { $0.owner == 0 }.count
+        #expect(hits > 500, "\(hits)")
+        for (i, r) in shared.enumerated() where r.owner == 0 {
+            #expect(r.t.isFinite); if simd_length(SIMD3<Double>(camera.eye) + Double(r.t) * ray(i % size.0, i / size.0)) > 1.52 { Issue.record("a hit outside the container"); break }
+        }
+        // Where a distance jumps, the depth found depends on where the steps happen to land, shared or not.
+        let apart = zip(alone, shared).filter { $0.owner != $1.owner || (file.sharesRays && $0.owner != Record.nothing && abs($0.t - $1.t) > 0.01 * $0.t) }.count
+        #expect(file.sharesRays == (name != "Clowning Around"))
+        #expect(Double(apart) < 0.02 * Double(hits), "\(apart) of \(hits)")
+    }
+
+    @Test("Formulas live side by side, and only a new file compiles")
+    func formulasTogether() throws {
+        let files = Self.formulas.sorted { $0.key < $1.key }.map(\.value)
+        var scene = Scene(nodes: (files + files.prefix(2)).enumerated().map { i, f in Node(.formula(f.formula(container: 1)), placement: Placement(position: SIMD3(Float(i % 4) - 1.5, Float(i / 4) - 1, 0), scale: 0.4)) })
+        let drawn = try draw(scene); #expect(renderer.geometryCompiles == 1)
+        for i in scene.nodes.indices { #expect(drawn.contains { $0.owner == UInt32(i) }, "\(i)") }
+        for (i, f) in files.enumerated() { scene.nodes[i].content = .formula(f.formula([0: 0.5], iterations: 3, turn: simd_quatf(angle: 0.3, axis: SIMD3(1, 0, 0)), container: 0.7, step: 0.8)) }
+        _ = try draw(scene); #expect(renderer.geometryCompiles == 1)
+    }
+
+    @Test("Files that are not a distance formula are refused, with the reason")
+    func refusals() throws {
+        func load(_ source: String, _ more: String = "") throws { _ = try FormulaFile(data: Data(#"{"threshfx":2,"effect":{"kind":"fractal","id":"x","name":"X","entry":"DE_X"\#(more),"source":\#(String(decoding: try JSONEncoder().encode(source), as: UTF8.self))}}"#.utf8)) }
+        let good = "FORCE_INLINE float DE_X_Dist(float3 p, FormulaParams fp, float3x3 rot, int n) { return length(p) - 1; }"
+        try load(good); try load("// a kernel of truth\n" + good)
+        #expect(throws: FormulaFile.Problem.self) { try load("#include \"/etc/passwd\"\n" + good) }
+        #expect(throws: FormulaFile.Problem.self) { try load(good + "kernel void k() {}") }
+        #expect(throws: FormulaFile.Problem.self) { try load("float DE_Y_Dist(float3 p) { return 0; }") }
+        #expect(throws: FormulaFile.Problem.self) { try load(good, #","abi":2"#) }
+        #expect(throws: FormulaFile.Problem.self) { try load(good, #","dependencies":["kleinian"]"#) }
+        #expect(throws: FormulaFile.Problem.self) { try FormulaFile(contentsOf: Self.repository.appending(path: "Threshold/Examples/Formulas/Surface/Simple Surface.threshfx")) }
+        #expect(throws: FormulaFile.Problem.self) { try FormulaFile(data: Data("hello".utf8)) }
+    }
+
+    @Test("A formula that does not compile says so, once, and the next scene still draws")
+    func broken() throws {
+        let bad = try FormulaFile(data: Data(#"{"threshfx":2,"effect":{"kind":"fractal","id":"x","name":"X","entry":"DE_X","source":"float DE_X_Dist(float3 p, FormulaParams fp, float3x3 rot, int n) { return nonsense; }"}}"#.utf8))
+        for _ in 0..<2 { #expect(throws: (any Error).self) { try draw(Scene(nodes: [Node(.formula(bad.formula()))])) } }
+        #expect(try draw(Scene(nodes: [Node(.cubeRepeat(CubeRepeat(levels: 1)))])).contains { $0.owner == 0 })
+    }
+
     @Test("Only structure compiles: values, colours, light and camera do not")
     func compiles() throws {
         var scene = Scene(nodes: [Node(.cubeRepeat(CubeRepeat(levels: 2))), Node(.formula(.mandelbox()), placement: Placement(position: SIMD3(3, 0, 0), scale: 0.2))])

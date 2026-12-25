@@ -17,11 +17,12 @@ public enum Strategy: Sendable { case solved, marched }
 public enum SceneCompiler {
     public static func compile(_ scene: Scene, strategy: Strategy = .solved) -> CompiledScene {
         var layout: [NodeID: Range<Int>] = [:], next = 0
-        var functions: [String: String] = [:], solve = "", occlude = "", march = "", hasMarched = false
+        var functions: [String: String] = [:], preludes: [String] = [], solve = "", occlude = "", march = "", blocks = "", hasMarched = false
         for (index, node) in scene.nodes.enumerated() {
             let words = pack(node).count
             layout[node.id] = next..<(next + words)
             let v = "a.v + \(next)"
+            let before = march
             switch node.content {
             case .cubeRepeat(let r):
                 let shape = "<\(r.dimension), \(r.levels), \(r.shape.rawValue)>"
@@ -53,8 +54,10 @@ public enum SceneCompiler {
                 }
             case .formula(let f):
                 functions[f.function] = f.source; hasMarched = true
-                march += "    { FORMULA(\(f.function), \(v)) if (e < best) { best = e; owner = \(index); } }\n"
+                if !f.prelude.isEmpty, !preludes.contains(f.prelude) { preludes.append(f.prelude) }
+                march += "    { FORMULA(\(f.function), \(v), \(f.isCut)) if (e < best) { best = e; owner = \(index); } }\n"
             }
+            if case .formula(let f) = node.content, !f.sharesRays { blocks += "    best = min(best, CONTAINER(\(v)));\n" } else { blocks += march.dropFirst(before.count) }
             next += words
         }
         let count = max(next, 1)
@@ -63,6 +66,7 @@ public enum SceneCompiler {
         struct Arena { float v[\(count)]; };
         \(ShaderLibrary.cubeRepeat)
         \(ShaderLibrary.polytopeRepeat)
+        \(preludes.joined(separator: "\n"))
         \(functions.sorted { $0.key < $1.key }.map(\.value).joined(separator: "\n"))
         static SolvedHit solveAll(float3 o, float3 d, constant Arena& a, thread int& owner) {
             SolvedHit best = { 1e9f, float3(0) }; owner = -1;
@@ -74,6 +78,11 @@ public enum SceneCompiler {
         static float marchAll(float3 p, constant Arena& a, thread int& owner) {
             float best = 1e9f; owner = -1;
         \(march)    return best;
+        }
+        // The same for a block of rays: a formula that is not good for its neighbours is only its container.
+        static float marchBlocks(float3 p, constant Arena& a) {
+            float best = 1e9f; int owner;
+        \(blocks)    return best;
         }
         constant bool kMarches = \(hasMarched);
         \(ShaderLibrary.geometryPasses)
@@ -163,7 +172,7 @@ public enum SceneCompiler {
             }
         case .formula(let f):
             let rows = (0..<3).flatMap { r in [turn[0][r], turn[1][r], turn[2][r], shift[r]] }
-            return rows.map(Float.init) + [node.placement.scale, f.container] + f.values
+            return rows.map(Float.init) + [node.placement.scale * f.step, f.container] + f.values
         case .polytopeRepeat(let r):
             return ([scale] + rows(r.dimension, slice(r.dimension, r.sliceTurns), r.sliceOffset, turn, shift) + r.words()).map(Float.init)
         case .cubeRepeat(let c):
