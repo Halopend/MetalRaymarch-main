@@ -24,6 +24,7 @@ Lean 4 proofs of the laws the verified engine relies on. The laws, and what each
 | `Loop.lean` | The engine's loop: it misses nothing, finds the first hit, and ends |
 | `Cut.lean` | Copies too large to fit are cut without a seam, and the walk is right for them |
 | `Turn.lean` | Turned levels: free turns, turns that respect the site, and any turn of any child |
+| `FoldLists.lean` | How many folds a polytope needs, and the mirror lists of nine groups, checked exactly |
 | `Quotient.lean` | When a fold gives the exact distance, and when only a safe one |
 | `Mirror.lean` | Mirror folds, in any dimension |
 | `Chain.lean` | Any chain is folds on the original point, then one similarity |

@@ -370,6 +370,34 @@ So a slider for the angle has to use the third kind, with 48 chambers for the cu
 - **The third kind asks nothing of the child.** It may be turned, cut, or another shape altogether. So the same laws cover a different polytope on every level.
 - `fold_piece` and `fold_skip` are what the loop needs, so its proof holds for turned levels as it is.
 
+### How many folds a polytope needs
+
+Fold by the walls of a chamber, over and over. Count the mirrors of the group that the point is behind: each fold that moves it lowers the count. So as many passes as there are mirrors always end in the chamber, from any point.
+
+| Law | Statement | Lean |
+|---|---|---|
+| A fold counts down | A fold that moves the point leaves it behind fewer mirrors | `behind_mirrorFold_lt` |
+| **The limit** | As many passes as the group has mirrors, or more, end in the chamber. Any group, any dimension | `foldAll_iterate_chamber` |
+| A list can be checked | Reflecting any mirror of the list in a wall gives a mirror of the list. Exact arithmetic with the golden ratio | `MirrorList.Closed.isWall` |
+| A checked list has the limit | For every point of space | `MirrorList.Closed.chamber` |
+| **The groups** | All nine lists below check | `groups_closed` |
+
+| Group | Shape | Walls | Mirrors, the proven limit | Chambers | Fewest passes, by trying every chamber |
+|---|---|---|---|---|---|
+| A3 | Tetrahedron | 3 | 6 | 24 | 2 |
+| B3 | Cube | 3 | 9 | 48 | 3 |
+| H3 | Icosahedron | 3 | 15 | 120 | 5 |
+| A4 | 5-cell | 4 | 10 | 120 | 3 |
+| B4 | Tesseract | 4 | 16 | 384 | 4 |
+| D4 | Demitesseract | 4 | 12 | 192 | 3 |
+| F4 | 24-cell | 4 | 24 | 1,152 | 6 |
+| H4 | 120-cell | 4 | 60 | 14,400 | 15 |
+| B5 | 5-cube | 5 | 25 | 3,840 | 5 |
+
+- **The proven limit is safe but not tight.** The last column is a calculation in ordinary floating point (`Proofs/Experiments/fold_lists.py`), over one point per chamber. For F4, H4 and B5 only one order of the walls was tried.
+- **It follows a pattern:** mirrors divided by walls, rounded up, in all nine. That is not proven here.
+- A shader can stop early when a pass moves nothing, so the limit only sets the length of the loop.
+
 ### The engine's loop
 
 `walk`, as a machine with the shader's own state: the place on the ray, the nearest hit so far, and a stack of levels.
@@ -398,7 +426,7 @@ The step cap of 512 is not part of the proof. The longest walk measured was 96 s
 
 1. **Sharing rays, exactly:** when to split a block, and a limit on the total work.
 2. **How much is lost at shallow levels,** which says how many levels each step needs.
-3. **Fold programs:** for each polytope group, a list of mirrors that always ends in one chamber, and a limit on its length. The general kind of turn does not need two points of an orbit to fold to the same place, only one fixed list.
+3. **The tight fold count:** mirrors divided by walls.
 4. **Self-similar depth:** containers at every level, and a limit on the work per ray.
 5. **Ring Wrap's stretch,** the last transform with no growth rule.
 6. **Escape-time tears:** the distance to the escape radius after several iterations.
