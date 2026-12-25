@@ -22,6 +22,8 @@ enum FrameInterpolationStatus: String, Sendable {
     case filterLayers
     /// On, but its textures could not be made at this size.
     case unavailable
+    /// On, but the device has too little free memory for its textures.
+    case lowMemory
 
     /// Why it is on but not running; nil when off, running or undecided.
     var note: String? {
@@ -32,7 +34,13 @@ enum FrameInterpolationStatus: String, Sendable {
         case .gainsTooLittle: String(localized: "Paused: this scene would gain too little from it.")
         case .tooSlow: String(localized: "Paused: this scene renders too slowly to fill in.")
         case .filterLayers: String(localized: "Paused: this scene's filter layers reshape the picture.")
-        case .unavailable: String(localized: "Paused: not available at this window size.")
+        case .unavailable:
+            #if os(iOS)
+            String(localized: "Paused: could not be set up on this device.")
+            #else
+            String(localized: "Paused: not available at this window size.")
+            #endif
+        case .lowMemory: String(localized: "Paused: not enough free memory on this device.")
         }
     }
 }

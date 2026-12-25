@@ -33,11 +33,12 @@ TRANSLATIONS = ["fr-CA"]
 FIXED = [
     "Blackout", "Experimental", "Pure Math", "Traditional",  # built-in scene tags
     "Direct", "Spatial", "Temporal", "Basic",                # render path names
+    "Spatial ×2", "Temporal ×2", "Basic ×2",
     "Value",
 ]
 
 # Queue labels, defaults keys and the like: lowercase, dotted or dashed, no spaces.
-MACHINE_NAME = re.compile(r"^[a-z0-9_.\-:/]+$|^[\w\-]+(\.[\w\-]+)+$|^(Mac (Temporal|Upscale)|Viewport Basic Upscale) ")
+MACHINE_NAME = re.compile(r"^[a-z0-9_.\-:/]+$|^[\w\-]+(\.[\w\-]+)+$|^((Mac (Temporal|Upscale)|Viewport Basic Upscale) |Viewport Spatial Motion$)")
 LITERAL = re.compile(
     r'\b(?:title|label|tagline|amountLabel|axisLabel):\s*"((?:[^"\\]|\\.)+)"')
 # Transform names are the second, unlabelled argument of a descriptor.

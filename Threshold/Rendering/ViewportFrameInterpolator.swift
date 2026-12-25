@@ -66,6 +66,8 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
         var inFlight: Key?
         var building = false
         var failed: Set<Key> = []
+        /// Bumped by `release`; a build started before it is thrown away.
+        var epoch = 0
     }
 
     enum Engine: String, Sendable {
@@ -135,6 +137,8 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
     private var effectNeedsReset = true
     /// MetalFX refused the sizes `prepare` was last asked for.
     private(set) var buildFailed = false
+    /// `prepare` has asked for a build since the last `release`.
+    private var isPreparing = false
 
     init(device: MTLDevice, colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat) {
         self.device = device
@@ -162,6 +166,7 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
                 return (nil, true, false)
             }
             buildFailed = failed
+            isPreparing = true
             if startBuild {
                 buildQueue.async { [self] in drainBuilds() }
             }
@@ -283,9 +288,28 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
         return texture
     }
 
+    /// Frees the display-size textures. `prepare` makes them again.
+    func release() {
+        guard holdsTextures || buildFailed else { return }
+        active = nil
+        hasHistory = false
+        effectNeedsReset = true
+        buildFailed = false
+        isPreparing = false
+        state.withLock { s in
+            s.ready = nil
+            s.wanted = nil
+            s.failed = []
+            s.epoch += 1
+        }
+    }
+
+    /// Whether textures exist or are being made.
+    var holdsTextures: Bool { active != nil || isPreparing }
+
     private func drainBuilds() {
         while true {
-            let next: Key? = state.withLock { s in
+            let next: (key: Key, epoch: Int)? = state.withLock { s in
                 guard let key = s.wanted else {
                     s.building = false
                     s.inFlight = nil
@@ -293,12 +317,13 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
                 }
                 s.wanted = nil
                 s.inFlight = key
-                return key
+                return (key, s.epoch)
             }
-            guard let key = next else { return }
+            guard let (key, epoch) = next else { return }
             let built = build(key)
             state.withLock { s in
                 s.inFlight = nil
+                guard s.epoch == epoch else { return }
                 if let built {
                     s.ready = (key, built)
                 } else {

@@ -71,6 +71,9 @@ final class ViewportFrameInterpolator {
 
     func invalidate() {}
 
+    func release() {}
+    var holdsTextures: Bool { false }
+
     func warmUp() -> Bool { false }
 
     func encode(commandBuffer: MTLCommandBuffer, depth: MTLTexture, motion: MTLTexture,

@@ -169,6 +169,18 @@ struct FrameWarpShaderTests {
         #expect(worst(90...99, 0.2) < 0.02)
     }
 
+    @Test("Motion at a quarter and a tenth of the image size (iPhone and iPad render scales) still lands a pan halfway",
+          arguments: [4, 10])
+    func coarseMotionLandsHalfway(divisor: Int) throws {
+        let rig = try #require(Rig())
+        let current = rig.image(Self.pattern)
+        let previous = rig.image { Self.pattern($0 - Self.motion) }
+        let (motion, depth) = rig.uniformMotion(SIMD2(Self.motion, 0), width: Self.size / divisor, height: Self.size / divisor)
+        let output = rig.texture(.rgba16Float, width: Self.size, height: Self.size, usage: [.renderTarget, .shaderRead])
+        rig.warp(current: current, previous: previous, motion: motion, depth: depth, into: output)
+        #expect(Self.worstError(rig.middleRow(output)) { Self.pattern($0 - Self.motion / 2) } < 0.01)
+    }
+
     @Test("With no motion and equal frames the image passes through")
     func stillImagePassesThrough() throws {
         let rig = try #require(Rig())

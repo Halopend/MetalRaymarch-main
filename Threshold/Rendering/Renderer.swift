@@ -177,6 +177,11 @@ actor Renderer {
     // Display frame interval, estimated from presentation-time deltas (the
     // compositor reports no refresh rate). Sets the governor's GPU budget.
     var displayFrameInterval = DisplayFrameIntervalEstimator()
+    /// `THRESHOLD_VISION_HALF_RATE=1`: scenes too slow for the display ask the
+    /// compositor for an even half rate instead of missing refreshes. Off
+    /// until it has been judged on a headset; see StereoFrameCadence.
+    static let halfRateWhenSlow = ProcessInfo.processInfo.environment["THRESHOLD_VISION_HALF_RATE"] == "1"
+    var frameCadence = StereoFrameCadence()
 
     // Last render-quality target pushed to layerRenderer.renderQuality. The
     // compositor smooths transitions, so we only re-set it when the target
@@ -862,6 +867,15 @@ actor Renderer {
         publishAutoUpscaleStop(autoUpscale.stop)
         applyRenderQualityIfNeeded(renderQuality: effectiveRenderQuality)
         frameBreakdown.renderQuality = effectiveRenderQuality
+
+        if Self.halfRateWhenSlow {
+            let repeats = Int32(frameCadence.update(gpuMs: adaptiveRenderQuality.filteredGPUMs,
+                                                    refreshInterval: displayFrameInterval.interval, now: governorNow))
+            if layerRenderer.minimumFrameRepeatCount != repeats {
+                layerRenderer.minimumFrameRepeatCount = repeats
+                print("🧪 Vision frame rate → \(repeats == 0 ? "full" : "half")")
+            }
+        }
 
         guard let timing = frame.predictTiming() else {
             return

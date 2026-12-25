@@ -5662,6 +5662,16 @@
         }
       }
     },
+    "Basic ×2" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simple ×2"
+          }
+        }
+      }
+    },
     "Bass" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23202,6 +23212,16 @@
         }
       }
     },
+    "Paused: could not be set up on this device." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En pause : n’a pas pu être mise en place sur cet appareil."
+          }
+        }
+      }
+    },
     "Paused: needs Temporal and a Render Scale below 100%." : {
       "localizations" : {
         "fr-CA" : {
@@ -23218,6 +23238,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "En pause : non offert à cette taille de fenêtre."
+          }
+        }
+      }
+    },
+    "Paused: not enough free memory on this device." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En pause : mémoire libre insuffisante sur cet appareil."
           }
         }
       }
@@ -28822,6 +28852,16 @@
         }
       }
     },
+    "Shows a generated frame between rendered frames for smoother motion. Delays the picture by a frame or more and uses more memory and battery. Shapes that change between frames are cross-faded." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche une image générée entre les images rendues pour un mouvement plus fluide. Retarde l’image d’une image ou plus et consomme plus de mémoire et de batterie. Les formes qui changent d’une image à l’autre sont fondues."
+          }
+        }
+      }
+    },
     "Shows a generated frame between rendered frames for smoother motion. Works with Temporal below 100% Render Scale. Delays the picture by a frame or more, and pauses itself where it would not show more frames. Shapes that change between frames are cross-faded." : {
       "localizations" : {
         "fr-CA" : {
@@ -29650,6 +29690,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Commandes spatiales"
+          }
+        }
+      }
+    },
+    "Spatial ×2" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spatial ×2"
           }
         }
       }

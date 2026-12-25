@@ -476,15 +476,30 @@ final class MetalFXModeSetting {
 
     static let frameInterpolationKey = "frameInterpolationEnabled"
 
-    /// Frame interpolation rides the Temporal path, which only the Mac runs.
+    /// On the Mac it rides the Temporal path, on iPhone and iPad the Spatial
+    /// one. The iOS Simulator has no MetalFX.
     static let frameInterpolationAvailable: Bool = {
-        #if os(macOS) && canImport(MetalFX)
+        #if (os(macOS) || os(iOS)) && canImport(MetalFX)
         true
         #else
         false
         #endif
     }()
-    static let frameInterpolationHelp = String(localized: "Shows a generated frame between rendered frames for smoother motion. Works with Temporal below 100% Render Scale. Delays the picture by a frame or more, and pauses itself where it would not show more frames. Shapes that change between frames are cross-faded.")
+    static let frameInterpolationHelp: String = {
+        #if os(iOS)
+        String(localized: "Shows a generated frame between rendered frames for smoother motion. Delays the picture by a frame or more and uses more memory and battery. Shapes that change between frames are cross-faded.")
+        #else
+        String(localized: "Shows a generated frame between rendered frames for smoother motion. Works with Temporal below 100% Render Scale. Delays the picture by a frame or more, and pauses itself where it would not show more frames. Shapes that change between frames are cross-faded.")
+        #endif
+    }()
+    /// Whether the control applies to an anti-aliasing method.
+    static func offersFrameInterpolation(for method: Method) -> Bool {
+        #if os(iOS)
+        frameInterpolationAvailable
+        #else
+        frameInterpolationAvailable && method == .temporal
+        #endif
+    }
 
     /// Render-thread mirror; written only from the main thread.
     nonisolated(unsafe) static var renderFrameInterpolation =
@@ -492,7 +507,7 @@ final class MetalFXModeSetting {
 
     /// Show a generated frame between each rendered pair (see
     /// `ViewportFrameInterpolator`). Off by default: it trades a frame or more
-    /// of delay for smoother motion, and runs only on the Temporal path.
+    /// of delay for smoother motion.
     var frameInterpolation: Bool = MetalFXModeSetting.renderFrameInterpolation {
         didSet {
             Self.renderFrameInterpolation = frameInterpolation
