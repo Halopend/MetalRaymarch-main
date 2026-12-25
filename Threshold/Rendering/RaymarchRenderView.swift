@@ -640,11 +640,9 @@ final class ViewportRenderer {
 
     private static let alignedUniformsSize = (MemoryLayout<UniformsArray>.size + 0xFF) & -0x100
     private static let maxBuffersInFlight = 2
-    /// Harness switches for frame interpolation. `THRESHOLD_FI_LOG=1` prints a
-    /// line of counts each second; `THRESHOLD_FI_AB=1` turns interpolation
-    /// off and on every 8 s.
+    /// Harness switch for frame interpolation: `THRESHOLD_FI_LOG=1` prints a
+    /// line of counts each second.
     private static let fiLog = ProcessInfo.processInfo.environment["THRESHOLD_FI_LOG"] == "1"
-    private static let fiABTest = ProcessInfo.processInfo.environment["THRESHOLD_FI_AB"] == "1"
     /// The governor's stand-down is off for now: with the toggle on,
     /// interpolation runs on every frame that can take it, so it can be
     /// judged on any scene. `THRESHOLD_FI_GOVERNOR=1` lets the governor pause
@@ -1512,10 +1510,6 @@ final class ViewportRenderer {
         // An interpolated frame still waits for its drawables. The next frame
         // would overwrite the images it presents, so it goes out first.
         fiStats.ticks += 1
-        // TEMP diagnostics: THRESHOLD_FI_AB=1 alternates interpolation every 8 s.
-        if Self.fiABTest {
-            MetalFXModeSetting.renderFrameInterpolation = Int((CACurrentMediaTime() - startTime) / 8) % 2 == 1
-        }
         guard flushPendingPresent() else { fiStats.blockedTicks += 1; return }
 
         // Skip rendering while recovering from a GPU command buffer error to

@@ -1106,7 +1106,7 @@ final class RenderSettings: @unchecked Sendable {
             let slot = entry.key.slot
             guard authored.space.warpStack.indices.contains(slot) else { return }
             let rawKindID = authored.space.warpStack[slot].type
-            guard let kind = SpaceWarpKind(rawValue: rawKindID),
+            guard SpaceWarpKind(rawValue: rawKindID) != nil,
                   authored.space.warpStack[slot].musicFieldDescriptor(entry.key.field) != nil,
                   _spaceWarpAllowsUnmappedInteraction
                     || _spaceWarpMappedKindIDs.contains(rawKindID) else { return }

@@ -328,7 +328,7 @@ struct EmbeddedFormulaCompileTests {
         arguments: Self.collectCompileCases()
     )
     func embeddedFormulasCompile(_ compileCase: EmbeddedFormulaCompileCase) async throws {
-        guard let device = MTLCreateSystemDefaultDevice(),
+        guard MTLCreateSystemDefaultDevice() != nil,
               let compiler = Self.sharedCompiler else { return }
 
         let formula: EmbeddedFormula

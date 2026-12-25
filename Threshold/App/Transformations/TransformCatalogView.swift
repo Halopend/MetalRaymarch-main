@@ -179,8 +179,8 @@ struct TransformCatalogView: View {
     @FocusState private var focus: Field?
 
     private enum Field { case search, grid }
-    private static let tileWidth: CGFloat = 92
-    private static let tileSpacing: CGFloat = 4
+    private nonisolated static let tileWidth: CGFloat = 92
+    private nonisolated static let tileSpacing: CGFloat = 4
 
     // A catalog tile keeps its sample ID when revisited. Adding an operation
     // always creates a fresh instance in the editor.

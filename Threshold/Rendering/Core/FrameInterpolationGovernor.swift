@@ -133,9 +133,7 @@ struct FrameInterpolationGovernor {
     /// Frames shown with interpolation over frames shown without.
     static func gain(sceneMs: Double, interpolationMs: Double, refreshMs: Double,
                      pairShare: Double = 1) -> Double {
-        let refresh = max(refreshMs, 0.1)
-        let pair = Double(pairRefreshes(sceneMs: sceneMs, interpolationMs: interpolationMs, refreshMs: refresh)) * refresh
-        return gain(plainMs: sceneMs, engagedMs: sceneMs, interpolationMs: interpolationMs,
+        gain(plainMs: sceneMs, engagedMs: sceneMs, interpolationMs: interpolationMs,
                     refreshMs: refreshMs, pairShare: pairShare)
     }
 

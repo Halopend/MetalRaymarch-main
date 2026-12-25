@@ -41,7 +41,7 @@ struct GradientColorMapTests {
             let color = SIMD3<Float>(Float(index), Float(index + 1), Float(index + 2))
             stops.append(
                 GradientStop(
-                position: Float(index) / 9,
+                    position: position,
                     color: color
                 )
             )

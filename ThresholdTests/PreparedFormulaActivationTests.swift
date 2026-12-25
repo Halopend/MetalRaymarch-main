@@ -48,7 +48,7 @@ struct PreparedFormulaActivationTests {
             let winner = box.snapshot()
             await gate.release()
             do {
-                try await pending.value
+                _ = try await pending.value
                 Issue.record("A superseded activation must report cancellation")
             } catch is CancellationError {} catch { throw error }
             #expect(box.snapshot().hash == winner.hash)

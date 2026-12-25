@@ -69,7 +69,7 @@ struct UnderTheHoodTests {
     }
 
     @Test("Every entry about the Coxeter fold carries a renderer note")
-    func rendererNotes() {
+    @MainActor func rendererNotes() {
         for topic in SymmetryTopic.allCases where RendererNote.usesCoxeterFold(topic) {
             #expect(RendererNote.text(topic) != nil)
         }

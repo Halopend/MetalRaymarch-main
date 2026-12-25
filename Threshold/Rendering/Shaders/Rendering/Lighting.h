@@ -109,7 +109,7 @@ FORCE_INLINE half3 ShadeSurface(float3 hitPos, float3 nor, float3 viewDir,
 {
     // Scene Lights: the spotlight's tint. Exactly white at warmth 0.
     half3 spotColor = half3(1.0f + clamp(spotWarmth, -1.0f, 1.0f) * float3(0.25f, 0.0f, -0.45f));
-    // 1 / atten^kAttenPower with kAttenPower == 1.5: rsqrt(atten)^3, no powr or divide.
+    // 1 / atten^1.5: rsqrt(atten)^3, no powr or divide.
     float invSqrtAtten = rsqrt(max(atten, kPowEpsilon));
     float invAttenPow = invSqrtAtten * invSqrtAtten * invSqrtAtten;
     half bri = quantizeCelLight(half(max(dot(spot, nor), 0.0) * invAttenPow * 0.25 * lightIntensity), colorScheme);

@@ -9,10 +9,8 @@ constant half kPowEpsilonHalf = 1e-4h;
 constant float kRayMissThreshold = 900.0f;      // Distance indicating ray miss
 #define kMaxRayDistanceDefault 12.0f  // Fallback trace distance (macro to silence unused-variable warning)
 
-    // Shading constants (tuned for softer, less harsh lighting)
-    constant float kSpecularPower = 50.0f;          // Specular highlight power
-    constant float kSpecularIntensity = 2.0f;       // Specular intensity multiplier
-    constant float kAttenPower = 1.5f;              // Light attenuation power
+// Shading constant (tuned for softer, less harsh lighting)
+constant float kSpecularIntensity = 2.0f;       // Specular intensity multiplier
 
 // Quality threshold
 constant float kMinQualityForShadows = 0.25f;   // Skip shadows below this quality
@@ -49,7 +47,7 @@ FORCE_INLINE float4 computeSpotlight(float3 hitPos, float3 spotLightPosition) {
     float distSq = dot(toLight, toLight);
     float invDist = rsqrt(max(distSq, kPowEpsilon));  // 1/distance, hardware accelerated
     float dist = distSq * invDist;  // distance = distSq / sqrt(distSq) = sqrt(distSq)
-    // dist^kAttenPower with kAttenPower == 1.5: d * sqrt(d), no powr.
+    // Light attenuation, dist^1.5: d * sqrt(d), no powr.
     float attenBase = max(dist, kPowEpsilon);
     float atten = attenBase * sqrt(attenBase);
     return float4(toLight * invDist, atten);  // toLight * invDist = normalize(toLight)

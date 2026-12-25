@@ -25,7 +25,7 @@ struct ControlPanelBackgroundTests {
 
     @Test("Transparency is the inverse of the stored strength")
     func transparencyInvertsStrength() {
-        var strength = 0.25
+        nonisolated(unsafe) var strength = 0.25
         let transparency = ControlPanelBackground.transparency(of: Binding(get: { strength }, set: { strength = $0 }))
         #expect(transparency.wrappedValue == 0.75)
         transparency.wrappedValue = 0
