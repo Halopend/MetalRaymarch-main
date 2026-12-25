@@ -1994,11 +1994,18 @@ enum TransformGuideArt {
         let n = simd_normalize(V(spaceWarpUnitAxis(op.axis, for: .mobius)))
         var y = p / r
         let side = simd_cross(n, y)
-        y += side * (2 * sin(half) * cos(half)) + simd_cross(n, side) * (2 * sin(half) * sin(half))
+        // Typed steps: Xcode 26 cannot type-check these sums in one expression.
+        let sideTurn: Double = 2 * sin(half) * cos(half)
+        let backTurn: Double = 2 * sin(half) * sin(half)
+        let back: V = simd_cross(n, side) * backTurn
+        y += side * sideTurn + back
         let along = simd_dot(n, y), y2 = simd_dot(y, y)
         let pole2 = 1 + 2 * k * along + k * k * y2
         if pole2 < 1e-8 { return n * ((k < 0 ? 1e4 : -1e4) * r) }
-        return (n * (k * (1 + 2 * k * along + y2)) + y * (1 - k * k)) * (r / pole2)
+        let alongAxis: Double = k * (1 + 2 * k * along + y2)
+        let kept: Double = 1 - k * k
+        let moved: V = n * alongAxis + y * kept
+        return moved * (r / pole2)
     }
 
     /// One straight tile, dashed, and its bent copies around the ring.
