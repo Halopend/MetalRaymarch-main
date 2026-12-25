@@ -29,21 +29,83 @@ enum ShaderLibrary {
         if (h < 0) return float2(1e9f, -1e9f);
         h = sqrt(h); return float2(-b - h, -b + h);
     }
+    // A ray between two opposite faces: narrows `r` (enter, leave) by |x . n| <= h. (face_enter, face_leave)
+    static void slab(thread float3& r, float at, float slope, float h, float which) {
+        if (abs(slope) < 1e-9f) { if (abs(at) > h) r.xy = float2(1e9f, -1e9f); return; }
+        float u = (-h - at) / slope, v = (h - at) / slope;
+        if (u > v) { float w = u; u = v; v = w; }
+        if (u > r.x) { r.x = u; r.z = which; }
+        r.y = min(r.y, v);
+    }
+    // Where a ray is inside the shape of size `s`: between its latest entry and earliest exit over all
+    // faces (ray_mem_faces). x > y when it misses; z names the face it enters by. KIND is RepeatShape.
+    template<int D, int KIND> static float3 inShape(Vec<D> p, Vec<D> d, float s) {
+        if (KIND == 0) return float3(inBall(p, d, s), 0);
+        float3 r = float3(-1e9f, 1e9f, 0);
+        if (KIND == 1) { const float h = s * rsqrt(float(D)); for (int i = 0; i < D; ++i) slab(r, p.v[i], d.v[i], h, float(i)); }
+        if (KIND == 2) for (int m = 0; m < (1 << (D - 1)); ++m) {
+            float at = p.v[0], slope = d.v[0];
+            for (int i = 1; i < D; ++i) { bool minus = (m >> (i - 1)) & 1; at += minus ? -p.v[i] : p.v[i]; slope += minus ? -d.v[i] : d.v[i]; }
+            slab(r, at, slope, s, float(m));
+        }
+        if (KIND == 3) {
+            const float h = s * min(1.0f, 2.0f * rsqrt(float(D)));   // its furthest corners are at 1 or at sqrt(D)/2
+            for (int i = 0; i < D; ++i) for (int j = i + 1; j < D; ++j) {
+                slab(r, p.v[i] + p.v[j], d.v[i] + d.v[j], h, float(2 * (i * D + j)));
+                slab(r, p.v[i] - p.v[j], d.v[i] - d.v[j], h, float(2 * (i * D + j) + 1));
+            }
+        }
+        return r;
+    }
+    // The outward direction at the point `x` of face `which`, before the slice.
+    template<int D, int KIND> static Vec<D> faceNormal(Vec<D> x, float which) {
+        if (KIND == 0) return x;
+        Vec<D> n; for (int i = 0; i < D; ++i) n.v[i] = 0; const int m = int(which);
+        if (KIND == 1) n.v[m] = 1;
+        if (KIND == 2) for (int i = 0; i < D; ++i) n.v[i] = i > 0 && ((m >> (i - 1)) & 1) ? -1.0f : 1.0f;
+        if (KIND == 3) { n.v[(m / 2) / D] = 1; n.v[(m / 2) % D] = m & 1 ? -1.0f : 1.0f; }
+        if (dotv(n, x) < 0) for (int i = 0; i < D; ++i) n.v[i] = -n.v[i];
+        return n;
+    }
+    template<int D, int KIND> static float shapeDistance(Vec<D> q, float s) {
+        if (KIND == 0) return sqrt(dotv(q, q)) - s;
+        for (int i = 0; i < D; ++i) q.v[i] = abs(q.v[i]);
+        if (KIND == 1) { float out = 0, in = -1e9f; for (int i = 0; i < D; ++i) { float a = q.v[i] - s * rsqrt(float(D)); out += a > 0 ? a * a : 0; in = max(in, a); } return sqrt(out) + min(in, 0.0f); }
+        if (KIND == 2) { float a = 0; for (int i = 0; i < D; ++i) a += q.v[i]; return (a - s) * rsqrt(float(D)); }
+        float a = 0, b = 0; for (int i = 0; i < D; ++i) { float x = q.v[i]; if (x > a) { b = a; a = x; } else b = max(b, x); }
+        return (a + b - s * min(1.0f, 2.0f * rsqrt(float(D)))) * 0.70710678f;
+    }
+    // A solid by its faces, already cut and placed. Words: 4 a face, a unit normal and a height.
+    template<int N> static SolvedHit solidHit(float3 o, float3 d, constant float* v) {
+        float enter = 0, leave = 1e9f; int face = -1;
+        for (int i = 0; i < N; ++i) {
+            const float3 n = float3(v[4*i], v[4*i+1], v[4*i+2]); const float slope = dot(n, d), gap = v[4*i+3] - dot(n, o);
+            if (slope < -1e-9f) { float t = gap / slope; if (t > enter) { enter = t; face = i; } }
+            else if (slope > 1e-9f) leave = min(leave, gap / slope);
+            else if (gap < 0) return { 1e9f, float3(0) };
+            if (enter > leave) return { 1e9f, float3(0) };
+        }
+        if (face < 0) return { 1e9f, float3(0) };
+        return { enter, float3(v[4*face], v[4*face+1], v[4*face+2]) };
+    }
+    template<int N> static float solidDistance(float3 p, constant float* v) {
+        float e = -1e9f; for (int i = 0; i < N; ++i) e = max(e, dot(float4(p, -1), float4(v[4*i], v[4*i+1], v[4*i+2], v[4*i+3]))); return e;
+    }
     // The first hit of a repeat, without folding the ray: copies are moved, not turned
     // (image_copy_unturned), and a missed container clears all it holds (Clear.mono).
     // Proofs/ThresholdProofs/Loop.lean models this loop: it misses nothing, returns the first hit
     // and ends, for an eye outside the shape. Copies too large to fit are cut at the mirrors
     // between them, which Cut.lean covers for every size (cube_cut_piece).
     // Keep the two in step.
-    template<int D, int L> static SolvedHit walk(float3 eye, float3 rd, float limit, constant float* v) {
+    template<int D, int L, int KIND> static SolvedHit walk(float3 eye, float3 rd, float limit, constant float* v) {
         const SolvedHit nothing = { 1e9f, float3(0) };
         const float size = v[0], site = v[1], ratio = v[2]; constant float* rows = v + 3; constant float* around = rows + 4 * D;
         Vec<D> p = lift<D>(eye, 1, 1, rows); const Vec<D> d = lift<D>(rd, 0, size, rows);
         const float2 whole = inBall(p, d, around[0]);
         if (whole.x > whole.y || whole.y <= 0 || whole.x * size >= limit) return nothing;
-        float t = max(whole.x, 0.0f), best = 1e9f, x = inBall(p, d, 1.0f).x; Vec<D> centre = p;
+        float t = max(whole.x, 0.0f), best = 1e9f; float3 own = inShape<D, KIND>(p, d, 1.0f); float x = own.x, face = 0; Vec<D> centre = p;
         // Without levels the ball is its own container, so allow for rounding between the two.
-        if (x > 0 && x >= t - 1e-5f * max(t, 1.0f)) best = x;
+        if (own.x <= own.y && x > 0 && x >= t - 1e-5f * max(t, 1.0f)) { best = x; face = own.z; }
         float until[L + 1], leaves[L + 1], shift[L + 1]; int axis[L + 1];
         until[0] = leaves[0] = whole.y;
         int k = 0; float scale = 1.0f; bool found = false;
@@ -67,8 +129,8 @@ enum ShaderLibrary {
                     t = max(t, inside.x);
                     if (best <= t) { found = true; break; }
                     ++k; scale *= ratio; axis[k] = top; shift[k] = move; until[k] = end; leaves[k] = inside.y;
-                    x = inBall(p, d, scale).x;
-                    if (x >= t - 1e-5f && x <= end && x < best) { best = x; centre = p; }
+                    own = inShape<D, KIND>(p, d, scale); x = own.x;
+                    if (own.x <= own.y && x >= t - 1e-5f && x <= end && x < best) { best = x; centre = p; face = own.z; }
                     continue;
                 }
                 p.v[top] += move;
@@ -80,20 +142,22 @@ enum ShaderLibrary {
             if (k == 0 && t >= whole.y) break;
         }
         if (!found || best <= 0) return nothing;
-        float3 n = 0; for (int i = 0; i < D; ++i) n += (centre.v[i] + best * d.v[i]) * float3(rows[4*i], rows[4*i+1], rows[4*i+2]);
+        for (int i = 0; i < D; ++i) centre.v[i] += best * d.v[i];
+        const Vec<D> up = faceNormal<D, KIND>(centre, face);
+        float3 n = 0; for (int i = 0; i < D; ++i) n += up.v[i] * float3(rows[4*i], rows[4*i+1], rows[4*i+2]);
         return { best * size, normalize(n) };
     }
     // The same shape as a distance, for comparison. A slice keeps only a lower bound. (slice_safe)
-    template<int D, int L> static float cubeDistance(float3 at, constant float* v) {
+    template<int D, int L, int KIND> static float cubeDistance(float3 at, constant float* v) {
         const float size = v[0], site = v[1], ratio = v[2]; constant float* rows = v + 3; constant float* around = rows + 4 * D;
         Vec<D> q = lift<D>(at, 1, 1, rows);
-        float scale = 1.0f, best = sqrt(dotv(q, q)) - 1.0f;
+        float scale = 1.0f, best = shapeDistance<D, KIND>(q, 1.0f);
         for (int k = 0; k < L; ++k) {
             if (sqrt(dotv(q, q)) - around[k] * scale >= best) break;
             for (int i = 0; i < D; ++i) q.v[i] = abs(q.v[i]);
             for (int i = 1; i < D; ++i) { float a = max(q.v[0], q.v[i]), b = min(q.v[0], q.v[i]); q.v[0] = a; q.v[i] = b; }
             q.v[0] -= site * scale; scale *= ratio;
-            best = min(best, sqrt(dotv(q, q)) - scale);
+            best = min(best, shapeDistance<D, KIND>(q, scale));
         }
         return best * size;
     }

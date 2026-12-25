@@ -24,12 +24,20 @@ public enum SceneCompiler {
             let v = "a.v + \(next)"
             switch node.content {
             case .cubeRepeat(let r):
-                let shape = "<\(r.dimension), \(r.levels)>"
+                let shape = "<\(r.dimension), \(r.levels), \(r.shape.rawValue)>"
                 if strategy == .solved {
                     solve += "    { SolvedHit h = walk\(shape)(o, d, best.t, \(v)); if (h.t < best.t) { best = h; owner = \(index); } }\n"
                     occlude += "    if (walk\(shape)(o, d, 1e9f, \(v)).t < 1e9f) return true;\n"
                 } else {
                     march += "    { float e = cubeDistance\(shape)(p, \(v)); if (e < best) { best = e; owner = \(index); } }\n"; hasMarched = true
+                }
+            case .solid(let s):
+                let faces = "<\(s.normals.count)>"
+                if strategy == .solved {
+                    solve += "    { SolvedHit h = solidHit\(faces)(o, d, \(v)); if (h.t < best.t) { best = h; owner = \(index); } }\n"
+                    occlude += "    if (solidHit\(faces)(o, d, \(v)).t < 1e9f) return true;\n"
+                } else {
+                    march += "    { float e = solidDistance\(faces)(p, \(v)); if (e < best) { best = e; owner = \(index); } }\n"; hasMarched = true
                 }
             case .formula(let f):
                 functions[f.function] = f.source; hasMarched = true
@@ -66,7 +74,10 @@ public enum SceneCompiler {
             switch node.content {
             case .formula(let f): return SIMD4(node.placement.position, f.container * node.placement.scale)
             case .cubeRepeat(let c) where strategy == .marched: return SIMD4(node.placement.position, Float(containers(c)[0]) * node.placement.scale)
-            case .cubeRepeat: return nil
+            case .solid(let s) where strategy == .marched:
+                // The corners of a solid with n + 1 or more faces at distance 1 are at most n away.
+                return SIMD4(node.placement.position, Float(s.dimension) * node.placement.scale)
+            case .cubeRepeat, .solid: return nil
             }
         }
         guard let first = balls.first else { return .zero }
@@ -92,6 +103,16 @@ public enum SceneCompiler {
         return words.isEmpty ? [0] : words
     }
 
+    /// Where the three directions of the picture point in `n` dimensions, after the slice's turns.
+    private static func slice(_ n: Int, _ turns: [(Int, Int, Float)]) -> [[Double]] {
+        var columns = (0..<3).map { i in (0..<n).map { $0 == i ? 1.0 : 0.0 } }
+        for (i, j, angle) in turns where i < n && j < n {
+            let cs = cos(Double(angle)), sn = sin(Double(angle))
+            for k in 0..<3 { let x = columns[k][i], y = columns[k][j]; columns[k][i] = cs * x - sn * y; columns[k][j] = sn * x + cs * y }
+        }
+        return columns
+    }
+
     /// One node's numbers, in the order its shader reads them. Anything that is the same for every
     /// pixel is worked out here, in double precision.
     static func pack(_ node: Node) -> [Float] {
@@ -100,16 +121,23 @@ public enum SceneCompiler {
         // World to node: q = R⁻¹ (p - position) / scale.
         let turn = back * (1 / scale), shift = -(turn * position)
         switch node.content {
+        case .solid(let s):
+            // Each face goes through the slice and the placement, and arrives as a plane in the scene:
+            // a unit normal and a height. A face the slice runs along keeps its sign as a height.
+            let columns = slice(s.dimension, s.sliceTurns)
+            return s.normals.flatMap { n -> [Float] in
+                let across = SIMD3((0..<3).map { k in zip(columns[k], n).reduce(0) { $0 + $1.0 * $1.1 } })
+                let extra = zip(s.sliceOffset, n.dropFirst(3)).reduce(0) { $0 + Double($1.0) * $1.1 }
+                let l = SIMD3(simd_dot(across, turn[0]), simd_dot(across, turn[1]), simd_dot(across, turn[2]))
+                let height = 1 - extra - simd_dot(across, shift), size = simd_length(l)
+                return size > 1e-9 ? [l.x / size, l.y / size, l.z / size, height / size].map(Float.init) : [0, 0, 0, height >= 0 ? 1 : -1]
+            }
         case .formula(let f):
             let rows = (0..<3).flatMap { r in [turn[0][r], turn[1][r], turn[2][r], shift[r]] }
             return rows.map(Float.init) + [node.placement.scale, f.container] + f.values
         case .cubeRepeat(let c):
             // The slice, with the placement already merged into it (law: ray_affine).
-            var columns = (0..<3).map { i in (0..<5).map { $0 == i ? 1.0 : 0.0 } }
-            for (i, j, angle) in c.sliceTurns where i < c.dimension && j < c.dimension {
-                let cs = cos(Double(angle)), sn = sin(Double(angle))
-                for k in 0..<3 { let x = columns[k][i], y = columns[k][j]; columns[k][i] = cs * x - sn * y; columns[k][j] = sn * x + cs * y }
-            }
+            let columns = slice(c.dimension, c.sliceTurns)
             var words: [Double] = [scale, Double(c.site), Double(c.ratio)]
             for axis in 0..<c.dimension {
                 let row = SIMD3(columns[0][axis], columns[1][axis], columns[2][axis])

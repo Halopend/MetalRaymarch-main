@@ -95,7 +95,7 @@ public final class Renderer {
             if key != lightKey || lightCells != wanted {
                 timing.light = run { encoder in
                     encoder.setComputePipelineState(program.lightBlocks)
-                    encoder.setBytes(&frame, length: MemoryLayout<Frame>.stride, index: 0); encoder.setBytes(arena, length: arena.count * 4, index: 1)
+                    encoder.setBytes(&frame, length: MemoryLayout<Frame>.stride, index: 0); bind(arena, to: encoder)
                     var parent: UInt32 = 0
                     for (i, block) in Self.lightSizes.enumerated() {
                         var pass = SIMD2<UInt32>(block, parent)
@@ -111,7 +111,7 @@ public final class Renderer {
 
         timing.geometry = run { encoder in
             encoder.setBytes(&frame, length: MemoryLayout<Frame>.stride, index: 0)
-            encoder.setBytes(arena, length: arena.count * 4, index: 1)
+            bind(arena, to: encoder)
             var parent: UInt32 = 0
             encoder.setBuffer(blockBuffers[0], offset: 0, index: 3)
             if options.sharesRays && compiled.hasMarchedNodes {
@@ -154,6 +154,12 @@ public final class Renderer {
         if let drawable { command.present(drawable) }
         command.commit()
         return command
+    }
+
+    /// Small arenas travel with the commands; a large one, from many-faced solids, gets a buffer.
+    private func bind(_ arena: [Float], to encoder: MTLComputeCommandEncoder) {
+        let length = arena.count * 4
+        if length <= 4096 { encoder.setBytes(arena, length: length, index: 1) } else { encoder.setBuffer(device.makeBuffer(bytes: arena, length: length, options: .storageModeShared), offset: 0, index: 1) }
     }
 
     private func dispatch(_ encoder: MTLComputeCommandEncoder, _ w: Int, _ h: Int) {

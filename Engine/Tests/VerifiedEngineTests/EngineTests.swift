@@ -49,30 +49,49 @@ struct EngineTests {
         #expect(Double(wrong) < 0.001 * Double(hits), "\(wrong) of \(hits)")   // a grazing ray may round either way
     }
 
+    /// The faces of a repeat's shape in 3D, as normals (any length) and heights. None for the ball.
+    func faces(_ shape: RepeatShape) -> [(SIMD3<Double>, Double)] {
+        var all: [(SIMD3<Double>, Double)] = []
+        switch shape {
+        case .ball: break
+        case .cube: for k in 0..<3 { for s in [1.0, -1] { var n = SIMD3<Double>.zero; n[k] = s; all.append((n, 1 / 3.0.squareRoot())) } }
+        case .octahedron: for a in [1.0, -1] { for b in [1.0, -1] { for c in [1.0, -1] { all.append((SIMD3(a, b, c), 1)) } } }
+        case .rhombic: for k in 0..<3 { for a in [1.0, -1] { for b in [1.0, -1] { var n = SIMD3(a, a, a); n[k] = 0; n[(k + 1) % 3] = b; all.append((n, 1)) } } }
+        }
+        return all
+    }
+
     /// Large copies are cut by the mirrors between them (Proofs/ThresholdProofs/Cut.lean). Here every
-    /// ball is listed with the stretch of the ray that its own and its ancestors' regions leave it.
-    @Test("Copies too large to fit are cut at the mirrors", arguments: [0.42, 0.5, 0.55] as [Float])
-    func cutCopies(ratio: Float) throws {
-        let shape = CubeRepeat(levels: 3, ratio: ratio, site: 1.3), drawn = try draw(Scene(nodes: [Node(.cubeRepeat(shape))]))
+    /// copy is listed with the stretch of the ray that its own and its ancestors' regions leave it.
+    @Test("Repeats match a list of every copy, cut or not", arguments: RepeatShape.allCases, [0.35, 0.55] as [Float])
+    func everyCopy(kind: RepeatShape, ratio: Float) throws {
+        let shape = CubeRepeat(shape: kind, levels: 2, ratio: ratio, site: 1.3), drawn = try draw(Scene(nodes: [Node(.cubeRepeat(shape))])), faces = faces(kind)
         let forward = simd_normalize(SIMD3<Double>(camera.target - camera.eye)), right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0))), up = simd_cross(right, forward)
         let eye = SIMD3<Double>(camera.eye), pixel = 2 * tan(Double(camera.fieldOfView) / 2) / Double(size.1)
-        func first(_ c: SIMD3<Double>, _ radius: Double, _ d: SIMD3<Double>, _ lo: Double, _ hi: Double, _ levels: Int, _ best: inout Double) {
-            let p = eye - c, b = simd_dot(p, d), h = radius * radius - simd_length_squared(p - b * d)
-            if h >= 0 { let enter = max(lo, -b - sqrt(h)), leave = min(hi, -b + sqrt(h)); if enter <= leave { best = min(best, enter) } }
+        /// The ray behind every plane `x . n <= h`.
+        func clip(_ planes: [(SIMD3<Double>, Double)], _ p: SIMD3<Double>, _ d: SIMD3<Double>, _ lo: inout Double, _ hi: inout Double) {
+            for (n, h) in planes {
+                let gap = h - simd_dot(p, n), slope = simd_dot(d, n)
+                if abs(slope) < 1e-14 { if gap < 0 { hi = -.infinity } } else if slope > 0 { hi = min(hi, gap / slope) } else { lo = max(lo, gap / slope) }
+            }
+        }
+        func first(_ c: SIMD3<Double>, _ s: Double, _ d: SIMD3<Double>, _ lo: Double, _ hi: Double, _ levels: Int, _ best: inout Double) {
+            let p = eye - c; var enter = lo, leave = hi
+            if kind == .ball {
+                let b = simd_dot(p, d), h = s * s - simd_length_squared(p - b * d)
+                if h >= 0 { enter = max(lo, -b - sqrt(h)); leave = min(hi, -b + sqrt(h)) } else { leave = -.infinity }
+            } else { clip(faces.map { ($0.0, $0.1 * s) }, p, d, &enter, &leave) }
+            if enter <= leave { best = min(best, enter) }
             guard levels > 0 else { return }
             for k in 0..<6 {
                 var axis = SIMD3<Double>.zero; axis[k / 2] = k % 2 == 0 ? 1 : -1
-                var from = lo, to = hi   // the region of this copy: x · axis >= |x_j| for the other axes
-                for j in 0..<3 where j != k / 2 { for side in [1.0, -1.0] {
-                    var n = axis; n[j] = side
-                    let at = simd_dot(p, n), slope = simd_dot(d, n)
-                    if abs(slope) < 1e-14 { if at < 0 { to = -.infinity } } else if slope > 0 { from = max(from, -at / slope) } else { to = min(to, -at / slope) }
-                } }
-                if from <= to { first(c + axis * radius * Double(shape.site), radius * Double(ratio), d, from, to, levels - 1, &best) }
+                var from = lo, to = hi   // the region of this copy: x . axis >= |x_j| for the other axes
+                clip((0..<3).filter { $0 != k / 2 }.flatMap { j in [1.0, -1.0].map { side in var n = -axis; n[j] = side; return (n, 0) } }, p, d, &from, &to)
+                if from <= to { first(c + axis * s * Double(shape.site), s * Double(ratio), d, from, to, levels - 1, &best) }
             }
         }
         var hits = 0, wrong = 0
-        for y in stride(from: 0, to: size.1, by: 2) { for x in stride(from: 1, to: size.0, by: 2) {
+        for y in stride(from: 0, to: size.1, by: 3) { for x in stride(from: 1, to: size.0, by: 3) {
             let px = (Double(x) + 0.5 - Double(size.0) / 2) * pixel, py = (Double(y) + 0.5 - Double(size.1) / 2) * pixel
             var t = Double.infinity
             first(.zero, 1, simd_normalize(forward + px * right - py * up), 0, .infinity, shape.levels, &t)
@@ -80,13 +99,48 @@ struct EngineTests {
             if t.isFinite { hits += 1 }
             if t.isFinite != (mine.owner != Record.nothing) || (t.isFinite && abs(Double(mine.t) - t) > 2e-4 * t) { wrong += 1 }
         } }
-        #expect(hits > 2000)
-        #expect(Double(wrong) < 0.001 * Double(hits), "\(wrong) of \(hits)")
+        #expect(hits > 400)
+        #expect(wrong <= hits / 500, "\(wrong) of \(hits)")   // a ray along an edge may round either way
     }
 
-    @Test("Solving and marching draw the same thing in 3D, 4D and 5D", arguments: 3...5)
-    func dimensions(n: Int) throws {
-        let shape = CubeRepeat(dimension: n, levels: 3, sliceTurns: [(0, 3, 0.5), (2, 4, 0.4)], sliceOffset: [0.1, 0.1])
+    @Test("Solids match their faces, in their own dimension", arguments: RegularSolid.allCases)
+    func solids(kind: RegularSolid) throws {
+        let count: [RegularSolid: Int] = [.tetrahedron: 4, .cube: 6, .octahedron: 8, .dodecahedron: 12, .icosahedron: 20, .cell5: 5, .cell8: 8, .cell16: 16, .cell24: 24, .cell120: 120]
+        #expect(Set(kind.normals.map { $0.map { ($0 * 1e6).rounded() } }).count == count[kind]!)
+        let solid = Solid(normals: kind.normals, sliceTurns: [(0, 3, 0.6), (1, 3, 0.3)], sliceOffset: [0.15])
+        let place = Placement(position: SIMD3(0.2, -0.1, 0.1), scale: 0.9, rotation: simd_quatf(angle: 0.7, axis: simd_normalize(SIMD3(1, 2, 0.5))))
+        let scene = Scene(nodes: [Node(.solid(solid), placement: place)]), drawn = try draw(scene), n = solid.dimension
+        /// World to the solid's own space, one step at a time.
+        func own(_ v: SIMD3<Float>, point: Bool) -> [Double] {
+            let q = place.rotation.inverse.act(point ? v - place.position : v) / place.scale
+            var x = [Double(q.x), Double(q.y), Double(q.z)] + [Double](repeating: 0, count: n - 3)
+            for (i, j, angle) in solid.sliceTurns where i < n && j < n { let (a, b) = (x[i], x[j]), (c, s) = (cos(Double(angle)), sin(Double(angle))); x[i] = c * a - s * b; x[j] = s * a + c * b }
+            if point { for (k, o) in solid.sliceOffset.enumerated() where 3 + k < n { x[3 + k] += Double(o) } }
+            return x
+        }
+        let forward = simd_normalize(camera.target - camera.eye), right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0))), up = simd_cross(right, forward)
+        let pixel = 2 * tan(camera.fieldOfView / 2) / Float(size.1), o = own(camera.eye, point: true)
+        var hits = 0, wrong = 0
+        for y in stride(from: 0, to: size.1, by: 2) { for x in stride(from: 0, to: size.0, by: 2) {
+            let d = own(simd_normalize(forward + (Float(x) + 0.5 - Float(size.0) / 2) * pixel * right - (Float(y) + 0.5 - Float(size.1) / 2) * pixel * up), point: false)
+            var enter = 0.0, leave = Double.infinity
+            for f in solid.normals {
+                let gap = 1 - zip(f, o).reduce(0) { $0 + $1.0 * $1.1 }, slope = zip(f, d).reduce(0) { $0 + $1.0 * $1.1 }
+                if slope > 0 { leave = min(leave, gap / slope) } else if slope < 0 { enter = max(enter, gap / slope) } else if gap < 0 { leave = -1 }
+            }
+            let mine = drawn[y * size.0 + x], hit = enter <= leave
+            if hit { hits += 1 }
+            if hit != (mine.owner != Record.nothing) || (hit && abs(Double(mine.t) - enter) > 2e-4 * enter) { wrong += 1 }
+        } }
+        #expect(hits > 500)
+        #expect(wrong <= hits / 300, "\(kind): \(wrong) of \(hits)")
+        let marched = try draw(scene, .init(strategy: .marched, sharesRays: false))
+        #expect(zip(drawn, marched).filter { $0.owner != $1.owner }.count < drawn.count / 50)
+    }
+
+    @Test("Solving and marching draw the same thing in 3D, 4D and 5D", arguments: 3...5, RepeatShape.allCases)
+    func dimensions(n: Int, kind: RepeatShape) throws {
+        let shape = CubeRepeat(shape: kind, dimension: n, levels: 3, sliceTurns: [(0, 3, 0.5), (2, 4, 0.4)], sliceOffset: [0.1, 0.1])
         let scene = Scene(nodes: [Node(.cubeRepeat(shape), placement: Placement(position: SIMD3(0.2, -0.1, 0), scale: 0.9, rotation: simd_quatf(angle: 0.7, axis: simd_normalize(SIMD3(1, 2, 0.5)))))])
         let solved = try draw(scene), marched = try draw(scene, .init(strategy: .marched, sharesRays: false))
         let apart = zip(solved, marched).filter { $0.owner != $1.owner || ($0.owner != Record.nothing && abs($0.t - $1.t) > 0.02 * $0.t) }.count

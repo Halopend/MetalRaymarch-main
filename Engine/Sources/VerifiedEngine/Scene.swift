@@ -17,12 +17,25 @@ public struct Placement: Sendable {
     }
 }
 
-/// A ball with smaller balls on it, repeated with the symmetry of the n-cube. Solved, never marched.
-/// Levels and dimension are structure. Everything else is a live value.
+/// The shape a repeat is made of. Each fits a ball of radius 1 and has the symmetry of the n-cube, so
+/// its copies need no turning (faces_symmetric).
+public enum RepeatShape: Int, CaseIterable, Sendable {
+    case ball
+    /// Cube, tesseract, 5-cube.
+    case cube
+    /// Octahedron, 16-cell, and its relative in 5D.
+    case octahedron
+    /// Rhombic dodecahedron, 24-cell, and their relative in 5D.
+    case rhombic
+}
+
+/// A shape with smaller copies on it, repeated with the symmetry of the n-cube. Solved, never marched.
+/// Shape, levels and dimension are structure. Everything else is a live value.
 public struct CubeRepeat: Sendable {
+    public var shape: RepeatShape
     /// 3 to 5. Above 3 the picture is a flat slice.
     public var dimension: Int
-    /// 0 is a single ball.
+    /// 0 is the shape alone.
     public var levels: Int
     /// Size of a child, as a share of its parent.
     public var ratio: Float
@@ -32,10 +45,72 @@ public struct CubeRepeat: Sendable {
     public var sliceTurns: [(Int, Int, Float)]
     /// Where the slice cuts the extra dimensions.
     public var sliceOffset: [Float]
-    public init(dimension: Int = 3, levels: Int, ratio: Float = 0.42, site: Float = 1.3,
+    public init(shape: RepeatShape = .ball, dimension: Int = 3, levels: Int, ratio: Float = 0.42, site: Float = 1.3,
                 sliceTurns: [(Int, Int, Float)] = [], sliceOffset: [Float] = []) {
-        self.dimension = dimension; self.levels = levels; self.ratio = ratio; self.site = site
+        self.shape = shape; self.dimension = dimension; self.levels = levels; self.ratio = ratio; self.site = site
         self.sliceTurns = sliceTurns; self.sliceOffset = sliceOffset
+    }
+}
+
+/// A convex solid with flat faces, all at distance 1 from its centre, in 3 or more dimensions.
+/// The slice is taken on the CPU, so the GPU sees flat faces in 3D whatever the dimension (plane_pullback).
+/// The number of faces is structure.
+public struct Solid: Sendable {
+    /// Unit normals, all of one length: the dimension.
+    public var normals: [[Double]]
+    public var sliceTurns: [(Int, Int, Float)]
+    public var sliceOffset: [Float]
+    public var dimension: Int { normals.first?.count ?? 3 }
+    public init(normals: [[Double]], sliceTurns: [(Int, Int, Float)] = [], sliceOffset: [Float] = []) {
+        self.normals = normals.map { n in let l = n.reduce(0) { $0 + $1 * $1 }.squareRoot(); return n.map { $0 / l } }
+        self.sliceTurns = sliceTurns; self.sliceOffset = sliceOffset
+    }
+}
+
+/// The regular solids, by the directions their faces look in.
+public enum RegularSolid: String, CaseIterable, Sendable {
+    case tetrahedron, cube, octahedron, dodecahedron, icosahedron
+    case cell5, cell8, cell16, cell24, cell120
+    public var dimension: Int { switch self { case .tetrahedron, .cube, .octahedron, .dodecahedron, .icosahedron: 3; default: 4 } }
+
+    public var normals: [[Double]] {
+        let phi = (1 + 5.0.squareRoot()) / 2
+        // Every choice of signs for the entries that are not zero.
+        func signs(_ v: [Double]) -> [[Double]] {
+            var all: [[Double]] = [[]]
+            for x in v { all = x == 0 ? all.map { $0 + [x] } : all.map { $0 + [x] } + all.map { $0 + [-x] } }
+            return all
+        }
+        func axes(_ n: Int) -> [[Double]] {
+            var all: [[Double]] = []
+            for i in 0..<n { for side in [1.0, -1.0] { var v = [Double](repeating: 0, count: n); v[i] = side; all.append(v) } }
+            return all
+        }
+        func turned(_ v: [Double]) -> [[Double]] { signs(v) + signs([v[1], v[2], v[0]]) + signs([v[2], v[0], v[1]]) }
+        func even(_ v: [Double]) -> [[Double]] {
+            var all: [[Double]] = []
+            for a in 0..<4 { for b in 0..<4 where b != a { for c in 0..<4 where c != a && c != b {
+                let p = [a, b, c, 6 - a - b - c]; var odd = 0
+                for i in 0..<4 { for j in (i + 1)..<4 where p[i] > p[j] { odd += 1 } }
+                if odd % 2 == 0 { all += signs(p.map { v[$0] }) }
+            } } }
+            return all
+        }
+        switch self {
+        case .tetrahedron: return [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]
+        case .cube: return axes(3)
+        case .octahedron: return signs([1, 1, 1])
+        case .dodecahedron: return turned([0, 1, phi])
+        case .icosahedron: return signs([1, 1, 1]) + turned([0, 1 / phi, phi])
+        case .cell5: let r = 5.0.squareRoot(); return [[1, 1, 1, -1 / r], [1, -1, -1, -1 / r], [-1, 1, -1, -1 / r], [-1, -1, 1, -1 / r], [0, 0, 0, 4 / r]]
+        case .cell8: return axes(4)
+        case .cell16: return signs([1, 1, 1, 1])
+        case .cell24:
+            var all: [[Double]] = []
+            for i in 0..<4 { for j in (i + 1)..<4 { var v = [0.0, 0, 0, 0]; v[i] = 1; v[j] = 1; all += signs(v) } }
+            return all
+        case .cell120: return axes(4) + signs([0.5, 0.5, 0.5, 0.5]) + even([phi / 2, 0.5, 0.5 / phi, 0])
+        }
     }
 }
 
@@ -58,6 +133,7 @@ public struct Formula: Sendable {
 
 public enum Content: Sendable {
     case cubeRepeat(CubeRepeat)
+    case solid(Solid)
     case formula(Formula)
 }
 
