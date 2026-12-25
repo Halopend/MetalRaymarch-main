@@ -1286,3 +1286,89 @@ struct InversionStepSafetyTests {
         }
     }
 }
+
+@Suite("Sphere Fold and Tube Fold step safety")
+struct FoldStepSafetyTests {
+    private typealias V = SIMD3<Double>
+
+    /// For every pair of samples (ray position a, nearest surface b), the step
+    /// the march takes from a for that distance must not pass b. The laws are
+    /// proven in Proofs/ThresholdProofs/StepForm.lean.
+    @Test("The march never steps past a surface through a Sphere Fold or Tube Fold")
+    func safety() async throws {
+        let sphere = warpOp(.sphereFold, strength: 1, p1: 0.5, p2: 1)
+        let tube = warpOp(.circle, strength: 1, p1: 0.5, p2: 1, axis: SIMD3(0, 1, 0))
+        // `overstepped`: the rule before the fix, distance ÷ stretch, went past.
+        let stacks: [(name: String, ops: [SpaceWarpOpValue], overstepped: Bool)] = [
+            ("sphere fold", [sphere], true),
+            ("sphere fold, strength 0.6", [warpOp(.sphereFold, strength: 0.6, p1: 0.5, p2: 1)], true),
+            ("tube fold", [tube], true),
+            ("after Scale 2", [warpOp(.scale, strength: 2), sphere], true),
+            ("sphere, then tube", [sphere, tube], true),
+            ("group of two passes", warpGroup([sphere, warpOp(.scale, strength: 1.5)], iterations: 2), true),
+            ("box, sphere, scale group", warpGroup([warpOp(.boxFold, strength: 1, p1: 1), sphere,
+                                                    warpOp(.scale, strength: 1.5)], iterations: 2), true),
+            ("with a Sphere Inversion", [sphere, warpOp(.inversion, strength: 1, p1: 1, axis: SIMD3(0.4, 0, 0))], true),
+            ("no fold", [warpOp(.scale, strength: 2)], false),
+        ]
+        var points: [SIMD3<Float>] = []
+        for i in 0..<220 {
+            let height = 1 - 2 * (Double(i) + 0.5) / 220, angle = Double(i) * 2.399963
+            let across = sqrt(1 - height * height)
+            let radius = [0.05, 0.2, 0.35, 0.5, 0.6, 0.75, 0.9, 1.05, 1.2, 1.6, 2.5, 5][i % 12]
+            points.append(SIMD3<Float>(V(across * cos(angle), height, across * sin(angle)) * radius))
+        }
+        let packed = stacks.map { cSpaceWarpStack(from: $0.ops) }, count = points.count
+        let source = try CustomShaderCompiler.synthesizeSource(fractal: nil, spaceWarp: nil, profile: .fragment) + """
+        \n kernel void probeFolds(constant SpaceWarpStack* stacks [[buffer(0)]],
+                                constant float3* points [[buffer(1)]], device float4* result [[buffer(2)]],
+                                uint id [[thread_position_in_grid]]) {
+            // x: the largest step ÷ gap over every surface point; y: the same without the fix.
+            constant SpaceWarpStack& stack = stacks[id / \(count)u];
+            FractalParams params = {};
+            params.spaceWarpOps = stack.ops;
+            params.spaceWarpCount = stack.count;
+            float3 a = points[id % \(count)u];
+            SpaceTransform r = applySpaceWarpTransform(a, params);
+            float2 worst = 0.0f;
+            for (uint i = 0; i < \(count)u; ++i) {
+                float gap = length(points[i] - a);
+                if (gap == 0.0f) continue;
+                float d = length(applySpaceWarpTransform(points[i], params).point - r.point);
+                float scale = r.deScale + d * r.curve;
+                worst = max(worst, float2(warpedDistance(d, r), d / scale) / gap);
+                if (abs(warpedDivisor(d, r) * warpedDistance(d, r) - d) > 1e-5f * d) worst.x = INFINITY;
+            }
+            result[id] = float4(worst, 0.0f, 0.0f);
+        }
+        """
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let library = try await device.makeLibrary(source: source, options: nil)
+        let function = try await library.makeFunction(name: "probeFolds", constantValues: MTLFunctionConstantValues())
+        let pipeline = try await device.makeComputePipelineState(function: function)
+        let total = packed.count * count
+        let output = try #require(device.makeBuffer(length: total * MemoryLayout<SIMD4<Float>>.stride,
+                                                    options: .storageModeShared))
+        let queue = try #require(device.makeCommandQueue())
+        let command = try #require(queue.makeCommandBuffer())
+        let encoder = try #require(command.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBytes(packed, length: packed.count * MemoryLayout<SpaceWarpStack>.stride, index: 0)
+        encoder.setBytes(points, length: count * MemoryLayout<SIMD3<Float>>.stride, index: 1)
+        encoder.setBuffer(output, offset: 0, index: 2)
+        encoder.dispatchThreads(.init(width: total, height: 1, depth: 1),
+                                threadsPerThreadgroup: .init(width: pipeline.threadExecutionWidth, height: 1, depth: 1))
+        encoder.endEncoding()
+        command.commit()
+        await command.completed()
+        try #require(command.status == .completed)
+        let results = output.contents().bindMemory(to: SIMD4<Float>.self, capacity: total)
+        for (index, item) in stacks.enumerated() {
+            let rows = (0..<count).map { results[index * count + $0] }
+            let worst = rows.map(\.x).max()!, before = rows.map(\.y).max()!
+            print("fold \(item.name): largest step ÷ gap \(worst) (stretch only: \(before))")
+            #expect(worst < 1.001, "\(item.name): the march steps \(worst) times the gap to the surface")
+            #expect((before > 1.05) == item.overstepped, "\(item.name): \(before)")
+        }
+    }
+}

@@ -559,7 +559,7 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
         // The base evaluator cached its raw, pre-scale distance. Downstream
         // normal probes must compare against the final composed model-space DE.
         cache.distance = d;
-        cache.transformDEScale = w.deScale + max(raw, 0.0f) * w.curve;   // raw ÷ d, exactly
+        cache.transformDEScale = warpedDivisor(raw, w);
         return d;
     }
 
@@ -591,7 +591,7 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
         }
     }
     float d = warpedDistance(raw, w);
-    float transformScale = w.deScale + max(raw, 0.0f) * w.curve;   // raw ÷ d, exactly
+    float transformScale = warpedDivisor(raw, w);
 
     // Apply safety bubble to non-Mandelbox fractals
     d = applySafetyBubble(d, pos, params);
