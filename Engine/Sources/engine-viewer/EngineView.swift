@@ -40,7 +40,7 @@ struct EngineView: NSViewRepresentable {
             let w = drawable.texture.width, h = drawable.texture.height
             do {
                 let time = try renderer.render(model.scene, camera: model.camera, width: w, height: h,
-                                               options: .init(strategy: model.solves ? .solved : .marched, sharesRays: model.sharesRays))
+                                               options: .init(strategy: model.solves ? .solved : .marched, sharesRays: model.sharesRays, sharesShadows: model.sharesShadows))
                 renderer.show(on: drawable, texture: drawable.texture)
                 frames += 1
                 recent.append(time.total)

@@ -3,7 +3,9 @@ import simd
 
 public struct Frame {
     var eye = SIMD4<Float>(), right = SIMD4<Float>(), up = SIMD4<Float>(), forward = SIMD4<Float>(), light = SIMD4<Float>()
+    var lightRight = SIMD4<Float>(), lightUp = SIMD4<Float>(), marched = SIMD4<Float>()
     var pixel: Float = 0, far: Float = 200, size = SIMD2<UInt32>()
+    var lightCells: UInt32 = 0, pad = (UInt32(0), UInt32(0), UInt32(0))
 }
 
 /// What the geometry pass leaves for the look pass, one per pixel.
@@ -14,17 +16,28 @@ public struct Record: Sendable {
 
 public final class Renderer {
     public struct Options: Sendable {
-        public var strategy = Strategy.solved, sharesRays = true
-        public init(strategy: Strategy = .solved, sharesRays: Bool = true) { self.strategy = strategy; self.sharesRays = sharesRays }
+        public var strategy = Strategy.solved, sharesRays = true, sharesShadows = true
+        public init(strategy: Strategy = .solved, sharesRays: Bool = true, sharesShadows: Bool = true) {
+            self.strategy = strategy; self.sharesRays = sharesRays; self.sharesShadows = sharesShadows
+        }
     }
-    public struct Timing: Sendable { public var geometry = 0.0, look = 0.0; public var total: Double { geometry + look } }
+    public struct Timing: Sendable { public var light = 0.0, geometry = 0.0, look = 0.0; public var total: Double { light + geometry + look } }
 
     public let device: MTLDevice
     /// Geometry programs built so far. A value or look edit must not raise it.
     public private(set) var geometryCompiles = 0
     public private(set) var lastCompileSeconds = 0.0
     private let queue: MTLCommandQueue, lookPipeline: MTLComputePipelineState, showPipeline: MTLComputePipelineState
-    private var programs: [String: (blocks: MTLComputePipelineState, geometry: MTLComputePipelineState)] = [:]
+    private struct Program { let blocks, lightBlocks, geometry: MTLComputePipelineState }
+    private var programs: [String: Program] = [:]
+    /// What the light's map was made for. The camera is not in it.
+    private struct LightKey: Equatable { let source: String, arena: [Float], light: SIMD3<Float> }
+    private var lightKey: LightKey?, lightBuffers: [MTLBuffer] = [], lightCells: UInt32 = 0
+    private static let lightSizes: [UInt32] = [16, 4, 1]
+    /// A quick map while the scene or the light changes, a finer one once they hold still.
+    private static let quickCells: UInt32 = 512, fineCells: UInt32 = 1024
+    /// Maps made so far. Moving the camera must not raise it.
+    public private(set) var lightMaps = 0
     private var width = 0, height = 0, blockBuffers: [MTLBuffer] = []
     public private(set) var records: MTLBuffer!, picture: MTLBuffer!
     private static let blockSizes: [UInt32] = [16, 4, 2]
@@ -37,12 +50,12 @@ public final class Renderer {
         showPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "show")!)
     }
 
-    private func program(_ compiled: CompiledScene) throws -> (blocks: MTLComputePipelineState, geometry: MTLComputePipelineState) {
+    private func program(_ compiled: CompiledScene) throws -> Program {
         if let known = programs[compiled.geometrySource] { return known }
         let start = ContinuousClock.now
         let library = try device.makeLibrary(source: compiled.geometrySource, options: nil)
-        let built = (blocks: try device.makeComputePipelineState(function: library.makeFunction(name: "blocks")!),
-                     geometry: try device.makeComputePipelineState(function: library.makeFunction(name: "geometry")!))
+        func pipeline(_ name: String) throws -> MTLComputePipelineState { try device.makeComputePipelineState(function: library.makeFunction(name: name)!) }
+        let built = Program(blocks: try pipeline("blocks"), lightBlocks: try pipeline("lightBlocks"), geometry: try pipeline("geometry"))
         geometryCompiles += 1
         lastCompileSeconds = (ContinuousClock.now - start) / .seconds(1)
         programs[compiled.geometrySource] = built
@@ -57,6 +70,9 @@ public final class Renderer {
         blockBuffers = Self.blockSizes.map { device.makeBuffer(length: ((w + Int($0) - 1) / Int($0)) * ((h + Int($0) - 1) / Int($0)) * 4, options: .storageModePrivate)! }
     }
 
+    /// Forgets the light's map, so the next frame makes it again. For timing.
+    public func forgetLight() { lightKey = nil }
+
     /// Draws the scene and waits. The picture is in `picture`, 8-bit RGBA; the hit record in `records`.
     @discardableResult
     public func render(_ scene: Scene, camera: Camera, width: Int, height: Int, options: Options = Options()) throws -> Timing {
@@ -67,7 +83,31 @@ public final class Renderer {
         let forward = simd_normalize(camera.target - camera.eye), right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0)))
         var frame = Frame(eye: SIMD4(camera.eye, 0), right: SIMD4(right, 0), up: SIMD4(simd_cross(right, forward), 0), forward: SIMD4(forward, 0), light: SIMD4(scene.light, 0))
         frame.pixel = 2 * tan(camera.fieldOfView / 2) / Float(height); frame.size = SIMD2(UInt32(width), UInt32(height))
+        let sideways = abs(scene.light.y) < 0.9 ? SIMD3<Float>(0, 1, 0) : SIMD3(1, 0, 0), lightRight = simd_normalize(simd_cross(sideways, scene.light))
+        frame.lightRight = SIMD4(lightRight, 0); frame.lightUp = SIMD4(simd_cross(scene.light, lightRight), 0)
+        frame.marched = SceneCompiler.marchedBounds(scene, strategy: options.strategy)
         var timing = Timing()
+        if lightBuffers.isEmpty { lightBuffers = Self.lightSizes.map { let n = Int(Self.fineCells / $0); return device.makeBuffer(length: n * n * 4, options: .storageModePrivate)! } }
+        if options.sharesShadows && compiled.hasMarchedNodes {
+            let key = LightKey(source: compiled.geometrySource, arena: arena, light: scene.light)
+            let wanted = key == lightKey ? Self.fineCells : Self.quickCells
+            frame.lightCells = wanted
+            if key != lightKey || lightCells != wanted {
+                timing.light = run { encoder in
+                    encoder.setComputePipelineState(program.lightBlocks)
+                    encoder.setBytes(&frame, length: MemoryLayout<Frame>.stride, index: 0); encoder.setBytes(arena, length: arena.count * 4, index: 1)
+                    var parent: UInt32 = 0
+                    for (i, block) in Self.lightSizes.enumerated() {
+                        var pass = SIMD2<UInt32>(block, parent)
+                        encoder.setBytes(&pass, length: 8, index: 2)
+                        encoder.setBuffer(lightBuffers[max(i - 1, 0)], offset: 0, index: 3); encoder.setBuffer(lightBuffers[i], offset: 0, index: 4)
+                        dispatch(encoder, Int(wanted / block), Int(wanted / block))
+                        parent = block
+                    }
+                }
+                lightKey = key; lightCells = wanted; lightMaps += 1
+            }
+        }
 
         timing.geometry = run { encoder in
             encoder.setBytes(&frame, length: MemoryLayout<Frame>.stride, index: 0)
@@ -87,7 +127,7 @@ public final class Renderer {
             }
             var pass = SIMD2<UInt32>(1, parent)
             encoder.setComputePipelineState(program.geometry)
-            encoder.setBytes(&pass, length: 8, index: 2); encoder.setBuffer(records, offset: 0, index: 4)
+            encoder.setBytes(&pass, length: 8, index: 2); encoder.setBuffer(records, offset: 0, index: 4); encoder.setBuffer(lightBuffers.last!, offset: 0, index: 5)
             dispatch(encoder, width, height)
         }
         struct Look { var sky: SIMD4<Float>, ambient: Float, count: UInt32, pad = SIMD2<Float>() }

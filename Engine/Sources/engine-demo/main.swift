@@ -17,7 +17,7 @@ let scenes: [(String, Scene)] = [("together", Scene(nodes: [cube, tesseract, box
 let cameras: [(String, Camera)] = [("wide", Camera(eye: SIMD3(1.2, 2.6, 8.5), target: SIMD3(0, -0.1, 0))), ("close", Camera(eye: SIMD3(-1.6, 1.0, 4.3), target: SIMD3(-1.6, -0.1, 0)))]
 let size = (1920, 1080), folder = CommandLine.arguments.dropFirst().first
 typealias Options = Renderer.Options
-let ways: [(String, Options)] = [("march everything", Options(strategy: .marched, sharesRays: false)), ("solve", Options(sharesRays: false)), ("share rays", Options(strategy: .marched)), ("both", Options())]
+let ways: [(String, Options)] = [("march everything", Options(strategy: .marched, sharesRays: false, sharesShadows: false)), ("solve, share rays", Options(sharesShadows: false)), ("and share shadows", Options())]
 
 @MainActor func save(_ name: String) {
     guard let folder else { return }
@@ -43,6 +43,9 @@ for (sceneName, scene) in scenes { for (view, camera) in cameras {
     var line = "\(sceneName), \(view):", base = 0.0, reference: [Record] = []
     for (label, options) in ways {
         var best = try renderer.render(scene, camera: camera, width: size.0, height: size.1, options: options)
+        renderer.forgetLight()
+        // One frame with the quick map, as while something moves, then the fine one is made.
+        let mapTime = try renderer.render(scene, camera: camera, width: size.0, height: size.1, options: options).light
         for _ in 0..<8 { let t = try renderer.render(scene, camera: camera, width: size.0, height: size.1, options: options); if t.total < best.total { best = t } }
         let now = records()
         if reference.isEmpty { reference = now; base = best.total }
@@ -51,9 +54,9 @@ for (sceneName, scene) in scenes { for (view, camera) in cameras {
             if a.owner != b.owner { other += 1 } else if a.owner != Record.nothing { if abs(a.t - b.t) > 0.01 * a.t { depth += 1 } else if (a.light > 0) != (b.light > 0) { light += 1 } }
         }
         let share = { (n: Int) in String(format: "%.2f%%", 100 * Double(n) / Double(now.count)) }
-        line += String(format: "\n    %@ %6.2f ms %5.2fx  look %.2f ms", label.padding(toLength: 17, withPad: " ", startingAt: 0), best.total, base / best.total, best.look)
+        line += String(format: "\n    %@ %6.2f ms %5.2fx  light map %.2f ms once, look %.2f ms", label.padding(toLength: 17, withPad: " ", startingAt: 0), best.total, base / best.total, mapTime, best.look)
         if label != "march everything" { line += "  differs: object \(share(other)), depth \(share(depth)), shadow \(share(light))" }
-        if label == "march everything" || label == "both" { save("\(sceneName) \(view) \(label)") }
+        if label == "march everything" || label == "and share shadows" { save("\(sceneName) \(view) \(label)") }
     }
     print(line)
 } }

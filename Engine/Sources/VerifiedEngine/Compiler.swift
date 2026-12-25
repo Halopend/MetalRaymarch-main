@@ -60,6 +60,32 @@ public enum SceneCompiler {
         return CompiledScene(geometrySource: source, layout: layout, wordCount: count, hasMarchedNodes: hasMarched)
     }
 
+    /// A ball that holds every marched node: centre, then radius. Nothing outside it can cast a marched shadow.
+    static func marchedBounds(_ scene: Scene, strategy: Strategy) -> SIMD4<Float> {
+        let balls = scene.nodes.compactMap { node -> SIMD4<Float>? in
+            switch node.content {
+            case .formula(let f): return SIMD4(node.placement.position, f.container * node.placement.scale)
+            case .cubeRepeat(let c) where strategy == .marched: return SIMD4(node.placement.position, Float(containers(c)[0]) * node.placement.scale)
+            case .cubeRepeat: return nil
+            }
+        }
+        guard let first = balls.first else { return .zero }
+        return balls.dropFirst().reduce(first) { a, b in
+            let gap = SIMD3(b.x - a.x, b.y - a.y, b.z - a.z), distance = simd_length(gap)
+            if distance + b.w <= a.w { return a }
+            if distance + a.w <= b.w { return b }
+            let radius = (distance + a.w + b.w) / 2
+            return SIMD4(SIMD3(a.x, a.y, a.z) + gap * ((radius - a.w) / distance), radius)
+        }
+    }
+
+    /// From the last level back: entry k holds level k and everything deeper. (level_subset)
+    private static func containers(_ c: CubeRepeat) -> [Double] {
+        var around = [Double](repeating: 1, count: c.levels + 1)
+        for k in stride(from: c.levels - 1, through: 0, by: -1) { around[k] = max(1, Double(c.site) + Double(c.ratio) * around[k + 1]) }
+        return around
+    }
+
     /// The whole arena. Written every frame: it is a few hundred bytes.
     public static func pack(_ scene: Scene) -> [Float] {
         let words = scene.nodes.flatMap(pack)
@@ -90,10 +116,7 @@ public enum SceneCompiler {
                 let offset = axis >= 3 && axis - 3 < c.sliceOffset.count ? Double(c.sliceOffset[axis - 3]) : 0
                 words += [simd_dot(row, turn[0]), simd_dot(row, turn[1]), simd_dot(row, turn[2]), simd_dot(row, shift) + offset]
             }
-            // Containers, from the last level back: around[k] holds level k and everything deeper.
-            var around = [Double](repeating: 1, count: c.levels + 1)
-            for k in stride(from: c.levels - 1, through: 0, by: -1) { around[k] = max(1, Double(c.site) + Double(c.ratio) * around[k + 1]) }
-            return (words + around).map(Float.init)
+            return (words + containers(c)).map(Float.init)
         }
     }
 }

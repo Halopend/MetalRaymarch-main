@@ -315,7 +315,7 @@ What `Engine/` does to a ray, and the theorem that allows it.
 
 ### For the next features
 
-Proven before any code uses them.
+Proven before any code used them. The engine now has the shadow rows; flat faces are next.
 
 | Feature | Statement | Lean |
 |---|---|---|
@@ -675,6 +675,24 @@ Milliseconds per 1920 × 1080 frame on the development Mac's GPU, fastest of 8, 
 
 **Not in it yet:** other shapes and symmetries, turned levels, intersect and subtract, curved maps, `.threshfx` files, locking, foveation and stereo.
 
+### Shared shadow rays in the engine (2026-12-25)
+
+Blocks of rays march from the light once and record how deep each cell is clear. A shadow ray then stops as soon as it reaches cleared depth (`light_block`, `Clear.meets_light`). The engine also uses `far_stop`. Milliseconds per 1920 × 1080 frame, fastest of 8, scene at rest.
+
+| Scene | March everything | Solve, share rays | And share shadows | Gain |
+|---|---|---|---|---|
+| Two repeats and a Mandelbox, wide | 10.1 | 4.9 | **4.2** | 2.4 |
+| The same, close-up | 26.1 | 14.5 | **11.9** | 2.2 |
+| Mandelbox, wide | 4.7 | 3.7 | **2.9** | 1.6 |
+| Mandelbox, close-up | 15.4 | 12.8 | **10.1** | 1.5 |
+
+- **Shadows do not change.** Against marching each shadow ray alone, under 0.1% of pixels differ, for three lights (a test).
+- **The map does not depend on the camera.** Orbiting reuses it. A moved node or light remakes it.
+- **Two sizes.** While something changes: 512 × 512 cells, 0.4 ms, and frames of 3.1 and 10.8 ms for the Mandelbox, so it still pays when it is made every frame. Once nothing changes: 1024 × 1024, 1.45 ms once, and the frames in the table.
+- **`far_stop` saved 3 to 6% here.**
+
+Solved shapes do not use the map: their shadow rays are solved.
+
 ## 9. Order of work
 
 1. **Check** section 7. Done, and repeated on every change.
@@ -682,7 +700,7 @@ Milliseconds per 1920 × 1080 frame on the development Mac's GPU, fastest of 8, 
 3. **Re-read this spec** against the proofs, and drop what does not remove work.
 4. **Time each lever alone,** in the smallest program that shows it. Done: solving and shared rays won, long steps did not.
 5. **Build** the engine from the levers that won. Started: `Engine/`.
-6. **Next in the engine:** share or shorten shadow rays; flat-faced shapes; other polytopes and turned levels; `.threshfx` files.
+6. **Next in the engine:** flat-faced shapes; turned levels and other polytopes; `.threshfx` files. Done: shared shadow rays, the far stop.
 
 Step 4 is the gate. A lever that is proven but not faster is left out.
 

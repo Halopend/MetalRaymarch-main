@@ -60,6 +60,7 @@ struct Controls: View {
             Section("Engine") {
                 Toggle("Solve repeats", isOn: $model.solves)
                 Toggle("Share rays", isOn: $model.sharesRays)
+                Toggle("Share shadow rays", isOn: $model.sharesShadows)
                 Picker("Resolution", selection: $model.resolution) { Text("Full").tag(1.0); Text("Half").tag(0.5) }
                 Toggle("Turn slowly", isOn: $model.turns)
                 Button("Reset Camera") { model.resetCamera() }

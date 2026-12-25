@@ -32,6 +32,7 @@ final class ViewerModel {
     // Engine
     var solves = true
     var sharesRays = true
+    var sharesShadows = true
     var resolution = 1.0
     var turns = false
     // Camera

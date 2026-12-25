@@ -106,13 +106,15 @@ public extension Formula {
         let bailout: Float = scale > 1 ? 1.16 * Float(3).squareRoot() * 2 * (scale + 1) / (scale - 1) : 12
         return Formula(function: "mandelbox", source: """
         static float mandelbox(float3 p, constant float* v) {
+            // Past this size, more iterations add at most a tenth to the step. (far_stop)
+            const float feedback = length(p) / max(abs(v[0]) - 1.0f, 1e-3f), enough = v[2] + 10.0f * (v[2] + feedback);
             float3 x = p; float w = 1.0f, e = length(p) - v[2];
             for (int i = 0; i < int(v[3]); ++i) {
                 x = 2.0f * clamp(x, -1.0f, 1.0f) - x;
                 float c = max(1.0f, 1.0f / max(dot(x, x), v[1]));
                 x = v[0] * c * x + p; w = abs(v[0]) * c * w + 1.0f;
                 float r = length(x); e = max(e, (r - v[2]) / w);
-                if (r > 50.0f * v[2]) break;
+                if (r > enough) break;
             }
             return e;
         }

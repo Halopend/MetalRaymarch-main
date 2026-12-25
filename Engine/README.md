@@ -12,7 +12,7 @@ swift run -c release engine-demo pictures   # stills and timings; `pictures` mus
 |---|---|
 | `Scene.swift` | What is edited: nodes with permanent IDs, placements, formulas, camera, light |
 | `Compiler.swift` | Scene → shader source for exactly its nodes, and each node's numbers, merged on the CPU |
-| `ShaderLibrary.swift` | The solved repeat, shared rays, the geometry pass, and the separate look pass |
+| `ShaderLibrary.swift` | The solved repeat, shared camera and shadow rays, the geometry pass, and the separate look pass |
 | `Renderer.swift` | Pipelines by source, buffers, one frame |
 | `engine-viewer/` | A Mac window for development. Not shipped, so its text is not translated |
 

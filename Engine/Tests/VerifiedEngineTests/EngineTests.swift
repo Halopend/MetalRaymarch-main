@@ -128,6 +128,25 @@ struct EngineTests {
         #expect(Double(apart) < 0.005 * Double(alone.count), "\(apart)")
     }
 
+    @Test("Sharing shadow rays leaves the shadows alone, and the camera does not remake the map")
+    func sharedShadows() throws {
+        var scene = Scene(nodes: [Node(.formula(.mandelbox()), placement: Placement(position: SIMD3(0.3, 0, 0), scale: 0.2)), Node(.cubeRepeat(CubeRepeat(levels: 2)), placement: Placement(position: SIMD3(-2, 0.5, 0.5), scale: 0.5))])
+        for light in [SIMD3<Float>(0.5, 0.8, 0.45), SIMD3(0, 1, 0), SIMD3(-1, 0.1, 0.2)] {
+            scene.light = simd_normalize(light)
+            let alone = try draw(scene, .init(sharesShadows: false))
+            for map in ["quick", "fine"] {
+                let shared = try draw(scene)
+                #expect(alone.contains { $0.owner == 0 && $0.light > 0 })
+                let apart = zip(alone, shared).filter { ($0.light > 0) != ($1.light > 0) }.count
+                #expect(Double(apart) < 0.001 * Double(alone.count), "\(map): \(apart)")
+            }
+        }
+        #expect(renderer.lightMaps == 6)
+        try renderer.render(scene, camera: Camera(eye: SIMD3(-3, 1, 3)), width: 64, height: 36); #expect(renderer.lightMaps == 6)
+        scene.nodes[0].color = SIMD3(1, 0, 0); _ = try draw(scene); #expect(renderer.lightMaps == 6)
+        scene.nodes[0].placement.scale = 0.21; _ = try draw(scene); #expect(renderer.lightMaps == 7)
+    }
+
     @Test("The ends of every slider draw, and so does an empty scene")
     func extremes() throws {
         #expect(try draw(Scene(nodes: [])).allSatisfy { $0.owner == Record.nothing })

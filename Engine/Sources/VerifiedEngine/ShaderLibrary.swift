@@ -3,7 +3,7 @@ enum ShaderLibrary {
     static let common = """
     #include <metal_stdlib>
     using namespace metal;
-    struct Frame { float4 eye, right, up, forward, light; float pixel, far; uint2 size; };
+    struct Frame { float4 eye, right, up, forward, light, lightRight, lightUp, marched; float pixel, far; uint2 size; uint lightCells, pad0, pad1, pad2; };
     struct Record { float t; uint normal, owner; float light; };   // the hit record: all the look pass knows
     struct SolvedHit { float t; float3 normal; };
     constant uint kNothing = 0xffffffff;
@@ -121,13 +121,43 @@ enum ShaderLibrary {
         }
         out[id.y * ((f.size.x + pass.block - 1) / pass.block) + id.x] = t;
     }
+    // Shared shadow rays: the same from the light. Its rays run side by side, so a block keeps one
+    // width at every depth (light_block). `out` is how deep each cell is clear, from the light's side
+    // of the ball that holds every marched node. The camera plays no part, so it is reused.
+    kernel void lightBlocks(constant Frame& f [[buffer(0)]], constant Arena& a [[buffer(1)]], constant Pass& pass [[buffer(2)]],
+                            device const float* in [[buffer(3)]], device float* out [[buffer(4)]], uint2 id [[thread_position_in_grid]]) {
+        const uint wide = f.lightCells / pass.block; const float radius = f.marched.w, cell = 2.0f * radius / float(wide), spread = 0.7072f * cell;
+        float t = 0; int owner;
+        if (pass.parent) { uint2 q = id * pass.block / pass.parent; t = in[q.y * (f.lightCells / pass.parent) + q.x]; }
+        const float2 at = (float2(id) + 0.5f) * cell - radius;
+        const float3 o = f.marched.xyz + at.x * f.lightRight.xyz + at.y * f.lightUp.xyz + radius * f.light.xyz;
+        for (int i = 0; i < 300 && t < 2.0f * radius; ++i) {
+            float e = marchAll(o - t * f.light.xyz, a, owner);
+            if (e < 3.0f * spread) break;
+            t += e - spread;
+        }
+        out[id.y * wide + id.x] = t;
+    }
+    // How far a shadow ray from `p` has to go before the light has cleared the rest. (Clear.meets_light)
+    static float shadowLength(float3 p, constant Frame& f, device const float* cleared) {
+        const float3 q = p - f.marched.xyz; const float radius = f.marched.w, height = dot(q, f.light.xyz);
+        const float2 at = float2(dot(q, f.lightRight.xyz), dot(q, f.lightUp.xyz));
+        if (length_squared(at) > radius * radius) return 0;   // passes beside everything marched
+        float t = 0;
+        if (f.lightCells) {
+            uint2 c = min(uint2((at + radius) * (float(f.lightCells) / (2.0f * radius))), f.lightCells - 1);
+            t = cleared[c.y * f.lightCells + c.x];
+        }
+        return radius - t - height;
+    }
     static float3 slope(float3 p, float e, constant Arena& a) {
         int o; const float2 k = float2(1, -1);
         return normalize(k.xyy * marchAll(p + k.xyy * e, a, o) + k.yyx * marchAll(p + k.yyx * e, a, o)
                        + k.yxy * marchAll(p + k.yxy * e, a, o) + k.xxx * marchAll(p + k.xxx * e, a, o));
     }
     kernel void geometry(constant Frame& f [[buffer(0)]], constant Arena& a [[buffer(1)]], constant Pass& pass [[buffer(2)]],
-                         device const float* in [[buffer(3)]], device Record* out [[buffer(4)]], uint2 id [[thread_position_in_grid]]) {
+                         device const float* in [[buffer(3)]], device Record* out [[buffer(4)]],
+                         device const float* cleared [[buffer(5)]], uint2 id [[thread_position_in_grid]]) {
         const float3 eye = f.eye.xyz, rd = rayDirection(float2(id) + 0.5f, f), light = f.light.xyz;
         int owner; SolvedHit hit = solveAll(eye, rd, a, owner);
         if (kMarches) {
@@ -150,8 +180,9 @@ enum ShaderLibrary {
                 const float lift = 1.5f * f.pixel * hit.t; const float3 p = eye + hit.t * rd + lift * hit.normal;
                 if (occludedBySolved(p, light, a)) r.light = 0;
                 else if (kMarches) {
+                    const float stop = shadowLength(p, f, cleared);
                     float t = lift; int who;
-                    for (int i = 0; i < 160 && t < f.far; ++i) { float e = marchAll(p + t * light, a, who); if (e < 0.25f * lift) { r.light = 0; break; } t += e; }
+                    for (int i = 0; i < 160 && t < stop; ++i) { float e = marchAll(p + t * light, a, who); if (e < 0.25f * lift) { r.light = 0; break; } t += e; }
                 }
             }
         }
