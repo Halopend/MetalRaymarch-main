@@ -91,6 +91,7 @@ struct Controls: View {
                 Dial("Size of copies", $model.cubeRatio, 0.2...0.55)
                 Dial("Distance", $model.cubeSite, 0.6...1.8)
                 ColorPicker("Colour", selection: $model.cubeColor, supportsOpacity: false)
+                LevelColors(colors: $model.cubeLevelColors, base: model.cubeColor, levels: Int(model.cubeLevels))
             }
             Section("Slice of a higher dimension") {
                 Toggle("Show", isOn: $model.showsSlice)
@@ -101,6 +102,7 @@ struct Controls: View {
                 Dial("Slice position", $model.sliceOffset, -1...1)
                 Dial("Slice turn", $model.sliceTurn, 0...1.57)
                 ColorPicker("Colour", selection: $model.sliceColor, supportsOpacity: false)
+                LevelColors(colors: $model.sliceLevelColors, base: model.sliceColor, levels: Int(model.sliceLevels))
             }
             Section("Solid") {
                 Picker("Shape", selection: $model.solid) {
@@ -138,11 +140,13 @@ struct PolytopeControls: View {
                 Dial("Slice turn", $model.polyTurn, 0...1.57)
             }
             ColorPicker("Colour", selection: $model.polyColor, supportsOpacity: false)
+            LevelColors(colors: $model.polyLevelColors, base: model.polyColor, levels: model.levels.count)
         }
         ForEach(model.levels.indices, id: \.self) { k in
             Section("Level \(k + 1)") {
                 Picker("Arranged as", selection: $model.levels[k].group) { ForEach(MirrorGroup.all(in: model.polyDimension), id: \.self) { Text($0.title).tag($0) } }
                 Picker("Copies", selection: $model.levels[k].corner) { ForEach(0..<model.polyDimension, id: \.self) { Text(verbatim: "\(model.levels[k].group.count(corner: $0))").tag($0) } }
+                LevelColor("Colour", $model.polyLevelColors, k + 1, model.polyColor)
                 // The copies' own faces come from the level that sits on them, or this one when it is the last.
                 LevelShapePicker(shape: $model.levels[k].shape, group: model.levels[min(k + 1, model.levels.count - 1)].group)
                 Dial("Size", value($model.levels[k].ratio), 0.15...0.6)
@@ -233,6 +237,33 @@ private extension SpaceMap {
         }
     }
     var hasAmount: Bool { switch self { case .scale, .spiralRepeat, .mandelboxStep: false; default: true } }
+}
+
+struct LevelColor: View {
+    let title: String, level: Int, base: Color
+    @Binding var colors: [Int: Color]
+    init(_ title: String, _ colors: Binding<[Int: Color]>, _ level: Int, _ base: Color) { self.title = title; self.level = level; self.base = base; _colors = colors }
+    var body: some View {
+        HStack {
+            Text(title); Spacer()
+            if colors[level] != nil { Button("Reset", systemImage: "arrow.uturn.backward") { colors[level] = nil }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Use the shape's colour") }
+            ColorPicker(title, selection: Binding { colors[level] ?? base } set: { colors[level] = $0 }, supportsOpacity: false).labelsHidden()
+        }
+    }
+}
+
+/// A colour for each level. One left alone follows the shape's own colour.
+struct LevelColors: View {
+    @Binding var colors: [Int: Color]
+    let base: Color, levels: Int
+    var body: some View {
+        DisclosureGroup("Colour each level") {
+            ForEach(0...levels, id: \.self) { k in
+                LevelColor(k == 0 ? "Middle" : "Level \(k)", $colors, k, base)
+            }
+            Button("Spread Colours") { for k in 0...levels { colors[k] = Color(hue: (0.08 + 0.61803 * Double(k)).truncatingRemainder(dividingBy: 1), saturation: 0.65, brightness: 0.95) } }
+        }
+    }
 }
 
 struct LevelShapePicker: View {

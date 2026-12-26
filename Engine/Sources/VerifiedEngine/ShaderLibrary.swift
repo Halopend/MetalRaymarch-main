@@ -4,8 +4,8 @@ enum ShaderLibrary {
     #include <metal_stdlib>
     using namespace metal;
     struct Frame { float4 eye, right, up, forward, light, lightRight, lightUp, marched, clearing; float pixel, far; uint2 size; uint lightCells; float step; uint shadows; float hitSize; uint steps, pad0, pad1, pad2; };
-    struct Record { float t; uint normal, owner; float light; };   // the hit record: all the look pass knows
-    struct SolvedHit { float t; float3 normal; };
+    struct Record { float t; uint normal, owner; float light; };   // owner: the node, and from bit 24 its level.   // the hit record: all the look pass knows
+    struct SolvedHit { float t; float3 normal; int level; };   // level: of a repeat, 0 for its first shape
     constant uint kNothing = 0xffffffff;
     static float3 rayDirection(float2 pixel, constant Frame& f) {
         float2 p = (pixel - 0.5f * float2(f.size)) * f.pixel;
@@ -117,7 +117,7 @@ enum ShaderLibrary {
         if (x > 0 && x < 1e9f && x >= t - 1e-5f * max(t, 1.0f)) best = x;
         float until[L + 1], leaves[L + 1], shift[L + 1]; int axis[L + 1];
         until[0] = leaves[0] = whole.y;
-        int k = 0; float scale = 1.0f; bool found = false;
+        int k = 0, level = 0; float scale = 1.0f; bool found = false;
         for (int i = 0; i < 512; ++i) {
             float end = until[k];
             if (k < L && t < leaves[k]) {
@@ -144,7 +144,7 @@ enum ShaderLibrary {
                     if (best <= t) { found = true; break; }
                     ++k; scale *= ratio; axis[k] = top; shift[k] = move; until[k] = end; leaves[k] = inside.y;
                     x = enterShape<D, KIND>(p, d, scale);
-                    if (x >= t - 1e-5f && x <= end && x < best) { best = x; centre = p; }
+                    if (x >= t - 1e-5f && x <= end && x < best) { best = x; centre = p; level = k; }
                     continue;
                 }
                 p.v[top] += move;
@@ -159,10 +159,11 @@ enum ShaderLibrary {
         for (int i = 0; i < D; ++i) centre.v[i] += best * d.v[i];
         float height; const Vec<D> up = worstFace<D, KIND>(centre, height);
         float3 n = 0; for (int i = 0; i < D; ++i) n += up.v[i] * float3(rows[4*i], rows[4*i+1], rows[4*i+2]);
-        return { best * size, normalize(n) };
+        return { best * size, normalize(n), level };
     }
-    // The same shape as a distance, for comparison. A slice keeps only a lower bound. (slice_safe)
-    template<int D, int L, int KIND> static float cubeDistance(float3 at, constant float* v) {
+    // The same shape as a distance, and the level it is of. A slice keeps only a lower bound. (slice_safe)
+    template<int D, int L, int KIND> static float cubeDistance(float3 at, constant float* v, thread int& level) {
+        level = 0;
         const float size = v[0], site = v[1], ratio = v[2]; constant float* rows = v + 3; constant float* around = rows + 4 * D;
         Vec<D> q = lift<D>(at, 1, 1, rows);
         float scale = 1.0f, best = shapeDistance<D, KIND>(q, 1.0f);
@@ -171,7 +172,7 @@ enum ShaderLibrary {
             for (int i = 0; i < D; ++i) q.v[i] = abs(q.v[i]);
             for (int i = 1; i < D; ++i) { float a = max(q.v[0], q.v[i]), b = min(q.v[0], q.v[i]); q.v[0] = a; q.v[i] = b; }
             q.v[0] -= site * scale; scale *= ratio;
-            best = min(best, shapeDistance<D, KIND>(q, scale));
+            const float x = shapeDistance<D, KIND>(q, scale); if (x < best) { best = x; level = k + 1; }
         }
         return best * size;
     }
@@ -306,7 +307,7 @@ enum ShaderLibrary {
             }
             if (f == owner) {
                 float3 n; for (int m = 0; m < 3; ++m) n[m] = c.height > 0 ? dotc(axes[m], c.plane) : dotv(axes[m], at);
-                return { best * size, normalize(n) };
+                return { best * size, normalize(n), owner };
             }
             constant float* link = linkAt<D, L>(v, f);
             for (int j = 0; j < D; ++j) at.v[j] -= s * link[j];
@@ -316,13 +317,14 @@ enum ShaderLibrary {
         return nothing;
     }
     // The same shape as a distance, for comparison.
-    template<int D, int L, int G> static float chamberDistance(float3 world, constant float* v) {
+    template<int D, int L, int G> static float chamberDistance(float3 world, constant float* v, thread int& level) {
+        level = 0;
         Vec<D> q = lift<D>(world, 1, 1, v + 1); float s = 1, best = 1e9f;
         for (int k = 0; k <= L; ++k) {
             const Chamber<D> c = frameAt<D, G>(v, k); const float size = sqrt(dotv(q, q));
             if (size - c.around * s >= best) break;
             Vec<D> none = q; foldRay(q, none, 0.0f, c.walls);
-            best = min(best, c.height > 0 ? dotc(q, c.plane) - c.height * s : size - s);
+            const float x = c.height > 0 ? dotc(q, c.plane) - c.height * s : size - s; if (x < best) { best = x; level = k; }
             if (k == L) break;
             constant float* link = linkAt<D, L>(v, k);
             for (int j = 0; j < D; ++j) q.v[j] -= s * link[j];
@@ -358,8 +360,8 @@ enum ShaderLibrary {
             const float3 from = m.p; (void)from; Across x; x.gap = 1e9f; maps rest \\
             const float own = stepFor(__VA_ARGS__, m); e = max(e, own); \\
             if (x.gap < 1e9f && min(own, m.cut) > stepFor(x.gap, x.at)) { \\
-                const float later = m.cut; m = x.next; rest \\
-                m.cut = min(later, acrossStep(min(stepFor(__VA_ARGS__, m), m.cut), x)); \\
+                const float later = m.cut; const int hit = level; m = x.next; rest \\
+                m.cut = min(later, acrossStep(min(stepFor(__VA_ARGS__, m), m.cut), x)); level = hit; \\
             } \\
             tear = min(tear, m.cut * w[12]); \\
         } \\
@@ -587,7 +589,8 @@ enum ShaderLibrary {
         float3 c = look.sky.rgb * mix(1.15f, 0.6f, float(id.y) / float(f.size.y));
         if (r.owner != kNothing) {
             const float3 n = unpackNormal(r.normal);
-            c = colors[r.owner].rgb * (look.ambient * (0.65f + 0.35f * n.y) * (0.5f + look.sky.rgb) + (1.0f - look.ambient) * r.light);
+            const float4 whole = colors[r.owner & 0xffffff]; const float3 own = whole.w > 0 ? colors[uint(whole.w) + (r.owner >> 24)].rgb : whole.rgb;
+            c = own * (look.ambient * (0.65f + 0.35f * n.y) * (0.5f + look.sky.rgb) + (1.0f - look.ambient) * r.light);
         }
         out[id.y * f.size.x + id.x] = uchar4(uchar3(pow(saturate(c), 1.0f / 2.2f) * 255.0f + 0.5f), 255);
     }

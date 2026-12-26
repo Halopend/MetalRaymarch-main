@@ -9,6 +9,7 @@ swift run -c release engine-demo pictures   # stills and timings; `pictures` mus
 swift run -c release engine-demo shapes pictures   # the same for every flat-faced shape
 swift run -c release engine-demo polytopes pictures   # and for repeats on other polytopes
 swift run -c release engine-demo formulas pictures   # and for every .threshfx distance formula
+swift run -c release engine-demo levels pictures     # repeats with a colour for each level
 swift run -c release engine-demo scenes pictures     # the app's Kleinian scenes
 ```
 
@@ -25,8 +26,8 @@ swift run -c release engine-demo scenes pictures     # the app's Kleinian scenes
 | `Formulas/` | The app's built-in fractals as files. Generated: run `Scripts/export_builtin_formulas.py` after changing one |
 | `engine-viewer/` | A Mac window for development. Not shipped, so its text is not translated |
 
-**What it does:** the union of solved repeats with cube symmetry (balls, cubes, octahedra, rhombic solids, in 3D or a slice of 4D or 5D), solved repeats on any regular polytope of 3D or 4D, with a different one, a turn and a shape for every level, solved convex solids from their faces in any dimension, and custom distance formulas, from `.threshfx` files or from code, with one light, hard shadows, a colour per node, and room kept clear around the viewer. Any shape can go through a list of space transforms. It opens the shape of the app's `.thresh` scenes, and says what it leaves out.
+**What it does:** the union of solved repeats with cube symmetry (balls, cubes, octahedra, rhombic solids, in 3D or a slice of 4D or 5D), solved repeats on any regular polytope of 3D or 4D, with a different one, a turn and a shape for every level, solved convex solids from their faces in any dimension, and custom distance formulas, from `.threshfx` files or from code, with one light, hard shadows, a colour per node or for each level of a repeat, and room kept clear around the viewer. Any shape can go through a list of space transforms. It opens the shape of the app's `.thresh` scenes, and says what it leaves out.
 
-**What it does not do yet:** intersecting and subtracting, the app's other transforms (twist, bend, ripple, Möbius and so on), the colours and lights of scenes, reusing the last frame, locking, music, foveation and stereo.
+**What it does not do yet:** intersecting and subtracting, the app's other transforms (twist, bend, ripple, Möbius and so on), the colours and lights of scenes, reusing rays between frames, locking, music, foveation and stereo.
 
 Only structure compiles: the kinds of node, their order, dimension and level count. Moving, sizing, colouring and lighting rewrite a few hundred bytes.

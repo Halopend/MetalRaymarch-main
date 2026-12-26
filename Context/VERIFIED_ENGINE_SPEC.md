@@ -850,6 +850,26 @@ Fourteen kinds, which cover all 13 that the bundled scenes use: Sphere Inversion
 
 **Scenes that open whole:** 43 of 68. **Not yet:** the Mandelbox scenes (18), Sphere Projection or the Bounding Shape (6), and one plain solid. Flat and other curved tilings are not here either, and no bundled scene uses them. The Linear Rail, which moves a scene as it plays, is noted but not played.
 
+### Reusing the last frame (2026-12-25)
+
+**Kept: the whole frame, while nothing changes.** The hit record is made again only when something it depends on does. A still view costs the look step alone, about 0.3 ms. Colours, sky and ambient light are drawn over the kept record.
+
+**Not built: starting rays where the last frame found nothing.** Shared blocks are only 10 to 20% of a frame, so reuse has to help single pixels. A stretch stays clear for a moved ray only if it was clear with room to spare: the distance moved, twice inside a clearing, and the change of direction times the depth. Geometry in milliseconds at 1024 × 1024, no shadows, still camera, by the room kept:
+
+| Scene | Now | None | 0.7 pixel | And 1 mm | And 5 mm | 3 pixels |
+|---|---|---|---|---|---|---|
+| Crystal Palace | 4.7 | 1.9 | 3.8 | 3.9 | 4.2 | 4.4 |
+| Blackout | 5.4 | 2.4 | 4.7 | 5.0 | 5.4 | 5.8 |
+| Forward | 18.1 | 3.0 | 11.5 | 17.8 | 18.4 | 17.9 |
+| Skeleton Accordian | 3.2 | 1.3 | 2.6 | 2.7 | 3.0 | 3.2 |
+
+- A little over half a pixel is the least a turned view needs, since its rays fall between the old ones. That is worth 13 to 36% here. Moving takes most of it away.
+- **The app does better while turning.** At 0.2° a frame it saves 28% on *Crystal Palace*, 30% on *Blackout* and 29% on *Skeleton Accordian*, and takes half the steps. Its margin is not proven, and whether it misses anything was not checked. So this is open, for turning, not closed.
+
+### A colour for each level (2026-12-25)
+
+The hit record says which level of a repeat was hit, in spare bits of the node's number, so it stays 16 bytes. Any level can take its own colour, and the rest follow the shape's. Colours are look only: nothing compiles, and a still frame is kept. Checked against a list of every ball, solved and marched, and pixel by pixel for each level alone.
+
 ## 9. Order of work
 
 1. **Check** section 7. Done, and repeated on every change.
@@ -857,7 +877,7 @@ Fourteen kinds, which cover all 13 that the bundled scenes use: Sphere Inversion
 3. **Re-read this spec** against the proofs, and drop what does not remove work.
 4. **Time each lever alone,** in the smallest program that shows it. Done: solving and shared rays won, long steps did not.
 5. **Build** the engine from the levers that won. Started: `Engine/`.
-6. **Next in the engine:** reusing the last frame, intersect and subtract; locking. Done: shared shadow rays, the far stop, flat faces, turned levels and other polytopes, `.threshfx` files, opening the app's scenes, the space transforms they use.
+6. **Next in the engine:** reusing rays while turning, intersect and subtract; locking. Done: shared shadow rays, the far stop, flat faces, turned levels and other polytopes, `.threshfx` files, opening the app's scenes, the space transforms they use, keeping still frames, a colour for each level.
 
 Step 4 is the gate. A lever that is proven but not faster is left out.
 

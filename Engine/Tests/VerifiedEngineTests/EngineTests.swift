@@ -569,6 +569,45 @@ struct EngineTests {
         #expect(Double(apart) < 0.005 * Double(alone.count), "\(apart)")
     }
 
+    @Test("Every hit knows its level", arguments: [Renderer.Options(), .init(strategy: .marched)])
+    func levels(options: Renderer.Options) throws {
+        // Copies too small to overlap, so the ball a hit lies on is certain.
+        let shape = CubeRepeat(levels: 3, ratio: 0.35, site: 1.3), list = balls(shape), counts = [1, 7, 43, 259]
+        let drawn = try draw(Scene(nodes: [Node(.formula(.mandelbox()), placement: Placement(position: SIMD3(50, 0, 0), scale: 0.1)), Node(.cubeRepeat(shape))]), options); var seen = [0, 0, 0, 0], wrong = 0
+        for (i, r) in drawn.enumerated() where r.owner == 1 {
+            let p = SIMD3<Double>(camera.eye) + Double(r.t) * ray(i % size.0, i / size.0)
+            let nearest = list.indices.min { abs(simd_distance(p, list[$0].0) - list[$0].1) < abs(simd_distance(p, list[$1].0) - list[$1].1) }!
+            let level = counts.firstIndex { nearest < $0 }!; seen[level] += 1; if level != r.level { wrong += 1 }
+        }
+        #expect(seen.allSatisfy { $0 > 30 }, "\(seen)"); #expect(Double(wrong) < 0.01 * Double(seen.reduce(0, +)), "\(wrong) of \(seen)")   // where two balls touch
+    }
+
+    @Test("A level's colour touches that level only, and neither compiles nor redraws the shape")
+    func levelColors() throws {
+        let levels = [PolytopeRepeat.Level(group: .icosahedron, corner: 0, ratio: 0.4, turn: 0.3), .init(group: .cube, corner: 1, ratio: 0.45, shape: .solid(corner: 0)), .init(group: .cube, corner: 0, ratio: 0.4)]
+        for transforms in [[], [Transform(.tiling(cell: SIMD3(6, 6, 6), mirrored: false))]] {
+            var scene = Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(levels: levels)), transforms: transforms), Node(.solid(Solid(.cube)), placement: Placement(position: SIMD3(2, 0, 0), scale: 0.4))])
+            #expect(scene.nodes[0].levels == 3 && scene.nodes[1].levels == 0)
+            func picture() -> [SIMD4<UInt8>] { Array(UnsafeBufferPointer(start: renderer.picture.contents().bindMemory(to: SIMD4<UInt8>.self, capacity: size.0 * size.1), count: size.0 * size.1)) }
+            let records = try draw(scene), plain = picture(), compiles = renderer.geometryCompiles, frames = renderer.frames
+            for level in 0...3 {
+                scene.nodes[0].levelColors = [level: SIMD3(1, 0, 0)]; _ = try draw(scene); let now = picture(); var own = 0, wrong = 0
+                for i in records.indices { let isOwn = records[i].owner == 0 && records[i].level == level; if isOwn { own += 1 }; if (now[i] != plain[i]) != isOwn || (isOwn && now[i].y != 0) { wrong += 1 } }
+                #expect(own > 20 && wrong == 0, "level \(level): \(wrong) wrong, \(own) its own")
+            }
+            // Several at once, one too many, and the second node keeps its own colour.
+            scene.nodes[0].levelColors = [0: SIMD3(0, 1, 0), 2: SIMD3(0, 0, 1), 9: SIMD3(1, 1, 1)]; _ = try draw(scene); let now = picture()
+            for i in records.indices where records[i].owner == 1 || (records[i].owner == 0 && records[i].level % 2 == 1) { #expect(now[i] == plain[i]) }
+            #expect(renderer.geometryCompiles == compiles && renderer.frames == frames)
+        }
+        // Enough of them that they no longer fit beside the command.
+        var many = Scene(nodes: (0..<70).map { i in Node(.cubeRepeat(CubeRepeat(levels: 3)), placement: Placement(position: SIMD3(0.32 * (Float(i % 10) - 4.5), 0.32 * (Float(i / 10) - 3), 0), scale: 0.09)) })
+        many.nodes[69].levelColors = [0: SIMD3(1, 0, 0)]; many.nodes[0].levelColors = [3: SIMD3(0, 1, 0)]; for i in 1..<69 { many.nodes[i].levelColors = [1: SIMD3(0, 0, 1)] }
+        let records = try draw(many), picture = renderer.picture.contents().bindMemory(to: SIMD4<UInt8>.self, capacity: size.0 * size.1)
+        let last = records.indices.filter { records[$0].owner == 69 && records[$0].level == 0 }
+        #expect(!last.isEmpty && last.allSatisfy { picture[$0].x > 0 && picture[$0].y == 0 })
+    }
+
     @Test("A still scene keeps its frame, any change makes a new one, and the kept one is right")
     func keptFrames() throws {
         var scene = Scene(nodes: [Node(.formula(Self.formulas["Menger Sponge"]!.formula(iterations: 3)), transforms: [Transform(.mengerFold, amount: 0.5)]), Node(.cubeRepeat(CubeRepeat(levels: 1)), placement: Placement(position: SIMD3(1, 0, 0), scale: 0.3))], clearing: Clearing(radius: 1))

@@ -177,6 +177,11 @@ public struct Node: Sendable, Identifiable {
     public var content: Content
     /// Look only. Never part of the geometry program.
     public var color: SIMD3<Float>
+    /// A colour of its own for any level of a repeat: 0 is the shape it starts from, 1 its first copies.
+    /// The levels left out take `color`. Look only.
+    public var levelColors: [Int: SIMD3<Float>] = [:]
+    /// The last level of its repeat. 0 for a shape without levels.
+    public var levels: Int { switch content { case .cubeRepeat(let r): r.levels; case .polytopeRepeat(let r): r.levels.count; case .solid, .formula: 0 } }
     public init(_ content: Content, placement: Placement = Placement(), color: SIMD3<Float> = SIMD3(0.8, 0.8, 0.8), transforms: [Transform] = [], reach: Float = 10) {
         self.transforms = transforms; self.reach = reach; id = NodeID(); self.content = content; self.placement = placement; self.color = color
     }

@@ -16,7 +16,13 @@ public struct Frame {
 
 /// What the geometry pass leaves for the look pass, one per pixel.
 public struct Record: Sendable {
-    public var t: Float, normal: UInt32, owner: UInt32, light: Float
+    public var t: Float, normal: UInt32
+    /// The node's place in the scene, with the level of a repeat above it.
+    var hit: UInt32
+    public var light: Float
+    public var owner: UInt32 { hit == Self.nothing ? hit : hit & 0xff_ffff }
+    /// 0 is the shape a repeat starts from, 1 its first copies.
+    public var level: Int { hit == Self.nothing ? 0 : Int(hit >> 24) }
     public static let nothing: UInt32 = 0xffff_ffff
 }
 
@@ -159,11 +165,16 @@ public final class Renderer {
         } }
         struct Look { var sky: SIMD4<Float>, ambient: Float, count: UInt32, pad = SIMD2<Float>() }
         var look = Look(sky: SIMD4(scene.sky, 0), ambient: scene.ambient, count: UInt32(scene.nodes.count))
-        let colors = scene.nodes.map { SIMD4($0.color, 1) } + [SIMD4<Float>()]
+        // Each node's colour, and in `w` where its levels' own colours start. 0 is none.
+        var colors = scene.nodes.map { SIMD4($0.color, 0) } + [SIMD4<Float>()]
+        for (i, node) in scene.nodes.enumerated() where !node.levelColors.isEmpty {
+            colors[i].w = Float(colors.count)
+            colors += (0...node.levels).map { SIMD4(node.levelColors[$0] ?? node.color, 0) }
+        }
         timing.look = run { encoder in
             encoder.setComputePipelineState(lookPipeline)
             encoder.setBytes(&frame, length: MemoryLayout<Frame>.stride, index: 0); encoder.setBytes(&look, length: MemoryLayout<Look>.stride, index: 1)
-            encoder.setBytes(colors, length: colors.count * 16, index: 2); encoder.setBuffer(records, offset: 0, index: 3); encoder.setBuffer(picture, offset: 0, index: 4)
+            bind(colors, at: 2, to: encoder); encoder.setBuffer(records, offset: 0, index: 3); encoder.setBuffer(picture, offset: 0, index: 4)
             dispatch(encoder, width, height)
         }
         return timing
@@ -184,9 +195,9 @@ public final class Renderer {
     }
 
     /// Small arenas travel with the commands; a large one, from many-faced solids, gets a buffer.
-    private func bind(_ arena: [Float], to encoder: MTLComputeCommandEncoder) {
-        let length = arena.count * 4
-        if length <= 4096 { encoder.setBytes(arena, length: length, index: 1) } else { encoder.setBuffer(device.makeBuffer(bytes: arena, length: length, options: .storageModeShared), offset: 0, index: 1) }
+    private func bind<T: BitwiseCopyable>(_ values: [T], at index: Int = 1, to encoder: MTLComputeCommandEncoder) {
+        let length = values.count * MemoryLayout<T>.stride
+        if length <= 4096 { encoder.setBytes(values, length: length, index: index) } else { encoder.setBuffer(device.makeBuffer(bytes: values, length: length, options: .storageModeShared), offset: 0, index: index) }
     }
 
     private func dispatch(_ encoder: MTLComputeCommandEncoder, _ w: Int, _ h: Int) {

@@ -1,4 +1,4 @@
-// swift run -c release engine-demo [shapes | polytopes | formulas | scenes] [folder for pictures]
+// swift run -c release engine-demo [shapes | polytopes | formulas | levels | scenes] [folder for pictures]
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -46,7 +46,15 @@ let formulas = CommandLine.arguments.dropFirst().first == "formulas"
             return (file.name, Scene(nodes: [Node(.formula(file.formula(container: 1.6, step: step)), color: SIMD3(0.9, 0.7, 0.45))]))
         }
 }
-let scenes: [(String, Scene)] = formulas ? try formulaScenes() : polytopes
+/// `engine-demo levels folder`: repeats with a colour for each level.
+let leveled = CommandLine.arguments.dropFirst().first == "levels"
+func spread(_ scene: Scene) -> Scene {
+    var scene = scene; let palette: [SIMD3<Float>] = [SIMD3(0.95, 0.45, 0.2), SIMD3(0.2, 0.55, 0.95), SIMD3(0.95, 0.8, 0.25), SIMD3(0.6, 0.3, 0.85), SIMD3(0.3, 0.8, 0.5)]
+    for i in scene.nodes.indices { scene.nodes[i].levelColors = Dictionary(uniqueKeysWithValues: (0...scene.nodes[i].levels).map { ($0, palette[$0 % 5]) }) }
+    return scene
+}
+let scenes: [(String, Scene)] = leveled ? [("mixed", spread(nested(.solid(corner: 1), mixed3))), ("dodecahedra", spread(nested(.solid(corner: 0), same(.icosahedron, 0, 0, 3, ratio: 0.38, distance: 1.15)))), ("balls", spread(repeated(.ball, 3, 4)))]
+    : formulas ? try formulaScenes() : polytopes
     ? [("tetrahedra, 4 levels", nested(.solid(corner: 0), same(.tetrahedron, 0, 0, 4, ratio: 0.5, distance: 0.9))),
        ("dodecahedra, 3 levels", nested(.solid(corner: 0), same(.icosahedron, 0, 0, 3, ratio: 0.38, distance: 1.15))),
        ("icosahedra turned 20 degrees, 3 levels", nested(.solid(corner: 2), same(.icosahedron, 0, 2, 3, ratio: 0.38, distance: 1.2, turn: 0.35))),
@@ -130,8 +138,8 @@ if CommandLine.arguments.dropFirst().first == "scenes", let folder = CommandLine
     exit(0)
 }
 let cameras: [(String, Camera)] = formulas ? [("whole", Camera(eye: SIMD3(1.0, 1.9, 5.2))), ("filling the view", Camera(eye: SIMD3(0.35, 0.7, 1.95)))]
-    : shapes || polytopes ? [("", Camera(eye: SIMD3(1.0, 1.9, 5.2)))] : [("wide", Camera(eye: SIMD3(1.2, 2.6, 8.5), target: SIMD3(0, -0.1, 0))), ("close", Camera(eye: SIMD3(-1.6, 1.0, 4.3), target: SIMD3(-1.6, -0.1, 0)))]
-let size = (1920, 1080), folder = CommandLine.arguments.dropFirst(shapes || polytopes || formulas ? 2 : 1).first
+    : shapes || polytopes || leveled ? [("", Camera(eye: SIMD3(1.0, 1.9, 5.2)))] : [("wide", Camera(eye: SIMD3(1.2, 2.6, 8.5), target: SIMD3(0, -0.1, 0))), ("close", Camera(eye: SIMD3(-1.6, 1.0, 4.3), target: SIMD3(-1.6, -0.1, 0)))]
+let size = (1920, 1080), folder = CommandLine.arguments.dropFirst(shapes || polytopes || formulas || leveled ? 2 : 1).first
 typealias Options = Renderer.Options
 let ways: [(String, Options)] = [("march everything", Options(strategy: .marched, sharesRays: false, sharesShadows: false))]
     + (formulas ? [("share rays", Options(sharesShadows: false)), ("and share shadows", Options())] : polytopes ? [("march, share all", Options(strategy: .marched)), ("solve", Options())] : [("solve, share rays", Options(sharesShadows: false)), ("and share shadows", Options())])

@@ -36,22 +36,22 @@ public enum SceneCompiler {
                 }
                 let shape: String
                 switch node.content {
-                case .cubeRepeat(let r): shape = "cubeDistance<\(r.dimension), \(r.levels), \(r.shape.rawValue)>(m.p, a.v + \(at))"
-                case .polytopeRepeat(let r): shape = "chamberDistance<\(r.dimension), \(r.levels.count), 0>(m.p, a.v + \(at))"
+                case .cubeRepeat(let r): shape = "cubeDistance<\(r.dimension), \(r.levels), \(r.shape.rawValue)>(m.p, a.v + \(at), level)"
+                case .polytopeRepeat(let r): shape = "chamberDistance<\(r.dimension), \(r.levels.count), 0>(m.p, a.v + \(at), level)"
                 case .solid(let s): shape = "solidDistance<\(s.normals.count)>(m.p, a.v + \(at))"
                 case .formula(let f):
                     functions[f.function] = f.source; shape = "\(f.function)(m.p, a.v + \(at))"
                     if !f.prelude.isEmpty, !preludes.contains(f.prelude) { preludes.append(f.prelude) }
                 }
-                march += "    { \(rest.map { "TORN(\(v), \(maps), \($0), \(shape))" } ?? "WARPED(\(v), \(maps), \(shape))") if (e < best) { best = e; owner = \(index); } }\n"
+                march += "    { int level = 0; \(rest.map { "TORN(\(v), \(maps), \($0), \(shape))" } ?? "WARPED(\(v), \(maps), \(shape))") if (e < best) { best = e; owner = \(index) | level << 24; } }\n"
             } else { switch node.content {
             case .cubeRepeat(let r):
                 let shape = "<\(r.dimension), \(r.levels), \(r.shape.rawValue)>"
                 if strategy == .solved {
-                    solve += "    { SolvedHit h = walk\(shape)(o, d, best.t, \(v)); if (h.t < best.t) { best = h; owner = \(index); } }\n"
+                    solve += "    { SolvedHit h = walk\(shape)(o, d, best.t, \(v)); if (h.t < best.t) { best = h; owner = \(index) | h.level << 24; } }\n"
                     occlude += "    if (walk\(shape)(o, d, 1e9f, \(v)).t < 1e9f) return true;\n"
                 } else {
-                    march += "    { float e = cubeDistance\(shape)(p, \(v)); if (e < best) { best = e; owner = \(index); } }\n"; hasMarched = true
+                    march += "    { int level = 0; float e = cubeDistance\(shape)(p, \(v), level); if (e < best) { best = e; owner = \(index) | level << 24; } }\n"; hasMarched = true
                 }
             case .polytopeRepeat(let r):
                 // When every level folds by one polytope, its mirrors are compiled in: most of their
@@ -60,23 +60,23 @@ public enum SceneCompiler {
                 let known = groups.count == 1 ? 1 + MirrorGroup.allCases.firstIndex(of: groups.first!)! : 0
                 let shape = "<\(r.dimension), \(r.levels.count), \(known)>"
                 if strategy == .solved {
-                    solve += "    { SolvedHit h = chamberWalk\(shape)(o, d, best.t, \(v)); if (h.t < best.t) { best = h; owner = \(index); } }\n"
+                    solve += "    { SolvedHit h = chamberWalk\(shape)(o, d, best.t, \(v)); if (h.t < best.t) { best = h; owner = \(index) | h.level << 24; } }\n"
                     occlude += "    if (chamberWalk\(shape)(o, d, 1e9f, \(v)).t < 1e9f) return true;\n"
                 } else {
-                    march += "    { float e = chamberDistance\(shape)(p, \(v)); if (e < best) { best = e; owner = \(index); } }\n"; hasMarched = true
+                    march += "    { int level = 0; float e = chamberDistance\(shape)(p, \(v), level); if (e < best) { best = e; owner = \(index) | level << 24; } }\n"; hasMarched = true
                 }
             case .solid(let s):
                 let faces = "<\(s.normals.count)>"
                 if strategy == .solved {
-                    solve += "    { SolvedHit h = solidHit\(faces)(o, d, \(v)); if (h.t < best.t) { best = h; owner = \(index); } }\n"
+                    solve += "    { SolvedHit h = solidHit\(faces)(o, d, \(v)); if (h.t < best.t) { best = h; owner = \(index) | h.level << 24; } }\n"
                     occlude += "    if (solidHit\(faces)(o, d, \(v)).t < 1e9f) return true;\n"
                 } else {
-                    march += "    { float e = solidDistance\(faces)(p, \(v)); if (e < best) { best = e; owner = \(index); } }\n"; hasMarched = true
+                    march += "    { const int level = 0; float e = solidDistance\(faces)(p, \(v)); if (e < best) { best = e; owner = \(index) | level << 24; } }\n"; hasMarched = true
                 }
             case .formula(let f):
                 functions[f.function] = f.source; hasMarched = true
                 if !f.prelude.isEmpty, !preludes.contains(f.prelude) { preludes.append(f.prelude) }
-                march += "    { FORMULA(\(f.function), \(v), \(f.isCut)) if (e < best) { best = e; owner = \(index); } }\n"
+                march += "    { const int level = 0; FORMULA(\(f.function), \(v), \(f.isCut)) if (e < best) { best = e; owner = \(index) | level << 24; } }\n"
             } }
             if case .formula(let f) = node.content, !f.sharesRays { blocks += "    best = min(best, CONTAINER(\(v)));\n" } else { blocks += march.dropFirst(before.count) }
             next += words
