@@ -81,7 +81,7 @@ if CommandLine.arguments.dropFirst().first == "scenes", let folder = CommandLine
     let only = CommandLine.arguments.dropFirst(3).first
     try FileManager.default.createDirectory(atPath: folder + "/engine", withIntermediateDirectories: true)
     print("Scene: GPU ms at \(side) x \(side) without shadows, every ray alone / rays shared, then the same with shadows")
-    for url in try ["Scenes", "Mixed", "Music Presets"].flatMap({ try contents("Threshold/Examples/\($0)") }).sorted(by: { $0.path < $1.path }) {
+    for url in try (["Scenes", "Mixed", "Music Presets"].flatMap({ try contents("Threshold/Examples/\($0)") }) + contents("SampleScenes/PORT")).filter({ $0.pathExtension.hasPrefix("thresh") }).sorted(by: { $0.path < $1.path }) {
         if let only, !url.lastPathComponent.localizedCaseInsensitiveContains(only) { continue }
         var file: SceneFile
         do { file = try SceneFile(data: Data(contentsOf: url), formulas: formulas) } catch { print("\(url.lastPathComponent): \(error.localizedDescription)"); continue }
@@ -113,8 +113,9 @@ if CommandLine.arguments.dropFirst().first == "scenes", let folder = CommandLine
             _ = try renderer.render(file.scene, camera: file.camera, width: side, height: side, options: o)
             return try (0..<12).map { _ in let t = try renderer.render(file.scene, camera: file.camera, width: side, height: side, options: o); return t.geometry + t.look }.min()!
         }
+        let lockedTimes = try [fastest(.init(castsShadows: false, isLocked: true)), fastest(.init(isLocked: true))], lockSeconds = renderer.lastCompileSeconds
         let times = try [fastest(.init(sharesRays: false, castsShadows: false)), fastest(.init(castsShadows: false)), fastest(.init(sharesRays: false, sharesShadows: false)), fastest(.init())]
-        var line = file.name.padding(toLength: 22, withPad: " ", startingAt: 0) + String(format: "%6.2f /%6.2f   %6.2f /%6.2f", times[0], times[1], times[2], times[3])
+        var line = file.name.padding(toLength: 22, withPad: " ", startingAt: 0) + String(format: "%6.2f /%6.2f   %6.2f /%6.2f", times[0], times[1], times[2], times[3]) + String(format: "   locked %6.2f %6.2f (%.1f s)", lockedTimes[0], lockedTimes[1], lockSeconds)
         let name = url.deletingPathExtension().lastPathComponent
         try renderer.render(file.scene, camera: file.camera, width: side, height: side, options: .init(hitSize: near))
         let mine = Array(UnsafeBufferPointer(start: renderer.records.contents().bindMemory(to: Record.self, capacity: side * side), count: side * side))

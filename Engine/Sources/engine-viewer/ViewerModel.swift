@@ -80,6 +80,8 @@ final class ViewerModel {
     var sharesShadows = true
     var resolution = 1.0
     var turns = false
+    /// The scene with its values compiled in. While it is, every change of the shape compiles.
+    var locks = false
     // Camera
     var orbit = SIMD2<Double>(0.14, 0.3)
     var distance = 9.0
@@ -105,7 +107,7 @@ final class ViewerModel {
             for url in urls.filter({ $0.pathExtension == "threshfx" }).sorted(by: { ($0.lastPathComponent != "Kleinian.threshfx" ? 1 : 0, $0.path) < ($1.lastPathComponent != "Kleinian.threshfx" ? 1 : 0, $1.path) }) { open(url) }
         }
         fileProblem = files.isEmpty ? "No formulas were found next to the engine's source. Open one instead." : fileProblem
-        let scenes = ["Scenes", "Mixed", "Music Presets"].flatMap { (try? FileManager.default.contentsOfDirectory(at: root.appending(path: "Threshold/Examples/\($0)"), includingPropertiesForKeys: nil)) ?? [] }
+        let scenes = ["Threshold/Examples/Scenes", "Threshold/Examples/Mixed", "Threshold/Examples/Music Presets", "SampleScenes/PORT"].flatMap { (try? FileManager.default.contentsOfDirectory(at: root.appending(path: $0), includingPropertiesForKeys: nil)) ?? [] }
         for url in scenes {
             if let file = try? read(url), file.missing.isEmpty { sceneFiles.append(file) }
         }

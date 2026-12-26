@@ -823,10 +823,11 @@ Fourteen kinds, which cover all 13 that the bundled scenes use: Sphere Inversion
 | Red Right Hand | **53.7%** | 0.0% | Pastel | 9.0% | **12.7%** |
 | Crash Course | **18.3%** | 0.0% | Rock Steady | 6.4% | **9.8%** |
 | Add Rotation | **10.4%** | 0.7% | Forward | 0.0% | 0.6% |
-| Highlighter | 4.3% | 0.4% | Balanced, Dancing Math, Tuned | 0.0% | 0.2% |
-| Mandala | 3.4% | 0.1% | The other 10 | 0.0 to 0.6% | 0.0 to 0.1% |
+| Highlighter | 0.0% | 0.4% | Balanced, Dancing Math, Tuned | 0.0% | 0.2% |
+| Mandala | 0.0% | 0.1% | The other 10 | 0.0 to 0.6% | 0.0 to 0.1% |
 | Adrift | 1.3% | 0.0% | | | |
 
+- **Corrected the same day:** Highlighter and Mandala first read 4.3% and 3.4% for the app. The engine was looking too far there: it used the Kleinian family's viewing distance for every fractal.
 - **The honeycomb scenes are where the app fails.** It uses the curved mirror's stretch at the sample only, which grows on the way. A separate program with no step rule walked 1500 of *Crash Course*'s disputed rays in tiny steps: there was surface where the new engine stops on all 1500.
 - **Pastel and Rock Steady** are the fractal's own estimate, which is too long in places. A shorter step length is the remedy. Shared rays may add to it; that was not separated.
 
@@ -870,6 +871,23 @@ Fourteen kinds, which cover all 13 that the bundled scenes use: Sphere Inversion
 
 The hit record says which level of a repeat was hit, in spare bits of the node's number, so it stays 16 bytes. Any level can take its own colour, and the rest follow the shape's. Colours are look only: nothing compiles, and a still frame is kept. Checked against a list of every ball, solved and marched, and pixel by pixel for each level alone.
 
+### Syncope: solids through folds (2026-12-25)
+
+A scene of the author's own, and the kind the engine is meant for: one cube, repeated on a cube's corners over 4 levels with two of them hidden, then a Menger Fold, a Plane Fold and a similarity, run three times over. It needed levels that are placed but not drawn, groups of transforms that repeat, the Plane Fold, and the Möbius step without its inversion, which is a similarity. All are in the engine now, and plain balls, cubes and octahedra open from scenes with their copies.
+
+**Same shape:** 98.3% of depths within 0.3% of the app's and 99.3% within 2%, at a fine hit distance. Nothing missed.
+
+**Slower than the app.** GPU milliseconds at 1024 × 1024, fastest frame:
+
+| | App, from scratch | App, reusing | New engine | Locked |
+|---|---|---|---|---|
+| No shadows | 5.0 | 4.5 | 7.5 | **6.6** |
+| With shadows | 8.0 | 7.5 | 12.2 | **11.2** |
+
+The two light the scene differently, and the app also shades more. More than half of the pixels that hit are there within 8 steps. The rest creep between cubes, almost parallel to a wall, where every step is short. The app averages under 7 steps. The cure is not to march at all: all of it is mirrors, one similarity and flat faces, so each ray is a few straight pieces (`foldAll_eq_motion`, `normal_form`) and `chamberWalk` can solve each. Not built yet.
+
+**Locking.** The scene's values can be compiled into its program, for a scene that is finished. It takes 0.2 to 0.3 s, and any change of the shape compiles again. Milliseconds without shadows, live then locked: Kettle 1.6 and 1.1, Blackout 5.4 and 4.0, Crystal Palace 4.5 and 3.7, Syncope 7.6 and 6.6, Box 6.4 and 5.9, Forward 17.4 and 16.4, Cross Stem 3.9 and 3.8, tesr 28.2 and 27.7, Lost in the woods 44.8 and 47.2. So it is worth 0 to 28%, and once it lost 5%.
+
 ## 9. Order of work
 
 1. **Check** section 7. Done, and repeated on every change.
@@ -877,7 +895,7 @@ The hit record says which level of a repeat was hit, in spare bits of the node's
 3. **Re-read this spec** against the proofs, and drop what does not remove work.
 4. **Time each lever alone,** in the smallest program that shows it. Done: solving and shared rays won, long steps did not.
 5. **Build** the engine from the levers that won. Started: `Engine/`.
-6. **Next in the engine:** reusing rays while turning, intersect and subtract; locking. Done: shared shadow rays, the far stop, flat faces, turned levels and other polytopes, `.threshfx` files, opening the app's scenes, the space transforms they use, keeping still frames, a colour for each level.
+6. **Next in the engine:** solving a repeat through mirrors and similarities, reusing rays while turning, intersect and subtract; locking. Done: shared shadow rays, the far stop, flat faces, turned levels and other polytopes, `.threshfx` files, opening the app's scenes, the space transforms they use, keeping still frames, a colour for each level, locking.
 
 Step 4 is the gate. A lever that is proven but not faster is left out.
 

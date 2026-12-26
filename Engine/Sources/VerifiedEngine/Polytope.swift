@@ -64,8 +64,9 @@ func dot(_ a: [Double], _ b: [Double]) -> Double { zip(a, b).reduce(0) { $0 + $1
 /// Solved by walking from chamber to chamber (Turn.lean). Only the dimension and the number of levels
 /// are structure; polytopes, sites, turns and shapes are values.
 public struct PolytopeRepeat: Sendable {
-    /// A ball, or the solid whose faces look at one corner of the chamber.
-    public enum Shape: Hashable, Sendable { case ball, solid(corner: Int) }
+    /// A ball, the solid whose faces look at one corner of the chamber, or nothing: later levels still
+    /// grow on a level that is not drawn.
+    public enum Shape: Hashable, Sendable { case ball, solid(corner: Int), none }
     public struct Level: Sendable {
         public var group: MirrorGroup
         /// Which corner of the chamber the copies sit on.
@@ -97,10 +98,10 @@ public struct PolytopeRepeat: Sendable {
     func shape(ofFrame k: Int) -> Shape { k == 0 ? shape : levels[k - 1].shape }
 
     /// In the chamber a solid is one plane: its direction, and a height that makes the solid fit a ball
-    /// of radius 1. Height 0 stands for the ball.
+    /// of radius 1. Height 0 stands for the ball, and -1 for nothing.
     func plane(ofFrame k: Int) -> (normal: [Double], height: Double) {
         let corners = group(ofFrame: k).corners
-        guard case .solid(let c) = shape(ofFrame: k) else { return (corners[0], 0) }
+        guard case .solid(let c) = shape(ofFrame: k) else { return (corners[0], shape(ofFrame: k) == .none ? -1 : 0) }
         let u = corners[min(c, corners.count - 1)]
         return (u, corners.map { dot($0, u) }.min()!)
     }

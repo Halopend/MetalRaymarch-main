@@ -33,7 +33,10 @@ public final class Renderer {
         public var hitSize: Float
         /// The most steps a ray may take. One that runs out draws nothing.
         public var steps: Int
-        public init(strategy: Strategy = .solved, sharesRays: Bool = true, sharesShadows: Bool = true, castsShadows: Bool = true, hitSize: Float = 0.5, steps: Int = 1000) {
+        /// Compiles the scene's values into the program: for one that is finished.
+        public var isLocked: Bool
+        public init(strategy: Strategy = .solved, sharesRays: Bool = true, sharesShadows: Bool = true, castsShadows: Bool = true, hitSize: Float = 0.5, steps: Int = 1000, isLocked: Bool = false) {
+            self.isLocked = isLocked
             self.hitSize = hitSize; self.steps = steps; self.castsShadows = castsShadows; self.strategy = strategy; self.sharesRays = sharesRays; self.sharesShadows = sharesShadows
         }
     }
@@ -104,7 +107,7 @@ public final class Renderer {
     @discardableResult
     public func render(_ scene: Scene, camera: Camera, width: Int, height: Int, options: Options = Options()) throws -> Timing {
         resize(width, height)
-        let compiled = SceneCompiler.compile(scene, strategy: options.strategy), program = try program(compiled)
+        let compiled = SceneCompiler.compile(scene, strategy: options.strategy, isLocked: options.isLocked), program = try program(compiled)
         let arena = SceneCompiler.pack(scene)
         precondition(arena.count == compiled.wordCount, "program and arena layout must match")
         let forward = simd_normalize(camera.target - camera.eye), right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0)))

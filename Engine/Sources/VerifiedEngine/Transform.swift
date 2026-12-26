@@ -29,6 +29,10 @@ public enum SpaceMap: Sendable {
     /// The same cell for ever; an axis with no length does not repeat. Tears at every wall, unless mirrored. (same_cell)
     case tiling(cell: SIMD3<Float>, mirrored: Bool)
     case scale(Float)
+    /// Turned about the origin, scaled, then moved.
+    case similarity(scale: Float, rotation: simd_quatf, move: SIMD3<Float>)
+    /// A mirror anywhere: what lies behind it is folded in front. (offset_mirror)
+    case planeFold(normal: SIMD3<Float>, distance: Float)
     /// One turn of the Mandelbox: box fold, sphere fold, scale, and the point the transforms started from. (carried_feedback)
     case mandelboxStep(limit: Float, inner: Float, outer: Float, scale: Float)
 
@@ -68,6 +72,10 @@ public enum SpaceMap: Sendable {
             return ("mapMirrors<true>", [cos(turn), sin(turn)] + w + [Float(radius * c / z), Float(radius), 64, t])
         case .tiling(let cell, let mirrored): return ("mapTiling<\(mirrored)>", list(simd_max(cell, .zero)) + [t])
         case .scale(let s): return ("mapScale", [s])
+        case .similarity(let s, let turn, let move):
+            let m = simd_float3x3(turn) * s
+            return ("mapSimilarity", (0..<3).flatMap { r in [m[0][r], m[1][r], m[2][r], move[r]] } + [max(abs(s), 1e-6)])
+        case .planeFold(let n, let d): return ("mapPlane", list(unit(n)) + [d, t])
         case .mandelboxStep(let l, let a, let b, let s): return ("mapStep", [l, a * a, b * b, s])
         }
     }
@@ -75,7 +83,21 @@ public enum SpaceMap: Sendable {
 
 public struct Transform: Sendable {
     public var map: SpaceMap
-    /// From 0, not there, to 1. Scale, Spiral Repeat and the Mandelbox step have no use for it.
+    /// From 0, not there, to 1. Scale, Similarity, Spiral Repeat and the Mandelbox step have no use for it.
     public var amount: Float
     public init(_ map: SpaceMap, amount: Float = 1) { self.map = map; self.amount = amount }
+}
+
+extension [Transform] {
+    /// Scales and similarities in a row are one similarity. (similarity_comp)
+    var merged: [Transform] {
+        reduce(into: []) { all, next in
+            func parts(_ m: SpaceMap?) -> (Float, simd_quatf, SIMD3<Float>)? {
+                switch m { case .scale(let s): (s, simd_quatf(angle: 0, axis: SIMD3(0, 1, 0)), .zero); case .similarity(let s, let q, let v): (s, q, v); default: nil }
+            }
+            if let a = parts(all.last?.map), let b = parts(next.map) {
+                all[all.count - 1] = Transform(.similarity(scale: a.0 * b.0, rotation: b.1 * a.1, move: b.0 * b.1.act(a.2) + b.2))
+            } else { all.append(next) }
+        }
+    }
 }

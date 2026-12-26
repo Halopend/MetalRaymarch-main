@@ -66,6 +66,7 @@ struct Controls: View {
                 Toggle("Share shadow rays", isOn: $model.sharesShadows)
                 Picker("Resolution", selection: $model.resolution) { Text("Full").tag(1.0); Text("Half").tag(0.5) }
                 Toggle("Turn slowly", isOn: $model.turns)
+                Toggle("Lock the shape", isOn: $model.locks).help("Compiles its values in, so it draws faster. While locked, every change of the shape compiles.")
                 Button("Reset Camera") { model.resetCamera() }
             }
             switch model.stage {
@@ -233,10 +234,12 @@ private extension SpaceMap {
         case .honeycomb(let p, let q, let r, _, _): "Honeycomb {\(p), \(q), \(r)}"
         case .tiling: "Tiling"
         case .scale: "Scale"
+        case .similarity: "Move and Scale"
+        case .planeFold: "Plane Fold"
         case .mandelboxStep: "Mandelbox Step"
         }
     }
-    var hasAmount: Bool { switch self { case .scale, .spiralRepeat, .mandelboxStep: false; default: true } }
+    var hasAmount: Bool { switch self { case .scale, .similarity, .spiralRepeat, .mandelboxStep: false; default: true } }
 }
 
 struct LevelColor: View {
@@ -271,6 +274,7 @@ struct LevelShapePicker: View {
     let group: MirrorGroup
     var body: some View {
         Picker("Shape", selection: $shape) {
+            Text("Not drawn").tag(PolytopeRepeat.Shape.none)
             Text("Ball").tag(PolytopeRepeat.Shape.ball)
             ForEach(0..<group.dimension, id: \.self) { Text("\(group.count(corner: $0)) faces").tag(PolytopeRepeat.Shape.solid(corner: $0)) }
         }

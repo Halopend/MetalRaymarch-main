@@ -252,7 +252,7 @@ enum ShaderLibrary {
                 if (c.height > 0) {
                     const float gap = c.height * scale - dotc(p, c.plane), slope = dotc(d, c.plane);
                     if (gap - t * slope >= 0) x = t; else if (slope < 0) x = gap / slope;
-                } else {
+                } else if (c.height == 0) {
                     const float2 b = inBall(p, d, scale); if (b.x <= b.y && b.y > t) x = max(b.x, t);
                 }
                 if (x <= end && x < best && x > 0) { best = x; owner = k; }
@@ -323,8 +323,22 @@ enum ShaderLibrary {
         for (int k = 0; k <= L; ++k) {
             const Chamber<D> c = frameAt<D, G>(v, k); const float size = sqrt(dotv(q, q));
             if (size - c.around * s >= best) break;
-            Vec<D> none = q; foldRay(q, none, 0.0f, c.walls);
-            const float x = c.height > 0 ? dotc(q, c.plane) - c.height * s : size - s; if (x < best) { best = x; level = k; }
+            // The chamber of the cube family is largest coordinate first, all of them positive.
+            const bool square = \(MirrorGroup.allCases.enumerated().filter { $0.element == .cube || $0.element == .tesseract }.map { "G == \($0.offset + 1)" }.joined(separator: " || "));
+            if (square) {
+                for (int i = 0; i < D; ++i) q.v[i] = abs(q.v[i]);
+                for (int i = 1; i < D; ++i) for (int j = D - 1; j >= i; --j) { const float a = max(q.v[j - 1], q.v[j]), b = min(q.v[j - 1], q.v[j]); q.v[j - 1] = a; q.v[j] = b; }
+            } else for (int pass = 0; pass < 60; ++pass) {
+                bool moved = false;
+                for (int j = 0; j < D; ++j) { constant float* n = c.walls + j * D; const float a = dotc(q, n); if (a < 0) { reflect(q, n, a); moved = true; } }
+                if (!moved) break;
+            }
+            float x;
+            if (square && c.height > 0 && c.plane[0] > 0.9999f) {
+                // A cube, edges and corners included, not only its nearest face: longer steps.
+                float out = 0; for (int i = 0; i < D; ++i) { const float a = max(q.v[i] - c.height * s, 0.0f); out += a * a; }
+                x = sqrt(out) + min(q.v[0] - c.height * s, 0.0f);
+            } else x = c.height > 0 ? dotc(q, c.plane) - c.height * s : c.height == 0 ? size - s : 1e9f; if (x < best) { best = x; level = k; }
             if (k == L) break;
             constant float* link = linkAt<D, L>(v, k);
             for (int j = 0; j < D; ++j) q.v[j] -= s * link[j];
@@ -466,6 +480,10 @@ enum ShaderLibrary {
         q = float3(v[0] * q.x + v[1] * q.z, q.y, -v[1] * q.x + v[0] * q.z);
         m.p = mix(from, q, t); m.s = mix(stretch, m.s, t); return m;   // (amount_slider)
     }
+    // Words: direction, distance, amount. What lies behind the plane is mirrored in front of it. (planeFold_dist_le)
+    static Warp mapPlane(Warp m, constant float* v) { const float3 n = float3(v[0], v[1], v[2]); m.p -= 2.0f * v[4] * min(dot(m.p, n) - v[3], 0.0f) * n; return m; }
+    // Words: 3 rows of 4, and how much they stretch. (similarity_exact)
+    static Warp mapSimilarity(Warp m, constant float* v) { m.p = placed(float4(m.p, 1), v); m.s *= v[12]; return m; }
     // Words: cell on each axis, amount. This one is recorded to be looked across.
     static Warp mapTiling(Warp m, constant float* v, thread Across& x) {
         const float3 size = float3(v[0], v[1], v[2]), cell = round(m.p / max(size, 1e-6f)), q = m.p - size * cell; if (v[3] <= 0) return m;

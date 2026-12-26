@@ -15,32 +15,34 @@ public struct CompiledScene: Sendable {
 public enum Strategy: Sendable { case solved, marched }
 
 public enum SceneCompiler {
-    public static func compile(_ scene: Scene, strategy: Strategy = .solved) -> CompiledScene {
+    /// - Parameter isLocked: compile the values in as well. Faster to draw, but any change of a value compiles.
+    public static func compile(_ scene: Scene, strategy: Strategy = .solved, isLocked: Bool = false) -> CompiledScene {
+        let numbers = isLocked ? "kLocked" : "a.v"
         var layout: [NodeID: Range<Int>] = [:], next = 0
         var functions: [String: String] = [:], preludes: [String] = [], solve = "", occlude = "", march = "", blocks = "", hasMarched = false, tears = false
         for (index, node) in scene.nodes.enumerated() {
             let words = pack(node).count
             layout[node.id] = next..<(next + words)
-            let v = "a.v + \(next)", strategy = node.transforms.isEmpty ? strategy : .marched
+            let v = "\(numbers) + \(next)", strategy = node.transforms.isEmpty ? strategy : .marched
             let before = march
             if !node.transforms.isEmpty {
                 // Words: a placement as for a formula, each transform's own, then the shape's, unplaced.
                 hasMarched = true; tears = tears || node.transforms.contains { $0.map.tears }
                 var at = next + placedWords, maps = "", rest: String?
-                for t in node.transforms { let m = t.map.packed(amount: t.amount); 
+                for t in node.transforms.merged { let m = t.map.packed(amount: t.amount); 
                     // The first tear is looked across. Any after it only stop the step.
                     let isFirst = t.map.tears && rest == nil, name = isFirst ? m.function.replacingOccurrences(of: "<false>", with: "") : m.function
-                    let call = "m = \(name)(m, a.v + \(at)\(isFirst ? ", x" : m.function == "mapStep" ? ", from" : "")); "
+                    let call = "m = \(name)(m, \(numbers) + \(at)\(isFirst ? ", x" : m.function == "mapStep" ? ", from" : "")); "
                     if let r = rest { rest = r + call } else { maps += call; if isFirst { rest = "" } }
                     at += m.words.count
                 }
                 let shape: String
                 switch node.content {
-                case .cubeRepeat(let r): shape = "cubeDistance<\(r.dimension), \(r.levels), \(r.shape.rawValue)>(m.p, a.v + \(at), level)"
-                case .polytopeRepeat(let r): shape = "chamberDistance<\(r.dimension), \(r.levels.count), 0>(m.p, a.v + \(at), level)"
-                case .solid(let s): shape = "solidDistance<\(s.normals.count)>(m.p, a.v + \(at))"
+                case .cubeRepeat(let r): shape = "cubeDistance<\(r.dimension), \(r.levels), \(r.shape.rawValue)>(m.p, \(numbers) + \(at), level)"
+                case .polytopeRepeat(let r): shape = "chamberDistance\(chamberShape(r))(m.p, \(numbers) + \(at), level)"
+                case .solid(let s): shape = "solidDistance<\(s.normals.count)>(m.p, \(numbers) + \(at))"
                 case .formula(let f):
-                    functions[f.function] = f.source; shape = "\(f.function)(m.p, a.v + \(at))"
+                    functions[f.function] = f.source; shape = "\(f.function)(m.p, \(numbers) + \(at))"
                     if !f.prelude.isEmpty, !preludes.contains(f.prelude) { preludes.append(f.prelude) }
                 }
                 march += "    { int level = 0; \(rest.map { "TORN(\(v), \(maps), \($0), \(shape))" } ?? "WARPED(\(v), \(maps), \(shape))") if (e < best) { best = e; owner = \(index) | level << 24; } }\n"
@@ -54,11 +56,7 @@ public enum SceneCompiler {
                     march += "    { int level = 0; float e = cubeDistance\(shape)(p, \(v), level); if (e < best) { best = e; owner = \(index) | level << 24; } }\n"; hasMarched = true
                 }
             case .polytopeRepeat(let r):
-                // When every level folds by one polytope, its mirrors are compiled in: most of their
-                // numbers are 0 or 1. Otherwise they are read as values.
-                let groups = Set((0...r.levels.count).map(r.group(ofFrame:)))
-                let known = groups.count == 1 ? 1 + MirrorGroup.allCases.firstIndex(of: groups.first!)! : 0
-                let shape = "<\(r.dimension), \(r.levels.count), \(known)>"
+                let shape = chamberShape(r)
                 if strategy == .solved {
                     solve += "    { SolvedHit h = chamberWalk\(shape)(o, d, best.t, \(v)); if (h.t < best.t) { best = h; owner = \(index) | h.level << 24; } }\n"
                     occlude += "    if (chamberWalk\(shape)(o, d, 1e9f, \(v)).t < 1e9f) return true;\n"
@@ -85,6 +83,7 @@ public enum SceneCompiler {
         let source = """
         \(ShaderLibrary.common)
         struct Arena { float v[\(count)]; };
+        \(isLocked ? "constant float kLocked[] = { \(pack(scene).map { $0.isFinite ? "\($0)f" : "0.0f" }.joined(separator: ", ")) };" : "")
         \(ShaderLibrary.cubeRepeat)
         \(ShaderLibrary.polytopeRepeat)
         \(scene.nodes.contains { !$0.transforms.isEmpty } ? ShaderLibrary.transforms : "")
@@ -113,6 +112,13 @@ public enum SceneCompiler {
         \(ShaderLibrary.geometryPasses)
         """
         return CompiledScene(geometrySource: source, layout: layout, wordCount: count, hasMarchedNodes: hasMarched)
+    }
+
+    /// When every level folds by one polytope, its mirrors are compiled in: most of their numbers are 0
+    /// or 1. Otherwise they are read as values.
+    private static func chamberShape(_ r: PolytopeRepeat) -> String {
+        let groups = Set((0...r.levels.count).map(r.group(ofFrame:)))
+        return "<\(r.dimension), \(r.levels.count), \(groups.count == 1 ? 1 + MirrorGroup.allCases.firstIndex(of: groups.first!)! : 0)>"
     }
 
     /// A ball that holds every marched node: centre, then radius. Nothing outside it can cast a marched shadow.
@@ -184,7 +190,7 @@ public enum SceneCompiler {
             var plain = node; plain.transforms = []; plain.placement = Placement()
             var step: Float = 1, inner = pack(plain)
             if case .formula(let f) = node.content { step = f.step; inner = f.values }
-            return placed(node.placement, container: node.ball, step: step) + node.transforms.flatMap { $0.map.packed(amount: $0.amount).words } + inner
+            return placed(node.placement, container: node.ball, step: step) + node.transforms.merged.flatMap { $0.map.packed(amount: $0.amount).words } + inner
         }
         let scale = Double(node.placement.scale), back = simd_double3x3(simd_quatd(node.placement.rotation).inverse)
         let position = SIMD3<Double>(node.placement.position)

@@ -469,6 +469,8 @@ struct EngineTests {
                 q = about(q, SIMD3(0, 1, 0), Double(turn))
             case .tiling(let cell, let mirrored): q = each(p) { x, k in let c = Double(cell[k]); if c == 0 { return x }; let n = (x / c).rounded(), y = x - n * c; return mirrored && Int(n) % 2 != 0 ? -y : y }
             case .scale(let k): p *= Double(k); continue
+            case .similarity(let k, let turn, let move): p = simd_quatd(ix: Double(turn.imag.x), iy: Double(turn.imag.y), iz: Double(turn.imag.z), r: Double(turn.real)).act(p) * Double(k) + d(move); continue
+            case .planeFold(let n, let away): let n = simd_normalize(d(n)), behind = simd_dot(p, n) - Double(away); q = behind < 0 ? p - 2 * behind * n : p
             case .mandelboxStep(let l, let i, let o, let k):
                 let b = moved(p, [Transform(.boxFold(limit: SIMD3(repeating: l), repeats: false)), Transform(.sphereFold(inner: i, outer: o))]); p = b * Double(k) + p0; continue
             }
@@ -486,6 +488,8 @@ struct EngineTests {
         ("icosahedron", [.init(.mirrors(p: 5, q: 3, turn: 0.4))]), ("prism", [.init(.mirrors(p: 2, q: 7, turn: 0))]), ("honeycomb", [.init(.honeycomb(p: 5, q: 3, r: 4, size: 3.2, turn: 0.5), amount: 0.7)]),
         ("tiling", [.init(.tiling(cell: SIMD3(1.1, 0, 1.4), mirrored: false))]), ("mirrored tiling", [.init(.tiling(cell: SIMD3(1.1, 0.9, 1.4), mirrored: true), amount: 0.8)]),
         ("mandelbox steps", [.init(.mandelboxStep(limit: 1, inner: 0.5, outer: 1, scale: 1.8)), .init(.mandelboxStep(limit: 1, inner: 0.5, outer: 1, scale: 1.8))]),
+        ("plane fold", [.init(.planeFold(normal: SIMD3(1, 0.4, -0.3), distance: 0.2))]),
+        ("fold and scale, three times", (0..<3).flatMap { _ in [Transform(.mengerFold), .init(.planeFold(normal: SIMD3(0, 0, 1), distance: 0.3)), .init(.similarity(scale: 1.5, rotation: simd_quatf(angle: 0.3, axis: SIMD3(0, 1, 0)), move: SIMD3(-0.7, -0.5, -0.4))), .init(.scale(0.9))] }),
         ("a chain", [.init(.sphereFold(inner: 0.6, outer: 1.5), amount: 0.7), .init(.mirrors(p: 4, q: 3, turn: 0.2)), .init(.scale(1.6)), .init(.tiling(cell: SIMD3(1.5, 1.5, 1.5), mirrored: false)), .init(.inversion(centre: SIMD3(0.2, 0, 0), radius: 0.8), amount: 0.6)]),
     ]
     /// Points a little way in front of every hit, and all along the ray before it, are outside the shape;
@@ -606,6 +610,60 @@ struct EngineTests {
         let records = try draw(many), picture = renderer.picture.contents().bindMemory(to: SIMD4<UInt8>.self, capacity: size.0 * size.1)
         let last = records.indices.filter { records[$0].owner == 69 && records[$0].level == 0 }
         #expect(!last.isEmpty && last.allSatisfy { picture[$0].x > 0 && picture[$0].y == 0 })
+    }
+
+    /// A made-up scene like the app writes: a cube on a cube's corners, a level hidden, a group of steps run twice.
+    @Test("A plain solid with its copies opens as the app places it, solved or marched, locked or not")
+    func plainSolid() throws {
+        func scene(_ rules: String, _ warps: String = "", _ more: String = "") throws -> SceneFile {
+            try SceneFile(data: Data("""
+            {"name":"S","fractalType":"constructionPrimitive","fractalIterations":8,"formulaParamValues":[1,0.4,0,0,0],"position":[0,0,0],"scale":0.5\(more),"spaceWarpOps":[\(warps)],
+             "sceneState":{"geometry":{"scenePrimitives":[],"primitiveRepeats":[{"polytope":"cube","position":"corners","size":0.5,"gap":0.1,"levels":2,"rules":[\(rules)]}]}}}
+            """.utf8), formulas: [:])
+        }
+        // Every cube, listed: half as large each time, corner to corner and a tenth further.
+        func cubes(_ hidden: Set<Int>) -> [(SIMD3<Double>, Double)] {
+            var all: [(SIMD3<Double>, Double)] = [], last = [(SIMD3<Double>.zero, 0.4)]
+            for level in 0...2 {
+                if !hidden.contains(level) { all += last }
+                last = last.flatMap { c, h in (0..<8).map { i in (c + SIMD3(i & 1 == 0 ? 1 : -1, i & 2 == 0 ? 1 : -1, i & 4 == 0 ? 1 : -1) * h * 1.5 * 1.1, h / 2) } }
+            }
+            return all
+        }
+        for (rules, hidden) in [("", []), (#"{},{"mode":"hidden"}"#, [1]), (#"{"mode":"hidden"},{},{}"#, [0])] as [(String, Set<Int>)] {
+            let file = try scene(rules); #expect(file.missing.isEmpty && file.scene.nodes[0].transforms.isEmpty)   // so it is solved
+            let list = cubes(hidden), eye = SIMD3<Double>(0.9, 0.7, 2.6)
+            for options in [Renderer.Options(hitSize: 0.05), .init(strategy: .marched, hitSize: 0.05), .init(strategy: .marched, hitSize: 0.05, isLocked: true)] {
+                try renderer.render(file.scene, camera: Camera(eye: SIMD3<Float>(eye), fieldOfView: 0.6), width: 160, height: 160, options: options)
+                let drawn = UnsafeBufferPointer(start: renderer.records.contents().bindMemory(to: Record.self, capacity: 25600), count: 25600), f = -simd_normalize(eye), r = simd_normalize(simd_cross(f, SIMD3(0, 1, 0))), u = simd_cross(r, f), px = 2 * tan(0.3) / 160
+                var hits = 0, wrong = 0
+                for i in 0..<25600 {
+                    let d = simd_normalize(f + (Double(i % 160) - 79.5) * px * r - (Double(i / 160) - 79.5) * px * u); var t = Double.infinity
+                    for (c, h) in list {   // in the solid's units, twice as fine as the scene's
+                        let a = (c * 0.5 - h * 0.5 - eye) / d, b = (c * 0.5 + h * 0.5 - eye) / d, enter = simd_reduce_max(simd_min(a, b)), leave = simd_reduce_min(simd_max(a, b)); if enter < leave { t = min(t, enter) }
+                    }
+                    if t.isFinite { hits += 1 }
+                    if t.isFinite != (drawn[i].owner == 0) || (t.isFinite && abs(Double(drawn[i].t) - t) > 0.004 * t) { wrong += 1 }
+                }
+                #expect(hits > 1500 && Double(wrong) < 0.02 * Double(hits), "\(wrong) of \(hits)")   // corners and edges, each within a pixel
+            }
+        }
+        let group = #""groupID":"g","groupIterations":2"#
+        let file = try scene("", #"{"type":13,"strength":1,"p1":0,"p2":0,\#(group)},{"type":12,"axis":[0,0,1],"strength":1,"p1":0.5,"p2":0,\#(group)},{"type":30,"strength":0,"p1":1,"p2":0,"mobius":{"inverts":false,"scale":2,"move":[-1,-1,-1]},\#(group)}"#)
+        #expect(file.missing.isEmpty && file.scene.nodes[0].transforms.count == 7)
+        #expect(try scene(#"{},{"combine":"subtract"}"#).missing == ["a level that subtracts"])
+        #expect(try scene("", #"{"type":13,"strength":1,"p1":0,"p2":0,\#(group),"groupMode":"mandelbox"}"#).missing == ["1 space transform"])
+        #expect(try scene("", #"{"type":0,"strength":1,"p1":0,"p2":0}"#).missing == ["1 space transform"])
+    }
+
+    @Test("Locking changes the program and not the picture, and an unlocked scene still changes freely")
+    func locking() throws {
+        var scene = Scene(nodes: [Node(.formula(Self.formulas["Kleinian"]!.formula(container: 1.5)), transforms: [Transform(.kaleidoscope(segments: 5, rotation: 0, axis: SIMD3(0, 1, 0)), amount: 0.8)]), Node(.polytopeRepeat(PolytopeRepeat(levels: [.init(group: .icosahedron, corner: 0)])), placement: Placement(position: SIMD3(1.8, 0, 0), scale: 0.4))])
+        let live = try draw(scene), locked = try draw(scene, .init(isLocked: true)), compiles = renderer.geometryCompiles; #expect(compiles == 2)
+        var apart = 0; for (a, b) in zip(live, locked) where a.owner != b.owner || (a.owner != Record.nothing && abs(a.t - b.t) > 0.01 * a.t) { apart += 1 }
+        #expect(Double(apart) < 0.01 * Double(live.count { $0.owner != Record.nothing }), "\(apart)")
+        scene.nodes[0].placement.scale = 1.1; _ = try draw(scene); #expect(renderer.geometryCompiles == compiles)
+        _ = try draw(scene, .init(isLocked: true)); #expect(renderer.geometryCompiles == compiles + 1)
     }
 
     @Test("A still scene keeps its frame, any change makes a new one, and the kept one is right")
