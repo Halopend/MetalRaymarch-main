@@ -78,17 +78,20 @@ final class FrameLoop {
         }
         drawable.encodePresent(commandBuffer: command)
         let slots = slots, shared = shared, drawn = SIMD2(views[0].width, views[0].height), viewport = drawable.views[0].textureMap.viewport, covers = SIMD2(Int(viewport.width), Int(viewport.height))
-        let now = CACurrentMediaTime(), since = now - last; last = now
         command.addCompletedHandler { done in
-            let ms = (done.gpuEndTime - done.gpuStartTime) * 1000; slots.signal()
-            shared.report { $0.milliseconds += 0.1 * (ms - $0.milliseconds); $0.rate += 0.1 * (1 / max(since, 1e-3) - $0.rate); $0.drawn = drawn; $0.covers = covers }
+            let start = done.gpuStartTime, end = done.gpuEndTime; slots.signal()
+            shared.report {
+                // Two frames can be on their way at once. A frame's own time starts when the one before it is done.
+                let ms = (end - max(start, $0.end)) * 1000, since = end - $0.end; $0.end = end
+                $0.milliseconds += 0.1 * (ms - $0.milliseconds); $0.drawn = drawn; $0.covers = covers
+                if since < 1 { $0.gap += 0.1 * (since - $0.gap); $0.rate = 1 / max($0.gap, 1e-3) }
+            }
         }
         command.commit()
         // For whoever reads the console: what the window shows, every few seconds.
         count += 1; if count % 270 == 0 { let r = shared.readout; print(String(format: "%@%@: %.1f ms GPU, %.0f frames/s, %d x %d", wanted.name, wanted.options.castsShadows ? " with shadows" : "", r.milliseconds, r.rate, r.drawn.x, r.drawn.y) + (wanted.options.isLocked ? ", locked" : "")); fflush(stdout) }
     }
     private var count = 0
-    private var last = CACurrentMediaTime()
 
     /// The display's spacing of pixels for one eye, and which of its layers is this eye's.
     private func map(_ drawable: LayerRenderer.Drawable, _ view: LayerRenderer.Drawable.View) -> (any MTLRasterizationRateMap, Int)? {
