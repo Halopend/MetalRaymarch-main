@@ -1,6 +1,6 @@
 # Verified engine
 
-The first version of the engine described in [the specification](../Context/VERIFIED_ENGINE_SPEC.md). It stands apart from the app and shares no code with it.
+The engine described in [the specification](../Context/VERIFIED_ENGINE_SPEC.md). What was measured is in [the findings](../Context/VERIFIED_ENGINE_FINDINGS.md). It stands apart from the app and shares no code with it.
 
 ```
 swift test
