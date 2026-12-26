@@ -33,6 +33,8 @@ public struct FormulaFile: Sendable, Identifiable {
     public var sharesRays: Bool
     /// The function a distance comes from, in the file's own source.
     let entry: String, source: String
+    /// Whether the file also says what to colour by.
+    let gathers: Bool
 
     /// - Parameter helpers: formulas this one may call. A file names the ones it needs, or, from before
     ///   files did that, simply calls them.
@@ -65,6 +67,7 @@ public struct FormulaFile: Sendable, Identifiable {
         if let word = code.firstMatch(of: /\b(kernel|vertex|fragment)\b/) { throw Problem.forbidden(String(word.1)) }
         guard Self.defines(entry + "_Dist", in: text) else { throw Problem.missing(entry + "_Dist") }
 
+        gathers = Self.defines(entry, in: text)
         id = body.id; name = body.name; author = body.author; self.entry = entry
         iterations = body.defaultIterations ?? 8
         var needed = helpers.filter { helper in helper.entry != entry && text.firstMatch(of: try! Regex("\\b\(helper.entry)(_Dist)?\\s*\\(")) != nil }
@@ -136,8 +139,18 @@ public struct FormulaFile: Sendable, Identifiable {
             fp.rotMatrix2 = float3x3(1.0f); fp.rotationFlags = v[26] > 0 ? 1u : 0u;
             return \(name)_file::\(entry)_Dist(p, fp, fp.rotMatrix1, int(v[0]));
         }
+        \(gathers ? """
+        static float3 \(name)_orbit(float3 p, constant float* v, int passes) {
+            formula_support::FormulaParams fp; for (int i = 0; i < 16; ++i) fp.params[i] = v[i + 1];
+            fp.rotMatrix1 = float3x3(float3(v[17], v[18], v[19]), float3(v[20], v[21], v[22]), float3(v[23], v[24], v[25]));
+            fp.rotMatrix2 = float3x3(1.0f); fp.rotationFlags = v[26] > 0 ? 1u : 0u;
+            formula_support::OrbitData o; o.trap = 1.0f; o.trapIteration = 0; o.trapPosition = o.finalP = float3(0); o.iterationsUsed = int(v[0]);
+            \(name)_file::\(entry)(p, fp, fp.rotMatrix1, int(v[0]), passes, o);
+            return float3(sqrt(saturate(o.trap)), float(o.trapIteration) / float(max(o.iterationsUsed, 1)), atan2(o.trapPosition.y, o.trapPosition.x) * 0.15915494f + 0.5f);
+        }
+        """ : "")
         """, values: [Float(iterations ?? self.iterations)] + slots + (0..<3).flatMap { [m[$0].x, m[$0].y, m[$0].z] } + [turn == nil ? 0 : 1],
-        container: container, isCut: true, step: step, sharesRays: sharesRays, prelude: Self.support)
+        container: container, isCut: true, step: step, sharesRays: sharesRays, prelude: Self.support, orbit: gathers ? name + "_orbit" : nil)
     }
 
     /// What the format promises a formula: its parameters, and the helpers every formula could call.

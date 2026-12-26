@@ -6,9 +6,11 @@ import simd
 
 /// What the window and the frame loop tell each other.
 final class Shared: Sendable {
-    struct Wanted: Sendable { var scene = VerifiedEngine.Scene(nodes: []), eye = SIMD3<Float>(), far: Float = 200, options = Renderer.Options(), place = 0, name = "" }
+    struct Wanted: Sendable { var scene = VerifiedEngine.Scene(nodes: []), eye = SIMD3<Float>(), far: Float = 200, options = Renderer.Options(), place = 0, name = "", foveation: Float = 0 }
     struct Readout: Sendable { var milliseconds = 0.0, rate = 0.0, end = 0.0, gap = 1.0 / 90, drawn = SIMD2<Int>(), covers = SIMD2<Int>(), problem: String? }
-    private let state = Mutex((Wanted(), Readout()))
+    private let state = Mutex((Wanted(), Readout(), Standing()))
+    /// How the room stands in the scene. Hands change it, and so does choosing a scene.
+    func hold<T: Sendable>(_ body: @Sendable (inout Standing) -> T) -> T { state.withLock { body(&$0.2) } }
     var wanted: Wanted { get { state.withLock { $0.0 } } set { state.withLock { $0.0 = newValue } } }
     var readout: Readout { state.withLock { $0.1 } }
     func report(_ body: @Sendable (inout Readout) -> Void) { state.withLock { body(&$0.1) } }
@@ -22,6 +24,11 @@ final class VisionModel {
     var castsShadows = true { didSet { send() } }
     var sharesRays = true { didSet { send() } }
     var locks = false { didSet { send() } }
+    /// The scene's own colours, or plain ones.
+    var paints = true { didSet { send() } }
+    /// How fast pixels may grow away from the gaze. 0 leaves the display's own spacing.
+    var foveation = 4.0 { didSet { send() } }
+    func goBack() { place += 1; send() }
     var isInside = false
     private var place = 0
 
@@ -40,6 +47,7 @@ final class VisionModel {
 
     private func send() {
         guard let file = scenes.first(where: { $0.name == name }) else { return }
-        shared.wanted = .init(scene: file.scene, eye: file.camera.eye, far: file.camera.far, options: .init(sharesRays: sharesRays, castsShadows: castsShadows, isLocked: locks), place: place, name: name)
+        var scene = file.scene; if !paints { scene.palette = nil }
+        shared.wanted = .init(scene: scene, eye: file.camera.eye, far: file.camera.far, options: .init(sharesRays: sharesRays, castsShadows: castsShadows, isLocked: locks), place: place, name: name, foveation: Float(foveation))
     }
 }

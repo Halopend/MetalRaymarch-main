@@ -17,6 +17,9 @@ public struct EyeView: Sendable, Equatable {
     public var unit: Float = 1
     /// The two numbers of the projection that make a depth from a distance.
     public var depths = SIMD2<Float>()
+    /// For a view drawn with fewer pixels than its display has: which drawn column and row each of the display's own
+    /// falls in, and where in it. Empty when they are the same.
+    public var shownColumns: [Float] = [], shownRows: [Float] = []
     public var width: Int { columns.count - 1 }
     public var height: Int { rows.count - 1 }
 
@@ -47,5 +50,35 @@ public struct EyeView: Sendable, Equatable {
                   rows: (0...height).map { (1 - 2 * down($0) / screen.y + projection[2].y) / projection[1].y }, far: far)
         unit = simd_length(SIMD3(ahead.x, ahead.y, ahead.z)); depths = SIMD2(projection[2].z, projection[3].z)
         if let viewer { self.viewer = viewer }
+    }
+
+    /// The same view with fewer, larger pixels away from where the wearer looks: neighbouring columns, and rows, are drawn as
+    /// one. Inside `sharp`, an angle from the middle of the gaze in radians, nothing changes. Beyond it pixels may grow by
+    /// `growth` of the finest one for each radian. The display's spacing is finest at the gaze, so it says where that is.
+    public func foveated(sharp: Float = 0.2, growth: Float = 4) -> EyeView {
+        func merged(_ edges: [Float]) -> (edges: [Float], shown: [Float]) {
+            let sizes = zip(edges, edges.dropFirst()).map { abs($1 - $0) }, finest = sizes.min() ?? 0
+            // The middle of the finest stretch. On an even display that is the middle of the display.
+            let fine = sizes.indices.filter { sizes[$0] < 1.02 * finest }
+            guard growth > 0, finest > 0, let a = fine.first, let b = fine.last else { return (edges, []) }
+            let gaze = atan(0.5 * (edges[a] + edges[b + 1]))
+            func wanted(_ i: Int) -> Float { finest * (1 + growth * max(abs(atan(0.5 * (edges[i] + edges[i + 1])) - gaze) - sharp, 0)) }
+            // Outwards from the gaze, so that both sides are alike.
+            let start = min(max((a + b) / 2, 0), sizes.count - 1)
+            var cuts: Set<Int> = [0, sizes.count, start]
+            var size: Float = 0, i = start
+            while i < sizes.count { size += sizes[i]; if size + 0.5 * sizes[min(i + 1, sizes.count - 1)] > wanted(i) { cuts.insert(i + 1); size = 0 }; i += 1 }
+            size = 0; i = start - 1
+            while i >= 0 { size += sizes[i]; if size + 0.5 * sizes[max(i - 1, 0)] > wanted(i) { cuts.insert(i); size = 0 }; i -= 1 }
+            let kept = cuts.sorted(); if kept.count == edges.count { return (edges, []) }
+            var shown: [Float] = []; shown.reserveCapacity(sizes.count)
+            for (k, (from, to)) in zip(kept, kept.dropFirst()).enumerated() { for j in from..<to { shown.append(Float(k) + (Float(j - from) + 0.5) / Float(to - from)) } }
+            return (kept.map { edges[$0] }, shown)
+        }
+        let x = merged(columns), y = merged(rows)
+        guard !x.shown.isEmpty || !y.shown.isEmpty else { return self }
+        var view = self; view.columns = x.edges; view.rows = y.edges
+        view.shownColumns = x.shown.isEmpty ? (0..<width).map { Float($0) + 0.5 } : x.shown; view.shownRows = y.shown.isEmpty ? (0..<height).map { Float($0) + 0.5 } : y.shown
+        return view
     }
 }

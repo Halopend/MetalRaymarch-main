@@ -11,6 +11,8 @@ public struct CompiledScene: Sendable {
     public let hasMarchedNodes: Bool
     /// Whether room cleared around the viewer has to be marched before shapes behind folds are solved.
     public let marchesNearby: Bool
+    /// Whether a palette asks for more about each hit than the record holds.
+    public let gathers: Bool
 }
 
 /// How nodes with an equation are drawn. `marched` exists to compare against.
@@ -23,12 +25,12 @@ public enum SceneCompiler {
     public static func compile(_ scene: Scene, strategy: Strategy = .solved, isExact: Bool = false, isLocked: Bool = false) -> CompiledScene {
         let numbers = isLocked ? "kLocked" : "a.v"
         var layout: [NodeID: Range<Int>] = [:], next = 0
-        var functions: [String: String] = [:], preludes: [String] = [], solve = "", occlude = "", march = "", blocks = "", rest = "", bent = "", bentHits = "", hasMarched = false, tears = false
+        var functions: [String: String] = [:], preludes: [String] = [], solve = "", occlude = "", march = "", blocks = "", rest = "", bent = "", bentHits = "", hasMarched = false, tears = false, orbits = "", alongside = ""
         for (index, node) in scene.nodes.enumerated() {
             let words = pack(node).count
             layout[node.id] = next..<(next + words)
             let v = "\(numbers) + \(next)", isSolved = isExact && strategy == .solved && node.canBeSolvedThroughFolds, strategy = node.transforms.isEmpty ? best(strategy, for: node.content, isExact: isExact) : .marched
-            let before = march
+            let before = march; if scene.palette != nil { orbits += orbit(node, index, words: "\(numbers) + ", at: next) }
             if !node.transforms.isEmpty {
                 // Words: a placement as for a formula, each transform's own, then the shape's, unplaced.
                 hasMarched = true; tears = tears || node.transforms.contains { $0.map.tears }
@@ -62,6 +64,7 @@ public enum SceneCompiler {
                 if strategy == .solved {
                     solve += "    { SolvedHit h = walk\(shape)(o, d, best.t, \(v)); if (h.t < best.t) { best = h; owner = \(index) | h.level << 24; } }\n"
                     occlude += "    if (walk\(shape)(o, d, 1e9f, \(v)).t < 1e9f) return true;\n"
+                    alongside += "    best = min(best, cubeDistance\(shape)(p, \(v), level));\n"
                 } else {
                     march += "    { int level = 0; float e = cubeDistance\(shape)(p, \(v), level); if (e < best) { best = e; owner = \(index) | level << 24; } }\n"; hasMarched = true
                 }
@@ -69,6 +72,7 @@ public enum SceneCompiler {
                 if strategy == .solved {
                     solve += "    { SolvedHit h = \(walk(r))(o, d, best.t, \(v)); if (h.t < best.t) { best = h; owner = \(index) | h.level << 24; } }\n"
                     occlude += "    if (\(walk(r, normal: "false"))(o, d, 1e9f, \(v)).t < 1e9f) return true;\n"
+                    alongside += "    best = min(best, \(distance(r))(p, \(v), level));\n"
                 } else {
                     march += "    { int level = 0; float e = \(distance(r))(p, \(v), level); if (e < best) { best = e; owner = \(index) | level << 24; } }\n"; hasMarched = true
                 }
@@ -77,6 +81,7 @@ public enum SceneCompiler {
                 if strategy == .solved {
                     solve += "    { SolvedHit h = solidHit\(faces)(o, d, \(v)); if (h.t < best.t) { best = h; owner = \(index) | h.level << 24; } }\n"
                     occlude += "    if (solidHit\(faces)(o, d, \(v)).t < 1e9f) return true;\n"
+                    alongside += "    best = min(best, solidDistance\(faces)(p, \(v)));\n"
                 } else {
                     march += "    { const int level = 0; float e = solidDistance\(faces)(p, \(v)); if (e < best) { best = e; owner = \(index) | level << 24; } }\n"; hasMarched = true
                 }
@@ -128,8 +133,19 @@ public enum SceneCompiler {
         static void solveFolded(float3 o, float3 d, float from, float limit, constant Arena& a, thread SolvedHit& best, thread int& owner) {
         \(bentHits)}
         \(ShaderLibrary.geometryPasses)
+        \(scene.palette == nil ? "" : ShaderLibrary.orbits(orbits, alongside))
         """
-        return CompiledScene(geometrySource: source, layout: layout, wordCount: count, hasMarchedNodes: hasMarched, marchesNearby: scene.clearing != nil && !bent.isEmpty)
+        return CompiledScene(geometrySource: source, layout: layout, wordCount: count, hasMarchedNodes: hasMarched, marchesNearby: scene.clearing != nil && !bent.isEmpty, gathers: scene.palette != nil)
+    }
+
+    /// What a palette colours by, at a point of node `index`. A repeat's level is in the hit record already.
+    private static func orbit(_ node: Node, _ index: Int, words: String, at start: Int) -> String {
+        guard case .formula(let f) = node.content, let name = f.orbit else { return "" }
+        var at = start + placedWords, maps = ""
+        for t in node.transforms.merged { let m = t.map.packed(amount: t.amount); maps += "m = \(m.function)(m, \(words)\(at)\(m.function == "mapStep" ? ", from" : "")); "; at += m.words.count }
+        let start = "constant float* w = \(words)\(start); "
+        return "    case \(index): { \(start)" + (maps.isEmpty ? "const float3 q = placed(float4(p, 1), w); return \(name)(q, \(words)\(at), passes); }\n"
+            : "Warp m = { placed(float4(p, 1), w), 1.0f, 0.0f, 1e9f, 1e9f }; const float3 from = m.p; (void)from; \(maps)return \(name)(m.p, \(words)\(at), passes); }\n")
     }
 
     /// Solved, where that is wanted and either faster or asked for.

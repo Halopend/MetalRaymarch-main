@@ -1037,6 +1037,22 @@ Geometry and look in GPU milliseconds at 1024 × 1024, fastest frame.
 
 **Proven, no clear gain, left out:** one step rule for the whole honeycomb. Its mirrors are those of curved space inside the ball, so one stretch and one bend serve however many mirrors a point crosses (`KeepsCurved.step`). Against a bend for each mirror it won 0 to 12%, about the noise.
 
+### The app's colours, and a quarter turn (2026-12-26)
+
+**Built:** a scene's own colours (`Palette`): its gradient by orbit trap, iterations, depth, angle, normal or a blend, the sun and the spotlight, the app's quick soft shadows and dark corners, fog, bloom, moving hues, and the grade. A pass after the geometry gathers what the colour depends on at each hit, so a colour edit neither compiles nor makes a new hit record. Not drawn: glow, which needs the march's steps, the parts of bloom that need glow, vignette, neon schemes and surface effects. Lights that follow music stand as in silence.
+
+**The app's shadow is three distances for each light,** never darker than a fifth. The engine's own is exact and costs far more. So the shadow timings above compare two different things. With a palette the engine uses the app's.
+
+**A mistake found by comparing pictures:** the app turns every scene a quarter about its vertical axis before the scene's own turn. The engine did not, so it opened scenes from another side. Fixed. **The scene timings above were taken from that other side.** *Syncope* looks the same from both, so it is hardly touched. The others have to be timed again before they are compared with the app.
+
+**Compared** with the app's benchmark pictures at 1024 × 1024, the moving colours held still: *Kettle* is within 24 of 255 for 90% of pixels, *Wings* 67%, *Crystal Palace* 63%. By eye the hues agree in all three. The rest is mostly at edges and in the brightness of shaded places.
+
+### Fewer pixels away from the gaze, and hands (2026-12-26)
+
+`EyeView.foveated` draws neighbouring columns and rows as one away from the gaze, on top of the display's own spacing. The finest pixels say where the gaze is. Blocks and hits take the new widths as they are (`uneven_block`), and the finished picture is spread smoothly over the display's pixels. Not timed on a headset yet.
+
+`Standing` says how a room stands in a scene. One hand drags the scene, two resize it, and what was between them stays between them.
+
 ## 9. Order of work
 
 1. **Check** section 7. Done, and repeated on every change.

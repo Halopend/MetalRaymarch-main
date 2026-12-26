@@ -5,8 +5,9 @@ enum ShaderLibrary {
     static let common = """
     #include <metal_stdlib>
     using namespace metal;
-    struct Frame { float4 eye, viewer, right, up, forward, light, lightRight, lightUp, marched, clearing; float unused, far; uint2 size; uint lightCells; float step; uint shadows; float hitSize; uint steps, pad0, pad1, pad2; };
+    struct Frame { float4 eye, viewer, right, up, forward, light, lightRight, lightUp, marched, clearing; float unused, far; uint2 size; uint lightCells; float step; uint shadows; float hitSize; uint steps, passes; float corners, unit; float4 spot; };
     struct Record { float t; uint normal, owner; float light; };   // owner: the node, and from bit 24 its level.   // the hit record: all the look pass knows
+    struct Paint { half4 orbit; half2 shade, unused; };   // what a palette colours by
     struct SolvedHit { float t; float3 normal; int level; };   // level: of a repeat, 0 for its first shape
     constant uint kNothing = 0xffffffff;
     // The middle ray of a block of pixels, and how far from it the block's other rays are. `edges` is where the edges
@@ -820,20 +821,108 @@ enum ShaderLibrary {
     }
     """
 
+    /// A pass of its own, only for scenes with a palette: what the surface under each pixel is coloured by. Three numbers of
+    /// the formula's, or of the level of a repeat, and how open the place is.
+    static func orbits(_ cases: String, _ solved: String) -> String { """
+    // The distance to everything, solved shapes too.
+    static float anyDistance(float3 p, constant Frame& f, constant Arena& a) {
+        int level = 0, who; float tear; float best = marchAll(p, f, a, who, tear); (void)level;
+    \(solved)    return best;
+    }
+    static float3 orbitAt(float3 p, uint node, int passes, constant Frame& f, constant Arena& a) {
+        switch (node) {
+    \(cases)    default: return float3(1, 0.5f, 0.5f);
+        }
+    }
+    kernel void orbits(constant Frame& f [[buffer(0)]], constant Arena& a [[buffer(1)]], device const Record* records [[buffer(4)]], constant float* edges [[buffer(6)]],
+                       device Paint* out [[buffer(7)]], constant uint* levels [[buffer(8)]], uint2 id [[thread_position_in_grid]]) {
+        const uint i = id.y * f.size.x + id.x; const Record r = records[i]; if (r.owner == kNothing) return;
+        const Aim look = aim(id, 1, f, edges); const float3 p = f.eye.xyz + r.t * look.rd, n = unpackNormal(r.normal); const uint node = r.owner & 0xffffff;
+        float3 o = float3(1, 0.5f, 0.5f); if (f.passes > 0) o = orbitAt(p, node, int(f.passes), f, a);
+        // Each level of a repeat has an even share of the gradient, and is coloured by its middle.
+        if (levels[node] > 0) o.y = (float(r.owner >> 24) + 0.5f) / float(levels[node]);
+        float open = 1;
+        if (f.corners > 0) {
+            float share = 1;
+            for (int k = 0; k < 5; ++k) { const float h = (0.01f + 0.02f * float(k * k)) * f.unit; open -= (h - anyDistance(p + h * n, f, a)) / f.unit * share; share *= 0.7f; }
+        }
+        // The app's shadow: how near the way to the light comes to anything, from three distances along it. Never quite black.
+        float2 shade = 1;
+        if (f.spot.w > 0) for (int l = 0; l < 2; ++l) {
+            const float3 way = l == 0 ? f.light.xyz : normalize(f.spot.xyz - p); if (dot(way, n) <= 0) continue;
+            float t = 0.08f, last = 1e9f, s = f.spot.w > 1.5f ? 0.35f : 1.0f;
+            if (s == 1.0f) { for (int k = 0; k < 3 && t <= 4.0f && s > 0.2f; ++k) { const float h = anyDistance(p + t * f.unit * way, f, a) / f.unit; s = min(s, 10.0f * h / t); t += max(h >= 0.8f * last ? 1.5f * h : h, 0.15f); last = h; } s = max(saturate(s), 0.2f); }
+            shade[l] = s;
+        }
+        out[i] = { half4(half3(o), half(saturate(open))), half2(shade), half2(0) };
+    }
+    """ }
+
     /// The look pass has its own library. It reads the hit record and can never touch geometry.
     static let look = common + """
 
+    // Linear light to sRGB and back.
+    static float3 encoded(float3 c) { return select(1.055f * pow(max(c, 1e-6f), 1.0f / 2.4f) - 0.055f, 12.92f * c, c <= 0.0031308f); }
+    static float3 decoded(float3 c) { return select(pow((c + 0.055f) / 1.055f, 2.4f), c / 12.92f, c <= 0.04045f); }
     struct Look { float4 sky; float ambient; uint count; float2 pad; };
+    static float3 gradientAt(float t, constant float4* stops, int count, float smoothing, bool loops) {
+        t = saturate(t); if (count == 1) return stops[0].rgb;
+        const float first = stops[0].w, last = stops[count - 1].w; int a = count - 1, b = count - 1; float x = 0;
+        if (t < first || t >= last) {
+            if (!loops) return t < first ? stops[0].rgb : stops[count - 1].rgb;
+            b = 0; const float gap = 1.0f - last + first; x = gap > 0 ? (t >= last ? t - last : t + 1.0f - last) / gap : 0.0f;
+        } else for (int i = 0; i < count - 1; ++i) if (t >= stops[i].w && t <= stops[i + 1].w) { a = i; b = i + 1; const float gap = stops[b].w - stops[a].w; x = gap > 0 ? (t - stops[a].w) / gap : 0.0f; break; }
+        return mix(stops[a].rgb, stops[b].rgb, mix(x, x * x * (3.0f - 2.0f * x), smoothing));
+    }
+    // One pixel the way the app colours it: gradient, sun and spotlight, fog, then the grade. Linear light, 0 to 1.
+    static float3 painted(Record r, Paint paint, float3 rd, constant Frame& f, constant float4* v) {
+        float3 c = 0; const float inverse = v[4].z; const half4 orbit = paint.orbit;
+        if (r.owner != kNothing) {
+            const float3 n = unpackNormal(r.normal), p = f.eye.xyz + r.t * rd; const int mapping = int(v[0].y); float t = orbit.x;
+            if (mapping == 1) t = orbit.y; else if (mapping == 2) t = saturate(r.t * inverse * 0.1f); else if (mapping == 3) t = orbit.z;
+            else if (mapping == 4) t = saturate(n.y * 0.5f + 0.5f); else if (mapping == 5) t = mix(float(orbit.x), float(orbit.y), saturate(v[1].z));
+            const float3 own = gradientAt(fract(t * v[0].z + v[0].w), v + 10, int(v[0].x), v[1].x, v[1].y > 0);
+            const float3 to = (v[3].xyz - p) * inverse; const float far = max(length(to), 1e-6f); const float3 spot = to / far, warm = 1.0f + clamp(v[4].x, -1.0f, 1.0f) * float3(0.25f, 0, -0.45f);
+            const float bright = max(dot(spot, n), 0.0f) * pow(far, -2.25f) * 0.25f * v[3].w * float(paint.shade.y), sunny = max(dot(v[2].xyz, n), 0.0f) * v[2].w * float(paint.shade.x) * (r.light > 0 ? 1.0f : 0.0f);
+            const float ambient = (0.15f + 0.1f * (n.y * 0.5f + 0.5f)) * mix(1.0f, float(orbit.w), v[1].w);
+            c = own * (bright * warm + sunny + ambient);
+            const float edge = max(1.0f - saturate(-dot(n, rd)), 0.0f), glance = 0.04f + 0.96f * edge * edge * edge * edge * edge;
+            c += 2.0f * glance * (pow(max(dot(n, normalize(spot - rd)), 1e-6f), v[4].y) * bright * warm + pow(max(dot(n, normalize(v[2].xyz - rd)), 1e-6f), v[4].y) * sunny);
+        }
+        if (v[5].w > 1e-4f) c = mix(v[5].rgb, c, r.owner == kNothing ? 0.0f : saturate(exp(1.5f - 2.0f * r.t * inverse * v[5].w)));
+        c = clamp(c, 0.0f, 8.0f);
+        if (v[4].w > 0) {   // around the colour wheel
+            const float3 y = float3(dot(c, float3(0.299f, 0.587f, 0.114f)), dot(c, float3(0.596f, -0.274f, -0.322f)), dot(c, float3(0.211f, -0.523f, 0.312f)));
+            const float i = y.y * v[9].x - y.z * v[9].y, q = y.y * v[9].y + y.z * v[9].x;
+            c = mix(c, saturate(float3(y.x + 0.956f * i + 0.621f * q, y.x - 0.272f * i - 0.647f * q, y.x - 1.106f * i + 1.703f * q)), v[4].w);
+        }
+        c = mix(float3(dot(c, float3(0.2126f, 0.7152f, 0.0722f))), c, v[7].x); c = (c - 0.5f) * v[7].y + 0.5f;
+        if (v[6].w > 1e-3f) {
+            const float light = dot(c, float3(0.299f, 0.587f, 0.114f)), from = mix(0.52f, 0.22f, v[6].w);
+            c += mix(v[6].rgb, saturate(c + 0.08f), 0.35f) * smoothstep(from - 0.18f, from + 0.18f, light) * (0.18f + 1.25f * v[6].w);
+        }
+        c *= 1.0f + v[7].w;
+        c = mix(float3(dot(c, float3(0.299f, 0.587f, 0.114f))), c, 1.0f + (1.0f - max(c.r, max(c.g, c.b))) * v[8].x);
+        c += v[8].y * (1.0f - c);
+        if (abs(v[8].z) > 1e-3f) { const float3 d = c - 0.5f; c = sign(d) * 0.5f * pow(abs(d) * 2.0f, 1.0f / (1.0f + 0.7f * v[8].z)) + 0.5f; }
+        c = max(c, 0.0f);
+        c = mix(min(c, 1.0f), saturate(c * (2.51f * c + 0.03f) / (c * (2.43f * c + 0.59f) + 0.14f)), v[8].w);
+        return saturate(pow(max(c, 1e-4f), v[7].z));
+    }
     kernel void look(constant Frame& f [[buffer(0)]], constant Look& look [[buffer(1)]], constant float4* colors [[buffer(2)]],
-                     device const Record* in [[buffer(3)]], device uchar4* out [[buffer(4)]], constant float* edges [[buffer(6)]], uint2 id [[thread_position_in_grid]]) {
+                     device const Record* in [[buffer(3)]], device uchar4* out [[buffer(4)]], constant float* edges [[buffer(6)]],
+                     constant float4* palette [[buffer(5)]], device const Paint* orbits [[buffer(7)]], uint2 id [[thread_position_in_grid]]) {
         const Record r = in[id.y * f.size.x + id.x];
+        if (palette[0].x > 0) {
+            out[id.y * f.size.x + id.x] = uchar4(uchar3(encoded(painted(r, orbits[id.y * f.size.x + id.x], aim(id, 1, f, edges).rd, f, palette)) * 255.0f + 0.5f), 255); return;
+        }
         float3 c = look.sky.rgb * mix(1.15f, 0.6f, saturate(0.5f - aim(id, 1, f, edges).rd.y));
         if (r.owner != kNothing) {
             const float3 n = unpackNormal(r.normal);
             const float4 whole = colors[r.owner & 0xffffff]; const float3 own = whole.w > 0 ? colors[uint(whole.w) + (r.owner >> 24)].rgb : whole.rgb;
             c = own * (look.ambient * (0.65f + 0.35f * n.y) * (0.5f + look.sky.rgb) + (1.0f - look.ambient) * r.light);
         }
-        out[id.y * f.size.x + id.x] = uchar4(uchar3(pow(saturate(c), 1.0f / 2.2f) * 255.0f + 0.5f), 255);
+        out[id.y * f.size.x + id.x] = uchar4(uchar3(encoded(saturate(c)) * 255.0f + 0.5f), 255);
     }
     // Puts the finished picture on a display that wants colour and depth, pixel for pixel. `depths` turns a distance straight
     // ahead into the display's depth.
@@ -841,11 +930,19 @@ enum ShaderLibrary {
     struct Shown { float4 color [[color(0)]]; float depth [[depth(any)]]; };
     vertex Corner corner(uint i [[vertex_id]], constant uint& layer [[buffer(0)]]) { return { float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1), layer }; }
     fragment Shown shown(Corner c [[stage_in]], constant Frame& f [[buffer(0)]], constant float2& depths [[buffer(1)]], device const uchar4* picture [[buffer(2)]],
-                         device const Record* records [[buffer(3)]], constant float* edges [[buffer(6)]], constant float2& corner [[buffer(7)]], constant uint& decodes [[buffer(8)]]) {
-        const uint2 id = min(uint2(c.at.xy - corner), f.size - 1); const uint i = id.y * f.size.x + id.x; const Record r = records[i];
+                         device const Record* records [[buffer(3)]], constant float* edges [[buffer(6)]], constant float2& corner [[buffer(7)]], constant uint& decodes [[buffer(8)]],
+                         constant float* places [[buffer(9)]], constant uint2& shown [[buffer(10)]]) {
+        // `shown` is the display's size where fewer pixels were drawn, and `places` where each of its own falls among them.
+        const uint2 at = uint2(c.at.xy - corner); const float2 place = shown.x ? float2(places[min(at.x, shown.x - 1)], places[shown.x + min(at.y, shown.y - 1)]) : float2(at) + 0.5f;
+        const uint2 id = min(uint2(place), f.size - 1); const uint i = id.y * f.size.x + id.x; const Record r = records[i];
         const float ahead = r.t * dot(aim(id, 1, f, edges).rd, f.forward.xyz);
-        const float3 stored = float3(picture[i].rgb) / 255.0f;
-        return { float4(decodes ? pow(stored, 2.2f) : stored, 1), r.owner == kNothing ? 0.0f : saturate((depths.y - depths.x * ahead) / ahead) };
+        float3 stored = float3(picture[i].rgb) / 255.0f;
+        if (shown.x) {   // smoothly between the four nearest
+            const float2 q = max(place - 0.5f, 0.0f), w = fract(q); const uint2 a = min(uint2(q), f.size - 1), b = min(a + 1, f.size - 1);
+            #define AT(X, Y) float3(picture[(Y) * f.size.x + (X)].rgb)
+            stored = mix(mix(AT(a.x, a.y), AT(b.x, a.y), w.x), mix(AT(a.x, b.y), AT(b.x, b.y), w.x), w.y) / 255.0f;
+        }
+        return { float4(decodes ? decoded(stored) : stored, 1), r.owner == kNothing ? 0.0f : saturate((depths.y - depths.x * ahead) / ahead) };
     }
     // Puts the finished picture on screen.
     kernel void show(device const uchar4* picture [[buffer(0)]], texture2d<float, access::write> screen [[texture(0)]], uint2 id [[thread_position_in_grid]]) {

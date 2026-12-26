@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// A scene saved by the app, read for its shape: one fractal, where it sits, the room cleared around the
-/// viewer, and the view it opens on. Its colours, lights and music are not read.
+/// viewer, the view it opens on, and its colours and lights. Music is not read: lights that follow it stand as in silence.
 public struct SceneFile: Sendable {
     public enum Problem: Error, LocalizedError {
         case unreadable, noFormula(String)
@@ -43,13 +43,21 @@ public struct SceneFile: Sendable {
             var position: [Float], scale: Float, detailScale: Float?
             var worldRotationX: Float?, worldRotationY: Float?, worldRotationZ: Float?, worldRotationW: Float?
             var safetyBubbleEnabled: Bool?, safetyBubbleRadius: Float?, safetyBubbleShape: Float?, safetyBubbleBlend: Float?, safetyBubbleFadeEnabled: Bool?, safetyBubbleFadeWidth: Float?
+            struct Stop: Decodable { var color: [Float], position: Float }
+            struct Gradient: Decodable { var stops: [Stop]?, mappingMode: Int?, repeatCount: Float?, offset: Float?, smoothing: Float? }
+            struct Colours: Decodable { var gradient: Gradient? }
+            struct Effect: Decodable { var enabled: Bool?, intensity: Float?, strength: Float?, speed: Float?, mirrorLoop: Bool?, colorRed: Float?, colorGreen: Float?, colorBlue: Float? }
+            struct Lights: Decodable { var spotAzimuth: Float?, spotElevation: Float?, spotWarmth: Float?, sunAzimuth: Float?, sunElevation: Float?, sunStrength: Float? }
+            var gradientState: Colours?, colorMix: Float?, colorIterations: Float?, fogEffect: Effect?, bloomEffect: Effect?, gradientCycleEffect: Effect?, hueRotationEffect: Effect?
+            var lights: Lights?, lightingMode: String?, lightingSoftness: Float?, spotlightBrightness: Float?, aoStrength: Float?, tonemapStrength: Float?
+            var colorSchemeSaturation: Float?, colorSchemeContrast: Float?, colorSchemeGamma: Float?, colorSchemeVibrance: Float?, colorSchemeShadows: Float?, colorSchemeHighlights: Float?, colorSchemeCurve: Float?
             var spaceWarpOps: [Warp]?, boundingShapeEnabled: Bool?, sphereProjectionEnabled: Bool?, sphericalInversionMode: String?, boundToSpaceEnabled: Bool?, linearRailEffect: Switch?, sceneState: State?
         }
         guard let body = try? JSONDecoder().decode(Body.self, from: try Self.unpacked(data)), body.position.count == 3 else { throw Problem.unreadable }
         let kind = body.fractalType == "custom" ? body.embeddedFormula?.name ?? "custom" : body.fractalType
         // The app draws from 3 in front of the origin, looking down -z, 60 degrees high.
         let position = SIMD3(body.position[0], body.position[1], body.position[2]), eye = SIMD3<Float>(0, 0, 3), size = body.scale * (body.detailScale ?? 1)
-        let turn = simd_quatf(ix: body.worldRotationX ?? 0, iy: body.worldRotationY ?? 0, iz: body.worldRotationZ ?? 0, r: body.worldRotationW ?? 1)
+        let turn = simd_quatf(ix: body.worldRotationX ?? 0, iy: body.worldRotationY ?? 0, iz: body.worldRotationZ ?? 0, r: body.worldRotationW ?? 1) * simd_quatf(angle: -.pi / 2, axis: SIMD3(0, 1, 0))   // the app turns every scene a quarter first
         // How far the app looks, in the fractal's own units, and further for one drawn small.
         let isEndless = kind == "kleinian" || kind == "theliPseudoKleinian", floor: Float = isEndless ? 0.02 : 0.15, near: Float = isEndless ? 24 : 12
         var far = min(isEndless ? 420 : 80, near / max(min(size, body.scale), floor))
@@ -72,6 +80,38 @@ public struct SceneFile: Sendable {
         name = body.name; moves = body.linearRailEffect?.enabled == true
         scene = Scene(nodes: [Node(content, placement: Placement(position: position, scale: size, rotation: simd_normalize(turn)), color: SIMD3(0.9, 0.7, 0.45), reach: around)], clearing: clearing)
         camera = Camera(eye: eye, target: eye - SIMD3(0, 0, 1), fieldOfView: .pi / 3, far: far * size)
+        scene.palette = palette(); if let sun = scene.palette?.sun { scene.light = simd_normalize(sun) }
+        // The app's own numbers for its lights and grade (makePrecomputedLighting), in the scene's space.
+        func palette() -> Palette? {
+            guard let g = body.gradientState?.gradient, let stops = g.stops?.filter({ $0.color.count == 3 }).prefix(8), !stops.isEmpty else { return nil }
+            func on(_ e: Body.Effect?) -> Body.Effect? { e?.enabled == true ? e : nil }
+            func color(_ e: Body.Effect?) -> SIMD3<Float> { SIMD3(e?.colorRed ?? 0, e?.colorGreen ?? 0, e?.colorBlue ?? 0) }
+            func direction(_ azimuth: Float, _ elevation: Float) -> SIMD3<Float> { let a = azimuth * .pi / 180, e = elevation * .pi / 180; return SIMD3(sin(a) * cos(e), sin(e), cos(a) * cos(e)) }
+            var p = Palette(); let turn = simd_normalize(turn)
+            p.stops = stops.map { SIMD4($0.color[0], $0.color[1], $0.color[2], $0.position) }.sorted { $0.w < $1.w }
+            p.mapping = Palette.Mapping(rawValue: g.mappingMode ?? 5) ?? .trap; p.repeats = g.repeatCount ?? 1; p.offset = g.offset ?? 0; p.smoothing = g.smoothing ?? 1
+            p.loops = body.gradientCycleEffect?.mirrorLoop ?? false; p.mix = body.colorMix ?? 1; p.passes = max(Int(body.colorIterations ?? 8), 1); p.unit = size; p.corners = body.aoStrength ?? 1
+            let vibrance = body.colorSchemeVibrance ?? 0, softness = min(max(body.lightingSoftness ?? 0, 0), 1), soft = SIMD3<Float>(0.3235, 0.0924, 0.2773), sharp = SIMD3<Float>(0.7420, 0.2119, 0.6360), l = body.lights
+            let blended = soft + (sharp - soft) * vibrance; var sun = blended + (soft - blended) * softness
+            if let a = l?.sunAzimuth, let e = l?.sunElevation, a != 49.399 || e != 12.234 { sun = direction(a, e) * simd_length(sun) }
+            // Where the moving and musical lights stand at the start, in silence.
+            var spot = SIMD3<Float>(2, 1.5, 2), bright: Float = 1; let start: Float = 15
+            switch body.lightingMode {
+            case "audioReactive": spot = SIMD3(1.5, 1, 1.5); bright = 0.5
+            case "visualizer": spot = SIMD3(2 * sin(1.5 * start), 1, 2 * cos(1.5 * start)); bright = 0.3
+            case "animated": spot = SIMD3(-0.78 + 3 * sin(2.14 * 15.03), 0.05 + 2.5 * sin(0.942 * 15.03 + 1.3), 0.05 + 3.5 * cos(3.594 * 15.03)); bright = 0.9
+            default: if let a = l?.spotAzimuth, let e = l?.spotElevation, a != 45 || e != 27.938 { spot = direction(a, e) * simd_length(spot) }
+            }
+            p.sun = turn.act(sun); p.sunStrength = (0.15 + 0.05 * softness) * (l?.sunStrength ?? 1); p.spot = position + size * turn.act(spot); p.spotWarmth = l?.spotWarmth ?? 0
+            let intensity: Float = 0.7 + 0.5 * vibrance; p.spotStrength = bright * (intensity + (1 - intensity) * softness) * (body.spotlightBrightness ?? 1); p.shininess = 20 + 90 * (1 - softness)
+            if let fog = on(body.fogEffect) { p.fog = color(fog); p.fogAmount = (fog.intensity ?? 0) * min(max(size, 1e-4), 1) }
+            if let bloom = on(body.bloomEffect) { p.bloom = color(bloom); p.bloomStrength = bloom.strength ?? 0 }
+            if let cycle = on(body.gradientCycleEffect) { p.cycling = cycle.speed ?? 0 }
+            if let hue = on(body.hueRotationEffect) { p.hueSpeed = hue.speed ?? 0; p.hueAmount = hue.intensity ?? 0 }
+            p.saturation = body.colorSchemeSaturation ?? 1; p.contrast = body.colorSchemeContrast ?? 1; p.gamma = body.colorSchemeGamma ?? 1; p.vibrance = vibrance
+            p.shadows = body.colorSchemeShadows ?? 0; p.highlights = body.colorSchemeHighlights ?? 0; p.curve = body.colorSchemeCurve ?? 0; p.tonemap = body.tonemapStrength ?? 0
+            return p
+        }
         func read(_ o: Body.Warp) -> [Transform]? {
             func v(_ a: [Float]?, _ standard: SIMD3<Float>) -> SIMD3<Float> { a.map { $0.count == 3 ? SIMD3($0[0], $0[1], $0[2]) : standard } ?? standard }
             // For some kinds `axis` was saved long before it meant anything, and what counts is `controlAxis`.

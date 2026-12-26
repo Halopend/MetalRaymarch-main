@@ -11,7 +11,10 @@ public struct Frame {
     /// The shortest step any formula asks for. Hits are as near as with full steps.
     var step: Float = 1
     var shadows: UInt32 = 1, hitSize: Float = 0.5
-    var steps: UInt32 = 1000, pad = (UInt32(0), UInt32(0), UInt32(0))
+    /// For a palette: how many passes may colour, whether corners darken, and the scene's units in one of the shape's.
+    var steps: UInt32 = 1000, passes: UInt32 = 0, corners: Float = 0, unit: Float = 1
+    /// Where a palette's spotlight is. Then 1 for the app's soft shadows, 2 for its even shade when shadows are off, 0 for exact ones.
+    var spot = SIMD4<Float>()
 }
 
 /// What the geometry pass leaves for the look pass, one per pixel.
@@ -51,7 +54,7 @@ public final class Renderer {
     private let queue: MTLCommandQueue, lookPipeline: MTLComputePipelineState, showPipeline: MTLComputePipelineState
     private let lookLibrary: MTLLibrary, writesDepth: MTLDepthStencilState
     private var shownPipelines: [[UInt]: MTLRenderPipelineState] = [:]
-    private struct Program { let blocks, lightBlocks, geometry: MTLComputePipelineState, nearby: MTLComputePipelineState? }
+    private struct Program { let blocks, lightBlocks, geometry: MTLComputePipelineState, nearby, orbits: MTLComputePipelineState? }
     private var programs: [String: Program] = [:]
     /// Source that did not compile, so a window asking 60 times a second is told, not kept waiting.
     private var failures: [String: any Error] = [:]
@@ -68,7 +71,7 @@ public final class Renderer {
     /// What is kept for each eye.
     private struct Eye {
         var width = 0, height = 0, key: FrameKey?, columns: [Float] = [], rows: [Float] = []
-        var records: MTLBuffer!, picture: MTLBuffer!, edges: MTLBuffer!, blocks: [MTLBuffer] = []
+        var records: MTLBuffer!, picture: MTLBuffer!, edges: MTLBuffer!, blocks: [MTLBuffer] = [], orbits: MTLBuffer!
     }
     private var eyes = [Eye()]
     /// Turn off to time frames, or to compare them.
@@ -99,7 +102,7 @@ public final class Renderer {
         let library: MTLLibrary
         do { library = try device.makeLibrary(source: compiled.geometrySource, options: nil) } catch { failures[compiled.geometrySource] = error; throw error }
         func pipeline(_ name: String) throws -> MTLComputePipelineState { try device.makeComputePipelineState(function: library.makeFunction(name: name)!) }
-        let built = Program(blocks: try pipeline("blocks"), lightBlocks: try pipeline("lightBlocks"), geometry: try pipeline("geometry"), nearby: compiled.marchesNearby ? try pipeline("nearby") : nil)
+        let built = Program(blocks: try pipeline("blocks"), lightBlocks: try pipeline("lightBlocks"), geometry: try pipeline("geometry"), nearby: compiled.marchesNearby ? try pipeline("nearby") : nil, orbits: compiled.gathers ? try pipeline("orbits") : nil)
         geometryCompiles += 1
         lastCompileSeconds = (ContinuousClock.now - start) / .seconds(1)
         programs[compiled.geometrySource] = built
@@ -110,7 +113,7 @@ public final class Renderer {
         let w = view.width, h = view.height
         if eyes[i].width != w || eyes[i].height != h {
             eyes[i] = Eye(width: w, height: h, records: device.makeBuffer(length: w * h * MemoryLayout<Record>.stride, options: .storageModeShared), picture: device.makeBuffer(length: w * h * 4, options: .storageModeShared),
-                          blocks: Self.blockSizes.map { device.makeBuffer(length: ((w + Int($0) - 1) / Int($0)) * ((h + Int($0) - 1) / Int($0)) * 4, options: .storageModePrivate)! })
+                          blocks: Self.blockSizes.map { device.makeBuffer(length: ((w + Int($0) - 1) / Int($0)) * ((h + Int($0) - 1) / Int($0)) * 4, options: .storageModePrivate)! }, orbits: device.makeBuffer(length: w * h * 16, options: .storageModeShared))
         }
         if eyes[i].columns != view.columns || eyes[i].rows != view.rows {   // a new buffer: the GPU may still read the last one
             let edges = view.columns + view.rows
@@ -151,6 +154,7 @@ public final class Renderer {
         shared.lightRight = SIMD4(lightRight, 0); shared.lightUp = SIMD4(simd_cross(scene.light, lightRight), 0)
         shared.marched = SceneCompiler.marchedBounds(scene, strategy: options.strategy, isExact: options.isExact)
         shared.shadows = options.castsShadows ? 1 : 0; shared.hitSize = options.hitSize; shared.steps = UInt32(options.steps)
+        if let p = scene.palette { shared.passes = p.gathers ? UInt32(max(p.passes, 1)) : 0; shared.corners = p.corners > 0 ? 1 : 0; shared.unit = p.unit; if p.softShadows { shared.shadows = 0; shared.spot = SIMD4(p.spot, options.castsShadows ? 1 : 2) } }
         if let c = scene.clearing { shared.clearing = SIMD4(c.radius, min(max(c.squareness, 0), 1), max(c.fade, 1e-4), min(max(c.strength, 0), 1)) }
         for case .formula(let f) in scene.nodes.map(\.content) { shared.step = min(shared.step, f.step) }
         var frames = views.map { view in
@@ -161,7 +165,7 @@ public final class Renderer {
         let keys = zip(views, frames).map { view, frame in FrameKey(source: compiled.geometrySource, arena: arena, frame: withUnsafeBytes(of: frame) { Array($0) }, columns: view.columns, rows: view.rows, sharesRays: options.sharesRays, sharesShadows: options.sharesShadows) }
         let drawn = views.indices.filter { !(keepsFrames && keys[$0] == eyes[$0].key) }
         if lightBuffers.isEmpty { lightBuffers = Self.lightSizes.map { let n = Int(Self.fineCells / $0); return device.makeBuffer(length: n * n * 4, options: .storageModePrivate)! } }
-        if !drawn.isEmpty && options.castsShadows && options.sharesShadows && compiled.hasMarchedNodes {
+        if !drawn.isEmpty && shared.shadows != 0 && options.sharesShadows && compiled.hasMarchedNodes {
             let lightWanted = LightKey(source: compiled.geometrySource, arena: arena, light: scene.light)
             let wanted = lightWanted == lightKey ? Self.fineCells : Self.quickCells
             shared.lightCells = wanted; for i in frames.indices { frames[i].lightCells = wanted }
@@ -204,6 +208,11 @@ public final class Renderer {
                 if let nearby = program.nearby { encoder.setComputePipelineState(nearby); dispatch(encoder, eye.width, eye.height) }
                 encoder.setComputePipelineState(program.geometry)
                 dispatch(encoder, eye.width, eye.height)
+                if let orbits = program.orbits {
+                    // How many levels share the gradient. 0 for a shape without any.
+                    bind(scene.nodes.map { UInt32($0.levels > 0 ? $0.levels + 1 : 0) } + [0], at: 8, to: encoder)
+                    encoder.setBuffer(eye.orbits, offset: 0, index: 7); encoder.setComputePipelineState(orbits); dispatch(encoder, eye.width, eye.height)
+                }
             }
         } }
         for i in drawn { eyes[i].key = keys[i] }; self.frames += drawn.count
@@ -215,12 +224,13 @@ public final class Renderer {
             colors[i].w = Float(colors.count)
             colors += (0...node.levels).map { SIMD4(node.color(ofLevel: $0, at: scene.time), 0) }
         }
+        let palette = scene.palette.flatMap { $0.stops.isEmpty ? nil : $0.packed(at: scene.time) } ?? [.zero]
         pass(\.look) { encoder in
             encoder.setComputePipelineState(lookPipeline)
-            encoder.setBytes(&look, length: MemoryLayout<Look>.stride, index: 1); bind(colors, at: 2, to: encoder)
+            encoder.setBytes(&look, length: MemoryLayout<Look>.stride, index: 1); bind(colors, at: 2, to: encoder); bind(palette, at: 5, to: encoder)
             for i in views.indices {
                 encoder.setBytes(&frames[i], length: MemoryLayout<Frame>.stride, index: 0); encoder.setBuffer(eyes[i].edges, offset: 0, index: 6)
-                encoder.setBuffer(eyes[i].records, offset: 0, index: 3); encoder.setBuffer(eyes[i].picture, offset: 0, index: 4)
+                encoder.setBuffer(eyes[i].records, offset: 0, index: 3); encoder.setBuffer(eyes[i].picture, offset: 0, index: 4); encoder.setBuffer(eyes[i].orbits, offset: 0, index: 7)
                 dispatch(encoder, eyes[i].width, eyes[i].height)
             }
         }
@@ -254,8 +264,11 @@ public final class Renderer {
         frame.size = SIMD2(UInt32(view.width), UInt32(view.height)); frame.right = SIMD4(view.right, 0); frame.up = SIMD4(view.up, 0); frame.forward = SIMD4(view.forward, 0)
         // A target that encodes sRGB itself, or keeps linear light, wants the colours back in linear light.
         var decodes: UInt32 = [.bgra8Unorm_srgb, .rgba8Unorm_srgb, .rgba16Float].contains(color) ? 1 : 0
+        let isMerged = !view.shownColumns.isEmpty, shown = isMerged ? SIMD2(view.shownColumns.count, view.shownRows.count) : SIMD2(view.width, view.height)
+        var merged = isMerged ? SIMD2(UInt32(shown.x), UInt32(shown.y)) : .zero; let places = isMerged ? view.shownColumns + view.shownRows : [0]
+        encoder.setFragmentBuffer(device.makeBuffer(bytes: places, length: places.count * 4, options: .storageModeShared), offset: 0, index: 9); encoder.setFragmentBytes(&merged, length: 8, index: 10)
         encoder.setRenderPipelineState(shownPipelines[format]!); encoder.setDepthStencilState(writesDepth)
-        encoder.setViewport(MTLViewport(originX: Double(corner.x), originY: Double(corner.y), width: Double(view.width), height: Double(view.height), znear: 0, zfar: 1))
+        encoder.setViewport(MTLViewport(originX: Double(corner.x), originY: Double(corner.y), width: Double(shown.x), height: Double(shown.y), znear: 0, zfar: 1))
         encoder.setVertexBytes(&layer, length: 4, index: 0)
         encoder.setFragmentBytes(&frame, length: MemoryLayout<Frame>.stride, index: 0); encoder.setFragmentBytes(&depths, length: 8, index: 1)
         encoder.setFragmentBuffer(eyes[i].picture, offset: 0, index: 2); encoder.setFragmentBuffer(eyes[i].records, offset: 0, index: 3); encoder.setFragmentBuffer(eyes[i].edges, offset: 0, index: 6)

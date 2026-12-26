@@ -9,9 +9,12 @@ struct EngineVisionApp: App {
     @State private var model = VisionModel()
 
     var body: some SwiftUI.Scene {
-        WindowGroup { ControlView(model: model) }.defaultSize(width: 480, height: 700)
+        WindowGroup { ControlView(model: model) }.defaultSize(width: 480, height: 880)
         ImmersiveSpace(id: "engine") {
-            CompositorLayer(configuration: Layer()) { layer in FrameLoop.start(layer, model.shared) }
+            CompositorLayer(configuration: Layer()) { layer in
+                let hands = Hands(model.shared); layer.onSpatialEvent = { hands.moved($0) }
+                FrameLoop.start(layer, model.shared)
+            }
         }.immersionStyle(selection: .constant(.full), in: .full)
     }
 }
@@ -35,11 +38,15 @@ struct ControlView: View {
             Section("Scene") {
                 Picker("Scene", selection: $model.name) { ForEach(model.scenes, id: \.name) { Text($0.name).tag($0.name) } }
                 Button(model.isInside ? "Leave" : "Enter") { Task { await toggle() } }
+                Button("Back to the start") { model.goBack() }
+                Text("Pinch and drag to move the scene. Pinch with both hands and pull apart to make it larger.").font(.callout).foregroundStyle(.secondary)
             }
             Section("How it is drawn") {
+                Toggle("Scene colours", isOn: $model.paints)
                 Toggle("Shadows", isOn: $model.castsShadows)
                 Toggle("Share rays", isOn: $model.sharesRays)
                 Toggle("Lock the shape", isOn: $model.locks)
+                LabeledContent("Foveation") { Slider(value: $model.foveation, in: 0...10) }
             }
             Section("Last frames") {
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in

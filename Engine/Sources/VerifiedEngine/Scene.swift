@@ -154,7 +154,11 @@ public struct Formula: Sendable {
     public var sharesRays: Bool
     /// Source shared by every formula that names the same.
     public var prelude: String
-    public init(function: String, source: String, values: [Float], container: Float, guarantee: Guarantee = .estimated, isCut: Bool = false, step: Float = 1, sharesRays: Bool = true, prelude: String = "") {
+    /// `static float3 <orbit>(float3 p, constant float* v, int passes)`: what a palette colours by. The root of the orbit's trap, the
+    /// share of the passes it took, and its angle, each from 0 to 1.
+    public var orbit: String?
+    public init(function: String, source: String, values: [Float], container: Float, guarantee: Guarantee = .estimated, isCut: Bool = false, step: Float = 1, sharesRays: Bool = true, prelude: String = "", orbit: String? = nil) {
+        self.orbit = orbit
         self.function = function; self.source = source; self.values = values; self.container = container; self.guarantee = guarantee
         self.isCut = isCut; self.step = step; self.sharesRays = sharesRays; self.prelude = prelude
     }
@@ -243,6 +247,8 @@ public struct Scene: Sendable {
     public var sky: SIMD3<Float>
     public var ambient: Float
     public var clearing: Clearing?
+    /// The app's way of colouring. Without one, each node has its own colour under one light.
+    public var palette: Palette?
     /// In seconds. Only colours that pulse read it.
     public var time = 0.0
     public init(nodes: [Node], light: SIMD3<Float> = SIMD3(0.5, 0.8, 0.45), sky: SIMD3<Float> = SIMD3(0.55, 0.68, 0.85), ambient: Float = 0.25, clearing: Clearing? = nil) {

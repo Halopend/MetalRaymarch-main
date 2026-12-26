@@ -86,6 +86,8 @@ if CommandLine.arguments.dropFirst().first == "scenes", let folder = CommandLine
         var file: SceneFile
         do { file = try SceneFile(data: Data(contentsOf: url), formulas: formulas) } catch { print("\(url.lastPathComponent): \(error.localizedDescription)"); continue }
         if let s = ProcessInfo.processInfo.environment["STEP"].flatMap(Float.init), case .formula(var f) = file.scene.nodes[0].content { f.step = s; file.scene.nodes[0].content = .formula(f) }
+        // `PINNED=1`: the moving colours where the app's benchmark pictures hold them.
+        if ProcessInfo.processInfo.environment["PINNED"] != nil, var p = file.scene.palette { p.offset = 0.25; p.cycling = 0; p.hueSpeed = 1 / (2 * .pi); file.scene.palette = p; file.scene.time = 1 }
         guard file.missing.isEmpty else { print("\(file.name): not whole, without \(file.missing.joined(separator: ", "))"); continue }
         // `TRUTH=1`: what each engine steps past, against very careful steps in this one.
         if ProcessInfo.processInfo.environment["TRUTH"] != nil {

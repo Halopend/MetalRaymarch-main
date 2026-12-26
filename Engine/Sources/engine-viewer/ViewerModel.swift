@@ -24,6 +24,8 @@ final class ViewerModel {
     var sceneFiles: [SceneFile] = []
     var sceneName = "" { didSet { if sceneName != oldValue { resetCamera(); transformAmounts = [:]; offTransforms = []; sceneLooks = [:]; if CommandLine.arguments.contains("--pulse") { pulseEvery(&sceneLooks, sceneLevels) } } } }
     var clears = true
+    /// The scene's own colours and lights, or the viewer's.
+    var paints = true
     /// Changes to the scene's own transforms, by place in its list.
     var transformAmounts: [Int: Float] = [:]
     var offTransforms: Set<Int> = []
@@ -198,6 +200,7 @@ final class ViewerModel {
         }
         let a = lightAngle * .pi / 180, h = lightHeight * .pi / 180
         var scene = VerifiedEngine.Scene(nodes: nodes, light: SIMD3(Float(cos(h) * sin(a)), Float(sin(h)), Float(cos(h) * cos(a))), ambient: Float(ambient), clearing: stage == .scenes && clears ? sceneFile?.scene.clearing : nil)
+        if stage == .scenes, paints, let own = sceneFile?.scene, own.palette != nil { scene.palette = own.palette; scene.light = own.light }
         scene.time = time
         return scene
     }

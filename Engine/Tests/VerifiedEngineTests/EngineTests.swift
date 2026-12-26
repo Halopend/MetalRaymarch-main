@@ -445,7 +445,8 @@ struct EngineTests {
     func scenes() throws {
         func open(_ name: String) throws -> SceneFile { try SceneFile(data: Data(contentsOf: Self.repository.appending(path: "Threshold/Examples/Scenes/\(name).thresh")), formulas: SceneFile.formulas(Self.formulas.values.filter { $0.name != "Menger Sponge" })) }
         let palace = try open("Crystal Palace"), node = palace.scene.nodes[0], turn = simd_float3x3(node.placement.rotation) * node.placement.scale
-        #expect(simd_distance(turn.columns.0, SIMD3(1.6304601, -0.04794254, -0.16536044)) < 1e-4 && simd_distance(turn.columns.2, SIMD3(-0.1080629, 0.9409125, -1.3383008)) < 1e-4)
+        #expect(simd_distance(turn.columns.2, -SIMD3(1.6304601, -0.04794254, -0.16536044)) < 1e-4 && simd_distance(turn.columns.0, SIMD3(-0.1080629, 0.9409125, -1.3383008)) < 1e-4)
+        let p = try #require(palace.scene.palette); #expect(p.mapping == .iterations && p.stops.count == 5 && abs(p.repeats - 0.4702508) < 1e-6 && p.passes == 8 && p.unit == node.placement.scale && p.fogAmount > 0)
         #expect(node.placement.position == SIMD3(0.10291105, -4.620385, 2.089306) && palace.missing.isEmpty)
         #expect(abs(palace.camera.far / node.placement.scale - 24) < 1e-3)
         let c = try #require(palace.scene.clearing), size = node.placement.scale
@@ -953,6 +954,73 @@ struct EngineTests {
         }
     }
 
+    @Test("Fewer pixels away from the gaze: the middle is untouched, every display pixel has its place, and the picture is the same shape")
+    func foveation() throws {
+        let h = headset(), full = h.views[0], fewer = full.foveated(sharp: 0.15, growth: 6)
+        #expect(fewer.width * fewer.height < full.width * full.height * 3 / 4, "\(fewer.width) x \(fewer.height) of \(full.width) x \(full.height)")
+        #expect(full.foveated(growth: 0) == full && fewer.columns.first == full.columns.first && fewer.columns.last == full.columns.last && Set(fewer.columns).isSubset(of: full.columns))
+        for (edges, own, shown) in [(fewer.columns, full.columns, fewer.shownColumns), (fewer.rows, full.rows, fewer.shownRows)] {
+            #expect(shown.count == own.count - 1)
+            for i in shown.indices { let k = Int(shown[i]), m = 0.5 * (own[i] + own[i + 1]); #expect((m - edges[k]) * (m - edges[k + 1]) < 0) }
+            // Sizes only grow away from the finest, but for the last one, which takes what is left.
+            let finest = zip(own, own.dropFirst()).map { abs($1 - $0) }.min()!; #expect(zip(edges, edges.dropFirst()).contains { abs(abs($1 - $0) - finest) < 1e-6 })
+        }
+        // Drawn in full and with fewer pixels, then shown at the display's size.
+        let scene = Scene(nodes: [Node(.cubeRepeat(CubeRepeat(levels: 1)), color: SIMD3(1, 0.5, 0.2))])
+        func shown(_ view: EyeView) throws -> [SIMD4<UInt8>] {
+            func texture(_ f: MTLPixelFormat) -> MTLTexture { let about = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: full.width, height: full.height, mipmapped: false); about.usage = .renderTarget; about.storageMode = .shared; return renderer.device.makeTexture(descriptor: about)! }
+            let color = texture(.rgba8Unorm), depth = texture(.depth32Float), command = renderer.device.makeCommandQueue()!.makeCommandBuffer()!, pass = MTLRenderPassDescriptor()
+            try renderer.render(scene, views: [view])
+            pass.colorAttachments[0].texture = color; pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store; pass.depthAttachment.texture = depth; pass.renderTargetArrayLength = 1
+            let encoder = command.makeRenderCommandEncoder(descriptor: pass)!; try renderer.show(eye: 0, view: view, color: .rgba8Unorm, depth: .depth32Float, in: encoder); encoder.endEncoding(); command.commit(); command.waitUntilCompleted()
+            var all = [SIMD4<UInt8>](repeating: .zero, count: full.width * full.height); color.getBytes(&all, bytesPerRow: full.width * 4, from: MTLRegionMake2D(0, 0, full.width, full.height), mipmapLevel: 0); return all
+        }
+        let a = try shown(full), b = try shown(fewer), apart = zip(a, b).count { p, q in (0..<3).contains { abs(Int(p[$0]) - Int(q[$0])) > 24 } }
+        #expect(Double(apart) < 0.06 * Double(a.count), "\(apart) of \(a.count)"); #expect(a != b)
+    }
+
+    @Test("The scene stays under the hands that hold it, and grows between them")
+    func holding() {
+        var s = Standing(scale: 2, offset: SIMD3(1, -1, 0.5)); let hand = SIMD3<Float>(0.2, 1.1, -0.4), other = SIMD3<Float>(-0.3, 1.0, -0.5)
+        let under = s.scene(hand), to = SIMD3<Float>(0.35, 1.3, -0.2); s.drag(from: hand, to: to); #expect(simd_distance(s.scene(to), under) < 1e-5 && s.scale == 2)
+        // Straight apart to twice the distance: both points stay under their hands, at half the scale.
+        let middle = 0.5 * (hand + other), wide = (middle + 2 * (hand - middle), middle + 2 * (other - middle)), held = (s.scene(hand), s.scene(other))
+        s.pinch(from: (hand, other), to: wide); #expect(abs(s.scale - 1) < 1e-5 && simd_distance(s.scene(wide.0), held.0) < 1e-5 && simd_distance(s.scene(wide.1), held.1) < 1e-5)
+        #expect(simd_distance(SIMD3(s.matrix * SIMD4(hand, 1), 0), s.scene(hand)) < 1e-5)
+        let before = s; s.pinch(from: (hand, hand), to: (hand, other)); #expect(s.scale == before.scale)   // hands that touched
+        for _ in 0..<40 { s.pinch(from: (hand, other), to: (wide.0, wide.1)) }; #expect(s.scale == Standing.scales.lowerBound)
+    }
+
+    @Test("A palette gives each level of a repeat its share of the gradient, solved, marched and moved, and stays look only", arguments: [Renderer.Options(), .init(strategy: .marched)])
+    func palette(options: Renderer.Options) throws {
+        // Ambient light only, no corners and no grade, so a colour is the gradient's times one number.
+        var p = Palette(); p.stops = [SIMD4(1, 0, 0, 0), SIMD4(0, 1, 0, 0.5), SIMD4(0, 0, 1, 1)]; p.smoothing = 0; p.mapping = .iterations; p.sunStrength = 0; p.spotStrength = 0; p.corners = 0
+        var scene = Scene(nodes: [Node(.cubeRepeat(CubeRepeat(levels: 2)), transforms: options.strategy == .marched ? [Transform(.mengerFold, amount: 0.2)] : [])]); scene.palette = p
+        func check(_ gradient: (Float) -> SIMD3<Float>) throws -> Set<Int> {
+            let drawn = try draw(scene, options), picture = renderer.picture.contents().bindMemory(to: SIMD4<UInt8>.self, capacity: drawn.count); var levels: Set<Int> = [], wrong = 0
+            for (i, r) in drawn.enumerated() where r.owner == 0 {
+                func linear(_ v: UInt8) -> Float { let c = Float(v) / 255; return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+                let c = SIMD3(linear(picture[i].x), linear(picture[i].y), linear(picture[i].z)), g = gradient((Float(r.level) + 0.5) / 3); levels.insert(r.level)
+                if simd_distance(c / simd_reduce_add(c), g / simd_reduce_add(g)) > 0.03 { wrong += 1 }
+            }
+            #expect(wrong == 0, "\(wrong)"); return levels
+        }
+        #expect(try check { t in t < 0.5 ? SIMD3(1 - 2 * t, 2 * t, 0) : SIMD3(0, 2 - 2 * t, 2 * t - 1) } == [0, 1, 2])
+        let compiles = renderer.geometryCompiles, frames = renderer.frames
+        scene.palette!.stops = [SIMD4(0.2, 0.5, 0.9, 0)]; _ = try check { _ in SIMD3(0.2, 0.5, 0.9) }
+        scene.palette!.cycling = 1; scene.time = 0.3; scene.palette!.gamma = 0.8; _ = try draw(scene, options); #expect(renderer.geometryCompiles == compiles && renderer.frames == frames)
+        scene.palette!.corners = 1; _ = try draw(scene, options); #expect(renderer.geometryCompiles == compiles && renderer.frames == frames + 1)   // gathered with the hit
+    }
+
+    @Test("What a formula reports is what the palette reads", arguments: ["Kleinian", "Mandelbulb"])
+    func gathered(name: String) throws {
+        var scene = Scene(nodes: [Node(.formula(Self.formulas[name]!.formula(container: 1.5)))]), p = Palette(); p.stops = [SIMD4(0, 0, 0, 0), SIMD4(1, 1, 1, 1)]; p.smoothing = 0; p.mapping = .iterations
+        scene.palette = p; let drawn = try draw(scene); func picture() -> [UInt8] { (0..<drawn.count).map { renderer.picture.contents().load(fromByteOffset: 4 * $0, as: UInt8.self) } }
+        let one = picture(); #expect(Set(drawn.indices.filter { drawn[$0].owner == 0 }.map { one[$0] }).count > 3)
+        scene.palette!.mapping = .trap; _ = try draw(scene); #expect(picture() != one)
+        #expect(try draw(scene, .init(sharesRays: false)).count { $0.owner == 0 } > 1000)
+    }
+
     @Test("Only the eye that moved is drawn again, and turning the pixels' spacing counts as moving")
     func eyesKept() throws {
         let scene = Scene(nodes: [Node(.cubeRepeat(CubeRepeat(levels: 1)))]); var views = headset().views
@@ -996,4 +1064,5 @@ struct EngineTests {
         }
     }
 }
+private extension SIMD3 where Scalar == Float { init(_ v: SIMD4<Float>, _: Int) { self.init(v.x, v.y, v.z) } }
 private extension simd_float4x4 { var double: simd_double4x4 { simd_double4x4(SIMD4<Double>(columns.0), SIMD4<Double>(columns.1), SIMD4<Double>(columns.2), SIMD4<Double>(columns.3)) } }

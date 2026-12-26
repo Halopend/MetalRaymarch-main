@@ -8,8 +8,8 @@ import simd
 final class FrameLoop {
     private let layer: LayerRenderer, shared: Shared, renderer: Renderer, queue: MTLCommandQueue
     private let session = ARKitSession(), tracking = WorldTrackingProvider()
-    /// The head when the scene was chosen. The scene's own camera is put there.
-    private var start: SIMD3<Float>?, place = -1
+    /// The scene chosen last. Its own camera is put where the head was then.
+    private var place = -1
     private let slots = DispatchSemaphore(value: 2)
 
     static func start(_ layer: LayerRenderer, _ shared: Shared) {
@@ -51,18 +51,19 @@ final class FrameLoop {
         let anchor = tracking.state == .running ? tracking.queryDeviceAnchor(atTimestamp: at) : nil
         drawable.deviceAnchor = anchor
         let head = anchor?.originFromAnchorTransform ?? matrix_identity_float4x4, middle = SIMD3(head[3].x, head[3].y, head[3].z)
-        if place != wanted.place || start == nil { start = middle; if anchor != nil { place = wanted.place } }
-        // A step in the room is a step in the scene, from where its camera stands.
-        var sceneFromRoom = matrix_identity_float4x4; sceneFromRoom[3] = SIMD4(wanted.eye - start!, 1)
-        let sceneFromHead = sceneFromRoom * head, viewer = SIMD3(sceneFromHead[3].x, sceneFromHead[3].y, sceneFromHead[3].z)
+        // A step in the room is a step in the scene, from where its camera stands, until hands move it.
+        if place != wanted.place { let offset = wanted.eye - middle; shared.hold { $0 = Standing(offset: offset) }; if anchor != nil { place = wanted.place } }
+        let standing = shared.hold { $0 }, sceneFromHead = standing.matrix * head, viewer = SIMD3(sceneFromHead[3].x, sceneFromHead[3].y, sceneFromHead[3].z)
         let views = drawable.views.indices.map { k -> EyeView in
             let view = drawable.views[k], map = map(drawable, view)
             let size = map.map { $0.0.physicalSize(layer: $0.1) } ?? MTLSize(width: Int(view.textureMap.viewport.width), height: Int(view.textureMap.viewport.height), depth: 1)
             return EyeView(sceneFromEye: sceneFromHead * view.transform, projection: drawable.computeProjection(viewIndex: k), width: size.width, height: size.height,
-                           viewer: viewer, rates: map?.0, layer: map?.1 ?? 0, far: wanted.far)
+                           viewer: viewer, rates: map?.0, layer: map?.1 ?? 0, far: wanted.far * max(standing.scale, 1)).foveated(growth: wanted.foveation)
         }
+        // The room kept clear is as large in the room whatever the scene's size.
+        var scene = wanted.scene; scene.time = at - began; scene.clearing?.radius *= standing.scale; scene.clearing?.fade *= standing.scale
         do {
-            try renderer.encode(wanted.scene, views: views, options: wanted.options, to: command)
+            try renderer.encode(scene, views: views, options: wanted.options, to: command)
             shared.report { $0.problem = nil }
         } catch { let text = error.localizedDescription; shared.report { $0.problem = text } }
         for (k, view) in drawable.views.enumerated() {
@@ -92,6 +93,7 @@ final class FrameLoop {
         count += 1; if count % 270 == 0 { let r = shared.readout; print(String(format: "%@%@: %.1f ms GPU, %.0f frames/s, %d x %d", wanted.name, wanted.options.castsShadows ? " with shadows" : "", r.milliseconds, r.rate, r.drawn.x, r.drawn.y) + (wanted.options.isLocked ? ", locked" : "")); fflush(stdout) }
     }
     private var count = 0
+    private let began = CACurrentMediaTime()
 
     /// The display's spacing of pixels for one eye, and which of its layers is this eye's.
     private func map(_ drawable: LayerRenderer.Drawable, _ view: LayerRenderer.Drawable.View) -> (any MTLRasterizationRateMap, Int)? {

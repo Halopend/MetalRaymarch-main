@@ -203,10 +203,11 @@ struct SceneControls: View {
             if let missing = model.sceneFile?.missing, !missing.isEmpty {
                 Label("Not drawn yet: \(missing.formatted()). The shape will differ from the app.", systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
             }
+            if model.sceneFile?.scene.palette != nil { Toggle("The scene's own colours", isOn: $model.paints) }
             if model.sceneFile?.scene.clearing != nil { Toggle("Safety bubble", isOn: $model.clears) }
-            Text("Drag to look around, scroll to move. Colours, lights and music are not read.").font(.callout).foregroundStyle(.secondary)
+            Text("Drag to look around, scroll to move. Lights that follow music stand still, and glow is not drawn.").font(.callout).foregroundStyle(.secondary)
         }
-        if model.sceneFile != nil {
+        if let file = model.sceneFile, file.scene.palette == nil || !model.paints {
             Section("Colours") { LevelColors(looks: $model.sceneLooks, base: ViewerModel.sceneColor, levels: model.sceneLevels, model: model, isOpen: true) }
         }
         if let transforms = model.sceneFile?.scene.nodes.first?.transforms, !transforms.isEmpty {
