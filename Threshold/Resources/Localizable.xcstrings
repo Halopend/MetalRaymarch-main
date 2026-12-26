@@ -37864,6 +37864,82 @@
           }
         }
       }
+    },
+    "Verified Engine" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moteur vérifié"
+          }
+        }
+      }
+    },
+    "A trial. Draws A Space Ring Odyssey with the new engine, as the scene was saved. Moving and resizing work, but shape, color and music controls do not change it yet. Every other scene keeps the usual renderer. Off again at the next launch." : {
+      "localizations" : {
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A trial. Draws A Space Ring Odyssey with the new engine, as the scene was saved. Moving and resizing work, but shape, colour and music controls do not change it yet. Every other scene keeps the usual renderer. Off again at the next launch."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un essai. Dessine A Space Ring Odyssey avec le nouveau moteur, telle que la scène a été enregistrée. Le déplacement et le redimensionnement fonctionnent, mais les commandes de forme, de couleur et de musique ne la modifient pas encore. Toutes les autres scènes gardent le moteur de rendu habituel. Désactivé de nouveau au prochain lancement."
+          }
+        }
+      }
+    },
+    "Open A Space Ring Odyssey" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez A Space Ring Odyssey"
+          }
+        }
+      }
+    },
+    "Not with this view or filter" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non disponible avec cette vue ou ce filtre"
+          }
+        }
+      }
+    },
+    "Preparing…" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Préparation…"
+          }
+        }
+      }
+    },
+    "Drawing this scene" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dessine cette scène"
+          }
+        }
+      }
+    },
+    "Could not start" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de démarrer"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

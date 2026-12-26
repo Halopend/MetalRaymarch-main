@@ -125,6 +125,9 @@ actor Renderer {
     
     let frameSlots = FrameSlotPool(count: maxBuffersInFlight)
 
+    /// One scene drawn by the engine in `Engine/`, while its switch is on; see EngineTrial.swift.
+    var engineTrial = EngineTrialState()
+
     var uniformBufferOffset = 0
 
     var uniformBufferIndex = 0
@@ -1053,6 +1056,12 @@ actor Renderer {
         let renderEncodeTraceState = RenderTrace.begin("Render Encode")
         defer { RenderTrace.end("Render Encode", renderEncodeTraceState) }
 
+        // The Verified Engine trial draws the whole scene, so the upscale and
+        // the direct pass are left out. The menu and the portal still follow.
+        let drawnByEngine = encodeEngineTrial(
+            isPlain: prepared.convolution == nil && prepared.stack.isEmpty, castsShadows: settingsSnapshot.shadowsEnabled,
+            drawable: drawable, commandBuffer: commandBuffer)
+
         // Foveated upscale (Upscaling setting below 100%): raymarch into a
         // low-resolution entry with no rate map, reconstruct, and land colour
         // and depth on the physical pixels the direct pass would have filled.
@@ -1060,8 +1069,8 @@ actor Renderer {
         // nil. Whenever the upscale cannot be drawn in full, the direct pass
         // below draws the frame in this same command buffer instead.
         let convolutionSource = prepared.convolution?.source
-        let upscaleFrame = prepareUpscaleFrame(drawable: drawable, slot: frameSlot,
-                                               colorOverride: convolutionSource)
+        let upscaleFrame = drawnByEngine ? nil : prepareUpscaleFrame(drawable: drawable, slot: frameSlot,
+                                                                     colorOverride: convolutionSource)
         // The landing draws the edge outline on the display's pixels unless
         // the physical-pixel pass has it. The scene then leaves it out, which
         // is settled here, before the uniforms are read for baking.
@@ -1092,7 +1101,7 @@ actor Renderer {
         } ?? false
         if BenchmarkManager.shared.isCapturing {
             frameBreakdown.fragmentSpecializationKey = selectedIdentity?.cacheKey
-            frameBreakdown.pipelineVariant = selection?.source?.rawValue ?? fallbackVariant ?? "generic"
+            frameBreakdown.pipelineVariant = drawnByEngine ? "verifiedEngine" : selection?.source?.rawValue ?? fallbackVariant ?? "generic"
         }
         // Benchmark iteration counter (BufferIndexBenchCounters). Always bound —
         // the fragmentShader pipeline declares the buffer; it's only zeroed (and
@@ -1149,7 +1158,9 @@ actor Renderer {
             }
         }
 
-        if drawnPath == .direct {
+        if drawnByEngine {
+            marchGuide.invalidate()
+        } else if drawnPath == .direct {
             if let source = convolutionSource, renderPass.rasterizationRateMap != nil {
                 let color = renderPass.colorAttachments[0].clearColor
                 guard StereoConvolutionFilter.initializeSource(commandBuffer: commandBuffer, source: source, color: color) else {
@@ -1215,6 +1226,11 @@ actor Renderer {
         frameBreakdown.upscaleTransient = upscaleReport.transient
         frameBreakdown.upscaleCostModelReset = upscaleReport.resetCostModel
         if upscaleReport.resetCostModel { adaptiveRenderQuality.resetCostModel() }
+        if engineTrial.isDrawing != drawnByEngine {
+            engineTrial.isDrawing = drawnByEngine
+            frameBreakdown.upscaleCostModelReset = true
+            adaptiveRenderQuality.resetCostModel()
+        }
         publishUpscalerPath(upscaleReport.path.rawValue)
 
         if !prepared.stack.isEmpty {

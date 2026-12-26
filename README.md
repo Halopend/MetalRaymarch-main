@@ -222,7 +222,7 @@ This file is the fast orientation for a fresh clone. Deeper docs:
 
 ## Build & run
 
-The new rendering engine lives in [its own repository](https://github.com/Halopend/Threshold-engine), here as the submodule `Engine/`. The app does not use it yet and builds without it. To get it: `git submodule update --init`.
+The new rendering engine lives in [its own repository](https://github.com/Halopend/Threshold-engine), here as the submodule `Engine/`. The project links it, so run `git submodule update --init` before the first build. So far it draws one scene, *A Space Ring Odyssey* on Vision Pro, and only while **Detail ▸ Advanced ▸ Verified Engine** is on (`EngineTrial.swift`).
 
 ```sh
 Scripts/build.sh mac       # ThresholdMac (fastest iteration; fragment render path)

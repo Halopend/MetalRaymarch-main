@@ -839,6 +839,13 @@ extension ContentView {
                             help: "Colours the picture by how closely rays are spaced. Red is the sharpest area and blue the coarsest. If the red area moves with your eyes, foveation is following your gaze. Not saved with the scene.") { v in
                     FoveationViewSwitch.shared.enabled = v
                 }
+
+                accelToggleCompact("Verified Engine",
+                            isOn: EngineTrialSwitch.shared.enabled,
+                            help: "A trial. Draws A Space Ring Odyssey with the new engine, as the scene was saved. Moving and resizing work, but shape, color and music controls do not change it yet. Every other scene keeps the usual renderer. Off again at the next launch.",
+                            status: EngineTrialSwitch.shared.enabled ? AnyView(Text(EngineTrialSwitch.shared.status.title).font(.caption2).foregroundStyle(.secondary)) : nil) { v in
+                    EngineTrialSwitch.shared.enabled = v
+                }
                 #endif
             }
           }
