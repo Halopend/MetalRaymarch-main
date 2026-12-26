@@ -35,6 +35,7 @@ What was measured while building the engine in `Engine/`, in the order it was fo
 - [The app's scenes again, from the right view (2026-12-26)](#the-apps-scenes-again-from-the-right-view-2026-12-26)
 - [First frames on a headset (2026-12-26)](#first-frames-on-a-headset-2026-12-26)
 - [Checks of the walk (2026-12-25)](#checks-of-the-walk-2026-12-25)
+- [What a frame costs while editing (2026-12-26)](#what-a-frame-costs-while-editing-2026-12-26)
 
 ## Entries
 
@@ -641,3 +642,23 @@ Vision Pro, 2048 × 1984 for each eye, before scenes had their colours, foveatio
 
 - **Copies of any size,** against a list of every ball, each clipped to its regions with plain arithmetic: 41,244 hit pixels at ratios 0.42, 0.5 and 0.55, three levels, and not one wrong.
 - **The longest walk measured** was 96 steps: seven levels, ratio 0.55, whole frames in 3D, 4D and 5D.
+
+### What a frame costs while editing (2026-12-26)
+
+Repeats as the viewer sets them up, copies touching, size 0.45. GPU milliseconds at 2560 × 1600 with hard shadows, median of 30 frames. `engine-demo editing` prints these.
+
+| Repeat | Still | Camera turning | Size being dragged | Turning, no shadows |
+|---|---|---|---|---|
+| Balls on a cube's faces, 5 levels | 0.5 | 8.0 | 6.8 | 5.4 |
+| Cubes on a cube's corners, 5 levels, solved | 0.5 | 10.1 | 8.9 | 4.0 |
+| The same turned 10°, marched | 0.5 | 20.8 | 18.5 | 13.2 |
+| Balls on an icosahedron's corners, 4 levels | 0.5 | 7.6 | 6.9 | 5.7 |
+| Dodecahedra on an icosahedron's corners, 4 levels | 0.5 | 4.3 | 4.2 | 3.6 |
+
+- **A still frame is a kept one.** Any edit, like any move of the camera, draws the shape again, at 8 to 40 times the cost. That is the drop seen while editing.
+- **Editing costs no more than moving the camera.** The light's quick map is 0.2 to 0.5 ms, and the CPU's own work about 1 ms a frame.
+- **No compile on a turn.** Turning cubes on corners away from 0 changes the program, to one that any repeat on a cube with as many levels already uses.
+- **The smallest turn doubles the cost of cubes on corners:** they leave the short solved walk for the general march. Marched by their own distance they take 8.0 ms without shadows, and by the general one 13.2.
+- **Hard shadows are a third to a half of a frame,** and most for the solved cubes: 6 of 10 ms. Marched with the light's map, the same shadows take 4.
+- **Exact edges cost two to three times as much** on all but the unturned cubes.
+

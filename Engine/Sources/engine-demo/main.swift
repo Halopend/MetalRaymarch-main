@@ -154,6 +154,52 @@ if CommandLine.arguments.dropFirst().first == "scenes", let folder = CommandLine
     }
     exit(0)
 }
+/// `engine-demo editing`: what a frame costs while a repeat is still, while the camera moves, and while a value is edited.
+if CommandLine.arguments.dropFirst().first == "editing" {
+    func touching(_ shape: PolytopeRepeat.Shape, _ levels: [Level]) -> PolytopeRepeat {
+        var r = PolytopeRepeat(shape: shape, levels: levels); for i in r.levels.indices { r.levels[i].distance = r.touching(i) }; return r
+    }
+    let made: [(String, (Float) -> PolytopeRepeat)] = [
+        ("Starburst: balls on a cube's faces, 5 levels", { s in touching(.ball, (0..<5).map { _ in Level(group: .cube, corner: 2, ratio: s) }) }),
+        ("Corner Blocks: cubes on a cube's corners, 5 levels", { s in touching(.solid(corner: 2), (0..<5).map { _ in Level(group: .cube, corner: 0, ratio: s, shape: .solid(corner: 2)) }) }),
+        ("Corner Blocks turned 10 degrees", { s in touching(.solid(corner: 2), (0..<5).map { _ in Level(group: .cube, corner: 0, ratio: s, turn: 0.17, shape: .solid(corner: 2)) }) }),
+        ("Icosahedral Bloom: balls on 12 corners, 4 levels", { s in touching(.ball, (0..<4).map { _ in Level(group: .icosahedron, corner: 0, ratio: s * 0.3 / 0.45) }) }),
+        ("Dodecahedra on 12 corners, 4 levels", { s in touching(.solid(corner: 0), (0..<4).map { _ in Level(group: .icosahedron, corner: 0, ratio: s * 0.3 / 0.45, shape: .solid(corner: 0)) }) })]
+    let w = 2560, h = 1600, frames = 30; renderer.keepsFrames = true
+    print("Milliseconds a frame at \(w) x \(h), with hard shadows, median of \(frames): GPU, and the CPU's own work beside it")
+    for (name, make) in made {
+        func scene(_ s: Float) -> Scene { Scene(nodes: [Node(.polytopeRepeat(make(s)), placement: Placement(scale: 1.9, rotation: tilt), color: SIMD3(0.75, 0.6, 0.95))]) }
+        func run(_ label: String, _ frame: (Int) -> (Scene, Camera)) throws -> String {
+            var gpu: [Double] = [], cpu: [Double] = [], light: [Double] = []
+            for i in 0..<frames {
+                let start = ContinuousClock.now; let (s, c) = frame(i); let t = try renderer.render(s, camera: c, width: w, height: h)
+                let wall = (ContinuousClock.now - start) / .milliseconds(1)
+                if i > 1 { gpu.append(t.total); cpu.append(wall - t.total); light.append(t.light) }
+            }
+            func mid(_ v: [Double]) -> Double { v.sorted()[v.count / 2] }
+            return String(format: "    %@ GPU %6.2f (light's map %5.2f)   CPU %5.2f", label.padding(toLength: 22, withPad: " ", startingAt: 0), mid(gpu), mid(light), mid(cpu))
+        }
+        let still = Camera(eye: SIMD3(1.0, 1.9, 7.5)); _ = try renderer.render(scene(0.45), camera: still, width: w, height: h)
+        print(name)
+        print(try run("still") { _ in (scene(0.45), still) })
+        print(try run("camera turning") { i in (scene(0.45), Camera(eye: SIMD3(1.0 + 0.02 * Float(i), 1.9, 7.5))) })
+        print(try run("size being dragged") { i in (scene(0.45 - 0.002 * Float(i)), still) })
+        // Where a redrawn frame goes: the same turning camera with parts left out.
+        func turning(_ label: String, _ o: Options) throws -> String {
+            var gpu: [Double] = []; for i in 0..<12 { let t = try renderer.render(scene(0.45), camera: Camera(eye: SIMD3(1.0 + 0.02 * Float(i), 1.9, 7.5)), width: w, height: h, options: o); if i > 1 { gpu.append(t.total) } }
+            return String(format: "%@ %.2f", label, gpu.sorted()[gpu.count / 2])
+        }
+        print("    turning, GPU: " + (try [turning("no shadows", .init(castsShadows: false)), turning("no shared rays", .init(sharesRays: false)), turning("neither", .init(sharesRays: false, castsShadows: false)), turning("exact edges", .init(isExact: true)), turning("exact, no shadows", .init(isExact: true, castsShadows: false)), turning("all marched", .init(strategy: .marched)), turning("all marched, no shadows", .init(strategy: .marched, castsShadows: false))]).joined(separator: ", "))
+        let before = renderer.geometryCompiles
+        var hitch = 0.0; for (i, turn) in [Float(0), 0.01, 0, 0.3].enumerated() {
+            var r = make(0.45); for k in r.levels.indices { r.levels[k].turn += turn }
+            let start = ContinuousClock.now; _ = try renderer.render(Scene(nodes: [Node(.polytopeRepeat(r), placement: Placement(scale: 1.9, rotation: tilt))]), camera: still, width: w, height: h)
+            if i == 1 { hitch = (ContinuousClock.now - start) / .milliseconds(1) }
+        }
+        print(String(format: "    turning from 0: %d new program%@, first frame %.0f ms", renderer.geometryCompiles - before, renderer.geometryCompiles - before == 1 ? "" : "s", hitch))
+    }
+    exit(0)
+}
 let cameras: [(String, Camera)] = formulas ? [("whole", Camera(eye: SIMD3(1.0, 1.9, 5.2))), ("filling the view", Camera(eye: SIMD3(0.35, 0.7, 1.95)))]
     : shapes || polytopes || leveled ? [("", Camera(eye: SIMD3(1.0, 1.9, 5.2)))] : [("wide", Camera(eye: SIMD3(1.2, 2.6, 8.5), target: SIMD3(0, -0.1, 0))), ("close", Camera(eye: SIMD3(-1.6, 1.0, 4.3), target: SIMD3(-1.6, -0.1, 0)))]
 let size = (1920, 1080), folder = CommandLine.arguments.dropFirst(shapes || polytopes || formulas || leveled ? 2 : 1).first
