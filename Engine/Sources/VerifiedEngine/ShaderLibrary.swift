@@ -602,6 +602,7 @@ enum ShaderLibrary {
         else if (v[3] > 0) { const float3 gap = select(float3(1e9f), 0.5f * size - abs(q), size > 0.0f); tearAt(m, min(gap.x, min(gap.y, gap.z))); }   // (same_cell)
         m.p = mix(m.p, q, v[3]); return m;
     }
+    static Warp mapMove(Warp m, constant float* v) { m.p += float3(v[0], v[1], v[2]); return m; }
     static Warp mapScale(Warp m, constant float* v) { m.p *= v[0]; m.s *= max(abs(v[0]), 1e-6f); return m; }
     // Words: limit, inner and outer radius squared, scale. `from` is where the transforms started.
     static Warp mapStep(Warp m, constant float* v, float3 from) {
@@ -637,6 +638,7 @@ enum ShaderLibrary {
     }
     static Bent bendOffset(Bent m, constant float* v) { const float3 p = m.p, d = m.d; m.p += float3(v[0], v[1], v[2]); bendAxes(m); bendBack(m, p, d, v[3]); return m; }
     static Bent bendPlane(Bent m, constant float* v) { bendMirror(m, float3(v[0], v[1], v[2]), v[3], v[4]); return m; }
+    static Bent bendMove(Bent m, constant float* v) { m.p += float3(v[0], v[1], v[2]); return m; }
     static Bent bendScale(Bent m, constant float* v) { m.p *= v[0]; m.d *= v[0]; m.s *= max(abs(v[0]), 1e-6f); return m; }
     static Bent bendSimilarity(Bent m, constant float* v) { m.p = placed(float4(m.p, 1), v); m.d = placed(float4(m.d, 0), v); m.s *= v[12]; return m; }
     // Mirrors at l, 3l, 5l and so on, and the same behind. (mirror_wave)

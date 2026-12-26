@@ -37,7 +37,7 @@ Correctness is a condition, not a third goal: a fast wrong picture does not coun
 | | Stop when a copy is smaller than a pixel | `infDist_le_of_container` | Self-similar shapes; iterated ones to be proven | No: not timed |
 | | Stop once the orbit is far outside | `far_stop` | The Mandelbox | Yes |
 | **Work per level** | Fold by the shortest way into the chamber | `any_route` | The parts between iterations | Yes |
-| | Mirrors on the original point, one matrix at the end | `normal_form` | The parts between iterations | In part: neighbouring scales and turns merge |
+| | Mirrors on the original point, one matrix at the end | `normal_form` | The parts between iterations | Yes, on the CPU. Folds with fixed axes let a scale and a move through, not a turn. The matrix is not merged into the shape yet |
 | | Drop folds the shape already has | `drop_fold` | Where symmetry is known | No: not timed |
 
 The factors multiply, so modest gains in several of them add up to more than a large gain in one.
@@ -109,6 +109,7 @@ Convex solids give one interval of `t`, so solids combine as intervals.
 - Locking a scene moves its fixed numbers from Frame to Structure. Nothing else changes.
 - A solved shape has no Step row at all: it carries no running point.
 - A chain of moves, turns, uniform scales and mirrors reduces to mirrors on the original point, then one matrix (`normal_form`). The matrix goes into the tensor. A marched point then carries only its position.
+- The CPU does this once a frame, for every pixel. A fold whose mirrors keep fixed axes through the origin (Menger, Offset and Box Fold, Kaleidoscope, the mirrors of a solid, mirrored Tiling) is not a list of planes in the shader. So it lets a scale pass and keeps a move before it, and a turn stops there.
 - Shape numbers and appearance numbers are separate blocks, because appearance is not part of the question.
 ## 6. What a scene is
 
@@ -560,6 +561,7 @@ While nothing that geometry depends on changes, steps 2 to 5 are skipped and the
 | A shape's dimension, number of levels or number of faces | Yes |
 | Another polytope for a level of a marched repeat | Yes |
 | The first turn or tilt of a level that had none, or its return to none | Yes. Turning it further does not |
+| A scale, turn or move in a chain becoming none, or no longer none | Yes: the collapsed chain has other steps |
 | Another solid for a mirror transform | Only if it folds in another number of rounds |
 | Any value the shape depends on, in a **locked** scene | Yes. Locking compiles those in, for a finished scene. Colours stay free |
 

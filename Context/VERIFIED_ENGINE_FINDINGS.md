@@ -37,6 +37,7 @@ What was measured while building the engine in `Engine/`, in the order it was fo
 - [Checks of the walk (2026-12-25)](#checks-of-the-walk-2026-12-25)
 - [What a frame costs while editing (2026-12-26)](#what-a-frame-costs-while-editing-2026-12-26)
 - [Where a marched repeat's frame goes (2026-12-26)](#where-a-marched-repeats-frame-goes-2026-12-26)
+- [Collapsing a chain on the CPU (2026-12-26)](#collapsing-a-chain-on-the-cpu-2026-12-26)
 
 ## Entries
 
@@ -700,4 +701,21 @@ The same repeats, camera turning, 2560 × 1600, no shadows. The Mac was busy, so
 **The cost:** the first turn or tilt of a level compiles, about 0.2 s, once.
 
 **Left to try:** the rays that graze. Solving them is exact but costs a whole ray about 30 steps' worth, so it does not pay as it is.
+
+### Collapsing a chain on the CPU (2026-12-26)
+
+**Built:** before a frame, a node's transforms are rewritten so that scales, turns and moves gather towards the end (`normal_form`). A Plane Fold takes any similarity through, at any amount (`planeFold_similarity`). Menger, Offset and Box Fold, Kaleidoscope, the mirrors of a solid and mirrored Tiling take a scale through and keep a move, which is one addition where there was a matrix.
+
+*Syncope* is a Menger Fold, a Plane Fold and a similarity without a turn, three times over: three matrices at every step became two additions and one matrix. GPU milliseconds at 1024 × 1024, fastest of 12 frames, the engine's own colours:
+
+| | Before | After | Locked, before | Locked, after |
+|---|---|---|---|---|
+| No shadows | 3.85 | **3.54** | 2.46 | 2.42 |
+| With shadows | 4.60 | **4.21** | 2.88 | 2.84 |
+
+- **8% for an editable scene, nothing for a locked one,** where the compiler had the matrices' numbers already.
+- **Same picture:** of 820,260 hits, none gained or lost and one more than 0.3% away in depth.
+- **Which scenes:** of those in the repository, only the *Syncope* family collapses this far. *Strong Colors* turns by 30° in each similarity, so only its Plane Folds pass, and the engine does not draw its solid yet.
+- **Checked** against each transform worked out again on the CPU, for a chain with every fold that lets a scale through, marched and solved through folds.
+- **Not done:** merging the matrix that is left into the shape's own. Solving through folds measures its container without one.
 

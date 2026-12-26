@@ -120,6 +120,8 @@ public enum SpaceMap: Sendable {
         case .tiling(let cell, let mirrored): return ("mapTiling<\(mirrored)>", list(simd_max(cell, .zero)) + [t])
         case .scale(let s): return ("mapScale", [s])
         case .similarity(let s, let turn, let move):
+            // Only moved: what `merged` leaves of a similarity when a fold lets its scale through.
+            if s == 1, turn.imag == .zero, turn.real == 1 { return ("mapMove", list(move)) }
             let m = simd_float3x3(turn) * s
             return ("mapSimilarity", (0..<3).flatMap { r in [m[0][r], m[1][r], m[2][r], move[r]] } + [max(abs(s), 1e-6)])
         case .planeFold(let n, let d): return ("mapPlane", list(unit(n)) + [d, t])
@@ -136,15 +138,42 @@ public struct Transform: Sendable {
 }
 
 extension [Transform] {
-    /// Scales and similarities in a row are one similarity. (similarity_comp)
+    /// The same chain with its scales, turns and moves gathered towards the end, worked out once for all pixels.
+    /// Two similarities in a row are one (similarity_comp). A mirror after a similarity is another mirror before it
+    /// (planeFold_similarity), at any amount, since a similarity keeps a blend of two points a blend. So a chain of
+    /// plane folds and similarities ends as folds of the point itself and one similarity (normal_form).
+    /// Menger, Offset and Box Fold, Kaleidoscope, the mirrors of a solid and mirrored Tiling are plane folds too, so the
+    /// same law holds for each of their mirrors. The shader has them as one step about fixed axes, though, not as a list
+    /// of planes. With x = s p + b and no turn, the law moves every mirror of F to where F stands about -b / s:
+    /// F(s p + b) = s F'(p + b / s), with F' the same fold for lengths divided by s. So the scale passes, the move
+    /// stays before the fold as one addition, and a turn stops the similarity where it stood.
     var merged: [Transform] {
-        reduce(into: []) { all, next in
-            func parts(_ m: SpaceMap?) -> (Float, simd_quatf, SIMD3<Float>)? {
-                switch m { case .scale(let s): (s, simd_quatf(angle: 0, axis: SIMD3(0, 1, 0)), .zero); case .similarity(let s, let q, let v): (s, q, v); default: nil }
-            }
-            if let a = parts(all.last?.map), let b = parts(next.map) {
-                all[all.count - 1] = Transform(.similarity(scale: a.0 * b.0, rotation: b.1 * a.1, move: b.0 * b.1.act(a.2) + b.2))
-            } else { all.append(next) }
+        var all: [Transform] = []
+        // What is still to come before the next step: x = scale * turn(p) + move, with scale > 0.
+        var scale: Float = 1, turn = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), move = SIMD3<Float>()
+        var isTurned: Bool { turn.imag != .zero || turn.real != 1 }
+        func flush() {
+            if isTurned || (move != .zero && scale != 1) { all.append(Transform(.similarity(scale: scale, rotation: turn, move: move))) }
+            else if move != .zero { all.append(Transform(.similarity(scale: 1, rotation: turn, move: move))) } else if scale != 1 { all.append(Transform(.scale(scale))) }
+            scale = 1; turn = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1); move = .zero
         }
+        /// Leaves only the scale waiting: the move goes before the fold, in the fold's own units.
+        func settle() { if move != .zero { all.append(Transform(.similarity(scale: 1, rotation: turn, move: move / scale))); move = .zero } }
+        for next in self {
+            switch next.map {
+            case .scale(let s) where s > 0: scale *= s; move *= s
+            case .similarity(let s, let q, let v) where s > 0: scale *= s; turn = q * turn; move = s * q.act(move) + v
+            case .planeFold(let n, let d):
+                let unit = simd_length(n) > 1e-6 ? simd_normalize(n) : SIMD3<Float>(0, 1, 0)
+                all.append(Transform(.planeFold(normal: turn.inverse.act(unit), distance: (d - simd_dot(unit, move)) / scale), amount: next.amount))
+            case .offsetFold(let c) where !isTurned: all.append(Transform(.offsetFold((move + c) / scale), amount: next.amount)); move = .zero
+            case .mengerFold where !isTurned, .kaleidoscope where !isTurned, .mirrors where !isTurned: settle(); all.append(next)
+            case .boxFold(let l, let repeats) where !isTurned && simd_reduce_min(simd_max(l, SIMD3(repeating: 0.01)) / scale) >= 0.01:
+                settle(); all.append(Transform(.boxFold(limit: simd_max(l, SIMD3(repeating: 0.01)) / scale, repeats: repeats), amount: next.amount))
+            case .tiling(let cell, true) where !isTurned: settle(); all.append(Transform(.tiling(cell: simd_max(cell, .zero) / scale, mirrored: true), amount: next.amount))
+            default: flush(); all.append(next)
+            }
+        }
+        flush(); return all
     }
 }

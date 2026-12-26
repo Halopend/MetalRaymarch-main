@@ -547,6 +547,11 @@ struct EngineTests {
         ("mandelbox steps", [.init(.mandelboxStep(limit: 1, inner: 0.5, outer: 1, scale: 1.8)), .init(.mandelboxStep(limit: 1, inner: 0.5, outer: 1, scale: 1.8))]),
         ("plane fold", [.init(.planeFold(normal: SIMD3(1, 0.4, -0.3), distance: 0.2))]),
         ("fold and scale, three times", (0..<3).flatMap { _ in [Transform(.mengerFold), .init(.planeFold(normal: SIMD3(0, 0, 1), distance: 0.3)), .init(.similarity(scale: 1.5, rotation: simd_quatf(angle: 0.3, axis: SIMD3(0, 1, 0)), move: SIMD3(-0.7, -0.5, -0.4))), .init(.scale(0.9))] }),
+        // Scales and moves that pass every fold with fixed axes, and a turn that passes only the planes.
+        ("moves through folds", [.init(.similarity(scale: 1.3, rotation: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), move: SIMD3(0.3, -0.2, 0.1))), .init(.mengerFold, amount: 0.8), .init(.planeFold(normal: SIMD3(1, 0.4, -0.3), distance: 0.2), amount: 0.9),
+                                 .init(.scale(0.8)), .init(.offsetFold(SIMD3(-0.4, 0.3, -0.2)), amount: 0.9), .init(.similarity(scale: 1.2, rotation: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), move: SIMD3(-0.2, 0.1, 0.3))), .init(.boxFold(limit: SIMD3(0.7, 0.5, 0.9), repeats: false), amount: 0.8),
+                                 .init(.kaleidoscope(segments: 5, rotation: 0.3, axis: SIMD3(0.3, 1, 0.2))), .init(.scale(1.1)), .init(.tiling(cell: SIMD3(1.1, 0.9, 1.4), mirrored: true), amount: 0.8), .init(.mirrors(p: 4, q: 3, turn: 0.2)),
+                                 .init(.similarity(scale: 0.9, rotation: simd_quatf(angle: 0.4, axis: SIMD3(0, 0, 1)), move: SIMD3(0.1, 0.2, -0.1))), .init(.planeFold(normal: SIMD3(0, 1, 1), distance: -0.1)), .init(.boxFold(limit: SIMD3(0.8, 0.8, 0.8), repeats: true)), .init(.scale(-1.1)), .init(.mengerFold)]),
         ("a chain", [.init(.sphereFold(inner: 0.6, outer: 1.5), amount: 0.7), .init(.mirrors(p: 4, q: 3, turn: 0.2)), .init(.scale(1.6)), .init(.tiling(cell: SIMD3(1.5, 1.5, 1.5), mirrored: false)), .init(.inversion(centre: SIMD3(0.2, 0, 0), radius: 0.8), amount: 0.6)]),
     ]
     /// Points a little way in front of every hit, and all along the ray before it, are outside the shape;
