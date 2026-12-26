@@ -253,6 +253,11 @@ final class EngineTrialDriver {
             return nil
         }
         guard isPlain, !MarchHeatmapSwitch.isEnabled, EngineTrial.canDraw(settings, u) else { publish(.unavailable); return nil }
+        return prepare(for: settings, device: device)
+    }
+
+    /// Gets the engine ready for the scene's effects. The engine that can draw it now, if there is one.
+    func prepare(for settings: RenderSettingsSnapshot, device: MTLDevice) -> EngineTrial? {
         let wanted = EngineEffects(settings.surfaceEffect)
         if effects != wanted.key { effects = wanted.key; making = nil; hasFailed = false }
         if let made = making?.made.withLock({ $0 }) {
@@ -308,6 +313,16 @@ struct EngineTrialState {
 }
 
 extension Renderer {
+    /// Whether the engine is ready for a scene it probably draws. Starts getting it ready if not, so that the scene does
+    /// not have to wait for the app's own shader first.
+    func isEngineReady(for settings: RenderSettingsSnapshot) -> Bool {
+        guard EngineTrial.mayDraw(settings) else { return false }
+        let driver = engineTrial.driver; var said: String?
+        driver.announce = { said = $0 }
+        defer { if let said { engineTrial.banner.show(said) } }
+        return driver.prepare(for: settings, device: device) != nil
+    }
+
     /// Draws the frame with the trial's engine when it is switched on and can. False leaves the frame to the app's
     /// renderer. `isPlain` is a frame without filters.
     func encodeEngineTrial(isPlain: Bool, settings: RenderSettingsSnapshot, drawable: LayerRenderer.Drawable, commandBuffer: MTLCommandBuffer) -> Bool {

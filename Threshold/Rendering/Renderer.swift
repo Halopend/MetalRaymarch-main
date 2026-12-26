@@ -74,6 +74,10 @@ actor Renderer {
 
     // Convolution pipeline preparation and offscreen source ownership.
     private var scenePreparation = ScenePreparationState()
+    /// This frame did not wait for the renderer's own pipeline, because the Verified Engine is ready.
+    private var skipsPipelineWait = false
+    /// The scene the engine turned down all the same, which then waits like any other.
+    private var generationEngineDeclined: UInt64?
     var postProcessRetryAfter: TimeInterval = 0
     nonisolated(unsafe) var postProcessPreparationTask: Task<Void, Never>?
     private var postProcessFragmentSourceTexture: MTLTexture?
@@ -1058,7 +1062,6 @@ actor Renderer {
 
         // The Verified Engine trial draws the whole scene, so the upscale and
         // the direct pass are left out. The menu and the portal still follow.
-        let wasDrawnByEngine = engineTrial.isDrawing
         let drawnByEngine = encodeEngineTrial(
             isPlain: prepared.convolution == nil && prepared.stack.isEmpty, settings: settingsSnapshot,
             drawable: drawable, commandBuffer: commandBuffer)
@@ -1312,8 +1315,8 @@ actor Renderer {
 
         shouldReleaseFrameSlot = false
         commandBuffer.commit()
-        // If the engine turned down a frame that skipped the wait, the next one waits.
-        if drawnByEngine || !wasDrawnByEngine { scenePreparation.didSubmit(evaluatedFrame) }
+        if skipsPipelineWait, !drawnByEngine { generationEngineDeclined = evaluatedFrame.sceneGeneration }
+        else { scenePreparation.didSubmit(evaluatedFrame) }
         startPostFirstFrameSetupIfNeeded()
     }
 
@@ -1343,19 +1346,16 @@ actor Renderer {
     /// A newly loaded scene waits for its exact pipeline and active effects.
     /// While that work runs, reuse the last complete frame of the same scene.
     private func prepareFrame(_ latest: EvaluatedSceneFrame, drawable: LayerRenderer.Drawable) -> PreparedFrame? {
-        // Nothing to wait for while the Verified Engine draws: it has no use for this renderer's pipeline.
-        let frame = engineDraws(latest) ? latest : scenePreparation.frameToPrepare(latest)
+        // Nothing to wait for once the Verified Engine is ready: it has no use for this renderer's pipeline.
+        skipsPipelineWait = generationEngineDeclined != latest.sceneGeneration && isEngineReady(for: latest.settings)
+        let frame = skipsPipelineWait ? latest : scenePreparation.frameToPrepare(latest)
         if let prepared = prepareFrameResources(frame, drawable: drawable) { return prepared }
         guard let previous = scenePreparation.frameIfReady(frame, ready: false) else { return nil }
         return prepareFrameResources(previous, drawable: drawable)
     }
 
-    private func engineDraws(_ frame: EvaluatedSceneFrame) -> Bool {
-        engineTrial.isDrawing && EngineTrial.mayDraw(frame.settings)
-    }
-
     private func prepareFrameResources(_ frame: EvaluatedSceneFrame, drawable: LayerRenderer.Drawable) -> PreparedFrame? {
-        guard engineDraws(frame) || !scenePreparation.needsStartupPipeline(for: frame)
+        guard skipsPipelineWait || !scenePreparation.needsStartupPipeline(for: frame)
                 || prepareStartupFragmentPipeline(for: frame) else { return nil }
         guard let pipeline = selectFragmentPipeline(for: frame) else { return nil }
         if frame.settings.usesFilterStack {
