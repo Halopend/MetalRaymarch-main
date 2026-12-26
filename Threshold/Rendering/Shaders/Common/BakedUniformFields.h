@@ -177,8 +177,8 @@ static_assert(__builtin_offsetof(ColorSchemeParams, bloomColorRGB10) == 316, "Re
 static_assert(__builtin_offsetof(SceneFieldParams, scenePrimitives) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(SceneFieldParams, scenePrimitiveCount) == 256, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(SceneFieldParams, primitiveRepeatCount) == 260, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(SceneFieldParams, _pad0) == 264, "Regenerate baked Uniforms layout");
-static_assert(__builtin_offsetof(SceneFieldParams, _pad1) == 268, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SceneFieldParams, primitiveRepeatShape) == 264, "Regenerate baked Uniforms layout");
+static_assert(__builtin_offsetof(SceneFieldParams, primitiveRepeatTraits) == 268, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(SceneFieldParams, primitiveRepeats) == 272, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(ScenePrimitiveGPU, positionScale) == 0, "Regenerate baked Uniforms layout");
 static_assert(__builtin_offsetof(ScenePrimitiveGPU, dimensionsKind) == 16, "Regenerate baked Uniforms layout");
@@ -575,6 +575,8 @@ constant uint FC_UNIFORM_WORD_642 [[function_constant(642)]]; // sceneFields.sce
 constant uint FC_UNIFORM_WORD_643 [[function_constant(643)]]; // sceneFields.scenePrimitives[7].dimensionsKind.w
 constant uint FC_UNIFORM_WORD_644 [[function_constant(644)]]; // sceneFields.scenePrimitiveCount
 constant uint FC_UNIFORM_WORD_645 [[function_constant(645)]]; // sceneFields.primitiveRepeatCount
+constant uint FC_UNIFORM_WORD_646 [[function_constant(646)]]; // sceneFields.primitiveRepeatShape
+constant uint FC_UNIFORM_WORD_647 [[function_constant(647)]]; // sceneFields.primitiveRepeatTraits
 constant uint FC_UNIFORM_WORD_648 [[function_constant(648)]]; // sceneFields.primitiveRepeats[0].header.x
 constant uint FC_UNIFORM_WORD_649 [[function_constant(649)]]; // sceneFields.primitiveRepeats[0].header.y
 constant uint FC_UNIFORM_WORD_650 [[function_constant(650)]]; // sceneFields.primitiveRepeats[0].header.z
@@ -1767,6 +1769,16 @@ FORCE_INLINE int bakedPrimitiveCount(int value) {
 
 FORCE_INLINE int bakedPrimitiveRepeatCount(int value) {
     BAKE_WORD(value, int, 645);
+    return value;
+}
+
+FORCE_INLINE int bakedPrimitiveRepeatShape(int value) {
+    BAKE_WORD(value, int, 646);
+    return value;
+}
+
+FORCE_INLINE int bakedPrimitiveRepeatTraits(int value) {
+    BAKE_WORD(value, int, 647);
     return value;
 }
 

@@ -20,3 +20,4 @@ import ThresholdProofs.Turn
 import ThresholdProofs.FoldLists
 import ThresholdProofs.Iterations
 import ThresholdProofs.Folded
+import ThresholdProofs.Views
