@@ -268,7 +268,7 @@ final class EngineTrial: @unchecked Sendable {
     /// Adds the whole scene, colour and depth, to a frame. When it throws, the app's renderer can still draw the
     /// frame: that clears what is there.
     /// Returns the pixels drawn for one eye.
-    func encode(_ uniforms: UniformsArray, drawable: LayerRenderer.Drawable, to command: MTLCommandBuffer) throws -> SIMD2<Int> {
+    func encode(_ uniforms: UniformsArray, drawable: LayerRenderer.Drawable, colorOverride: MTLTexture? = nil, to command: MTLCommandBuffer) throws -> SIMD2<Int> {
         let u = uniforms.uniforms.0, modelFromEyes = [u.inverseModelViewMatrix, uniforms.uniforms.1.inverseModelViewMatrix]
         let head = modelFromEyes[0] * drawable.views[0].transform.inverse, viewer = SIMD3(head[3].x, head[3].y, head[3].z)
         let maps = drawable.rasterizationRateMaps
@@ -287,8 +287,8 @@ final class EngineTrial: @unchecked Sendable {
             let color = drawable.colorTextures[place.textureIndex], depth = drawable.depthTextures[place.textureIndex]
             // Eyes side by side in one texture: only the first clears it.
             let isShared = drawable.views[..<k].contains { $0.textureMap.textureIndex == place.textureIndex && $0.textureMap.sliceIndex == place.sliceIndex }
-            pass.colorAttachments[0].texture = color; pass.colorAttachments[0].slice = place.sliceIndex
-            pass.colorAttachments[0].loadAction = isShared ? .load : .clear; pass.colorAttachments[0].storeAction = .store
+            pass.colorAttachments[0].texture = colorOverride ?? color; pass.colorAttachments[0].slice = colorOverride == nil ? place.sliceIndex : k
+            pass.colorAttachments[0].loadAction = isShared && colorOverride == nil ? .load : .clear; pass.colorAttachments[0].storeAction = .store
             pass.depthAttachment.texture = depth; pass.depthAttachment.slice = place.sliceIndex
             pass.depthAttachment.loadAction = isShared ? .load : .clear; pass.depthAttachment.clearDepth = 0; pass.depthAttachment.storeAction = .store
             let corner = maps.isEmpty ? SIMD2(Float(place.viewport.originX), Float(place.viewport.originY)) : .zero
@@ -400,14 +400,14 @@ extension Renderer {
     }
 
     /// Draws the frame with the trial's engine when it is switched on and can. False leaves the frame to the app's
-    /// renderer. `isPlain` is a frame without filters.
-    func encodeEngineTrial(isPlain: Bool, settings: RenderSettingsSnapshot, drawable: LayerRenderer.Drawable, commandBuffer: MTLCommandBuffer) -> Bool {
+    /// renderer. `colorOverride` is where a filter reads the scene from, one slice for each eye.
+    func encodeEngineTrial(settings: RenderSettingsSnapshot, drawable: LayerRenderer.Drawable, colorOverride: MTLTexture?, commandBuffer: MTLCommandBuffer) -> Bool {
         let driver = engineTrial.driver; var said: String?
         driver.announce = { said = $0 }
         defer { if let said { engineTrial.banner.show(said) } }
-        guard let trial = driver.engine(for: settings, uniforms[0].uniforms.0, isPlain: isPlain && !passthroughBackgroundActive && !FoveationViewSwitch.isEnabled, device: device) else { return false }
+        guard let trial = driver.engine(for: settings, uniforms[0].uniforms.0, isPlain: !FoveationViewSwitch.isEnabled, device: device) else { return false }
         do {
-            let drawn = try trial.encode(uniforms[0], drawable: drawable, to: commandBuffer)
+            let drawn = try trial.encode(uniforms[0], drawable: drawable, colorOverride: colorOverride, to: commandBuffer)
             driver.drew(width: drawn.x, height: drawn.y)
             return true
         } catch { driver.fail(error); return false }

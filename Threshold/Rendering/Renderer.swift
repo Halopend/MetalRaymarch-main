@@ -1062,9 +1062,10 @@ actor Renderer {
 
         // The Verified Engine trial draws the whole scene, so the upscale and
         // the direct pass are left out. The menu and the portal still follow.
-        let drawnByEngine = encodeEngineTrial(
-            isPlain: prepared.convolution == nil && prepared.stack.isEmpty, settings: settingsSnapshot,
-            drawable: drawable, commandBuffer: commandBuffer)
+        // With a filter it draws into the filter's source, like them.
+        let convolutionSource = prepared.convolution?.source
+        let drawnByEngine = encodeEngineTrial(settings: settingsSnapshot, drawable: drawable,
+                                              colorOverride: convolutionSource, commandBuffer: commandBuffer)
 
         // Foveated upscale (Upscaling setting below 100%): raymarch into a
         // low-resolution entry with no rate map, reconstruct, and land colour
@@ -1072,7 +1073,6 @@ actor Renderer {
         // With the setting off this is one comparison and `upscaleFrame` is
         // nil. Whenever the upscale cannot be drawn in full, the direct pass
         // below draws the frame in this same command buffer instead.
-        let convolutionSource = prepared.convolution?.source
         let upscaleFrame = drawnByEngine ? nil : prepareUpscaleFrame(drawable: drawable, slot: frameSlot,
                                                                      colorOverride: convolutionSource)
         // The landing draws the edge outline on the display's pixels unless
@@ -1370,8 +1370,9 @@ actor Renderer {
         // the frame's `landingEdge`); this pass takes it only when it runs a
         // kernel the outline has to follow. At 100% the scene draws it.
         let scheme = frame.settings.colorSchemeParams
-        let edgeInPass = scheme.edgeDetectionEnabled != 0 && FoveatedUpscale.engages(upscale)
-            && convolutionEffect.isActive && !convolutionEffect.usesTapList
+        let usesTaps = convolutionEffect.isActive && convolutionEffect.usesTapList
+        let edgeInPass = scheme.edgeDetectionEnabled != 0 && !usesTaps
+            && (FoveatedUpscale.engages(upscale) && convolutionEffect.isActive || EngineTrial.mayDraw(frame.settings))
         let edge = ViewportBlitParams.edge(scheme, enabled: edgeInPass)
         var defersEdgeDetection = false
         if convolutionEffect.isActive, convolutionEffect.usesTapList {
