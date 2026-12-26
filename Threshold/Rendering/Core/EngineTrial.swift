@@ -81,6 +81,12 @@ final class EngineTrial: @unchecked Sendable {
     private struct Missing: Error {}
     private let renderer: VerifiedEngine.Renderer, kleinian: FormulaFile, fog: AtmosphereFile, glow: AtmosphereFile
     private let surface: SurfaceFile?, atmospheres: [AtmosphereFile]
+    /// The key of the effects it was made for.
+    let effects: String
+    /// Whether the scene still has those effects. If not, they keep the last values they had.
+    var isCurrent = true
+    private struct Values { var surface: [Int: Float] = [:], usesSceneColors = true, atmospheres: [[Int: Float]] = [] }
+    private var values = Values()
     /// Kept, so that the node is the same one from frame to frame.
     private let node: Node
 
@@ -90,6 +96,7 @@ final class EngineTrial: @unchecked Sendable {
             guard let url = Bundle.main.url(forResource: name, withExtension: "threshfx", subdirectory: "VerifiedEngine") else { throw Missing() }
             return url
         }
+        self.effects = effects.key
         kleinian = try FormulaFile(contentsOf: file("Kleinian")); fog = try AtmosphereFile(contentsOf: file("Fog")); glow = try AtmosphereFile(contentsOf: file("Glow"))
         surface = try effects.surface.map { try SurfaceFile(data: EngineEffects.file($0, kind: "surface")) }
         atmospheres = try effects.atmospheres.map { try AtmosphereFile(data: EngineEffects.file($0, kind: "atmosphere")) }
@@ -135,13 +142,22 @@ final class EngineTrial: @unchecked Sendable {
         let tint = u.precomputedFog.color
         scene.atmospheres = [fog.atmosphere([0: u.precomputedFog.fog.x, 1: tint.x, 2: tint.y, 3: tint.z])]
         if c.glowEnabled != 0, c.glowIntensity > 0 { let halo = color(c.glowColorRGB10); scene.atmospheres.append(glow.atmosphere([0: c.glowIntensity, 1: halo.x, 2: halo.y, 3: halo.z])) }
-        for (k, (file, layer)) in zip(atmospheres, EngineEffects.drawn(config)).enumerated() {
-            // Music moves a value of the first one, which only the uniforms have.
-            let isFirst = k == 0 && layer.id == SurfaceEffectConfig.firstID
-            scene.atmospheres.append(file.atmosphere(isFirst ? numbers(u.atmosphereEffect.parameters) : Dictionary(uniqueKeysWithValues: (0..<16).map { ($0, layer.value(at: $0)) })))
+        if isCurrent {
+            values.surface = numbers(u.surfaceEffect.parameters); values.usesSceneColors = u.surfaceEffect.useSceneColors != 0
+            values.atmospheres = EngineEffects.drawn(config).enumerated().map { k, layer in
+                // Music moves a value of the first one, which only the uniforms have.
+                k == 0 && layer.id == SurfaceEffectConfig.firstID ? numbers(u.atmosphereEffect.parameters)
+                    : Dictionary(uniqueKeysWithValues: (0..<16).map { ($0, layer.value(at: $0)) })
+            }
         }
-        if let surface { scene.surface = surface.surface(numbers(u.surfaceEffect.parameters), usesSceneColors: u.surfaceEffect.useSceneColors != 0) }
+        for (k, file) in atmospheres.enumerated() { scene.atmospheres.append(file.atmosphere(values.atmospheres.indices.contains(k) ? values.atmospheres[k] : [:])) }
+        if let surface { scene.surface = surface.surface(values.surface, usesSceneColors: values.usesSceneColors) }
         return scene
+    }
+
+    /// Whether the engine probably draws this scene, known before the frame's uniforms are.
+    static func mayDraw(_ settings: RenderSettingsSnapshot) -> Bool {
+        EngineTrialSwitch.isEnabled && settings.fractalType == .kleinian && settings.spaceWarpTypeMask == 0 && settings.scenePrimitives.isEmpty
     }
 
     /// Whether the frame uses nothing the engine lacks. The glass floor and hand attraction do not count: they are left out.
@@ -222,9 +238,8 @@ final class EngineTrialDriver {
     private final class Making: Sendable {
         let made = Mutex<Result<EngineTrial, any Error>?>(nil)
     }
-    private enum Engine { case none, making(Making), ready(EngineTrial), failed }
-    private var engine = Engine.none
-    /// The effects it was made for.
+    private var ready: EngineTrial?, making: Making?, hasFailed = false
+    /// The effects the scene has now.
     private var effects = ""
     private var published: EngineTrialSwitch.Status?
     /// Told each time another engine takes over, or gets ready to.
@@ -234,38 +249,42 @@ final class EngineTrialDriver {
     /// own renderer. `isPlain` is false for a frame with something around the scene that the engine would lose.
     func engine(for settings: RenderSettingsSnapshot, _ u: Uniforms, isPlain: Bool = true, device: MTLDevice) -> EngineTrial? {
         guard EngineTrialSwitch.isEnabled else {
-            if published != nil { published = nil; engine = .none; announce(EngineTrialSwitch.standardName) }   // gives its memory back
+            if published != nil { published = nil; ready = nil; making = nil; hasFailed = false; announce(EngineTrialSwitch.standardName) }   // gives its memory back
             return nil
         }
         guard isPlain, !MarchHeatmapSwitch.isEnabled, EngineTrial.canDraw(settings, u) else { publish(.unavailable); return nil }
         let wanted = EngineEffects(settings.surfaceEffect)
-        if effects != wanted.key { effects = wanted.key; engine = .none }
-        if case .making(let making) = engine, let made = making.made.withLock({ $0 }) {
+        if effects != wanted.key { effects = wanted.key; making = nil; hasFailed = false }
+        if let made = making?.made.withLock({ $0 }) {
+            making = nil
             switch made {
-            case .success(let trial): engine = .ready(trial)
-            case .failure(let error): fail(error)
+            case .success(let trial): ready = trial
+            case .failure(let error): report(error)
             }
         }
-        switch engine {
-        case .none:
-            let making = Making(); engine = .making(making); publish(.preparing)
+        // An effect of the scene's that the engine cannot compile is one it does not support.
+        if hasFailed { publish(wanted.isEmpty ? .failed : .unavailable); return nil }
+        if let ready, ready.effects == effects { ready.isCurrent = true; return ready }
+        if making == nil {
+            let making = Making(); self.making = making
             Task.detached(priority: .userInitiated) {
                 let made = Result { try EngineTrial(device: device, effects: wanted) }
                 making.made.withLock { $0 = made }
             }
-            return nil
-        case .making: publish(.preparing); return nil
-        // An effect of the scene's that the engine cannot compile is one it does not support.
-        case .failed: publish(wanted.isEmpty ? .failed : .unavailable); return nil
-        case .ready(let trial): return trial
         }
+        // The scene keeps the effects it had until its new ones are ready.
+        if let ready { ready.isCurrent = false; return ready }
+        publish(.preparing); return nil
     }
 
     func drew(width: Int, height: Int) { publish(.drawing(width: width, height: height)) }
 
-    func fail(_ error: any Error) {
+    /// Drawing went wrong, so the app's own renderer draws until the effects change.
+    func fail(_ error: any Error) { ready = nil; report(error) }
+
+    private func report(_ error: any Error) {
         print("⚠️ Verified Engine: \(error.localizedDescription)")
-        engine = .failed
+        hasFailed = true
     }
 
     private func publish(_ status: EngineTrialSwitch.Status) {

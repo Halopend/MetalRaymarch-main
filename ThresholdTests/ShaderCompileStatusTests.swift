@@ -59,6 +59,34 @@ struct ShaderCompileStatusTests {
         }
     }
 
+    @Test("While the Verified Engine draws, a pick applies at once and goes back if it does not compile")
+    func appliesAtOnce() async throws {
+        let gate = Gate(), engine = EngineTrialSwitch.shared, before = (engine.enabled, engine.status)
+        defer { (engine.enabled, engine.status) = before }
+        try await withApp(prepare: { _, config in
+            if config.effect != nil { throw CocoaError(.featureUnsupported) }
+            await gate.wait()
+        }) { app in
+            app.renderSettings.surfaceEffect = .standard
+            engine.enabled = true; engine.status = .drawing(width: 1, height: 1)
+            var config = SurfaceEffectConfig.standard
+            config.setAtmosphere(BundledAtmosphereEffects.heightFog)
+            app.chooseSurfaceEffect(config, for: .atmosphere)
+            #expect(app.renderSettings.surfaceEffect.atmosphere?.id == BundledAtmosphereEffects.heightFog.id)
+            #expect(!app.isCompilingEffectSelection)
+            while await gate.arrivals == 0 { await Task.yield() }
+            await gate.open()
+            await app.effectSelectionTask?.value
+            #expect(app.renderSettings.surfaceEffect.atmosphere?.id == BundledAtmosphereEffects.heightFog.id)
+
+            app.chooseSurfaceEffect(.simple(), for: .surface)
+            #expect(app.renderSettings.surfaceEffect.effect != nil)
+            await app.effectSelectionTask?.value
+            #expect(app.renderSettings.surfaceEffect.effect == nil)
+            #expect(app.effectSelection?.failure != nil)
+        }
+    }
+
     @Test("A pick cancelled by a scene load neither applies nor reports a failure")
     func cancelledSelection() async throws {
         let gate = Gate()

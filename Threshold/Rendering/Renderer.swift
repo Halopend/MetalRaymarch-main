@@ -1058,6 +1058,7 @@ actor Renderer {
 
         // The Verified Engine trial draws the whole scene, so the upscale and
         // the direct pass are left out. The menu and the portal still follow.
+        let wasDrawnByEngine = engineTrial.isDrawing
         let drawnByEngine = encodeEngineTrial(
             isPlain: prepared.convolution == nil && prepared.stack.isEmpty, settings: settingsSnapshot,
             drawable: drawable, commandBuffer: commandBuffer)
@@ -1311,7 +1312,8 @@ actor Renderer {
 
         shouldReleaseFrameSlot = false
         commandBuffer.commit()
-        scenePreparation.didSubmit(evaluatedFrame)
+        // If the engine turned down a frame that skipped the wait, the next one waits.
+        if drawnByEngine || !wasDrawnByEngine { scenePreparation.didSubmit(evaluatedFrame) }
         startPostFirstFrameSetupIfNeeded()
     }
 
@@ -1341,14 +1343,19 @@ actor Renderer {
     /// A newly loaded scene waits for its exact pipeline and active effects.
     /// While that work runs, reuse the last complete frame of the same scene.
     private func prepareFrame(_ latest: EvaluatedSceneFrame, drawable: LayerRenderer.Drawable) -> PreparedFrame? {
-        let frame = scenePreparation.frameToPrepare(latest)
+        // Nothing to wait for while the Verified Engine draws: it has no use for this renderer's pipeline.
+        let frame = engineDraws(latest) ? latest : scenePreparation.frameToPrepare(latest)
         if let prepared = prepareFrameResources(frame, drawable: drawable) { return prepared }
         guard let previous = scenePreparation.frameIfReady(frame, ready: false) else { return nil }
         return prepareFrameResources(previous, drawable: drawable)
     }
 
+    private func engineDraws(_ frame: EvaluatedSceneFrame) -> Bool {
+        engineTrial.isDrawing && EngineTrial.mayDraw(frame.settings)
+    }
+
     private func prepareFrameResources(_ frame: EvaluatedSceneFrame, drawable: LayerRenderer.Drawable) -> PreparedFrame? {
-        guard !scenePreparation.needsStartupPipeline(for: frame)
+        guard engineDraws(frame) || !scenePreparation.needsStartupPipeline(for: frame)
                 || prepareStartupFragmentPipeline(for: frame) else { return nil }
         guard let pipeline = selectFragmentPipeline(for: frame) else { return nil }
         if frame.settings.usesFilterStack {

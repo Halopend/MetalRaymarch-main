@@ -8,6 +8,9 @@ extension AppModel {
     /// failure message.
     func chooseSurfaceEffect(_ config: SurfaceEffectConfig, for kind: EffectKind) {
         effectSelectionTask?.cancel()
+        if EngineTrialSwitch.shared.enabled, EngineTrialSwitch.shared.status.isDrawing {
+            return applySurfaceEffectNow(config, for: kind)
+        }
         let selection = EffectSelection(kind: kind)
         effectSelection = selection
         effectSelectionTask = Task { @MainActor in
@@ -27,6 +30,31 @@ extension AppModel {
         }
     }
 
+    /// The Verified Engine draws, and gets the effect ready by itself. The Standard Engine's shader, which can take a
+    /// minute, compiles in the background for when it draws again. If that fails, the scene goes back to what it had.
+    private func applySurfaceEffectNow(_ config: SurfaceEffectConfig, for kind: EffectKind) {
+        func fail(_ error: any Error) {
+            var selection = EffectSelection(kind: kind); selection.failure = error.localizedDescription
+            effectSelection = selection
+        }
+        effectSelectionTask = nil
+        effectSelection = nil
+        if let error = refusal(of: config) { return fail(error) }
+        embeddedFormulaActivationGeneration &+= 1
+        let previous = renderSettings.surfaceEffect, formula = activeEmbeddedFormula
+        apply(config)
+        guard let prepare = prepareSurfaceEffectHandler else { return }
+        effectSelectionTask = Task { @MainActor in
+            do { try await prepare(formula, config) }
+            catch {
+                guard !Task.isCancelled, !(error is CancellationError),
+                      EngineEffects(renderSettings.surfaceEffect).key == EngineEffects(config).key else { return }
+                apply(previous)
+                fail(error)
+            }
+        }
+    }
+
     func cancelEffectSelection() {
         effectSelectionTask?.cancel()
         effectSelectionTask = nil
@@ -39,11 +67,7 @@ extension AppModel {
 
     @discardableResult
     func selectSurfaceEffect(_ config: SurfaceEffectConfig, stage: ShaderCompileStage? = nil) async -> LiveEditCompileOutcome {
-        if let effect = config.effect {
-            do { try effect.validate() }
-            catch { return .invalid(error) }
-            guard effect.effectKind == .surface else { return .invalid(SurfaceEffectError.wrongKind) }
-        }
+        if let error = refusal(of: config) { return .invalid(error) }
         embeddedFormulaActivationGeneration &+= 1
         let generation = embeddedFormulaActivationGeneration
         let formula = activeEmbeddedFormula
@@ -55,6 +79,18 @@ extension AppModel {
         guard !Task.isCancelled, generation == embeddedFormulaActivationGeneration else {
             return .compileFailed(CancellationError())
         }
+        apply(config)
+        return .ready
+    }
+
+    /// Why the scene cannot use this surface effect, if so.
+    private func refusal(of config: SurfaceEffectConfig) -> (any Error)? {
+        guard let effect = config.effect else { return nil }
+        do { try effect.validate() } catch { return error }
+        return effect.effectKind == .surface ? nil : SurfaceEffectError.wrongKind
+    }
+
+    private func apply(_ config: SurfaceEffectConfig) {
         renderSettings.withSceneReplacement {
             renderSettings.surfaceEffect = config
             // Legacy Simple encoded two choices in one value. Once edited, the
@@ -63,7 +99,6 @@ extension AppModel {
         }
         controlStateStore.loadFromSettings()
         refreshMissingContent()
-        return .ready
     }
 
     /// A Metal Studio edit of an atmosphere: the scene uses the draft (keeping the
