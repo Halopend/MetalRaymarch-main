@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import Synchronization
 
-/// Verified Engine, a trial on Vision Pro: scenes the engine in `Engine/` can draw whole are drawn by it, in place of the
+/// Verified Engine, a trial on every platform: scenes the engine in `Engine/` can draw whole are drawn by it, in place of the
 /// app's own renderer. Never saved, and off at launch unless `THRESHOLD_VERIFIED_ENGINE=1`. The render thread reads the
 /// plain mirror.
 @Observable
@@ -44,10 +44,14 @@ final class EngineTrialSwitch {
         didSet { let enabled = enabled; Self.mirror.withLock { $0 = enabled } }
     }
     var status = Status.unavailable
+    /// The last change of engine, for a banner over the viewport. A headset draws its own in the scene.
+    var notice: Notice?
+    struct Notice: Equatable { let text: String, id = UUID() }
 }
 
 #if os(visionOS)
 @preconcurrency import CompositorServices
+#endif
 import Metal
 import VerifiedEngine
 import simd
@@ -148,6 +152,32 @@ final class EngineTrial: @unchecked Sendable {
         return shape && look
     }
 
+    /// Makes the pictures, for one eye or two.
+    private func encode(_ u: Uniforms, viewer: SIMD3<Float>, views: [EyeView], to command: MTLCommandBuffer) throws {
+        try renderer.encode(scene(u, viewer: viewer), views: views, options: .init(castsShadows: u.shadowsEnabled != 0), to: command)
+    }
+
+    private func show(eye k: Int, _ view: EyeView, in pass: MTLRenderPassDescriptor, corner: SIMD2<Float> = .zero, to command: MTLCommandBuffer) throws {
+        guard let color = pass.colorAttachments[0].texture, let depth = pass.depthAttachment.texture else { throw Missing() }
+        // The engine's vertex shader names a layer. Metal's validation, on when run from Xcode, stops the app if the pass has none.
+        pass.renderTargetArrayLength = 1
+        guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { throw Missing() }
+        defer { encoder.endEncoding() }
+        encoder.label = "Verified Engine"
+        try renderer.show(eye: k, view: view, corner: corner, color: color.pixelFormat, depth: depth.pixelFormat, in: encoder)
+    }
+
+    /// Adds the whole scene, colour and depth, to a window's frame, in the pass the app's renderer would have used. So
+    /// upscaling, antialiasing and filters go on from there as usual. When it throws, that renderer can still draw the frame.
+    func encode(_ u: Uniforms, into pass: MTLRenderPassDescriptor, to command: MTLCommandBuffer) throws {
+        guard let target = pass.colorAttachments[0].texture else { throw Missing() }
+        let eye = u.inverseModelViewMatrix, viewer = SIMD3(eye[3].x, eye[3].y, eye[3].z)
+        let view = EyeView(sceneFromEye: eye, projection: u.projectionMatrix, width: target.width, height: target.height, far: u.maxViewDistance)
+        try encode(u, viewer: viewer, views: [view], to: command)
+        try show(eye: 0, view, in: pass, to: command)
+    }
+
+    #if os(visionOS)
     /// Adds the whole scene, colour and depth, to a frame. When it throws, the app's renderer can still draw the
     /// frame: that clears what is there.
     /// Returns the pixels drawn for one eye.
@@ -164,7 +194,7 @@ final class EngineTrial: @unchecked Sendable {
                            width: size.width, height: size.height, viewer: viewer, rates: map, layer: layer,
                            far: u.maxViewDistance)
         }
-        try renderer.encode(scene(u, viewer: viewer), views: views, options: .init(castsShadows: u.shadowsEnabled != 0), to: command)
+        try encode(u, viewer: viewer, views: views, to: command)
         for (k, view) in drawable.views.enumerated() {
             let place = view.textureMap, pass = MTLRenderPassDescriptor()
             let color = drawable.colorTextures[place.textureIndex], depth = drawable.depthTextures[place.textureIndex]
@@ -174,90 +204,99 @@ final class EngineTrial: @unchecked Sendable {
             pass.colorAttachments[0].loadAction = isShared ? .load : .clear; pass.colorAttachments[0].storeAction = .store
             pass.depthAttachment.texture = depth; pass.depthAttachment.slice = place.sliceIndex
             pass.depthAttachment.loadAction = isShared ? .load : .clear; pass.depthAttachment.clearDepth = 0; pass.depthAttachment.storeAction = .store
-            // The engine's vertex shader names a layer. Metal's validation, on when run from Xcode, stops the app if the pass has none.
-            pass.renderTargetArrayLength = 1
-            guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { throw Missing() }
-            defer { encoder.endEncoding() }
-            encoder.label = "Verified Engine"
             let corner = maps.isEmpty ? SIMD2(Float(place.viewport.originX), Float(place.viewport.originY)) : .zero
-            try renderer.show(eye: k, view: views[k], corner: corner, color: color.pixelFormat, depth: depth.pixelFormat, in: encoder)
+            try show(eye: k, views[k], in: pass, corner: corner, to: command)
         }
         return SIMD2(views[0].width, views[0].height)
     }
+    #endif
 }
 
+/// Decides, frame by frame, whether the engine draws, and gets it ready in the background. Used only by one renderer's thread.
+final class EngineTrialDriver {
+    /// Filled by a background task and read by the next frame.
+    private final class Making: Sendable {
+        let made = Mutex<Result<EngineTrial, any Error>?>(nil)
+    }
+    private enum Engine { case none, making(Making), ready(EngineTrial), failed }
+    private var engine = Engine.none
+    /// The effects it was made for.
+    private var effects = ""
+    private var published: EngineTrialSwitch.Status?
+    /// Told each time another engine takes over, or gets ready to.
+    var announce: (String) -> Void = { text in Task { @MainActor in EngineTrialSwitch.shared.notice = .init(text: text) } }
+
+    /// The engine, if it is switched on, ready, and can draw all of this frame. Until then nil leaves the frame to the app's
+    /// own renderer. `isPlain` is false for a frame with something around the scene that the engine would lose.
+    func engine(for settings: RenderSettingsSnapshot, _ u: Uniforms, isPlain: Bool = true, device: MTLDevice) -> EngineTrial? {
+        guard EngineTrialSwitch.isEnabled else {
+            if published != nil { published = nil; engine = .none; announce(EngineTrialSwitch.standardName) }   // gives its memory back
+            return nil
+        }
+        guard isPlain, !MarchHeatmapSwitch.isEnabled, EngineTrial.canDraw(settings, u) else { publish(.unavailable); return nil }
+        let wanted = EngineEffects(settings.surfaceEffect)
+        if effects != wanted.key { effects = wanted.key; engine = .none }
+        if case .making(let making) = engine, let made = making.made.withLock({ $0 }) {
+            switch made {
+            case .success(let trial): engine = .ready(trial)
+            case .failure(let error): fail(error)
+            }
+        }
+        switch engine {
+        case .none:
+            let making = Making(); engine = .making(making); publish(.preparing)
+            Task.detached(priority: .userInitiated) {
+                let made = Result { try EngineTrial(device: device, effects: wanted) }
+                making.made.withLock { $0 = made }
+            }
+            return nil
+        case .making: publish(.preparing); return nil
+        // An effect of the scene's that the engine cannot compile is one it does not support.
+        case .failed: publish(wanted.isEmpty ? .failed : .unavailable); return nil
+        case .ready(let trial): return trial
+        }
+    }
+
+    func drew(width: Int, height: Int) { publish(.drawing(width: width, height: height)) }
+
+    func fail(_ error: any Error) {
+        print("⚠️ Verified Engine: \(error.localizedDescription)")
+        engine = .failed
+    }
+
+    private func publish(_ status: EngineTrialSwitch.Status) {
+        guard published != status else { return }
+        // Another size is no news.
+        if status.isDrawing, published?.isDrawing == true {} else { announce(status.banner) }
+        published = status
+        Task { @MainActor in EngineTrialSwitch.shared.status = status }
+    }
+}
+
+#if os(visionOS)
 /// What the render actor keeps of the trial.
 struct EngineTrialState {
-    enum Engine { case none, preparing, ready(EngineTrial), failed }
-    var engine = Engine.none
-    /// The effects it was made for.
-    var effects = ""
+    let driver = EngineTrialDriver()
     /// Whether it drew the last frame.
     var isDrawing = false
     /// The GPU's time for a frame, smoothed, whichever renderer drew it.
     var gpuMs = 0.0
-    var published: EngineTrialSwitch.Status?
     var banner = EngineBanner()
 }
 
 extension Renderer {
     /// Draws the frame with the trial's engine when it is switched on and can. False leaves the frame to the app's
-    /// renderer, which is also what draws while the engine gets ready. `isPlain` is a frame without filters.
+    /// renderer. `isPlain` is a frame without filters.
     func encodeEngineTrial(isPlain: Bool, settings: RenderSettingsSnapshot, drawable: LayerRenderer.Drawable, commandBuffer: MTLCommandBuffer) -> Bool {
-        guard EngineTrialSwitch.isEnabled else {
-            if engineTrial.published != nil {
-                engineTrial.published = nil; engineTrial.engine = .none   // gives its memory back
-                engineTrial.banner.show(EngineTrialSwitch.standardName)
-            }
-            return false
-        }
-        guard isPlain, !passthroughBackgroundActive, !MarchHeatmapSwitch.isEnabled, !FoveationViewSwitch.isEnabled,
-              EngineTrial.canDraw(settings, uniforms[0].uniforms.0) else {
-            publishEngineTrial(.unavailable); return false
-        }
-        let effects = EngineEffects(settings.surfaceEffect)
-        if engineTrial.effects != effects.key { engineTrial.effects = effects.key; engineTrial.engine = .none }
-        switch engineTrial.engine {
-        case .none:
-            engineTrial.engine = .preparing; publishEngineTrial(.preparing)
-            let device = device
-            Task.detached(priority: .userInitiated) { [weak self] in
-                let made = Result { try EngineTrial(device: device, effects: effects) }
-                await self?.installEngineTrial(made, for: effects.key)
-            }
-            return false
-        case .preparing: publishEngineTrial(.preparing); return false
-        // An effect of the scene's that the engine cannot compile is one it does not support.
-        case .failed: publishEngineTrial(effects.isEmpty ? .failed : .unavailable); return false
-        case .ready(let trial):
-            do {
-                let drawn = try trial.encode(uniforms[0], drawable: drawable, to: commandBuffer)
-                publishEngineTrial(.drawing(width: drawn.x, height: drawn.y))
-            } catch { engineTrialFailed(error); return false }
+        let driver = engineTrial.driver; var said: String?
+        driver.announce = { said = $0 }
+        defer { if let said { engineTrial.banner.show(said) } }
+        guard let trial = driver.engine(for: settings, uniforms[0].uniforms.0, isPlain: isPlain && !passthroughBackgroundActive && !FoveationViewSwitch.isEnabled, device: device) else { return false }
+        do {
+            let drawn = try trial.encode(uniforms[0], drawable: drawable, to: commandBuffer)
+            driver.drew(width: drawn.x, height: drawn.y)
             return true
-        }
-    }
-
-    private func installEngineTrial(_ made: Result<EngineTrial, any Error>, for effects: String) {
-        // Switched off, stopped, or given other effects in the meantime.
-        guard !hasStopped, engineTrial.effects == effects, case .preparing = engineTrial.engine else { return }
-        switch made {
-        case .success(let trial): engineTrial.engine = .ready(trial)
-        case .failure(let error): engineTrialFailed(error)
-        }
-    }
-
-    private func engineTrialFailed(_ error: any Error) {
-        print("⚠️ Verified Engine: \(error.localizedDescription)")
-        engineTrial.engine = .failed
-    }
-
-    private func publishEngineTrial(_ status: EngineTrialSwitch.Status) {
-        guard engineTrial.published != status else { return }
-        // Another size is no news.
-        if case .drawing = status, case .drawing = engineTrial.published {} else { engineTrial.banner.show(status.banner) }
-        engineTrial.published = status
-        Task { @MainActor in EngineTrialSwitch.shared.status = status }
+        } catch { driver.fail(error); return false }
     }
 }
 #endif

@@ -317,7 +317,6 @@ struct ExternalFileImportSheet: View {
 
 // MARK: - FPS Indicator (isolated to prevent 90Hz invalidation of ContentView)
 
-#if os(visionOS)
 /// Which engine draws the scene, at the foot of every page.
 struct EngineNameLabel: View {
     private var isVerified: Bool { EngineTrialSwitch.shared.enabled && EngineTrialSwitch.shared.status.isDrawing }
@@ -332,7 +331,34 @@ struct EngineNameLabel: View {
             .help("The engine that is drawing the scene.")
     }
 }
-#endif
+/// Says over the viewport for a few seconds which engine draws, each time that changes. A headset draws its own in the scene.
+struct EngineNoticeView: View {
+    @State private var shown: EngineTrialSwitch.Notice?
+
+    var body: some View {
+        ZStack {
+            if let shown {
+                Text(shown.text)
+                    .font(.callout.weight(.semibold))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(.regularMaterial, in: Capsule())
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.top, 14)
+        .allowsHitTesting(false)
+        .task(id: EngineTrialSwitch.shared.notice) {
+            guard let notice = EngineTrialSwitch.shared.notice, notice != shown else { return }
+            withAnimation(.easeOut(duration: 0.25)) { shown = notice }
+            AccessibilityNotification.Announcement(notice.text).post()
+            do { try await Task.sleep(for: .seconds(3.5)) } catch { return }   // another one takes its place
+            withAnimation(.easeIn(duration: 0.25)) { shown = nil }
+            EngineTrialSwitch.shared.notice = nil
+        }
+    }
+}
 
 /// Standalone view that reads `renderMetrics.fps` so the ~2Hz render-loop updates
 /// only invalidate this small capsule, not the entire ContentView tree.

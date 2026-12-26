@@ -675,6 +675,8 @@ private struct ThresholdMacRootView: View {
                         .animation(viewportHUDAnimation, value: appModel.rendererStartupWarmupComplete)
                 }
 
+                EngineNoticeView()
+
                 MacRadialInputMonitor(
                     isPressed: $isShiftPressed,
                     isRadialVisible: radialMenu.isPresented,

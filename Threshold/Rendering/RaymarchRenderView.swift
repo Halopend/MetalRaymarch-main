@@ -723,6 +723,9 @@ final class ViewportRenderer {
     private let depthState: MTLDepthStencilState
     private let depthPixelFormat: MTLPixelFormat
     private let colorPixelFormat: MTLPixelFormat
+    private let engineTrial = EngineTrialDriver()
+    /// The verified engine, while it draws this frame's scene pass.
+    private var trialEngine: EngineTrial?
 
     /// Display EDR headroom in SDR-white units, stamped by the view delegate
     /// each frame (NSScreen/UIScreen current value; 1 = SDR). Forwarded to the
@@ -1093,7 +1096,11 @@ final class ViewportRenderer {
         let frameSlot = uniformBufferIndex
         let uniformBuffer = uniformBuffers[frameSlot]
         uniformBufferIndex = (uniformBufferIndex + 1) % uniformBuffers.count
-        writeUniforms(to: uniformBuffer, appModel: appModel, frame: prepareSceneFrame(appModel: appModel, benchmark: true))
+        let sceneFrame = prepareSceneFrame(appModel: appModel, benchmark: true)
+        writeUniforms(to: uniformBuffer, appModel: appModel, frame: sceneFrame)
+        // `THRESHOLD_VERIFIED_ENGINE=1` measures and pictures the verified engine, once it is ready.
+        trialEngine = engineTrial.engine(for: sceneFrame.settings, uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0, device: device)
+        defer { trialEngine = nil }
 
         let benchBuffer = benchCounterBuffers[frameSlot]
         let collectSteps = BenchmarkManager.shared.shouldCollectSteps
@@ -1923,7 +1930,11 @@ final class ViewportRenderer {
         }
         #endif
 
-        guard let activePipeline = resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else {
+        // The Verified Engine trial draws the scene pass. Choosing this renderer's own pipeline would also build new shaders
+        // for it, so that waits until it draws again.
+        trialEngine = engineTrial.engine(for: sceneFrame.settings, uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0, device: device)
+        defer { trialEngine = nil }
+        guard let activePipeline = trialEngine != nil ? genericPipelineSlot.current : resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else {
             // Cannot happen after the top-of-frame guard, but keep the in-flight
             // gate balanced: the completed handler above signals on commit.
             commandBuffer.commit()
@@ -2263,6 +2274,14 @@ final class ViewportRenderer {
                                     benchBuffer: MTLBuffer) -> Bool {
         let target = descriptor.colorAttachments[0].texture
         let uniforms = uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0
+        if let trialEngine {
+            do {
+                try trialEngine.encode(uniforms, into: descriptor, to: commandBuffer)
+                engineTrial.drew(width: target?.width ?? 0, height: target?.height ?? 0)
+                marchGuide.invalidate()
+                return true
+            } catch { engineTrial.fail(error) }
+        }
         let guideParams = marchGuide.beginFrame(uniforms: uniforms,
                                                 width: target?.width ?? 1,
                                                 height: target?.height ?? 1)

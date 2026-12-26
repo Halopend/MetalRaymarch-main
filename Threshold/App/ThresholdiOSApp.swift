@@ -327,6 +327,7 @@ private struct ThresholdiOSRootView: View {
                         bottom: max(12, safeAreaInsets.bottom + 8),
                         trailing: placement.isLeading ? safeAreaInsets.trailing + 12 : 0))
                 }
+                .overlay(alignment: .top) { EngineNoticeView().padding(.top, safeAreaInsets.top) }
                 .overlay(alignment: .bottom) { feedbackLayer }
                 .modifier(ThresholdiOSControlsPresentation(
                     isShowingControls: $isShowingControls,

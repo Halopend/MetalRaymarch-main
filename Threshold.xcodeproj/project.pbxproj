@@ -131,6 +131,14 @@
 		FA7EC9FD6A5A52B69BBB1FD3 /* FormulaSourcePragmas.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC5B94DB3B93DE5419E3EFD0 /* FormulaSourcePragmas.swift */; };
 		FCE029F5DBCF2DF1E35858EF /* AudioReactiveConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9824E07E16D25804B68E737E /* AudioReactiveConfig.swift */; };
 		FF839A449C97E5F4B0C2E334 /* FractalModelType.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDAC6A707202A0F62AF31B93 /* FractalModelType.swift */; };
+		E7A100000000000000000111 /* VerifiedEngine in Frameworks */ = {isa = PBXBuildFile; productRef = E7A100000000000000000115 /* VerifiedEngine */; };
+		E7A100000000000000000112 /* Kleinian.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000004 /* Kleinian.threshfx */; };
+		E7A100000000000000000113 /* Fog.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000007 /* Fog.threshfx */; };
+		E7A100000000000000000114 /* Glow.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000009 /* Glow.threshfx */; };
+		E7A100000000000000000121 /* VerifiedEngine in Frameworks */ = {isa = PBXBuildFile; productRef = E7A100000000000000000125 /* VerifiedEngine */; };
+		E7A100000000000000000122 /* Kleinian.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000004 /* Kleinian.threshfx */; };
+		E7A100000000000000000123 /* Fog.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000007 /* Fog.threshfx */; };
+		E7A100000000000000000124 /* Glow.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000009 /* Glow.threshfx */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -203,6 +211,32 @@
 				E7A100000000000000000005 /* Kleinian.threshfx in Copy Engine Formula */,
 				E7A100000000000000000008 /* Fog.threshfx in Copy Engine Formula */,
 				E7A10000000000000000000A /* Glow.threshfx in Copy Engine Formula */,
+			);
+			name = "Copy Engine Formula";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E7A100000000000000000116 /* Copy Engine Formula */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = VerifiedEngine;
+			dstSubfolderSpec = 7;
+			files = (
+				E7A100000000000000000112 /* Kleinian.threshfx in Copy Engine Formula */,
+				E7A100000000000000000113 /* Fog.threshfx in Copy Engine Formula */,
+				E7A100000000000000000114 /* Glow.threshfx in Copy Engine Formula */,
+			);
+			name = "Copy Engine Formula";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E7A100000000000000000126 /* Copy Engine Formula */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = VerifiedEngine;
+			dstSubfolderSpec = 7;
+			files = (
+				E7A100000000000000000122 /* Kleinian.threshfx in Copy Engine Formula */,
+				E7A100000000000000000123 /* Fog.threshfx in Copy Engine Formula */,
+				E7A100000000000000000124 /* Glow.threshfx in Copy Engine Formula */,
 			);
 			name = "Copy Engine Formula";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -447,6 +481,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E7A100000000000000000111 /* VerifiedEngine in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -454,6 +489,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E7A100000000000000000121 /* VerifiedEngine in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -717,6 +753,7 @@
 				D7D716B32CEAC4B200CEEA51 /* Sources */,
 				D7D716B42CEAC4B200CEEA51 /* Frameworks */,
 				D7D716B52CEAC4B200CEEA51 /* Resources */,
+				E7A100000000000000000116 /* Copy Engine Formula */,
 				484A83441DFAD497CC97D953 /* Embed Foundation Extensions */,
 				D7B3C4000000000000000002 /* Stamp Git SHA */,
 			);
@@ -730,6 +767,9 @@
 				D7D716932CEAC4B100CEEA51 /* Threshold */,
 			);
 			name = ThresholdMac;
+			packageProductDependencies = (
+				E7A100000000000000000115 /* VerifiedEngine */,
+			);
 			productName = Threshold;
 			productReference = D7D716B12CEAC4B200CEEA51 /* Threshold.app */;
 			productType = "com.apple.product-type.application";
@@ -742,6 +782,7 @@
 				D7E0000C2E00000000000001 /* Sources */,
 				D7E0000D2E00000000000001 /* Frameworks */,
 				D7E0000E2E00000000000001 /* Resources */,
+				E7A100000000000000000126 /* Copy Engine Formula */,
 				D7B3C4000000000000000003 /* Stamp Git SHA */,
 			);
 			buildRules = (
@@ -752,6 +793,9 @@
 				D7D716932CEAC4B100CEEA51 /* Threshold */,
 			);
 			name = ThresholdiOS;
+			packageProductDependencies = (
+				E7A100000000000000000125 /* VerifiedEngine */,
+			);
 			productName = ThresholdiOS;
 			productReference = D7E0000A2E00000000000001 /* Threshold.app */;
 			productType = "com.apple.product-type.application";
@@ -2158,6 +2202,14 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		E7A100000000000000000002 /* VerifiedEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VerifiedEngine;
+		};
+		E7A100000000000000000115 /* VerifiedEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VerifiedEngine;
+		};
+		E7A100000000000000000125 /* VerifiedEngine */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = VerifiedEngine;
 		};
