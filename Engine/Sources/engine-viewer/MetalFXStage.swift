@@ -5,24 +5,22 @@ import VerifiedEngine
 import simd
 
 /// Apple's MetalFX on the engine's pictures, to try it: draws fewer pixels and lets the temporal scaler fill in the rest from
-/// earlier frames, and makes a frame between each two. It only reads what the engine leaves behind, a picture and how far
-/// each pixel is. Not on Vision Pro, which has neither effect.
+/// earlier frames. It only reads what the engine leaves behind, a picture and how far
+/// each pixel is. Not on Vision Pro, which does not have it.
 @available(macOS 26.0, *)
 final class MetalFXStage {
     /// GPU milliseconds.
-    struct Times { var scene = 0.0, scaling = 0.0, between = 0.0 }
-    /// What to show, oldest first: the frame in between, if there is one, then the one drawn.
-    struct Shown { var frames: [MTLTexture], times: Times }
-    enum Problem: Error, LocalizedError { case unsupported; var errorDescription: String? { "This Mac's GPU does not have MetalFX's temporal effects." } }
+    struct Times { var scene = 0.0, scaling = 0.0 }
+    enum Problem: Error, LocalizedError { case unsupported; var errorDescription: String? { "This Mac's GPU does not have MetalFX's temporal upscaling." } }
 
     private struct Shape: Equatable { var width: Int, height: Int, outWidth: Int, outHeight: Int }
     private struct Seen { var eye: SIMD4<Float>, right: SIMD4<Float>, up: SIMD4<Float>, forward: SIMD4<Float> }
     private struct Numbers { var now: Seen, before: Seen, corner: SIMD2<Float>, pixel: SIMD2<Float>, size: SIMD2<UInt32>, far: Float, near: Float }
 
     private let device: MTLDevice, queue: MTLCommandQueue, gather: MTLComputePipelineState
-    private var shape: Shape?, scaler: (any MTLFXTemporalScaler)?, between: (any MTLFXFrameInterpolator)?
-    private var color: MTLTexture!, depth: MTLTexture!, motion: MTLTexture!, outputs: [MTLTexture] = [], middle: MTLTexture!
-    private var turn = 0, last: Seen?, interpolated = false
+    private var shape: Shape?, scaler: (any MTLFXTemporalScaler)?
+    private var color: MTLTexture!, depth: MTLTexture!, motion: MTLTexture!, output: MTLTexture!
+    private var turn = 0, last: Seen?
     private static let near: Float = 0.01
 
     init(device: MTLDevice) throws {
@@ -32,7 +30,7 @@ final class MetalFXStage {
 
     private func fit(_ wanted: Shape) throws {
         guard wanted != shape else { return }
-        shape = nil; last = nil; between = nil; interpolated = false
+        shape = nil; last = nil
         let about = MTLFXTemporalScalerDescriptor()
         about.inputWidth = wanted.width; about.inputHeight = wanted.height; about.outputWidth = wanted.outWidth; about.outputHeight = wanted.outHeight
         about.colorTextureFormat = .bgra8Unorm; about.outputTextureFormat = .bgra8Unorm; about.depthTextureFormat = .r32Float; about.motionTextureFormat = .rg16Float
@@ -40,26 +38,15 @@ final class MetalFXStage {
         made.isDepthReversed = true; scaler = made
         color = texture(wanted.width, wanted.height, .bgra8Unorm, made.colorTextureUsage); depth = texture(wanted.width, wanted.height, .r32Float, made.depthTextureUsage)
         motion = texture(wanted.width, wanted.height, .rg16Float, made.motionTextureUsage)
-        outputs = (0..<2).map { _ in texture(wanted.outWidth, wanted.outHeight, .bgra8Unorm, made.outputTextureUsage) }
+        output = texture(wanted.outWidth, wanted.outHeight, .bgra8Unorm, made.outputTextureUsage)
         shape = wanted
     }
     private func texture(_ width: Int, _ height: Int, _ format: MTLPixelFormat, _ usage: MTLTextureUsage) -> MTLTexture {
         let about = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: false)
         about.usage = usage.union([.shaderRead, .shaderWrite, .renderTarget]); about.storageMode = .private; return device.makeTexture(descriptor: about)!
     }
-    /// Only made when asked for: it is slow to make.
-    private func makeBetween(_ shape: Shape) throws -> any MTLFXFrameInterpolator {
-        if let between { return between }
-        let about = MTLFXFrameInterpolatorDescriptor()
-        about.inputWidth = shape.width; about.inputHeight = shape.height; about.outputWidth = shape.outWidth; about.outputHeight = shape.outHeight
-        about.colorTextureFormat = .bgra8Unorm; about.outputTextureFormat = .bgra8Unorm; about.depthTextureFormat = .r32Float; about.motionTextureFormat = .rg16Float
-        guard MTLFXFrameInterpolatorDescriptor.supportsDevice(device), let made = about.makeFrameInterpolator(device: device) else { throw Problem.unsupported }
-        made.isDepthReversed = true; middle = texture(shape.outWidth, shape.outHeight, .bgra8Unorm, made.outputTextureUsage); between = made; return made
-    }
-
     /// Draws the scene at `share` of the size on each side, and brings it to full size.
-    /// - Parameter seconds: since the last frame that was drawn.
-    func draw(_ scene: Scene, camera: Camera, with renderer: Renderer, width: Int, height: Int, share: Double, options: Renderer.Options, interpolates: Bool, seconds: Double) throws -> Shown {
+    func draw(_ scene: Scene, camera: Camera, with renderer: Renderer, width: Int, height: Int, share: Double, options: Renderer.Options) throws -> (picture: MTLTexture, times: Times) {
         let shape = Shape(width: max(Int((Double(width) * share).rounded()), 16), height: max(Int((Double(height) * share).rounded()), 16), outWidth: width, outHeight: height)
         try fit(shape)
         // Each frame looks through another part of every pixel. The smaller the drawn picture, the more parts there are to see.
@@ -72,7 +59,7 @@ final class MetalFXStage {
         let now = Seen(eye: SIMD4(view.eye, 0), right: SIMD4(view.right, 0), up: SIMD4(view.up, 0), forward: SIMD4(view.forward, 0)), isFirst = last == nil
         var numbers = Numbers(now: now, before: last ?? now, corner: SIMD2(view.columns[0], view.rows[0]), pixel: SIMD2(view.columns[1] - view.columns[0], view.rows[1] - view.rows[0]),
                               size: SIMD2(UInt32(shape.width), UInt32(shape.height)), far: camera.far, near: Self.near)
-        last = now; outputs.swapAt(0, 1)
+        last = now
         times.scaling = run { command in
             let encoder = command.makeComputeCommandEncoder()!; encoder.setComputePipelineState(gather)
             encoder.setBytes(&numbers, length: MemoryLayout<Numbers>.stride, index: 0); encoder.setBuffer(renderer.picture, offset: 0, index: 1); encoder.setBuffer(renderer.records, offset: 0, index: 2)
@@ -80,19 +67,11 @@ final class MetalFXStage {
             encoder.dispatchThreads(MTLSize(width: shape.width, height: shape.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1)); encoder.endEncoding()
             // MetalFX wants how far the picture moved, which is the other way from where the rays look.
             let s = scaler!; s.reset = isFirst
-            s.colorTexture = color; s.depthTexture = depth; s.motionTexture = motion; s.outputTexture = outputs[0]
+            s.colorTexture = color; s.depthTexture = depth; s.motionTexture = motion; s.outputTexture = output
             s.inputContentWidth = shape.width; s.inputContentHeight = shape.height; s.jitterOffsetX = -jitter.x; s.jitterOffsetY = -jitter.y; s.motionVectorScaleX = 1; s.motionVectorScaleY = 1
             s.encode(commandBuffer: command)
         }
-        guard interpolates, !isFirst else { interpolated = false; return Shown(frames: [outputs[0]], times: times) }
-        let b = try makeBetween(shape), restarts = !interpolated; interpolated = true
-        times.between = run { command in
-            b.shouldResetHistory = restarts; b.colorTexture = outputs[0]; b.prevColorTexture = outputs[1]; b.depthTexture = depth; b.motionTexture = motion; b.outputTexture = middle
-            b.motionVectorScaleX = 1; b.motionVectorScaleY = 1; b.jitterOffsetX = -jitter.x; b.jitterOffsetY = -jitter.y; b.deltaTime = Float(seconds)
-            b.fieldOfView = camera.fieldOfView * 180 / .pi; b.aspectRatio = Float(width) / Float(height); b.nearPlane = Self.near; b.farPlane = camera.far
-            b.encode(commandBuffer: command)
-        }
-        return Shown(frames: restarts ? [outputs[0]] : [middle, outputs[0]], times: times)
+        return (output, times)
     }
 
     /// Copies a finished frame to the screen's texture.
