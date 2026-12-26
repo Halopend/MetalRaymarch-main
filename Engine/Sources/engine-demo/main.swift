@@ -8,6 +8,7 @@ import VerifiedEngine
 import simd
 
 let renderer = try Renderer(device: MTLCreateSystemDefaultDevice()!)
+renderer.keepsFrames = false   // every frame is timed as if something had moved
 let tilt = simd_quatf(angle: 0.5, axis: simd_normalize(SIMD3<Float>(1, 0.4, 0.2)))
 let cube = Node(.cubeRepeat(CubeRepeat(levels: 5)), placement: Placement(position: SIMD3(-3.6, -0.2, 1.2), scale: 1.05, rotation: tilt), color: SIMD3(0.95, 0.55, 0.25))
 let tesseract = Node(.cubeRepeat(CubeRepeat(dimension: 4, levels: 4, sliceTurns: [(0, 3, 0.5), (1, 3, 0.35)], sliceOffset: [0.12])),

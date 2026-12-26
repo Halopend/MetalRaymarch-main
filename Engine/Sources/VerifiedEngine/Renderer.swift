@@ -50,6 +50,13 @@ public final class Renderer {
     private static let quickCells: UInt32 = 512, fineCells: UInt32 = 1024
     /// Maps made so far. Moving the camera must not raise it.
     public private(set) var lightMaps = 0
+    /// Everything the hit record depends on. While it stays the same, the record is kept and only the look runs.
+    private struct FrameKey: Equatable { let source: String, arena: [Float], frame: [UInt8], sharesRays: Bool, sharesShadows: Bool }
+    private var frameKey: FrameKey?
+    /// Turn off to time frames, or to compare them.
+    public var keepsFrames = true
+    /// Hit records made so far. A still scene seen from a still camera must not raise it.
+    public private(set) var frames = 0
     private var width = 0, height = 0, blockBuffers: [MTLBuffer] = []
     public private(set) var records: MTLBuffer!, picture: MTLBuffer!
     private static let blockSizes: [UInt32] = [16, 4, 2]
@@ -78,7 +85,7 @@ public final class Renderer {
 
     private func resize(_ w: Int, _ h: Int) {
         guard w != width || h != height else { return }
-        (width, height) = (w, h)
+        (width, height) = (w, h); frameKey = nil
         records = device.makeBuffer(length: w * h * MemoryLayout<Record>.stride, options: .storageModeShared)
         picture = device.makeBuffer(length: w * h * 4, options: .storageModeShared)
         blockBuffers = Self.blockSizes.map { device.makeBuffer(length: ((w + Int($0) - 1) / Int($0)) * ((h + Int($0) - 1) / Int($0)) * 4, options: .storageModePrivate)! }
@@ -103,13 +110,16 @@ public final class Renderer {
         frame.far = camera.far; frame.shadows = options.castsShadows ? 1 : 0; frame.hitSize = options.hitSize; frame.steps = UInt32(options.steps)
         if let c = scene.clearing { frame.clearing = SIMD4(c.radius, min(max(c.squareness, 0), 1), max(c.fade, 1e-4), min(max(c.strength, 0), 1)) }
         for case .formula(let f) in scene.nodes.map(\.content) { frame.step = min(frame.step, f.step) }
+        // The light's map is not in it: it changes how fast shadows are found, not where they are.
+        let key = FrameKey(source: compiled.geometrySource, arena: arena, frame: withUnsafeBytes(of: frame) { Array($0) }, sharesRays: options.sharesRays, sharesShadows: options.sharesShadows)
+        let isKept = keepsFrames && key == frameKey
         var timing = Timing()
         if lightBuffers.isEmpty { lightBuffers = Self.lightSizes.map { let n = Int(Self.fineCells / $0); return device.makeBuffer(length: n * n * 4, options: .storageModePrivate)! } }
-        if options.castsShadows && options.sharesShadows && compiled.hasMarchedNodes {
-            let key = LightKey(source: compiled.geometrySource, arena: arena, light: scene.light)
-            let wanted = key == lightKey ? Self.fineCells : Self.quickCells
+        if !isKept && options.castsShadows && options.sharesShadows && compiled.hasMarchedNodes {
+            let lightWanted = LightKey(source: compiled.geometrySource, arena: arena, light: scene.light)
+            let wanted = lightWanted == lightKey ? Self.fineCells : Self.quickCells
             frame.lightCells = wanted
-            if key != lightKey || lightCells != wanted {
+            if lightWanted != lightKey || lightCells != wanted {
                 timing.light = run { encoder in
                     encoder.setComputePipelineState(program.lightBlocks)
                     encoder.setBytes(&frame, length: MemoryLayout<Frame>.stride, index: 0); bind(arena, to: encoder)
@@ -122,11 +132,11 @@ public final class Renderer {
                         parent = block
                     }
                 }
-                lightKey = key; lightCells = wanted; lightMaps += 1
+                lightKey = lightWanted; lightCells = wanted; lightMaps += 1
             }
         }
 
-        timing.geometry = run { encoder in
+        if !isKept { frames += 1; frameKey = key; timing.geometry = run { encoder in
             encoder.setBytes(&frame, length: MemoryLayout<Frame>.stride, index: 0)
             bind(arena, to: encoder)
             var parent: UInt32 = 0
@@ -146,7 +156,7 @@ public final class Renderer {
             encoder.setComputePipelineState(program.geometry)
             encoder.setBytes(&pass, length: 8, index: 2); encoder.setBuffer(records, offset: 0, index: 4); encoder.setBuffer(lightBuffers.last!, offset: 0, index: 5)
             dispatch(encoder, width, height)
-        }
+        } }
         struct Look { var sky: SIMD4<Float>, ambient: Float, count: UInt32, pad = SIMD2<Float>() }
         var look = Look(sky: SIMD4(scene.sky, 0), ambient: scene.ambient, count: UInt32(scene.nodes.count))
         let colors = scene.nodes.map { SIMD4($0.color, 1) } + [SIMD4<Float>()]

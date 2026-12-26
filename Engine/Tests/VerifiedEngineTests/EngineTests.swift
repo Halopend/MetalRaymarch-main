@@ -569,8 +569,31 @@ struct EngineTests {
         #expect(Double(apart) < 0.005 * Double(alone.count), "\(apart)")
     }
 
+    @Test("A still scene keeps its frame, any change makes a new one, and the kept one is right")
+    func keptFrames() throws {
+        var scene = Scene(nodes: [Node(.formula(Self.formulas["Menger Sponge"]!.formula(iterations: 3)), transforms: [Transform(.mengerFold, amount: 0.5)]), Node(.cubeRepeat(CubeRepeat(levels: 1)), placement: Placement(position: SIMD3(1, 0, 0), scale: 0.3))], clearing: Clearing(radius: 1))
+        var camera = camera, options = Renderer.Options(), size = (160, 90), made = 0
+        func picture() -> [UInt8] { Array(UnsafeRawBufferPointer(start: renderer.picture.contents(), count: size.0 * size.1 * 4)) }
+        /// Draws, says whether a frame was made, and compares it with one drawn afresh.
+        func isNew() throws -> Bool {
+            let before = renderer.frames; try renderer.render(scene, camera: camera, width: size.0, height: size.1, options: options); let after = renderer.frames, kept = picture()
+            renderer.keepsFrames = false; try renderer.render(scene, camera: camera, width: size.0, height: size.1, options: options); renderer.keepsFrames = true
+            let differ = zip(kept, picture()).count { $0 != $1 }; #expect(differ < 60, "\(differ)"); made += after - before; return after > before
+        }
+        #expect(try isNew()); #expect(try !isNew()); #expect(try !isNew())
+        // Looks are drawn over the kept frame.
+        scene.nodes[0].color = SIMD3(1, 0, 0); scene.sky = .zero; scene.ambient = 0.6; #expect(try !isNew())
+        let changes: [(String, () -> Void)] = [
+            ("eye", { camera.eye.x += 1e-4 }), ("turn", { camera.target.y += 1e-3 }), ("zoom", { camera.fieldOfView = 0.8 }), ("far", { camera.far = 5 }), ("light", { scene.light = simd_normalize(SIMD3(0.2, 1, 0.1)) }),
+            ("place", { scene.nodes[1].placement.position.y += 0.01 }), ("amount", { scene.nodes[0].transforms[0].amount = 0.6 }), ("clearing", { scene.clearing!.radius = 1.1 }), ("no clearing", { scene.clearing = nil }),
+            ("order", { scene.nodes.swapAt(0, 1) }), ("fewer", { scene.nodes.removeLast() }), ("size", { size = (200, 90) }), ("shadows", { options.castsShadows = false }), ("sharing", { options.sharesRays = false }), ("hit size", { options.hitSize = 0.2 }), ("steps", { options.steps = 500 })]
+        for (name, change) in changes { change(); #expect(try isNew(), "\(name)"); #expect(try !isNew(), "\(name), again") }
+        #expect(made == 1 + changes.count)
+    }
+
     @Test("Sharing shadow rays leaves the shadows alone, and the camera does not remake the map")
     func sharedShadows() throws {
+        renderer.keepsFrames = false   // so that the second frame makes the finer map
         var scene = Scene(nodes: [Node(.formula(.mandelbox()), placement: Placement(position: SIMD3(0.3, 0, 0), scale: 0.2)), Node(.cubeRepeat(CubeRepeat(levels: 2)), placement: Placement(position: SIMD3(-2, 0.5, 0.5), scale: 0.5))])
         for light in [SIMD3<Float>(0.5, 0.8, 0.45), SIMD3(0, 1, 0), SIMD3(-1, 0.1, 0.2)] {
             scene.light = simd_normalize(light)
