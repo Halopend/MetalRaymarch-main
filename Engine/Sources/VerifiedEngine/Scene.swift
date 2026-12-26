@@ -185,7 +185,7 @@ public struct Pulse: Sendable {
 public struct Node: Sendable, Identifiable {
     public let id: NodeID
     public var placement: Placement
-    /// Applied in order to the node's own space. A node with any is marched, cut to a ball of `reach`.
+    /// Applied in order to the node's own space. A node with any is marched, or solved if asked for and it can be, and cut to a ball of `reach`.
     public var transforms: [Transform]
     /// That ball, for shapes that bring no container of their own.
     public var reach: Float

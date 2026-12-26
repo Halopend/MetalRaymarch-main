@@ -395,6 +395,20 @@ So a slider for the angle has to use the third kind, with 48 chambers for the cu
 - **The third kind asks nothing of the child.** It may be turned, cut, or another shape altogether. So the same laws cover a different polytope on every level.
 - `fold_piece` and `fold_skip` are what the loop needs, so its proof holds for turned levels as it is.
 
+### Solving through folds
+
+A solid behind a chain of mirrors, moves and scales needs no marching. Between two mirrors the chain is one affine map, so the solid's own equation answers.
+
+| Law | Statement | Lean |
+|---|---|---|
+| **One straight piece** | Until the ray crosses a mirror, a whole chain turns it into one straight ray with the same `t`. An amount below 1 is allowed: the piece is still affine | `folded_piece` |
+| An equation may answer | The shape seen through the chain is clear on that piece exactly when the straight ray is clear of the shape itself | `folded_solve` |
+| Where a piece ends | A ray stays on its side of a mirror until the one place where it meets it | `side_kept` |
+| Skip pieces together | The distance to the shape's container, over the chain's stretch, clears the ray, however many mirrors it crosses | `folded_skip` |
+| No seam | A clear ray never starts its next piece deep inside the shape | `folded_not_inside` |
+| How far folds spread a shape | What a mirror at height `c` folds into a ball of radius `R` lies within `R + 2·abs(c)` | `fold_container` |
+| | What a similarity brings there lies within `(R + abs(b)) / s` | `similarity_container` |
+
 ### How many folds a polytope needs
 
 Fold by the walls of a chamber, over and over. Count the mirrors of the group that the point is behind: each fold that moves it lowers the count. So as many passes as there are mirrors always end in the chamber, from any point.
@@ -886,9 +900,41 @@ A scene of the author's own, and the kind the engine is meant for: one cube, rep
 | No shadows | 5.0 | 4.5 | 7.5 | **6.6** |
 | With shadows | 8.0 | 7.5 | 12.2 | **11.2** |
 
-The two light the scene differently, and the app also shades more. More than half of the pixels that hit are there within 8 steps. The rest creep between cubes, almost parallel to a wall, where every step is short. The app averages under 7 steps. The cure is not to march at all: all of it is mirrors, one similarity and flat faces, so each ray is a few straight pieces (`foldAll_eq_motion`, `normal_form`) and `chamberWalk` can solve each. Not built yet.
+The two light the scene differently, and the app also shades more. More than half of the pixels that hit are there within 8 steps. The rest creep between cubes, almost parallel to a wall, where every step is short. The app averages under 7 steps. **No longer slower:** see the next section.
 
 **Locking.** The scene's values can be compiled into its program, for a scene that is finished. It takes 0.2 to 0.3 s, and any change of the shape compiles again. Milliseconds without shadows, live then locked: Kettle 1.6 and 1.1, Blackout 5.4 and 4.0, Crystal Palace 4.5 and 3.7, Syncope 7.6 and 6.6, Box 6.4 and 5.9, Forward 17.4 and 16.4, Cross Stem 3.9 and 3.8, tesr 28.2 and 27.7, Lost in the woods 44.8 and 47.2. So it is worth 0 to 28%, and once it lost 5%.
+
+### Solving through folds, and what beat it (2026-12-26)
+
+**Built:** a solid repeat behind any chain of mirrors and similarities, solved one straight piece at a time (`folded_solve`). It covers Menger, Offset, Plane and Box Fold, Kaleidoscope, mirrored Tiling, the mirrors of a solid, Scale and Similarity, at any amount. *Syncope* needs 1.4 pieces for a ray that hits.
+
+Two things made for it helped marching more:
+
+- **A tight outer ball.** What folds can spread a shape to is worked out on the CPU (`fold_container`, `similarity_container`). *Syncope* was treated as filling a ball of radius 59, and fits one of about 3. So the light's map is about 20 times finer.
+- **Cubes on the corners of cubes** have their own walk and distance. Nothing turns, so every question is one of slabs. The distance has no early exit: leaving it out made it faster. Plain cube repeats, 4 levels, 1024 × 1024 with shadows: solved in 1.6 to 1.8 ms, against 9.1 to 9.2 through the general walk.
+
+*Syncope*, geometry in GPU milliseconds at 1024 × 1024, fastest frame. The app's figures are those of the section above.
+
+| | Before | March, now | Solve | March, locked | App, from scratch |
+|---|---|---|---|---|---|
+| No shadows | 7.0 | **2.9** | 5.8 | **1.7** | 5.0 |
+| With shadows | 11.6 | **4.2** | 8.3 | **2.5** | 8.0 |
+
+**Decision:** marching stays the default, and solving through folds is an option (`solvesFolds`) for exact edges. Shadows are marched in both.
+
+**How exact.** Against a march to within a hundredth of a pixel, of 816,574 hits:
+
+| | Within 0.3% | More than 2% too near | Too far, or missed |
+|---|---|---|---|
+| March to half a pixel, the default | 80.2% | 7.5% | 0 |
+| March to a twentieth, 5.9 ms | 98.0% | 0.8% | 0 |
+| Solve, 5.8 ms | **99.4%** | 0 | 0.26% |
+
+Of those last 0.26%, nine in ten go when the reference is made ten times finer again, so there it is the reference that stops early. In the middle of a face the solver's direction was right on all 3,167 pixels compared, and the march's wrong on 99.
+
+**Checked** against every cube listed, cut or whole (66,118 hits, none wrong), and against 18 chains worked out again on the CPU.
+
+**A trap.** The march loop of the geometry pass has to stay written out there. Moved into a function shared with another pass, it made marched shapes a third to a half slower.
 
 ## 9. Order of work
 
@@ -897,7 +943,7 @@ The two light the scene differently, and the app also shades more. More than hal
 3. **Re-read this spec** against the proofs, and drop what does not remove work.
 4. **Time each lever alone,** in the smallest program that shows it. Done: solving and shared rays won, long steps did not.
 5. **Build** the engine from the levers that won. Started: `Engine/`.
-6. **Next in the engine:** solving a repeat through mirrors and similarities, reusing rays while turning, intersect and subtract; locking. Done: shared shadow rays, the far stop, flat faces, turned levels and other polytopes, `.threshfx` files, opening the app's scenes, the space transforms they use, keeping still frames, a colour for each level, locking.
+6. **Next in the engine:** reusing rays while turning, intersect and subtract; locking. Done: shared shadow rays, the far stop, flat faces, turned levels and other polytopes, `.threshfx` files, opening the app's scenes, the space transforms they use, keeping still frames, a colour for each level, locking, solving through mirrors and similarities, tight bounds for folded shapes.
 
 Step 4 is the gate. A lever that is proven but not faster is left out.
 

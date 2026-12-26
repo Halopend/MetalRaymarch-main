@@ -19,3 +19,4 @@ import ThresholdProofs.Cut
 import ThresholdProofs.Turn
 import ThresholdProofs.FoldLists
 import ThresholdProofs.Iterations
+import ThresholdProofs.Folded

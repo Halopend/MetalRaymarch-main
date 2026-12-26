@@ -35,8 +35,10 @@ public final class Renderer {
         public var steps: Int
         /// Compiles the scene's values into the program: for one that is finished.
         public var isLocked: Bool
-        public init(strategy: Strategy = .solved, sharesRays: Bool = true, sharesShadows: Bool = true, castsShadows: Bool = true, hitSize: Float = 0.5, steps: Int = 1000, isLocked: Bool = false) {
-            self.isLocked = isLocked
+        /// Solves solid repeats behind folds instead of marching them: exact edges, for about twice the time.
+        public var solvesFolds: Bool
+        public init(strategy: Strategy = .solved, solvesFolds: Bool = false, sharesRays: Bool = true, sharesShadows: Bool = true, castsShadows: Bool = true, hitSize: Float = 0.5, steps: Int = 1000, isLocked: Bool = false) {
+            self.isLocked = isLocked; self.solvesFolds = solvesFolds
             self.hitSize = hitSize; self.steps = steps; self.castsShadows = castsShadows; self.strategy = strategy; self.sharesRays = sharesRays; self.sharesShadows = sharesShadows
         }
     }
@@ -47,7 +49,7 @@ public final class Renderer {
     public private(set) var geometryCompiles = 0
     public private(set) var lastCompileSeconds = 0.0
     private let queue: MTLCommandQueue, lookPipeline: MTLComputePipelineState, showPipeline: MTLComputePipelineState
-    private struct Program { let blocks, lightBlocks, geometry: MTLComputePipelineState }
+    private struct Program { let blocks, lightBlocks, geometry: MTLComputePipelineState, nearby: MTLComputePipelineState? }
     private var programs: [String: Program] = [:]
     /// Source that did not compile, so a window asking 60 times a second is told, not kept waiting.
     private var failures: [String: any Error] = [:]
@@ -85,7 +87,7 @@ public final class Renderer {
         let library: MTLLibrary
         do { library = try device.makeLibrary(source: compiled.geometrySource, options: nil) } catch { failures[compiled.geometrySource] = error; throw error }
         func pipeline(_ name: String) throws -> MTLComputePipelineState { try device.makeComputePipelineState(function: library.makeFunction(name: name)!) }
-        let built = Program(blocks: try pipeline("blocks"), lightBlocks: try pipeline("lightBlocks"), geometry: try pipeline("geometry"))
+        let built = Program(blocks: try pipeline("blocks"), lightBlocks: try pipeline("lightBlocks"), geometry: try pipeline("geometry"), nearby: compiled.marchesNearby ? try pipeline("nearby") : nil)
         geometryCompiles += 1
         lastCompileSeconds = (ContinuousClock.now - start) / .seconds(1)
         programs[compiled.geometrySource] = built
@@ -107,7 +109,7 @@ public final class Renderer {
     @discardableResult
     public func render(_ scene: Scene, camera: Camera, width: Int, height: Int, options: Options = Options()) throws -> Timing {
         resize(width, height)
-        let compiled = SceneCompiler.compile(scene, strategy: options.strategy, isLocked: options.isLocked), program = try program(compiled)
+        let compiled = SceneCompiler.compile(scene, strategy: options.strategy, solvesFolds: options.solvesFolds, isLocked: options.isLocked), program = try program(compiled)
         let arena = SceneCompiler.pack(scene)
         precondition(arena.count == compiled.wordCount, "program and arena layout must match")
         let forward = simd_normalize(camera.target - camera.eye), right = simd_normalize(simd_cross(forward, SIMD3(0, 1, 0)))
@@ -162,8 +164,9 @@ public final class Renderer {
                 encoder.setBuffer(blockBuffers.last!, offset: 0, index: 3)
             }
             var pass = SIMD2<UInt32>(1, parent)
-            encoder.setComputePipelineState(program.geometry)
             encoder.setBytes(&pass, length: 8, index: 2); encoder.setBuffer(records, offset: 0, index: 4); encoder.setBuffer(lightBuffers.last!, offset: 0, index: 5)
+            if let nearby = program.nearby { encoder.setComputePipelineState(nearby); dispatch(encoder, width, height) }
+            encoder.setComputePipelineState(program.geometry)
             dispatch(encoder, width, height)
         } }
         struct Look { var sky: SIMD4<Float>, ambient: Float, count: UInt32, pad = SIMD2<Float>() }

@@ -227,15 +227,17 @@ enum ShaderLibrary {
     // The first hit. In one chamber there is one copy, and a solid is one plane, so each stretch asks for
     // one plane or ball, one container and the next wall. Loop.lean covers the loop and Turn.lean the
     // stretches (fold_piece, fold_skip, turned_ray_mem), for any turn and any polytope on each level.
-    template<int D, int L, int G> static SolvedHit chamberWalk(float3 eye, float3 rd, float limit, constant float* v) {
+    // It looks at the ray from `from` to `limit` only.
+    template<int D, int L, int G, bool NORMAL = true> static SolvedHit chamberWalk(float3 eye, float3 rd, float limit, constant float* v, float from = 0) {
         const SolvedHit nothing = { 1e9f, float3(0) };
         const float size = v[0]; constant float* rows = v + 1;
         // The current level lives in registers; the levels above it wait on a stack.
         Vec<D> P[L + 1], E[L + 1]; float S[L + 1], U[L + 1], V[L + 1];
         Vec<D> p = lift<D>(eye, 1, 1, rows), d = lift<D>(rd, 0, size, rows); float scale = 1, until, leaves;
-        const float2 whole = inBall(p, d, frameAt<D, G>(v, 0).around);
-        if (whole.x > whole.y || whole.y <= 0 || whole.x * size >= limit) return nothing;
-        float t = max(whole.x, 0.0f), best = 1e9f; int k = 0, owner = 0; bool found = false;
+        float2 whole = inBall(p, d, frameAt<D, G>(v, 0).around);
+        from /= size; if (whole.x > whole.y || whole.y <= from || whole.x * size >= limit) return nothing;
+        whole.y = min(whole.y, limit / size);
+        float t = max(whole.x, from), best = 1e9f; int k = 0, owner = 0; bool found = false;
         until = leaves = whole.y;
         bool missed = false;   // the copy of this chamber was missed, and the ray only crossed mirrors through it
         for (int i = 0; i < 1024; ++i) {
@@ -255,7 +257,7 @@ enum ShaderLibrary {
                 } else if (c.height == 0) {
                     const float2 b = inBall(p, d, scale); if (b.x <= b.y && b.y > t) x = max(b.x, t);
                 }
-                if (x <= end && x < best && x > 0) { best = x; owner = k; }
+                if (x <= end && x < best && x > 0) { best = x; owner = k; if (!NORMAL) return { best * size, float3(0), owner }; }   // a shadow needs any hit
                 if (k < L && !missed) {
                     constant float* link = linkAt<D, L>(v, k);
                     Vec<D> q = p; for (int j = 0; j < D; ++j) q.v[j] -= scale * link[j];
@@ -290,6 +292,7 @@ enum ShaderLibrary {
             if (k == 0 && t >= whole.y) break;
         }
         if (!found || best <= 0) return nothing;
+        if (!NORMAL) return { best * size, float3(0), owner };
         // The normal: carry the three directions of the picture down to the frame that was hit.
         Vec<D> at = lift<D>(eye, 1, 1, rows), along = lift<D>(rd, 0, size, rows); float s = 1;
         const float before = best - 2e-5f * max(best, 1.0f);
@@ -343,6 +346,69 @@ enum ShaderLibrary {
             constant float* link = linkAt<D, L>(v, k);
             for (int j = 0; j < D; ++j) q.v[j] -= s * link[j];
             q = turnedBack(q, link + D); s *= link[D + D * D];
+        }
+        return best * v[0];
+    }
+    """
+
+    /// Cubes on the corners of cubes, in any dimension. Nothing turns, so the ray keeps one direction at every
+    /// level (image_copy_unturned), a site's region is the side of each axis (cutLevel_inter_region), and the
+    /// containers are cubes too (level_subset_seminorm). Every question is one of slabs.
+    /// Words: scale, D rows of 4, then for each level half its cube's edge, or -1, half its container's, and
+    /// how far along each axis its copies sit.
+    static let cornerCubes = """
+    // Where the ray is inside a cube around the origin; x > y when it misses. (ray_mem_faces)
+    template<int D> static float2 inCube(Vec<D> p, Vec<D> inv, float h) {
+        float enter = -1e9f, leave = 1e9f;
+        for (int i = 0; i < D; ++i) { const float m = -p.v[i] * inv.v[i], w = h * abs(inv.v[i]); enter = max(enter, m - w); leave = min(leave, m + w); }
+        return float2(enter, leave);
+    }
+    // The same loop as `walk`. (Loop.lean, Cut.lean)
+    template<int D, int L, bool NORMAL = true> static SolvedHit cornerWalk(float3 eye, float3 rd, float limit, constant float* v, float from = 0) {
+        const SolvedHit nothing = { 1e9f, float3(0) };
+        const float size = v[0]; constant float* rows = v + 1; constant float* at = rows + 4 * D;
+        Vec<D> p = lift<D>(eye, 1, 1, rows), inv; const Vec<D> d = lift<D>(rd, 0, size, rows);
+        for (int i = 0; i < D; ++i) inv.v[i] = 1.0f / (abs(d.v[i]) < 1e-9f ? (d.v[i] < 0 ? -1e-9f : 1e-9f) : d.v[i]);
+        const float2 whole = inCube(p, inv, at[1]); limit = min(limit / size, whole.y); float t = max(whole.x, from / size);
+        if (t >= limit) return nothing;
+        float best = 1e9f; Vec<D> centre = p; int k = 0, level = 0;
+        if (at[0] > 0) { const float2 x = inCube(p, inv, at[0]); if (x.x <= x.y && x.y > t) { best = max(x.x, t); if (!NORMAL) return { best * size, float3(0), 0 }; } }
+        float until[L + 1], leaves[L + 1]; uint sides[L + 1]; until[0] = leaves[0] = limit;
+        for (int i = 0; i < 1024; ++i) {
+            float end = until[k];
+            if (k < L && t < leaves[k]) {
+                const float ahead = t + 2e-5f * max(t, 1.0f), site = at[3 * k + 2]; Vec<D> q; uint side = 0;
+                for (int j = 0; j < D; ++j) {
+                    const float y = -p.v[j] * inv.v[j]; if (y > ahead) end = min(end, y);   // the mirror of this axis (mirror_crossed_once)
+                    const bool below = p.v[j] + ahead * d.v[j] < 0; side |= uint(below) << j; q.v[j] = p.v[j] + (below ? site : -site);
+                }
+                const float2 inside = inCube(q, inv, at[3 * k + 4]);
+                if (inside.x <= inside.y && inside.y > t && inside.x < end) {   // each region is asked once, so a hair's breadth of it counts
+                    t = max(t, inside.x);
+                    if (best <= t) break;
+                    ++k; p = q; sides[k] = side; until[k] = end; leaves[k] = inside.y;
+                    const float h = at[3 * k];
+                    if (h > 0) { const float2 x = inCube(p, inv, h); const float y = max(x.x, t); if (x.x <= x.y && x.y >= t && y <= end && y < best) { best = y; centre = p; level = k; if (!NORMAL) break; } }   // a shadow needs any hit
+                    continue;
+                }
+            }
+            if (best <= end) break;
+            t = end;
+            if (t >= limit) return nothing;
+            while (k > 0 && until[k] <= t) { const float site = at[3 * k - 1]; for (int j = 0; j < D; ++j) p.v[j] += (sides[k] >> j) & 1 ? -site : site; --k; }
+        }
+        if (best >= 1e9f || best <= 0) return nothing;
+        if (!NORMAL) return { best * size, float3(0), level };
+        int top = 0; float most = -1; for (int i = 0; i < D; ++i) { const float x = abs(centre.v[i] + best * d.v[i]); if (x > most) { most = x; top = i; } }
+        const float3 n = float3(rows[4 * top], rows[4 * top + 1], rows[4 * top + 2]);
+        return { best * size, normalize(centre.v[top] + best * d.v[top] < 0 ? -n : n), level };
+    }
+    template<int D, int L> static float cornerDistance(float3 world, constant float* v, thread int& level) {
+        level = 0; Vec<D> q = lift<D>(world, 1, 1, v + 1); constant float* at = v + 1 + 4 * D; float best = 1e9f;
+        for (int k = 0; k <= L; ++k) {
+            const float h = at[3 * k], site = at[3 * k + 2]; float most = 0, out = 0;
+            for (int i = 0; i < D; ++i) { const float x = abs(q.v[i]), a = max(x - h, 0.0f); most = max(most, x); out += a * a; q.v[i] = x - site; }
+            const float x = h > 0 ? sqrt(out) + min(most - h, 0.0f) : 1e9f; if (x < best) { best = x; level = k; }
         }
         return best * v[0];
     }
@@ -511,6 +577,108 @@ enum ShaderLibrary {
     }
     """
 
+    /// The same changes of space for a whole ray, for those that are made of mirrors and similarities. Up to
+    /// `end`, where the ray next crosses a mirror, each is one affine map, whatever its amount. (folded_piece)
+    /// They read the same words as the maps above, and must do the same to a point.
+    static let folds = """
+    struct Bent { float3 p, d; float t, s, end; };   // sides are chosen at `t`; `s`: the stretch so far
+    // Where p + y d = 0, if that is still ahead. (side_kept)
+    static void crossAt(thread Bent& m, float p, float d) { const float y = -p / (abs(d) > 1e-12f ? d : 1e-12f); m.end = min(m.end, y > m.t ? y : 1e9f); }
+    static void bendMirror(thread Bent& m, float3 n, float c, float amount) {
+        const float a = dot(m.p, n) - c, b = dot(m.d, n); crossAt(m, a, b);
+        const float k = a + m.t * b < 0 ? 2.0f * amount : 0.0f; m.p -= k * a * n; m.d -= k * b * n;
+    }
+    static void bendAxes(thread Bent& m) {
+        for (int i = 0; i < 3; ++i) crossAt(m, m.p[i], m.d[i]);
+        const float3 side = select(float3(1), float3(-1), m.p + m.t * m.d < 0.0f); m.p *= side; m.d *= side;
+    }
+    static void bendBack(thread Bent& m, float3 p, float3 d, float amount) { m.p = mix(p, m.p, amount); m.d = mix(d, m.d, amount); }
+    static Bent bendMenger(Bent m, constant float* v) {
+        const float3 p = m.p, d = m.d; bendAxes(m);
+        for (int k = 0; k < 3; ++k) {
+            const int i = k == 2 ? 1 : 0, j = k == 0 ? 1 : 2; const float a = m.p[i] - m.p[j], b = m.d[i] - m.d[j]; crossAt(m, a, b);
+            const float s = a + m.t * b < 0 ? 1.0f : 0.0f; m.p[i] -= s * a; m.p[j] += s * a; m.d[i] -= s * b; m.d[j] += s * b;
+        }
+        bendBack(m, p, d, v[0]); return m;
+    }
+    static Bent bendOffset(Bent m, constant float* v) { const float3 p = m.p, d = m.d; m.p += float3(v[0], v[1], v[2]); bendAxes(m); bendBack(m, p, d, v[3]); return m; }
+    static Bent bendPlane(Bent m, constant float* v) { bendMirror(m, float3(v[0], v[1], v[2]), v[3], v[4]); return m; }
+    static Bent bendScale(Bent m, constant float* v) { m.p *= v[0]; m.d *= v[0]; m.s *= max(abs(v[0]), 1e-6f); return m; }
+    static Bent bendSimilarity(Bent m, constant float* v) { m.p = placed(float4(m.p, 1), v); m.d = placed(float4(m.d, 0), v); m.s *= v[12]; return m; }
+    // Mirrors at l, 3l, 5l and so on, and the same behind. (mirror_wave)
+    static void bendWave(thread Bent& m, int i, float l) {
+        const float k = round((m.p[i] + m.t * m.d[i]) / (2.0f * l)), at = 2.0f * l * k; crossAt(m, m.p[i] - at - l, m.d[i]); crossAt(m, m.p[i] - at + l, m.d[i]);
+        m.p[i] -= at; if (fmod(abs(k), 2.0f) > 0.5f) { m.p[i] = -m.p[i]; m.d[i] = -m.d[i]; }
+    }
+    template<bool REPEATS> static Bent bendBox(Bent m, constant float* v) {
+        const float3 p = m.p, d = m.d;
+        for (int i = 0; i < 3; ++i) {
+            const float l = v[i]; if (REPEATS) { bendWave(m, i, l); continue; }
+            const float x = p[i] + m.t * d[i]; crossAt(m, p[i] - l, d[i]); crossAt(m, p[i] + l, d[i]);
+            if (abs(x) > l) { m.p[i] = (x > 0 ? 2.0f : -2.0f) * l - p[i]; m.d[i] = -d[i]; }
+        }
+        bendBack(m, p, d, v[3]); return m;
+    }
+    template<bool MIRRORED> static Bent bendTiling(Bent m, constant float* v) {
+        const float3 p = m.p, d = m.d; for (int i = 0; i < 3; ++i) if (v[i] > 0) bendWave(m, i, 0.5f * v[i]);
+        bendBack(m, p, d, v[3]); return m;
+    }
+    static Bent bendKaleido(Bent m, constant float* v) {
+        const float wedge = v[0]; const float3 n = float3(v[2], v[3], v[4]), p = m.p, d = m.d; const bool tilted = n.y < 0.999999f;
+        if (tilted) { m.p = toUpright(p, n, false); m.d = toUpright(d, n, false); }
+        const float3 x = m.p + m.t * m.d; float a = atan2(x.z, x.x) - v[1]; a -= 2.0f * M_PI_F * round(a / (2.0f * M_PI_F));
+        // Mirrors at the start, and at one, three, five wedges either side of it.
+        const float side = a < 0 ? -1.0f : 1.0f, k = round(abs(a) / (2.0f * wedge));
+        const float angles[3] = { v[1], v[1] + side * (2.0f * k + 1.0f) * wedge, v[1] + side * (2.0f * k - 1.0f) * wedge };
+        for (int i = 0; i < 3; ++i) { float c; const float s = sincos(angles[i], c); crossAt(m, m.p.z * c - m.p.x * s, m.d.z * c - m.d.x * s); }
+        // Then a turn, or a mirror image of one.
+        const float way = fmod(k, 2.0f) > 0.5f ? -1.0f : 1.0f; const bool odd = way * side < 0; float cb; const float sb = sincos(v[1] * (1.0f - way * side) - 2.0f * way * wedge * k, cb);
+        if (odd) { m.p = float3(cb * m.p.x + sb * m.p.z, m.p.y, sb * m.p.x - cb * m.p.z); m.d = float3(cb * m.d.x + sb * m.d.z, m.d.y, sb * m.d.x - cb * m.d.z); }
+        else { m.p = float3(cb * m.p.x - sb * m.p.z, m.p.y, sb * m.p.x + cb * m.p.z); m.d = float3(cb * m.d.x - sb * m.d.z, m.d.y, sb * m.d.x + cb * m.d.z); }
+        if (tilted) { m.p = toUpright(m.p, n, true); m.d = toUpright(m.d, n, true); }
+        bendBack(m, p, d, v[5]); return m;
+    }
+    template<bool SPHERE> static Bent bendMirrors(Bent m, constant float* v) {
+        const float3 p = m.p, d = m.d; const float c = v[0], s = v[1];
+        m.p = float3(c * p.x - s * p.z, p.y, s * p.x + c * p.z); m.d = float3(c * d.x - s * d.z, d.y, s * d.x + c * d.z);
+        const float3 walls[3] = { float3(1, 0, 0), float3(v[2], v[3], 0), float3(0, v[4], v[5]) };
+        for (int left = int(v[8]); left > 0; --left) {
+            bool moved = false; for (int i = 0; i < 3; ++i) { moved = moved || dot(m.p + m.t * m.d, walls[i]) < 0; bendMirror(m, walls[i], 0, 1); }
+            if (!moved) break;
+        }
+        m.p = float3(c * m.p.x + s * m.p.z, m.p.y, -s * m.p.x + c * m.p.z); m.d = float3(c * m.d.x + s * m.d.z, m.d.y, -s * m.d.x + c * m.d.z);
+        bendBack(m, p, d, v[9]); return m;
+    }
+    // A solid repeat behind a chain of them, solved one straight piece at a time. (folded_solve) Pieces that
+    // stay further from the shape than its container are passed together. (folded_skip)
+    // `BEND` runs the chain; words as for a formula, and `shape` are the repeat's own.
+    #define FOLDED(NAME, BEND, OUTSIDE, words, shape, ...) \\
+    static SolvedHit NAME(float3 o, float3 rd, float from, float limit, constant Arena& a) { \\
+        constant float* w = words; constant float* v = shape; const SolvedHit nothing = { 1e9f, float3(0) }; \\
+        const float3 p = placed(float4(o, 1), w), d = placed(float4(rd, 0), w); \\
+        const float3 e = d * w[12]; const float2 whole = inBall(Vec<3>{{ p.x, p.y, p.z }}, Vec<3>{{ e.x, e.y, e.z }}, w[13]) * w[12]; \\
+        if (whole.x > whole.y) return nothing; \\
+        limit = min(limit, whole.y); float t = max(from, whole.x); \\
+        for (int i = 0; i < 400 && t < limit; ++i) { \\
+            Bent m = { p, d, t + 1e-5f * max(t, 1.0f), 1.0f, limit }; BEND \\
+            const float3 q = m.p + t * m.d; const float skip = t + max((OUTSIDE) / m.s * w[12], 0.0f), end = m.end; \\
+            if (skip < end) { \\
+                const float size = length(m.d); \\
+                SolvedHit h = __VA_ARGS__(m.p, m.d / size, end * size, v, t * size); \\
+                if (h.t < 1e9f) { \\
+                    h.t /= size; \\
+                    /* The three directions of the picture, through the same piece. Where the ray came in inside the shape, the cut shows. */ \\
+                    const bool cut = i == 0 && whole.x > from && h.t <= t; const float3 at = p + min(h.t, max(t, h.t - 1e-5f * max(h.t, 1.0f))) * d, n = h.normal; \\
+                    for (int k = 0; k < 3; ++k) { float3 e = 0; e[k] = 1; m = { at, placed(float4(e, 0), w), 0.0f, 1.0f, 1e9f }; if (cut) { h.normal[k] = dot(m.d, at); continue; } BEND h.normal[k] = dot(m.d, n); } \\
+                    h.normal = normalize(h.normal); return h; \\
+                } \\
+            } \\
+            t = max(end, skip); \\
+        } \\
+        return nothing; \\
+    }
+    """
+
     static let geometryPasses = """
     struct Pass { uint block, parent; };
     // Shared rays: how far a whole block of pixels is clear. (Clear.of_neighbour)
@@ -562,22 +730,46 @@ enum ShaderLibrary {
         return normalize(k.xyy * marchAll(p + k.xyy * e, f, a, o, tear) + k.yyx * marchAll(p + k.yyx * e, f, a, o, tear)
                        + k.yxy * marchAll(p + k.yxy * e, f, a, o, tear) + k.xxx * marchAll(p + k.xxx * e, f, a, o, tear));
     }
+    // How far from the viewer the clearing changes anything.
+    static float clearedReach(constant Frame& f) { return f.clearing.x * (f.clearing.y > 0 ? 1.7320509f : 1.0f) + 2.0f * f.clearing.z; }
+    // Room cleared around the viewer has a soft edge, which only a distance can draw. Past it the shape is as
+    // it was. So where shapes lie behind folds, everything is marched up to there first, and solved from there
+    // on. A pass of its own: few rays need it, and inside the geometry pass it slows them all.
+    kernel void nearby(constant Frame& f [[buffer(0)]], constant Arena& a [[buffer(1)]], constant Pass& pass [[buffer(2)]],
+                       device const float* in [[buffer(3)]], device Record* out [[buffer(4)]], uint2 id [[thread_position_in_grid]]) {
+        float t = 0; if (pass.parent) { uint2 q = id / pass.parent; t = in[q.y * ((f.size.x + pass.parent - 1) / pass.parent) + q.x]; }
+        const float3 eye = f.eye.xyz, rd = rayDirection(float2(id) + 0.5f, f); const float stop = min(f.far, clearedReach(f)); Record r = { -1.0f, 0, kNothing, 0 }; int who = -1;
+        for (int i = 0; i < int(f.steps) && t < stop; ++i) {
+            float tear = 1e9f, e = marchAll(eye + t * rd, f, a, who, tear);
+            if (e < f.hitSize * f.pixel * t * f.step) { r = { t, packNormal(slope(eye + t * rd, 0.5f * f.pixel * t, f, a)), uint(who), 0 }; break; }
+            t += kTears ? min(e, tear + 0.25f * f.pixel * t + 1e-5f) : e;
+        }
+        out[id.y * f.size.x + id.x] = r;
+    }
     kernel void geometry(constant Frame& f [[buffer(0)]], constant Arena& a [[buffer(1)]], constant Pass& pass [[buffer(2)]],
                          device const float* in [[buffer(3)]], device Record* out [[buffer(4)]],
                          device const float* cleared [[buffer(5)]], uint2 id [[thread_position_in_grid]]) {
         const float3 eye = f.eye.xyz, rd = rayDirection(float2(id) + 0.5f, f), light = f.light.xyz;
         int owner; SolvedHit hit = solveAll(eye, rd, a, owner);
-        if (kMarches) {
-            // A solved hit caps the march. (Clear.union)
-            const float stop = min(hit.t, f.far);
-            float t = 0; int who = -1; bool landed = false;
+        if (kFolds || kMarches) {
+            float t = 0; bool landed = false;
             if (pass.parent) { uint2 q = id / pass.parent; t = in[q.y * ((f.size.x + pass.parent - 1) / pass.parent) + q.x]; }
-            for (int i = 0; i < int(f.steps) && t < stop; ++i) {
-                float tear = 1e9f, e = marchAll(eye + t * rd, f, a, who, tear);
-                if (e < f.hitSize * f.pixel * t * f.step) { landed = true; break; }
-                t += kTears ? min(e, tear + 0.25f * f.pixel * t + 1e-5f) : e;   // to the tear, and just across (step_to_cut)
+            if (kFolds && kClears) {   // what `nearby` found
+                const Record near = out[id.y * f.size.x + id.x]; t = max(t, clearedReach(f));
+                if (near.owner != kNothing && near.t < hit.t) { landed = true; hit.t = near.t; hit.normal = unpackNormal(near.normal); owner = int(near.owner); }
             }
-            if (landed) { hit.t = t; owner = who; hit.normal = slope(eye + t * rd, 0.5f * f.pixel * t, f, a); }
+            if (kFolds && !landed) solveFolded(eye, rd, t, min(hit.t, f.far), a, hit, owner);
+            // A solved hit caps the march. (Clear.union) This loop stays written out here: as a function shared with
+            // `nearby` it made every marched shape a third to a half slower.
+            if (kMarches && !landed) {
+                const float stop = min(hit.t, f.far); int who = -1;
+                for (int i = 0; i < int(f.steps) && t < stop; ++i) {
+                    float tear = 1e9f, e = marchRest(eye + t * rd, f, a, who, tear);
+                    if (e < f.hitSize * f.pixel * t * f.step) { landed = true; break; }
+                    t += kTears ? min(e, tear + 0.25f * f.pixel * t + 1e-5f) : e;   // to the tear, and just across (step_to_cut)
+                }
+                if (landed) { hit.t = t; owner = who; hit.normal = slope(eye + t * rd, 0.5f * f.pixel * t, f, a); }
+            }
         }
         Record r = { -1.0f, 0, kNothing, 0 };
         if (owner >= 0) {
@@ -586,7 +778,8 @@ enum ShaderLibrary {
             if (r.light > 0 && f.shadows) {
                 const float lift = 1.5f * f.pixel * hit.t; const float3 p = eye + hit.t * rd + lift * hit.normal;
                 if (occludedBySolved(p, light, a)) r.light = 0;
-                else if (kMarches) {
+                else if (kFolds || kMarches) {
+                    // Shapes behind folds too: a shadow ray only asks whether, not where, and marching answers that sooner.
                     const float stop = shadowLength(p, f, cleared);
                     float t = lift; int who;
                     for (int i = 0; i < 160 && t < stop; ++i) { float tear = 1e9f, e = marchAll(p + t * light, f, a, who, tear); if (e < 0.25f * lift * f.step) { r.light = 0; break; } t += kTears ? min(e, tear + 0.25f * lift) : e; }

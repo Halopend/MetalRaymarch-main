@@ -38,6 +38,33 @@ public enum SpaceMap: Sendable {
 
     var tears: Bool { switch self { case .scaleRepeat, .spiralRepeat, .tiling(_, false): true; default: false } }
 
+    /// Whether it is made of mirrors and similarities only, so that a ray stays straight between them. (folded_piece)
+    var keepsRaysStraight: Bool {
+        switch self {
+        case .boxFold, .mengerFold, .offsetFold, .kaleidoscope, .mirrors, .tiling(_, true), .scale, .similarity, .planeFold: true
+        default: false
+        }
+    }
+
+    /// A ball around the origin with everything that this brings into a ball of radius `r`, or nil when copies
+    /// go on for ever. (fold_container, similarity_container)
+    func container(before r: Float, amount: Float) -> Float? {
+        switch self {
+        case .scale(let s): return r / max(abs(s), 1e-6)
+        case .similarity(let s, _, let move): return (r + simd_length(move)) / max(abs(s), 1e-6)
+        default: break
+        }
+        // Half a fold flattens space, so only whole ones, and none at all.
+        guard amount > 0 else { return r }; guard amount >= 1 else { return nil }
+        switch self {
+        case .mengerFold, .mirrors, .kaleidoscope: return r
+        case .offsetFold(let c): return r + simd_length(c)
+        case .planeFold(_, let d): return r + 2 * abs(d)
+        case .boxFold(let l, false): return r + 2 * simd_length(simd_max(l, SIMD3(repeating: 0.01)))
+        default: return nil
+        }
+    }
+
     /// The shader function, and its numbers in the order it reads them.
     func packed(amount: Float) -> (function: String, words: [Float]) {
         let t = min(max(amount, 0), 1)

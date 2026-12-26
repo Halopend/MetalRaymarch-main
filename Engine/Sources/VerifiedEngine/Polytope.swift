@@ -126,6 +126,21 @@ public struct PolytopeRepeat: Sendable {
         } }
     }
 
+    /// Whether it is unturned cubes on the corners of cubes, all the way down: a much shorter walk, with its own words.
+    var isCornerCubes: Bool {
+        guard let g = levels.first?.group, g == .cube || g == .tesseract else { return false }
+        func isCube(_ s: Shape) -> Bool { if case .solid(let c) = s { g.count(corner: c % dimension) == 2 * dimension } else { s == .none } }
+        return isCube(shape) && levels.allSatisfy { $0.group == g && $0.turn == 0 && isCube($0.shape) && g.count(corner: $0.corner % dimension) == 1 << dimension }
+    }
+    /// For each level half its cube's edge, half its container's, and where its copies sit along each axis.
+    func cornerWords() -> [Double] {
+        let half = 1 / Double(dimension).squareRoot()   // it fits a ball of radius 1
+        var sizes = [1.0]; for l in levels { sizes.append(sizes.last! * Double(l.ratio)) }
+        var around = [half * sizes.last!]   // from the last level back (level_subset_seminorm)
+        for k in levels.indices.reversed() { around.insert(max(half * sizes[k], half * Double(levels[k].distance) * sizes[k] + around[0]), at: 0) }
+        return sizes.indices.flatMap { k in [shape(ofFrame: k) == .none ? -1 : half * sizes[k], around[k], k < levels.count ? half * Double(levels[k].distance) * sizes[k] : 0] }
+    }
+
     /// Words after the slice's rows. For each frame: its walls, its plane and its container. Then for each
     /// level: its site, its turn undone, and its ratio.
     func words() -> [Double] {

@@ -495,13 +495,98 @@ struct EngineTests {
     /// Points a little way in front of every hit, and all along the ray before it, are outside the shape;
     /// the hit is on it. The shape is a ball off centre, seen through the transforms.
     @Test("Transformed shapes: nothing passed, nothing invented", arguments: maps.map(\.0))
-    func transforms(name: String) throws {
-        let maps = Self.maps.first { $0.0 == name }!.1, isFar = ["inversion", "sphere fold", "scale repeat", "spiral"].contains(name)
+    func transforms(name: String) throws { try check(name, Self.maps.first { $0.0 == name }!.1, solved: false) }
+
+    /// Chains of mirrors and similarities, whole and in part.
+    static let folds: [(String, [Transform])] = maps.filter { $0.1.allSatisfy(\.map.keepsRaysStraight) } + [
+        ("half a menger", [.init(.mengerFold, amount: 0.5)]), ("part of a solid's mirrors", [.init(.mirrors(p: 3, q: 4, turn: 0.6), amount: 0.7)]),
+        ("whole box and offset", [.init(.boxFold(limit: SIMD3(0.6, 0.5, 0.7), repeats: false)), .init(.offsetFold(SIMD3(-0.2, 0.1, -0.3)))]),
+        ("part of a hall", [.init(.boxFold(limit: SIMD3(0.5, 0.6, 0.7), repeats: true), amount: 0.8)]), ("whole mirrored tiling", [.init(.tiling(cell: SIMD3(1.1, 0, 1.3), mirrored: true))]),
+        ("part of a kaleidoscope", [.init(.kaleidoscope(segments: 6, rotation: -0.5, axis: SIMD3(0, 1, 0)), amount: 0.75)]), ("kaleidoscope on its side", [.init(.kaleidoscope(segments: 3, rotation: 0.8, axis: SIMD3(1, 0, 0)))]),
+        ("many", [.init(.similarity(scale: 1.3, rotation: simd_quatf(angle: 0.5, axis: SIMD3(0, 0, 1)), move: SIMD3(0.2, 0.1, 0))), .init(.kaleidoscope(segments: 4, rotation: 0.2, axis: SIMD3(0, 1, 0.5))), .init(.boxFold(limit: SIMD3(0.8, 0.8, 0.8), repeats: false)), .init(.planeFold(normal: SIMD3(1, 1, 0), distance: -0.1), amount: 0.6)]),
+    ]
+    @Test("Shapes solved through folds: nothing passed, nothing invented", arguments: folds.map(\.0))
+    func solvedThroughFolds(name: String) throws { try check(name, Self.folds.first { $0.0 == name }!.1, solved: true) }
+
+    @Test("Solving through folds draws what careful marching draws, with levels, turns, faces and cleared room")
+    func foldedRepeats() throws {
+        let cubes = PolytopeRepeat(shape: .solid(corner: MirrorGroup.cube.corners.indices.first { MirrorGroup.cube.count(corner: $0) == 6 }!), levels: (0..<3).map { k in .init(group: .cube, corner: MirrorGroup.cube.corners.indices.first { MirrorGroup.cube.count(corner: $0) == 8 }!, distance: 1.1, ratio: 0.55, shape: k == 1 ? .none : .solid(corner: MirrorGroup.cube.corners.indices.first { MirrorGroup.cube.count(corner: $0) == 6 }!)) })
+        let solids = PolytopeRepeat(shape: .solid(corner: 0), levels: [.init(group: .icosahedron, corner: 0, turn: 0.4, shape: .solid(corner: 2)), .init(group: .cube, corner: 2, turn: 0.3)])
+        #expect(cubes.isCornerCubes && !solids.isCornerCubes)
+        let chain = [Transform(.mengerFold), .init(.planeFold(normal: SIMD3(0, 0, 1), distance: 0.3)), .init(.similarity(scale: 1.6, rotation: simd_quatf(angle: 0.2, axis: SIMD3(0, 1, 0)), move: SIMD3(-1, -0.7, -0.6))), .init(.kaleidoscope(segments: 5, rotation: 0.1, axis: SIMD3(0, 0, 1)), amount: 0.9)]
+        for content in [cubes, solids] { for clearing in [nil, Clearing(radius: 3.9, fade: 0.2, strength: 0.8)] {
+            let scene = Scene(nodes: [Node(.polytopeRepeat(content), placement: Placement(position: SIMD3(0.1, 0, 0), scale: 0.9, rotation: simd_quatf(angle: 0.4, axis: SIMD3(1, 0, 0))), transforms: chain, reach: 3)], clearing: clearing)
+            let truth = try draw(scene, .init(strategy: .marched, sharesRays: false, hitSize: 0.02, steps: 8000)), hits = truth.count { $0.owner == 0 }
+            for options in [Renderer.Options(solvesFolds: true, hitSize: 0.02, steps: 8000), .init(solvesFolds: true, sharesRays: false, hitSize: 0.02, steps: 8000, isLocked: true)] {
+                let mine = try draw(scene, options); var apart = 0, tilted = 0, level = 0, flat = 0
+                for i in mine.indices where truth[i].owner == 0 || mine[i].owner == 0 {
+                    let a = truth[i], b = mine[i]
+                    if a.owner != b.owner || abs(a.t - b.t) > 0.005 * a.t { apart += 1; continue }
+                    if a.level != b.level { level += 1 }
+                    // The direction, against the plane through the neighbours' hits. (A march's own is blurred by edges.)
+                    let x = i % size.0, y = i / size.0; guard x > 0, y > 0, x < size.0 - 1, y < size.1 - 1, [i - 1, i + 1, i - size.0, i + size.0].allSatisfy({ mine[$0].normal == b.normal }) else { continue }
+                    func at(_ dx: Int, _ dy: Int) -> SIMD3<Double> { ray(x + dx, y + dy) * Double(mine[i + dx + dy * size.0].t) }
+                    let n = simd_normalize(simd_cross(at(1, 0) - at(-1, 0), at(0, -1) - at(0, 1)))
+                    if abs(simd_dot(at(1, 0) - at(0, 0), n)) + abs(simd_dot(at(0, 1) - at(0, 0), n)) < 1e-4 { flat += 1; if abs(simd_dot(n, SIMD3<Double>(unpacked(b.normal)))) < 0.999 { tilted += 1 } }
+                }
+                // What is left are edges, which a march meets a little early.
+                #expect(hits > 5000 && Double(apart) < 0.02 * Double(hits) && flat > 100 && tilted == 0 && Double(level) < 0.01 * Double(hits), "\(apart) apart, \(tilted) tilted of \(flat), \(level) of another level, of \(hits)")
+            }
+        } }
+    }
+    func unpacked(_ u: UInt32) -> SIMD3<Float> {
+        func part(_ v: UInt32) -> Float { max(Float(Int16(truncatingIfNeeded: v)) / 32767, -1) }
+        let x = part(u), y = part(u >> 16), z = 1 - abs(x) - abs(y)
+        return simd_normalize(z >= 0 ? SIMD3(x, y, z) : SIMD3((1 - abs(y)) * (x >= 0 ? 1 : -1), (1 - abs(x)) * (y >= 0 ? 1 : -1), z))
+    }
+
+    /// A turn too small to see sends the same shape through the general walk.
+    @Test("The short walk for cubes on corners matches the general one", arguments: [MirrorGroup.cube, .tesseract], [0.45, 0.7] as [Float])
+    func cornerCubes(group: MirrorGroup, ratio: Float) throws {
+        let n = group.dimension, face = group.corners.indices.first { group.count(corner: $0) == 2 * n }!, corner = group.corners.indices.first { group.count(corner: $0) == 1 << n }!
+        func shape(_ turn: Float) -> PolytopeRepeat {
+            PolytopeRepeat(shape: .solid(corner: face), levels: (0..<4).map { .init(group: group, corner: corner, distance: 1 + ratio, ratio: ratio, turn: turn, shape: $0 == 1 ? .none : .solid(corner: face)) }, sliceTurns: [(0, 3, 0.5), (1, 3, 0.35)], sliceOffset: [0.12])
+        }
+        #expect(shape(0).isCornerCubes && !shape(1e-7).isCornerCubes)
+        for strategy in [Strategy.solved, .marched] {
+            let short = try draw(Scene(nodes: [Node(.polytopeRepeat(shape(0)))]), .init(strategy: strategy, hitSize: 0.05)), long = try draw(Scene(nodes: [Node(.polytopeRepeat(shape(1e-7)))]), .init(strategy: strategy, hitSize: 0.05))
+            let hits = long.count { $0.owner == 0 }; var apart = 0
+            for (a, b) in zip(short, long) where a.owner != b.owner || (a.owner == 0 && abs(a.t - b.t) > 1e-3 * a.t) { apart += 1 }   // levels can share a face, so either may answer
+            #expect(hits > 3000 && Double(apart) < 0.001 * Double(hits), "\(apart) of \(hits)")
+        }
+    }
+
+    @Test("Cubes on corners match a list of every one, cut where they are too large", arguments: [0.45, 0.7])
+    func everyCornerCube(ratio: Double) throws {
+        let g = MirrorGroup.cube, face = g.corners.indices.first { g.count(corner: $0) == 6 }!, corner = g.corners.indices.first { g.count(corner: $0) == 8 }!
+        let drawn = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(shape: .solid(corner: face), levels: (1...4).map { .init(group: g, corner: corner, distance: Float(1 + ratio), ratio: Float(ratio), shape: $0 == 2 ? .none : .solid(corner: face)) })))]))
+        func first(_ p: SIMD3<Double>, _ d: SIMD3<Double>, _ lo: Double, _ hi: Double, _ h: Double, _ k: Int, _ best: inout Double) {
+            if k != 2 { let a = (-h - p) / d, b = (h - p) / d, x = max(simd_reduce_max(simd_min(a, b)), lo), y = min(simd_reduce_min(simd_max(a, b)), hi); if x < y { best = min(best, x) } }
+            if k == 4 { return }
+            for i in 0..<8 {
+                let side = SIMD3<Double>(i & 1 == 0 ? 1 : -1, i & 2 == 0 ? 1 : -1, i & 4 == 0 ? 1 : -1); var from = lo, to = hi
+                for j in 0..<3 { if side[j] * d[j] > 0 { from = max(from, -p[j] / d[j]) } else { to = min(to, -p[j] / d[j]) } }
+                if from < to && from < best { first(p - side * h * (1 + ratio), d, from, to, h * ratio, k + 1, &best) }
+            }
+        }
+        var hits = 0, wrong = 0
+        for i in drawn.indices {
+            var t = Double.infinity; first(SIMD3<Double>(camera.eye), ray(i % size.0, i / size.0), 0, .infinity, 1 / 3.0.squareRoot(), 0, &t); if t.isFinite { hits += 1 }
+            if t.isFinite != (drawn[i].owner == 0) || (t.isFinite && abs(Double(drawn[i].t) - t) > 1e-3 * t) { wrong += 1 }
+        }
+        #expect(hits > 10000 && wrong <= 3, "\(wrong) of \(hits)")
+    }
+
+    func check(_ name: String, _ maps: [Transform], solved: Bool) throws {
+        let isFar = ["inversion", "sphere fold", "scale repeat", "spiral"].contains(name)
         // Further out and larger where the transform would leave only a speck of it.
         let centre = isFar ? SIMD3(1.0, 0.5, 0.4) : SIMD3(0.35, 0.3, 0.25), size = isFar ? 0.55 : 0.3
         let ball = Formula(function: "offBall", source: "static float offBall(float3 p, constant float* v) { return length(p - float3(v[0], v[1], v[2])) - v[3]; }", values: [centre.x, centre.y, centre.z, size].map(Float.init), container: 2.2)
         // Hits within a tenth of a pixel, so that the search below can be tight.
-        let drawn = try draw(Scene(nodes: [Node(.formula(ball), transforms: maps)]), .init(hitSize: 0.1)), marked = drawn.count { $0.owner == 0 }
+        // To be solved, the ball is a unit ball behind one more similarity.
+        let toUnit = Transform(.similarity(scale: 1 / Float(size), rotation: simd_quatf(angle: 0, axis: SIMD3(0, 1, 0)), move: SIMD3<Float>(-centre / size)))
+        let node = solved ? Node(.polytopeRepeat(PolytopeRepeat(shape: .ball, levels: [])), transforms: maps + [toUnit], reach: 2.2) : Node(.formula(ball), transforms: maps)
+        let drawn = try draw(Scene(nodes: [node]), .init(solvesFolds: solved, hitSize: 0.1)), marked = drawn.count { $0.owner == 0 }
         // How far outside, in the ball's own space.
         func outside(_ p: SIMD3<Double>) -> Double { max(simd_length(moved(p, maps) - centre) - size, simd_length(p) - 2.2) }
         let eye = SIMD3<Double>(camera.eye); var passed = 0, invented = 0, checked = 0
