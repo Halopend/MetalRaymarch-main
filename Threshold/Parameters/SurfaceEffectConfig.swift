@@ -463,12 +463,16 @@ enum BundledAtmosphereEffects {
     static let heightFog = EmbeddedFormula(
         schemaVersion: 2, kind: .atmosphere, id: "threshold.atmosphere.heightFog", name: "Height Fog",
         category: "Atmospheres",
-        formulaDescription: "Fog that pools below a height and thins above it, in the fog's tint.",
+        formulaDescription: "Fog that pools below a height and thins above it.",
         functionStem: "HeightFog",
         metalSource: """
         // @param 0 "Height" default=0 min=-3 max=3 step=0.01
         // @param 1 "Falloff" default=1.5 min=0.1 max=8 step=0.01
         // @param 2 "Density" default=0.6 min=0 max=2 step=0.01
+        // @group "Color" color r=3 g=4 b=5
+        // @param 3 "Red" default=0.08 min=0 max=1 step=0.005
+        // @param 4 "Green" default=0.08 min=0 max=1 step=0.005
+        // @param 5 "Blue" default=0.08 min=0 max=1 step=0.005
         float3 Atmosphere_HeightFog(AtmosphereInput input, FormulaParams fp) {
             float distance = min(input.distance, 20.0f);
             // Average height along the ray, sampled at a few points.
@@ -478,14 +482,16 @@ enum BundledAtmosphereEffects {
                 amount += exp(-max(y - fp.params[0], 0.0f) * fp.params[1]);
             }
             float fog = 1.0f - exp(-amount / 6.0f * distance * fp.params[2] * 0.25f);
-            float3 tint = max(input.fogColor, float3(0.02f));
-            return mix(input.color, tint * 4.0f, saturate(fog));
+            return mix(input.color, float3(fp.params[3], fp.params[4], fp.params[5]), saturate(fog));
         }
         """,
         params: [
             FormulaParamDescriptor(index: 0, name: "Height", default: 0, min: -3, max: 3, step: 0.01),
             FormulaParamDescriptor(index: 1, name: "Falloff", default: 1.5, min: 0.1, max: 8, step: 0.01),
             FormulaParamDescriptor(index: 2, name: "Density", default: 0.6, min: 0, max: 2, step: 0.01),
+            FormulaParamDescriptor(index: 3, name: "Red", default: 0.08, min: 0, max: 1, step: 0.005),
+            FormulaParamDescriptor(index: 4, name: "Green", default: 0.08, min: 0, max: 1, step: 0.005),
+            FormulaParamDescriptor(index: 5, name: "Blue", default: 0.08, min: 0, max: 1, step: 0.005),
         ])
 
     static let depthTint = EmbeddedFormula(
