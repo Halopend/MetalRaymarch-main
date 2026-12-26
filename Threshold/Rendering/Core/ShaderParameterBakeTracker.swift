@@ -369,9 +369,10 @@ struct FirstCompileSwitches {
         result.passthroughBackground = platform.passthroughBackground ? 1 : 0
         result.boundingFogEnabled = Int32(settings.boundingShapeFogMode)
         result.boundToSpaceMode = settings.resolvedBoundToSpaceMode
-        result.sceneFields.scenePrimitiveCount = Int32(min(settings.scenePrimitives.count, Int(kMaxScenePrimitives)))
-        result.sceneFields.primitiveRepeatCount = settings.fractalType == .constructionPrimitive
-            && settings.primitiveRepeats.first?.gpuRecord(for: settings.formulaParams) != nil ? 1 : 0
+        result.sceneFields = packedSceneFields(
+            primitives: settings.scenePrimitives,
+            repeatRecord: settings.fractalType == .constructionPrimitive
+                ? settings.primitiveRepeats.first?.gpuRecord(for: settings.formulaParams) : nil)
         result.atmosphereEffect = settings.surfaceEffect.atmosphereUniforms
         return result
     }
