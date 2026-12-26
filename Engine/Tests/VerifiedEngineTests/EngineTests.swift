@@ -163,10 +163,10 @@ struct EngineTests {
     }
 
     @Test("Turned, mixed polytope repeats match every chamber listed", arguments: [
-        (MirrorGroup.icosahedron, 1, Float(0.3)), (.icosahedron, 0, 0), (.tetrahedron, 2, 0.9), (.cube, 1, 0.2)])
-    func everyChamber(group: MirrorGroup, corner: Int, turn: Float) throws {
+        (MirrorGroup.icosahedron, 1, Float(0.3), Float(0)), (.icosahedron, 0, 0, 0), (.tetrahedron, 2, 0.9, 0), (.cube, 1, 0.2, 0), (.cube, 0, 0.6, 0.5), (.icosahedron, 2, 0, -0.7)])
+    func everyChamber(group: MirrorGroup, corner: Int, turn: Float, tilt: Float) throws {
         let faces = group.corners.count - 1
-        let shape = PolytopeRepeat(shape: .solid(corner: faces), levels: [.init(group: group, corner: corner, distance: 1.15, ratio: 0.45, turn: turn, shape: .solid(corner: 0))])
+        let shape = PolytopeRepeat(shape: .solid(corner: faces), levels: [.init(group: group, corner: corner, distance: 1.15, ratio: 0.45, turn: turn, tilt: tilt, shape: .solid(corner: 0))])
         let drawn = try draw(Scene(nodes: [Node(.polytopeRepeat(shape))]), .init(isExact: true)), all = chambers(group)
         #expect(all.count == [MirrorGroup.tetrahedron: 24, .cube: 48, .icosahedron: 120][group]!)
         // The child is a solid of the same group: a plane for each of its chambers. The parent likewise.
@@ -242,6 +242,21 @@ struct EngineTests {
         // Marching may add to an outline. It may not miss what the solver finds.
         let marched = try draw(scene, .init(strategy: .marched, sharesRays: false, sharesShadows: false))
         #expect(zip(solved, marched).filter { $0.owner == 0 && $1.owner != 0 }.count < 5)
+    }
+
+    @Test("Copies touch what they sit on: balls, cubes face to face and corner to corner, and a tilt keeps lengths")
+    func touching() {
+        func distance(_ corner: Int, _ shape: PolytopeRepeat.Shape, tilt: Float = 0) -> Float { PolytopeRepeat(shape: shape, levels: [.init(group: .cube, corner: corner, ratio: 0.5, tilt: tilt, shape: shape)]).touching(0) }
+        let face = Float(1 / 3.0.squareRoot())
+        #expect(abs(distance(2, .ball, tilt: 0.4) - 1.5) < 1e-6)
+        #expect(abs(distance(2, .solid(corner: 2)) - 1.5 * face) < 1e-6)
+        #expect(abs(distance(0, .solid(corner: 2)) - 1.5) < 1e-6)
+        // Half a right angle brings an edge of the copy to the face.
+        #expect(abs(distance(2, .solid(corner: 2), tilt: .pi / 4) - face * (1 + 0.5 * Float(2).squareRoot())) < 1e-6)
+        for g in MirrorGroup.allCases { for c in 0..<g.dimension {
+            let m = PolytopeRepeat(levels: [.init(group: g, corner: c, turn: 0.7, tilt: 0.4)]).turnBack(0)
+            for i in m.indices { for j in m.indices { #expect(abs(dot(m[i], m[j]) - (i == j ? 1 : 0)) < 1e-9) } }
+        } }
     }
 
     @Test("Copies and faces of every polytope")

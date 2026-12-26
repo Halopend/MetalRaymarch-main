@@ -46,11 +46,8 @@ final class ViewerModel {
     var fileProblem: String?
     var file: FormulaFile? { files.first { $0.id == fileID } }
     // Polytope repeat
-    var polyDimension = 3 { didSet { if polyDimension != oldValue { levels = levels.map { var l = $0; l.group = MirrorGroup.all(in: polyDimension)[0]; l.corner = 0; if case .solid = l.shape { l.shape = .solid(corner: 0) }; return l }; if case .solid = polyShape { polyShape = .solid(corner: 0) } } } }
-    var polyShape = PolytopeRepeat.Shape.solid(corner: 1)
-    var levels = [PolytopeRepeat.Level(group: .icosahedron, corner: 0, distance: 1.25, ratio: 0.38, turn: 0.4, shape: .solid(corner: 2)),
-                  PolytopeRepeat.Level(group: .cube, corner: 2, distance: 1.2, ratio: 0.42, turn: 0.5, shape: .solid(corner: 0)),
-                  PolytopeRepeat.Level(group: .tetrahedron, corner: 0, distance: 1.1, ratio: 0.45, shape: .ball)]
+    /// `--preset title` starts with one.
+    var recipe = CommandLine.arguments.firstIndex(of: "--preset").flatMap { i in RepeatRecipe.presets.first { $0.title == CommandLine.arguments.dropFirst(i + 1).first } }?.recipe ?? RepeatRecipe()
     var polyOffset = 0.12
     var polyTurn = 0.5
     var polyColor = Color(red: 0.75, green: 0.6, blue: 0.95)
@@ -161,8 +158,8 @@ final class ViewerModel {
         var nodes: [Node] = []
         if stage == .polytopes {
             var node = polyID
-            node.content = .polytopeRepeat(PolytopeRepeat(shape: polyShape, levels: levels, sliceTurns: [(0, 3, Float(polyTurn)), (1, 3, 0.7 * Float(polyTurn))], sliceOffset: [Float(polyOffset)]))
-            node.placement = Placement(scale: 1.9, rotation: Self.tilt); node.color = linear(polyColor); dress(&node, polyLooks); nodes.append(node)
+            node.content = .polytopeRepeat(recipe.made(sliceTurns: [(0, 3, Float(polyTurn)), (1, 3, 0.7 * Float(polyTurn))], sliceOffset: [Float(polyOffset)]))
+            node.placement = Placement(scale: 1.9, rotation: Self.tilt); node.color = linear(polyColor); dress(&node, Dictionary(uniqueKeysWithValues: recipe.present.enumerated().compactMap { i, k in polyLooks[k].map { (i, $0) } })); nodes.append(node)
         }
         if stage == .formulas, let file {
             var node = formulaID

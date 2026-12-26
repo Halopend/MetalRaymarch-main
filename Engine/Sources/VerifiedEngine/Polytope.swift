@@ -97,10 +97,12 @@ public struct PolytopeRepeat: Sendable {
         public var ratio: Float
         /// About the line to the site, in radians.
         public var turn: Float
+        /// Then away from that line, towards the next corner of the chamber, in radians.
+        public var tilt: Float
         /// The shape of the copies.
         public var shape: Shape
-        public init(group: MirrorGroup, corner: Int, distance: Float = 1.2, ratio: Float = 0.4, turn: Float = 0, shape: Shape = .ball) {
-            self.group = group; self.corner = corner; self.distance = distance; self.ratio = ratio; self.turn = turn; self.shape = shape
+        public init(group: MirrorGroup, corner: Int, distance: Float = 1.2, ratio: Float = 0.4, turn: Float = 0, tilt: Float = 0, shape: Shape = .ball) {
+            self.group = group; self.corner = corner; self.distance = distance; self.ratio = ratio; self.turn = turn; self.tilt = tilt; self.shape = shape
         }
     }
     /// The shape in the middle. A solid takes its faces from the first level's polytope.
@@ -132,26 +134,43 @@ public struct PolytopeRepeat: Sendable {
         for k in stride(from: levels.count - 1, through: 0, by: -1) { around[k] = max(1, Double(levels[k].distance) + Double(levels[k].ratio) * around[k + 1]) }
         return around
     }
-    /// The turn of level `k`, undone, by rows: a rotation in the first plane at right angles to the site.
+    /// The turn of level `k` and then its tilt, undone, by rows. Any rotation will do for the walk. (turned_ray_mem)
     func turnBack(_ k: Int) -> [[Double]] {
-        let n = dimension, site = levels[k].group.corners[levels[k].corner % n]
-        var plane: [[Double]] = []
-        for i in 0..<n where plane.count < 2 {
-            var v = (0..<n).map { $0 == i ? 1.0 : 0.0 }
-            for b in [site] + plane { let m = dot(v, b); v = zip(v, b).map { $0 - m * $1 } }
-            let l = dot(v, v).squareRoot(); if l > 0.1 { plane.append(v.map { $0 / l }) }
+        let n = dimension, level = levels[k], corners = level.group.corners, site = corners[level.corner % n]
+        /// `v` at right angles to `others`, with length 1, or nil if little of it is left.
+        func across(_ v: [Double], _ others: [[Double]]) -> [Double]? {
+            var v = v; for b in others { let m = dot(v, b); v = zip(v, b).map { $0 - m * $1 } }
+            let l = dot(v, v).squareRoot(); return l > 0.1 ? v.map { $0 / l } : nil
         }
-        let c = cos(-Double(levels[k].turn)), s = sin(-Double(levels[k].turn)), a = plane[0], b = plane[1]
-        return (0..<n).map { i in (0..<n).map { j in
-            (i == j ? 1 : 0) + (c - 1) * (a[i] * a[j] + b[i] * b[j]) + s * (b[i] * a[j] - a[i] * b[j])
-        } }
+        /// Turns from `b` towards `a`, by rows.
+        func rotation(_ a: [Double], _ b: [Double], _ angle: Float) -> [[Double]] {
+            let c = cos(Double(angle)), s = sin(Double(angle))
+            return (0..<n).map { i in (0..<n).map { j in (i == j ? 1 : 0) + (c - 1) * (a[i] * a[j] + b[i] * b[j]) + s * (a[i] * b[j] - b[i] * a[j]) } }
+        }
+        var plane: [[Double]] = []   // the first at right angles to the site
+        for i in 0..<n where plane.count < 2 { if let v = across((0..<n).map { $0 == i ? 1 : 0 }, [site] + plane) { plane.append(v) } }
+        let turned = rotation(plane[0], plane[1], level.turn)
+        guard level.tilt != 0, let lean = across(corners[(level.corner + 1) % n], [site]) else { return turned }
+        let tilted = rotation(site, lean, level.tilt)
+        return turned.map { row in (0..<n).map { j in (0..<n).reduce(0) { $0 + row[$1] * tilted[$1][j] } } }
+    }
+    /// How far out the copies of level `k` just touch what they sit on, in parent sizes. A shape not drawn counts as a ball.
+    public func touching(_ k: Int) -> Float {
+        func reach(_ frame: Int, _ direction: [Double]) -> Double {
+            let plane = plane(ofFrame: frame), walls = group(ofFrame: frame).walls; guard plane.height > 0 else { return 1 }
+            var u = direction, moved = true   // its face there is the one of the chamber `direction` folds to
+            while moved { moved = false; for w in walls { let a = dot(u, w); if a < -1e-12 { u = zip(u, w).map { $0 - 2 * a * $1 }; moved = true } } }
+            return plane.height / dot(u, plane.normal)
+        }
+        let site = levels[k].group.corners[levels[k].corner % dimension]
+        return Float(reach(k, site) + Double(levels[k].ratio) * reach(k + 1, turnBack(k).map { -dot($0, site) }))
     }
 
     /// Whether it is unturned cubes on the corners of cubes, all the way down: a much shorter walk, with its own words.
     var isCornerCubes: Bool {
         guard let g = levels.first?.group, g == .cube || g == .tesseract else { return false }
         func isCube(_ s: Shape) -> Bool { if case .solid(let c) = s { g.count(corner: c % dimension) == 2 * dimension } else { s == .none } }
-        return isCube(shape) && levels.allSatisfy { $0.group == g && $0.turn == 0 && isCube($0.shape) && g.count(corner: $0.corner % dimension) == 1 << dimension }
+        return isCube(shape) && levels.allSatisfy { $0.group == g && $0.turn == 0 && $0.tilt == 0 && isCube($0.shape) && g.count(corner: $0.corner % dimension) == 1 << dimension }
     }
     /// For each level half its cube's edge, half its container's, and where its copies sit along each axis.
     func cornerWords() -> [Double] {

@@ -126,39 +126,6 @@ struct Controls: View {
     }
 }
 
-struct PolytopeControls: View {
-    @Bindable var model: ViewerModel
-
-    var body: some View {
-        Section("Shape in the middle") {
-            Picker("Dimension", selection: $model.polyDimension) { Text(verbatim: "3D").tag(3); Text(verbatim: "4D").tag(4) }.pickerStyle(.segmented)
-            LevelShapePicker(shape: $model.polyShape, group: model.levels.first?.group ?? .cube)
-            Stepper("Levels: \(model.levels.count)", value: Binding { model.levels.count } set: { n in
-                if n < model.levels.count { model.levels.removeLast() } else if let last = model.levels.last { model.levels.append(last) }
-            }, in: 1...5)
-            if model.polyDimension == 4 {
-                Dial("Slice position", $model.polyOffset, -1...1)
-                Dial("Slice turn", $model.polyTurn, 0...1.57)
-            }
-            ColorPicker("Colour", selection: $model.polyColor, supportsOpacity: false)
-            LevelColors(looks: $model.polyLooks, base: model.polyColor, levels: model.levels.count, model: model)
-        }
-        ForEach(model.levels.indices, id: \.self) { k in
-            Section("Level \(k + 1)") {
-                Picker("Arranged as", selection: $model.levels[k].group) { ForEach(MirrorGroup.all(in: model.polyDimension), id: \.self) { Text($0.title).tag($0) } }
-                Picker("Copies", selection: $model.levels[k].corner) { ForEach(0..<model.polyDimension, id: \.self) { Text(verbatim: "\(model.levels[k].group.count(corner: $0))").tag($0) } }
-                LevelRow("Colour", $model.polyLooks, k + 1, model.polyColor, model)
-                // The copies' own faces come from the level that sits on them, or this one when it is the last.
-                LevelShapePicker(shape: $model.levels[k].shape, group: model.levels[min(k + 1, model.levels.count - 1)].group)
-                Dial("Size", value($model.levels[k].ratio), 0.15...0.6)
-                Dial("Distance", value($model.levels[k].distance), 0.5...1.8)
-                Dial("Turn (degrees)", Binding { Double(model.levels[k].turn) * 180 / .pi } set: { model.levels[k].turn = Float($0 * .pi / 180) }, 0...180)
-            }
-        }
-    }
-    private func value(_ b: Binding<Float>) -> Binding<Double> { Binding { Double(b.wrappedValue) } set: { b.wrappedValue = Float($0) } }
-}
-
 struct FormulaControls: View {
     @Bindable var model: ViewerModel
     @State private var isOpening = false
@@ -283,32 +250,6 @@ struct LevelColors: View {
                 if looks.values.contains(where: { $0.pulse != nil }) { Button("Stop") { for k in looks.keys { looks[k]?.pulse = nil } } }
             }
             ForEach(0...levels, id: \.self) { k in LevelRow(k == 0 ? "Middle" : "Level \(k)", $looks, k, base, model) }
-        }
-    }
-}
-
-struct LevelShapePicker: View {
-    @Binding var shape: PolytopeRepeat.Shape
-    let group: MirrorGroup
-    var body: some View {
-        Picker("Shape", selection: $shape) {
-            Text("Not drawn").tag(PolytopeRepeat.Shape.none)
-            Text("Ball").tag(PolytopeRepeat.Shape.ball)
-            ForEach(0..<group.dimension, id: \.self) { Text("\(group.count(corner: $0)) faces").tag(PolytopeRepeat.Shape.solid(corner: $0)) }
-        }
-    }
-}
-
-private extension MirrorGroup {
-    var title: String {
-        switch self {
-        case .tetrahedron: "Tetrahedron"
-        case .cube: "Cube"
-        case .icosahedron: "Icosahedron"
-        case .tesseract: "Tesseract"
-        case .demitesseract: "Demitesseract"
-        case .cell24: "24-cell"
-        case .cell120: "120-cell"
         }
     }
 }
