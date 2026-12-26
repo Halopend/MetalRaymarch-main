@@ -6,6 +6,55 @@ import SwiftUI
 // - `RangeBar`: a minimum and maximum on one track; min never passes max.
 // - `SpinSpeedDial`: a speed, as a turntable you flick; the centre ramps it.
 
+// MARK: - Sizes
+
+/// Dial diameters. On Vision Pro a control is picked by looking at it, which
+/// needs at least 60 points; the small dials that suit a pointer are missed.
+enum DirectControlSize {
+    #if os(visionOS)
+    static let angleRing: CGFloat = 92
+    static let axisRing: CGFloat = 80
+    static let speedDial: CGFloat = 96
+    static let mixDial: CGFloat = 88
+    /// How far past its edge a dial can still be picked.
+    static let targetOutset: CGFloat = 6
+    #else
+    static let angleRing: CGFloat = 52
+    static let axisRing: CGFloat = 44
+    static let speedDial: CGFloat = 56
+    static let mixDial: CGFloat = 56
+    static let targetOutset: CGFloat = 0
+    #endif
+
+    /// The area of a dial that takes input and highlights when looked at.
+    static var target: some InsettableShape { Circle().inset(by: -targetOutset) }
+}
+
+extension View {
+    /// The compact switch in dense rows. Vision Pro keeps the regular size,
+    /// since the mini one is too small to pick by looking.
+    @ViewBuilder
+    func compactSwitchSize() -> some View {
+        #if os(visionOS)
+        controlSize(.regular)
+        #else
+        controlSize(.mini)
+        #endif
+    }
+
+    /// Makes a dial's whole disc, and a margin around it, pickable.
+    @ViewBuilder
+    func dialTarget() -> some View {
+        #if os(visionOS)
+        contentShape(DirectControlSize.target)
+            .contentShape(.hoverEffect, DirectControlSize.target)
+            .hoverEffect(.highlight)
+        #else
+        contentShape(Circle())
+        #endif
+    }
+}
+
 // MARK: - Shared row chrome
 
 /// Icon + fixed-width label, matching `EffectSliderRow`'s leading column so
@@ -93,7 +142,7 @@ struct AngleRing: View {
     /// How far either side of a step the value is held on it: 5° of a 15°
     /// step, so the steps catch firmly and 5° of free travel remains between.
     var snapDistance: Float = 5
-    var size: CGFloat = 52
+    var size: CGFloat = DirectControlSize.angleRing
     var tint: Color = .purple
     /// Wrap past the ends of a one-turn range (-180…180) instead of stopping.
     var wraps = false
@@ -173,11 +222,7 @@ struct AngleRing: View {
                 .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
         }
         .frame(width: size, height: size)
-        .contentShape(Circle())
-        #if os(visionOS)
-        .contentShape(.hoverEffect, Circle())
-        .hoverEffect(.highlight)
-        #endif
+        .dialTarget()
         .gesture(dragGesture)
         .directControlFocus(isEditing: lastPointerAngle != nil)
         #if os(macOS)
@@ -314,7 +359,7 @@ struct AngleRingRow: View {
             .frame(width: 52, alignment: .leading)
             Spacer(minLength: 0)
         }
-        .frame(minHeight: 56)
+        .frame(minHeight: DirectControlSize.angleRing + 4)
         // The row's label and readout stay visible while the panel fades.
         .parameterSliderPreviewRegion()
     }
@@ -340,8 +385,17 @@ struct AxisRotationRings: View {
     /// For ring `i`, the two components it turns, in right-handed order.
     private static let planes = [(1, 2), (2, 0), (0, 1)]
 
+    /// Three rings of the Vision Pro size do not fit beside the label.
+    private var layout: AnyLayout {
+        #if os(visionOS)
+        AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+        #else
+        AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        #endif
+    }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
+        layout {
             VStack(alignment: .leading, spacing: 4) {
                 DirectControlLabel(icon: icon, label: label)
                 Text(String(format: "%.2f  %.2f  %.2f", locale: .current, axis.x, axis.y, axis.z))
@@ -350,14 +404,16 @@ struct AxisRotationRings: View {
                     .padding(.leading, 24)
                     .accessibilityHidden(true)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 10 + 2 * DirectControlSize.targetOutset) {
                 ForEach(0..<3, id: \.self) { index in
                     ringColumn(index)
                 }
             }
+            #if !os(visionOS)
             Spacer(minLength: 0)
+            #endif
         }
-        .frame(minHeight: 66)
+        .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
         // The row's label and readout stay visible while the panel fades.
         .parameterSliderPreviewRegion()
     }
@@ -371,7 +427,7 @@ struct AxisRotationRings: View {
                 degrees: Binding(
                     get: { Self.angle(of: axis, ring: index) },
                     set: { axis = Self.turn(axis, ring: index, to: $0) }),
-                range: -180...180, size: 44, tint: Self.tints[index], wraps: true,
+                range: -180...180, size: DirectControlSize.axisRing, tint: Self.tints[index], wraps: true,
                 onEditingChanged: { onEditingChanged(index, $0) })
                 .opacity(turnable ? 1 : 0.35)
                 .disabled(!turnable)
@@ -694,7 +750,7 @@ struct SpinSpeedDial: View {
     let range: ClosedRange<Float>
     var enabled = true
     var tint: Color = .teal
-    var size: CGFloat = 56
+    var size: CGFloat = DirectControlSize.speedDial
     var onEditingChanged: (Bool) -> Void = { _ in }
 
     /// The ring's on-screen speed at the top of the range.
@@ -736,7 +792,7 @@ struct SpinSpeedDial: View {
             dialFace(angle: ringAngle(at: context.date))
         }
         .frame(width: size, height: size)
-        .contentShape(Circle())
+        .dialTarget()
         .gesture(dragGesture)
         .directControlFocus(isEditing: mode != nil)
         .onChange(of: value) { oldValue, _ in
@@ -885,11 +941,11 @@ struct SpinDialRow: View {
                 Toggle("Enable \(label)", isOn: enabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
-                    .controlSize(.mini)
+                    .compactSwitchSize()
                     .onChange(of: enabled.wrappedValue) { _, _ in onChanged() }
             }
         }
-        .frame(minHeight: 60)
+        .frame(minHeight: DirectControlSize.speedDial + 4)
         // The row's label and readout stay visible while the panel fades.
         .parameterSliderPreviewRegion()
         .onChange(of: value) { _, _ in onChanged() }

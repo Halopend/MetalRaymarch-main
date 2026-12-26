@@ -733,7 +733,7 @@ extension ContentView {
                 Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.85)
             }
             .toggleStyle(.switch)
-            .controlSize(.mini)
+            .compactSwitchSize()
             .tint(.cyan)
         }
     }
@@ -899,7 +899,7 @@ extension ContentView {
                     Text("Override Scene").font(.caption.weight(.semibold))
                 }
                 .toggleStyle(.switch)
-                .controlSize(.mini)
+                .compactSwitchSize()
                 .tint(.orange)
                 .fixedSize()
             }

@@ -560,6 +560,12 @@ class PresetManager {
         return bundled.platformVisibility
     }
 
+    /// Whether the Vision Pro library offers `preset` as it is stored.
+    func isAvailableOnVisionPro(_ preset: FractalPreset) -> Bool {
+        PlatformVisibility.isAvailableOnVisionPro(Self.platformVisibility(
+            of: preset, bundled: Self.bundledPresetsCache?.first { $0.id == preset.id }))
+    }
+
     /// Whether the Vision Pro library will offer `draft` once it is saved.
     func isAvailableOnVisionPro(afterSaving draft: FractalPreset) -> Bool {
         let bundled = Self.bundledPresetsCache?.first { $0.id == draft.id }

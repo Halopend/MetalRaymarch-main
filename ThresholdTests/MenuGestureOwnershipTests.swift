@@ -296,4 +296,84 @@ struct MenuGestureOwnershipTests {
         #expect(engine.process(context: context).isEmpty)
         #expect(engine.process(context: context).isEmpty)
     }
+
+    // MARK: Tracking gaps
+
+    private static func configuration(_ mode: MenuToggleGestureMode) -> GestureConfigurationSnapshot {
+        GestureConfigurationSnapshot(
+            version: 1,
+            menuToggleEnabled: true,
+            menuToggleMode: mode,
+            perFingerTapEnabled: false,
+            leftTapActions: Array(repeating: .none, count: 5),
+            rightTapActions: Array(repeating: .none, count: 5),
+            tapActivateThreshold: 0.55,
+            tapReleaseThreshold: 0.25,
+            tapHoldDuration: 0.08,
+            tapCooldown: 0.4
+        )
+    }
+
+    /// A tracked right hand whose middle fingertip is `distance` metres from
+    /// the palm, or hidden from the cameras when nil.
+    private static func rightHand(middle distance: Float?) -> HandData {
+        var hand = HandData.zero
+        hand.isTracked = true
+        hand.palmCenter = SIMD3<Float>(0, 1, 0)
+        hand.ringTip = SIMD3<Float>(0, 1.15, 0)
+        hand.middleTip = distance.map { SIMD3<Float>(0, 1 + $0, 0) } ?? .zero
+        return hand
+    }
+
+    private static func toggles(_ hands: [HandData], mode: MenuToggleGestureMode = .middleOrRingToPalm) -> Int {
+        let engine = MenuToggleGestureEngine()
+        return hands.reduce(0) { count, hand in
+            count + engine.process(
+                context: GestureContext(leftHand: .zero, rightHand: hand, deltaTime: 1 / 90),
+                configuration: configuration(mode)
+            ).count
+        }
+    }
+
+    @Test("a fingertip hidden by the curl still opens the menu once")
+    func hiddenFingertipStillFires() {
+        let curled = Self.rightHand(middle: 0.05)
+        let hidden = Self.rightHand(middle: nil)
+        let hands = Array(repeating: curled, count: 3) + Array(repeating: hidden, count: 120)
+            + Array(repeating: curled, count: 30)
+        #expect(Self.toggles(hands) == 1)
+    }
+
+    @Test("a hand lost while the pose is held does not toggle again")
+    func lostHandDoesNotRetoggle() {
+        let curled = Self.rightHand(middle: 0.05)
+        let hands = Array(repeating: curled, count: 30) + Array(repeating: HandData.zero, count: 45)
+            + Array(repeating: curled, count: 60)
+        #expect(Self.toggles(hands) == 1)
+    }
+
+    @Test("a hand lost before the hold completes does not fire")
+    func lostHandDoesNotFire() {
+        let hands = Array(repeating: Self.rightHand(middle: 0.05), count: 4)
+            + Array(repeating: HandData.zero, count: 90)
+        #expect(Self.toggles(hands) == 0)
+    }
+
+    @Test("noise between the two thresholds does not restart the hold")
+    func noisySamplesDoNotRestartHold() {
+        // 0.088 m reads about 0.35 and 0.093 m about 0.29: either side of the
+        // 0.32 activation threshold, both above the 0.25 release.
+        let hands = (0..<18).map { Self.rightHand(middle: $0.isMultiple(of: 3) ? 0.093 : 0.088) }
+        #expect(Self.toggles(hands) == 1)
+    }
+
+    @Test("a relaxed hand never fires")
+    func relaxedHandDoesNotFire() {
+        #expect(Self.toggles(Array(repeating: Self.rightHand(middle: 0.10), count: 180)) == 0)
+    }
+
+    @Test("the middle finger recovers the menu in wrist mode with one hand in view")
+    func wristFallbackNeedsOnlyRightHand() {
+        #expect(Self.toggles(Array(repeating: Self.rightHand(middle: 0.05), count: 30), mode: .wristTap) == 1)
+    }
 }

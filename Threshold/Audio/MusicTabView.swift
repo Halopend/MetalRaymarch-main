@@ -2569,7 +2569,7 @@ private struct QuickMixDial: View {
     let display: String
     var entry: ParameterValueEntry
     var showsFlashingWarning = false
-    var size: CGFloat = 56
+    var size: CGFloat = DirectControlSize.mixDial
 
     @State private var dragStart: Float?
     @State private var smoother = DragSmoother()

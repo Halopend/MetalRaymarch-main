@@ -744,7 +744,7 @@ struct TransformationsSection: View {
                         }))
                         .labelsHidden()
                         .toggleStyle(.switch)
-                        .controlSize(.mini)
+                        .compactSwitchSize()
                         .accessibilityLabel("\(kind.displayName), \(toggle.label.localizedDisplay)")
                 }
             }

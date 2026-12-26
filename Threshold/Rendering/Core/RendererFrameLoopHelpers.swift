@@ -205,7 +205,10 @@ extension Renderer {
             guard shouldPublishDiagnostics || output.didUseGesture || !output.commands.isEmpty else {
                 return
             }
-            await MainActor.run {
+            // Not awaited: this dispatch must end now. Waiting for a busy main
+            // actor would drop every hand sample until it is free, and a quick
+            // menu gesture would pass unseen.
+            Task { @MainActor in
                 model.handTrackingRunning = true
                 if shouldPublishDiagnostics {
                     model.clearStaleHoverIfNeeded()

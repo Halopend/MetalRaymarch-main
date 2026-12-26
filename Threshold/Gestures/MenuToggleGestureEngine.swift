@@ -1,16 +1,55 @@
 import Foundation
+import simd
 
 private struct MenuToggleGestureState {
     var isActive = false
+    /// The pose has been reached and is being held, but has not fired yet.
+    var isCandidate = false
     var holdTimer: Float = 0
     var cooldown: Float = 0
-    var consecutiveFramesAboveActivate = 0
+    /// Tracked samples at or above the activation threshold in this attempt.
+    var samplesAboveActivate = 0
+
+    mutating func releasePose() {
+        isActive = false
+        isCandidate = false
+        holdTimer = 0
+        samplesAboveActivate = 0
+    }
+}
+
+/// One contact reading that survives short tracking gaps. Curling a finger
+/// onto the palm, or covering a wrist, hides that joint from the headset's
+/// cameras, so the reading goes missing just as the gesture is made. A missing
+/// joint says nothing about the pose, so the last reading stands for a while.
+private struct HeldContact {
+    private(set) var value: Float = 0
+    private var age: Float = 0
+
+    mutating func update(_ reading: Float?, deltaTime: Float, maximumAge: Float) {
+        if let reading {
+            value = reading
+            age = 0
+        } else {
+            age += deltaTime
+            if age > maximumAge { value = 0 }
+        }
+    }
 }
 
 final class MenuToggleGestureEngine {
-    private static let activationDebounceFrames = 2
+    private static let activationDebounceSamples = 2
+    /// How long a reading outlives its joint before the gesture has fired.
+    private static let approachGrace: Float = 0.15
+    /// How long it does once fired, when the whole hand is lost. Longer, so a
+    /// hand that comes back still curled does not toggle the menu again.
+    private static let firedGrace: Float = 0.75
 
     private var state = MenuToggleGestureState()
+    private var middleContact = HeldContact()
+    private var ringContact = HeldContact()
+    private var leftTapsRightContact = HeldContact()
+    private var rightTapsLeftContact = HeldContact()
     /// True for the full hysteresis-delimited recovery pose, including its
     /// debounce/hold and post-activation frames. GestureProcessor uses this to
     /// prevent the same held pose from leaking into per-finger shortcuts.
@@ -22,6 +61,10 @@ final class MenuToggleGestureEngine {
 
     func reset() {
         state = MenuToggleGestureState()
+        middleContact = HeldContact()
+        ringContact = HeldContact()
+        leftTapsRightContact = HeldContact()
+        rightTapsLeftContact = HeldContact()
         isClaimingPose = false
         lastActivationHand = nil
     }
@@ -33,35 +76,20 @@ final class MenuToggleGestureEngine {
         }
 
         guard configuration.menuToggleEnabled else {
-            state.isActive = false
-            state.holdTimer = 0
-            state.consecutiveFramesAboveActivate = 0
+            state.releasePose()
             isClaimingPose = false
             return []
         }
 
         let mode = configuration.menuToggleMode
+        updateContacts(context: context)
 
-        // Wrist tap requires both hands; other modes require right hand only
-        if mode.requiresBothHands {
-            guard context.leftHand.isTracked, context.rightHand.isTracked else {
-                state.isActive = false
-                state.holdTimer = 0
-                state.consecutiveFramesAboveActivate = 0
-                isClaimingPose = false
-                return []
-            }
-        } else {
-            guard context.rightHand.isTracked else {
-                state.isActive = false
-                state.holdTimer = 0
-                state.consecutiveFramesAboveActivate = 0
-                isClaimingPose = false
-                return []
-            }
-        }
+        // Every mode can fire from the right hand; Wrist Tap also needs the
+        // left, and its reading is missing until both are tracked.
+        let handIsTracked = context.rightHand.isTracked
+            || (mode.requiresBothHands && context.leftHand.isTracked)
 
-        let primaryStrength = menuToggleStrength(for: mode, context: context)
+        let primaryStrength = menuToggleStrength(for: mode)
         let primaryThresholds = menuToggleThresholds(for: mode)
 
         // Middle-finger fallback ensures menu recovery is always possible from
@@ -87,8 +115,8 @@ final class MenuToggleGestureEngine {
         } else {
             // Apply the same selective deadzone the primary modes use so a
             // relaxed middle finger doesn't latch `state.isActive` true.
-            let middle = context.rightHand.middleFingerTouchingPalm()
-            let ring = context.rightHand.ringFingerTouchingPalm()
+            let middle = middleContact.value
+            let ring = ringContact.value
             let middleFallback = max(0, middle - max(0, ring - 0.4))
             strength = max(primaryStrength, middleFallback)
             middleFallbackWon = middleFallback > primaryStrength
@@ -115,69 +143,82 @@ final class MenuToggleGestureEngine {
         }
         #endif
 
-        let shouldBeActive: Bool = state.isActive
-            ? (strength >= thresholds.release)
-            : (strength >= thresholds.activate)
-        isClaimingPose = shouldBeActive
+        // Once the pose is reached it is held down to the release threshold, so
+        // a noisy sample between the two does not restart the hold.
+        let isHeld = state.isActive || state.isCandidate
+        let isPosed = strength >= (isHeld ? thresholds.release : thresholds.activate)
+        isClaimingPose = isPosed
 
-        if shouldBeActive {
-            if !state.isActive {
-                state.consecutiveFramesAboveActivate += 1
-                if state.consecutiveFramesAboveActivate >= Self.activationDebounceFrames {
-                    state.holdTimer += context.deltaTime
-                }
-                if state.cooldown <= 0, state.holdTimer >= GestureDefaults.menuToggleHoldDuration {
-                    state.isActive = true
-                    state.holdTimer = 0
-                    state.cooldown = GestureDefaults.menuToggleCooldown
-                    state.consecutiveFramesAboveActivate = 0
-                    lastActivationHand = activationHand(
-                        for: mode,
-                        context: context,
-                        middleFallbackWon: middleFallbackWon
-                    )
-                    return [.toggleMenu]
-                }
-            }
-        } else {
-            state.isActive = false
-            state.holdTimer = 0
-            state.consecutiveFramesAboveActivate = 0
+        guard isPosed else {
+            state.releasePose()
+            return []
+        }
+        // A lost hand keeps its pose but cannot complete the gesture.
+        guard !state.isActive, handIsTracked else { return [] }
+
+        state.isCandidate = true
+        if strength >= thresholds.activate { state.samplesAboveActivate += 1 }
+        guard state.samplesAboveActivate >= Self.activationDebounceSamples else { return [] }
+        state.holdTimer += context.deltaTime
+        guard state.cooldown <= 0, state.holdTimer >= GestureDefaults.menuToggleHoldDuration else {
+            return []
         }
 
-        return []
+        state.releasePose()
+        state.isActive = true
+        state.cooldown = GestureDefaults.menuToggleCooldown
+        lastActivationHand = activationHand(for: mode, middleFallbackWon: middleFallbackWon)
+        return [.toggleMenu]
     }
 
-    private func activationHand(
-        for mode: MenuToggleGestureMode,
-        context: GestureContext,
-        middleFallbackWon: Bool
-    ) -> GestureHandMode {
+    private func updateContacts(context: GestureContext) {
+        let right = context.rightHand
+        let left = context.leftHand
+        func isKnown(_ joint: SIMD3<Float>) -> Bool { simd_length_squared(joint) > 1e-6 }
+
+        let lossGrace = state.isActive ? Self.firedGrace : Self.approachGrace
+        // After firing, a hidden fingertip on a tracked hand is still curled:
+        // it has to come back into view to open.
+        let fingerGrace = state.isActive && right.isTracked ? Float.infinity : lossGrace
+        let palmIsKnown = right.isTracked && isKnown(right.palmCenter)
+        middleContact.update(
+            palmIsKnown && isKnown(right.middleTip) ? right.middleFingerTouchingPalm() : nil,
+            deltaTime: context.deltaTime, maximumAge: fingerGrace)
+        ringContact.update(
+            palmIsKnown && isKnown(right.ringTip) ? right.ringFingerTouchingPalm() : nil,
+            deltaTime: context.deltaTime, maximumAge: fingerGrace)
+
+        // Each direction on its own: the covered wrist can go missing while the
+        // other pair of joints is still seen, far apart.
+        let bothTracked = left.isTracked && right.isTracked
+        leftTapsRightContact.update(
+            bothTracked && isKnown(right.wristPosition) && isKnown(left.indexTip)
+                ? right.wristTapStrength(otherHand: left) : nil,
+            deltaTime: context.deltaTime, maximumAge: lossGrace)
+        rightTapsLeftContact.update(
+            bothTracked && isKnown(left.wristPosition) && isKnown(right.indexTip)
+                ? left.wristTapStrength(otherHand: right) : nil,
+            deltaTime: context.deltaTime, maximumAge: lossGrace)
+    }
+
+    private func activationHand(for mode: MenuToggleGestureMode, middleFallbackWon: Bool) -> GestureHandMode {
         guard mode == .wristTap, !middleFallbackWon else { return .right }
-
-        // `wristTapStrength` is evaluated on the wrist being touched, so the
-        // opposite hand is the one performing the activation motion.
-        let leftTapsRight =
-            context.rightHand.wristTapStrength(otherHand: context.leftHand)
-        let rightTapsLeft =
-            context.leftHand.wristTapStrength(otherHand: context.rightHand)
-        return leftTapsRight >= rightTapsLeft ? .left : .right
+        // The hand doing the tapping, not the one whose wrist is touched.
+        return leftTapsRightContact.value >= rightTapsLeftContact.value ? .left : .right
     }
 
-    private func menuToggleStrength(for mode: MenuToggleGestureMode, context: GestureContext) -> Float {
+    private func menuToggleStrength(for mode: MenuToggleGestureMode) -> Float {
         switch mode {
         case .middleAndRingToPalm:
-            return min(context.rightHand.middleFingerTouchingPalm(), context.rightHand.ringFingerTouchingPalm())
+            return min(middleContact.value, ringContact.value)
         case .wristTap:
-            // Use whichever wrist is being tapped by the other hand (max of both directions)
-            let leftTapsRight = context.rightHand.wristTapStrength(otherHand: context.leftHand)
-            let rightTapsLeft = context.leftHand.wristTapStrength(otherHand: context.rightHand)
-            return max(leftTapsRight, rightTapsLeft)
+            // Whichever wrist is being tapped by the other hand.
+            return max(leftTapsRightContact.value, rightTapsLeftContact.value)
         case .middleOrRingToPalm:
             // Easy-open mode: either middle OR ring can open the menu, but only the
             // individually-dominant finger counts — sympathetic co-curl is ignored.
-            let middle = context.rightHand.middleFingerTouchingPalm()
-            let ring = context.rightHand.ringFingerTouchingPalm()
+            let middle = middleContact.value
+            let ring = ringContact.value
             let selectiveMiddle = max(0, middle - max(0, ring   - 0.4))
             let selectiveRing   = max(0, ring   - max(0, middle - 0.4))
             return max(selectiveMiddle, selectiveRing)

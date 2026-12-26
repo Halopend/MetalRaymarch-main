@@ -15,6 +15,13 @@ import SwiftUI
 /// `mixedModeScene` field rather than a tag. The value is read live from
 /// `UserDefaults` so catalog computations and navigation projections stay
 /// current after the settings toggle flips.
+enum SceneTestingSettings {
+    /// Settings → Advanced on Vision Pro: Settings → Export can open every
+    /// scene, including those not marked as available there. The scene library
+    /// keeps its filter.
+    static let defaultsKey = "SceneTesting.opensScenesFromExport"
+}
+
 enum MixedRealitySceneCatalogSettings {
     /// `@AppStorage`/UserDefaults key backing the Settings → Display toggle.
     static let defaultsKey = "SceneCatalog.includesMixedRealityScenes"

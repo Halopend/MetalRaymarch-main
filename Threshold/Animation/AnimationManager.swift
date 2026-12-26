@@ -231,6 +231,21 @@ final class AnimationManager {
     }
 
     private func rebuildScenes() {
+        scenes = unfilteredScenes.filter {
+            PlatformVisibility.isVisible(
+                platformVisibility(of: $0),
+                includesScreenOnly: Self.includesScreenOnlyScenes
+            )
+                // Mixed-reality scenes are authored for Vision Pro Mixed
+                // immersion; flat-display hosts hide them from the scene
+                // list unless the user opts in via Settings → Display.
+                && (Self.includesMixedRealityScenes || $0.mixedModeScene != true)
+        }
+    }
+
+    /// Every scene not hidden by the user, before the platform filters.
+    /// `scenes` is what the library offers.
+    var unfilteredScenes: [AnimationScene] {
         var result: [AnimationScene] = []
         for defaultScene in bundledScenes {
             guard !hiddenDefaultSceneIDs.contains(defaultScene.id) else { continue }
@@ -241,16 +256,7 @@ final class AnimationManager {
             }
         }
         result.append(contentsOf: userScenes)
-        scenes = result.filter {
-            PlatformVisibility.isVisible(
-                platformVisibility(of: $0),
-                includesScreenOnly: Self.includesScreenOnlyScenes
-            )
-                // Mixed-reality scenes are authored for Vision Pro Mixed
-                // immersion; flat-display hosts hide them from the scene
-                // list unless the user opts in via Settings → Display.
-                && (Self.includesMixedRealityScenes || $0.mixedModeScene != true)
-        }
+        return result
     }
 
     /// An edited built-in scene that says nothing follows the shipped one, so
