@@ -2948,11 +2948,12 @@ final class RenderSettings: @unchecked Sendable {
             frameGeometry.formulaParams = fp
             // Apply motion to a copy after audio modulation. Keep the cached
             // operands, authored phase and saved scene independent of time.
-            var packedWarps = packedSpaceWarpStackLocked()
+            var packedWarps = packedSpaceWarpStackLocked(), warpSteps = spaceWarpStackWithAudioOffsetsLocked()
             if let slot = renderedRepeatZoomSlot, _spaceWarpPacker.packedSlotMap[slot]?.index == 0,
                dynamics.repeatZoomPhase != 0 {
                 let phase = packedWarps.ops.0.p2 + Float(dynamics.repeatZoomPhase)
                 packedWarps.ops.0.p2 = phase - floorf(phase)
+                if warpSteps.indices.contains(slot) { warpSteps[slot].p2 += Float(dynamics.repeatZoomPhase) }
             }
             return RenderSettingsSnapshot(
                 shaderParameterDrivers: ShaderParameterDrivers(
@@ -3010,6 +3011,7 @@ final class RenderSettings: @unchecked Sendable {
                 filterLayers: authored.lighting.filterLayers.activeLayers,
                 foldSeams: authored.lighting.foldSeamEffect,
                 spaceWarpStack: packedWarps,
+                warpSteps: warpSteps,
                 spaceWarpTypeMask: _previewWarpTypeMask ?? _authoredWarpTypeMask,
                 audioLevel: dynamics.audioLevel,
                 bassLevel: dynamics.bassLevel,

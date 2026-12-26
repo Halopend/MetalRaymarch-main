@@ -726,7 +726,6 @@ final class ViewportRenderer {
     private let engineTrial = EngineTrialDriver()
     /// The verified engine, while it draws this frame's scene pass.
     private var trialEngine: EngineTrial?
-    private var trialEffects = SurfaceEffectConfig.standard
 
     /// Display EDR headroom in SDR-white units, stamped by the view delegate
     /// each frame (NSScreen/UIScreen current value; 1 = SDR). Forwarded to the
@@ -1101,7 +1100,6 @@ final class ViewportRenderer {
         writeUniforms(to: uniformBuffer, appModel: appModel, frame: sceneFrame)
         // `THRESHOLD_VERIFIED_ENGINE=1` measures and pictures the verified engine, once it is ready.
         trialEngine = engineTrial.engine(for: sceneFrame.settings, uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0, device: device)
-        trialEffects = sceneFrame.settings.surfaceEffect
         defer { trialEngine = nil }
 
         let benchBuffer = benchCounterBuffers[frameSlot]
@@ -1935,7 +1933,6 @@ final class ViewportRenderer {
         // The Verified Engine trial draws the scene pass. Choosing this renderer's own pipeline would also build new shaders
         // for it, so that waits until it draws again.
         trialEngine = engineTrial.engine(for: sceneFrame.settings, uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0, device: device)
-        trialEffects = sceneFrame.settings.surfaceEffect
         defer { trialEngine = nil }
         guard let activePipeline = trialEngine != nil ? genericPipelineSlot.current : resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else {
             // Cannot happen after the top-of-frame guard, but keep the in-flight
@@ -2279,7 +2276,7 @@ final class ViewportRenderer {
         let uniforms = uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0
         if let trialEngine {
             do {
-                try trialEngine.encode(uniforms, trialEffects, into: descriptor, to: commandBuffer)
+                try trialEngine.encode(uniforms, into: descriptor, to: commandBuffer)
                 engineTrial.drew(width: target?.width ?? 0, height: target?.height ?? 0)
                 marchGuide.invalidate()
                 return true

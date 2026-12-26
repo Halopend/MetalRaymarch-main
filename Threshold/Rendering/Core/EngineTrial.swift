@@ -70,111 +70,179 @@ struct EngineEffects: Sendable {
     /// An app effect as the file the engine reads.
     static func file(_ effect: EmbeddedFormula, kind: String) throws -> Data {
         try JSONSerialization.data(withJSONObject: ["threshfx": 2, "effect": [
-            "kind": kind, "id": effect.id, "name": effect.name, "functionStem": effect.functionStem, "source": effect.metalSource]])
+            "kind": kind, "id": effect.id, "name": effect.name, "functionStem": effect.functionStem, "source": effect.metalSource, "dependencies": (effect.shaderContract?.dependencies ?? []).map(\.rawValue)]])
     }
 }
 
 /// The engine and the files it draws with. Its scene is the app's model space, and the eyes move in it, so the app's own
 /// placement, dragging and zoom apply without the engine knowing of them.
-/// Made on a background task and then used only by the render actor.
+/// Made on a background task and then used only by the render actor, but for its renderer, which may build on another thread.
 final class EngineTrial: @unchecked Sendable {
+    /// A fractal, surface or atmosphere that a scene brings, as the engine read it.
+    enum File: Sendable { case formula(FormulaFile), surface(SurfaceFile), atmosphere(AtmosphereFile) }
+    struct Wanted: Sendable { let effect: EmbeddedFormula, kind: String; var key: String { kind + ":" + effect.sourceHash } }
     private struct Missing: Error {}
-    private let renderer: VerifiedEngine.Renderer, kleinian: FormulaFile, fog: AtmosphereFile, glow: AtmosphereFile
-    private let surface: SurfaceFile?, atmospheres: [AtmosphereFile]
-    /// The key of the effects it was made for.
-    let effects: String
-    /// Whether the scene still has those effects. If not, they keep the last values they had.
-    var isCurrent = true
-    private struct Values { var surface: [Int: Float] = [:], usesSceneColors = true, atmospheres: [[Int: Float]] = [] }
-    private var values = Values()
+    let renderer: VerifiedEngine.Renderer
+    private let formulas: [FractalModelType: FormulaFile], fog: AtmosphereFile, glow: AtmosphereFile, cel: SurfaceFile
+    /// Files read so far, or why one could not be.
+    private var files: [String: Result<File, any Error>] = [:]
     /// Kept, so that the node is the same one from frame to frame.
     private let node: Node
+    /// The last scene that was ready, and the one the next pictures are made of.
+    private var last: VerifiedEngine.Scene?, chosen: VerifiedEngine.Renderer.Ready?
 
-    /// Reads the files and compiles them with the scene's own effects, with glow and without, which takes too long for the render thread.
-    init(device: MTLDevice, effects: EngineEffects) throws {
+    /// The app's own fractals, by the names of the engine's files.
+    private static let names: [FractalModelType: String] = [.mandelbox: "Mandelbox", .mandelbulb: "Mandelbulb", .menger: "Menger Sponge", .quaternionJulia: "Quaternion Julia",
+                                                            .octahedron: "Octahedron", .mengerSphere: "Menger Sphere", .theliPseudoKleinian: "Theli Pseudo Kleinian", .kleinian: "Kleinian"]
+
+    init(device: MTLDevice) throws {
         func file(_ name: String) throws -> URL {
             guard let url = Bundle.main.url(forResource: name, withExtension: "threshfx", subdirectory: "VerifiedEngine") else { throw Missing() }
             return url
         }
-        self.effects = effects.key
-        kleinian = try FormulaFile(contentsOf: file("Kleinian")); fog = try AtmosphereFile(contentsOf: file("Fog")); glow = try AtmosphereFile(contentsOf: file("Glow"))
-        surface = try effects.surface.map { try SurfaceFile(data: EngineEffects.file($0, kind: "surface")) }
-        atmospheres = try effects.atmospheres.map { try AtmosphereFile(data: EngineEffects.file($0, kind: "atmosphere")) }
-        node = Node(.formula(kleinian.formula()))
-        renderer = try VerifiedEngine.Renderer(device: device)
-        var scene = VerifiedEngine.Scene(nodes: [node], clearing: Clearing(radius: 1)); scene.palette = Palette(); scene.palette?.stops = [SIMD4(1, 1, 1, 0)]
-        scene.surface = surface?.surface(); let own = atmospheres.map { $0.atmosphere() }
-        for usual in [[fog.atmosphere()], [fog.atmosphere(), glow.atmosphere()]] {
-            scene.atmospheres = usual + own; try renderer.render(scene, camera: Camera(eye: SIMD3(0, 0, 3)), width: 64, height: 64)
-        }
+        formulas = try Self.names.mapValues { try FormulaFile(contentsOf: file($0)) }
+        fog = try AtmosphereFile(contentsOf: file("Fog")); glow = try AtmosphereFile(contentsOf: file("Glow")); cel = try SurfaceFile(contentsOf: file("Cel Shading"))
+        node = Node(.solid(Solid(.cube))); renderer = try VerifiedEngine.Renderer(device: device)
     }
 
+    /// The files this scene brings that were not read yet.
+    func unread(_ settings: RenderSettingsSnapshot) -> [Wanted] {
+        var all: [Wanted] = []
+        if settings.fractalType == .custom, let formula = settings.formulaDefinition { all.append(Wanted(effect: formula, kind: "fractal")) }
+        let effects = EngineEffects(settings.surfaceEffect)
+        if let surface = effects.surface { all.append(Wanted(effect: surface, kind: "surface")) }
+        return (all + effects.atmospheres.map { Wanted(effect: $0, kind: "atmosphere") }).filter { files[$0.key] == nil }
+    }
+    func read(_ wanted: Wanted) -> Result<File, any Error> {
+        Result {
+            let data = try EngineEffects.file(wanted.effect, kind: wanted.kind)
+            return switch wanted.kind {
+            case "fractal": .formula(try FormulaFile(data: data, helpers: Array(formulas.values)))
+            case "surface": .surface(try SurfaceFile(data: data))
+            default: .atmosphere(try AtmosphereFile(data: data))
+            }
+        }
+    }
+    func keep(_ read: [String: Result<File, any Error>]) { files.merge(read) { $1 } }
+    private func file(_ effect: EmbeddedFormula, _ kind: String) throws -> File {
+        guard let read = files[Wanted(effect: effect, kind: kind).key] else { throw Missing() }
+        return try read.get()
+    }
+
+    /// Finds the program for a scene. If it is not built, `build` gets the scene to prepare, and what was drawn before goes on
+    /// with this frame's colours: with its old effects, or its old shape too. Nil when nothing of the kind is ready.
+    func choose(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>, build: (VerifiedEngine.Scene) -> Void) throws -> Bool {
+        let scene = try scene(settings, u, viewer: viewer), options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
+        chosen = try renderer.ready(scene, options: options)
+        if chosen != nil { if u != nil { last = scene }; return true }
+        build(scene)
+        // Another fractal is another scene, and this one's shape has no place in it.
+        guard let last, Self.fractal(last) == Self.fractal(scene) else { return false }
+        var older = scene; older.surface = last.surface; older.atmospheres = last.atmospheres; chosen = try renderer.ready(older, options: options)
+        if chosen == nil { older.nodes = last.nodes; chosen = try renderer.ready(older, options: options) }
+        return chosen != nil
+    }
+    /// Goes on with the scene as it was, for the few frames in which a new effect's file is read.
+    func stays() -> Bool { chosen != nil }
+    private static func fractal(_ scene: VerifiedEngine.Scene) -> String? { if case .formula(let f) = scene.nodes[0].content { f.function } else { nil } }
+
     /// The scene with the values of this frame, as the app's own shader gets them: sliders, music and lights are in them.
-    /// None of them makes the engine compile again.
-    private func scene(_ u: Uniforms, _ config: SurfaceEffectConfig, viewer: SIMD3<Float>) -> VerifiedEngine.Scene {
+    /// What it compiles to does not depend on the uniforms, so without them it is good enough to get ready for.
+    private func scene(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>) throws -> VerifiedEngine.Scene {
         func numbers(_ p: FormulaParams) -> [Int: Float] { Dictionary(uniqueKeysWithValues: (0..<16).map { ($0, FormulaCatalog.getParam(p, index: $0)) }) }
-        var node = node; node.content = .formula(kleinian.formula(numbers(u.formulaParams), iterations: max(Int(u.fractalIterations), 2), container: simd_length(viewer) + u.maxViewDistance))
-        // The room kept clear. Off is a strength of 0: leaving it out would compile another program.
-        let clears = u.safetyBubbleEnabled != 0 && u.safetyBubbleRadius > 0
-        var scene = VerifiedEngine.Scene(nodes: [node], clearing: Clearing(
-            radius: max(u.safetyBubbleRadius, 1e-4), squareness: u.safetyBubbleShape, fade: u.safetyBubbleFadeEnabled != 0 ? u.safetyBubbleFadeWidth : 0,
-            strength: clears ? u.safetyBubbleStrength : 0))
-        let c = u.colorScheme, light = u.precomputedLighting
+        var formula = formulas[settings.fractalType], values = numbers(settings.formulaParams)
+        if settings.fractalType == .custom, let own = settings.formulaDefinition, case .formula(let file) = try file(own, "fractal") { formula = file }
+        guard let formula else { throw Missing() }
+        // The app keeps a Mandelbox's numbers apart from other fractals'.
+        if settings.fractalType == .mandelbox { values = [0: settings.minDistance, 1: settings.foldingLimit, 2: settings.sphereRadius, 3: settings.fractalScale] }
+        let turn = settings.formulaParams.rotationFlags & UInt32(FormulaRotationFlagRot1NonIdentity) != 0 ? simd_quatf(settings.formulaParams.rotMatrix1) : nil
+        var node = node
+        node.content = .formula(formula.formula(values, iterations: max(settings.fractalIterations, 2), turn: turn, container: simd_length(viewer) + (u?.maxViewDistance ?? 100)))
+        node.transforms = TransformStep.chain(Self.steps(settings)).transforms
+        var scene = VerifiedEngine.Scene(nodes: [node], clearing: Clearing(radius: 1))
+        let c = u?.colorScheme ?? settings.colorSchemeParams, config = settings.surfaceEffect
         func color(_ packed: UInt32) -> SIMD3<Float> { SIMD3(Float(packed & 1023), Float(packed >> 10 & 1023), Float(packed >> 20 & 1023)) / 1023 }
         var p = Palette()
         p.stops = withUnsafeBytes(of: c.gradientStops) { Array($0.bindMemory(to: SIMD4<Float>.self).prefix(Int(c.gradientStopCount))) }
         if p.stops.isEmpty { p.stops = [SIMD4(1, 1, 1, 0)] }
+        let tint = u?.precomputedFog.color ?? .zero
+        scene.atmospheres = [fog.atmosphere([0: u?.precomputedFog.fog.x ?? 0, 1: tint.x, 2: tint.y, 3: tint.z])]
+        if c.glowEnabled != 0, c.glowIntensity > 0 { let halo = color(c.glowColorRGB10); scene.atmospheres.append(glow.atmosphere([0: c.glowIntensity, 1: halo.x, 2: halo.y, 3: halo.z])) }
+        for (k, layer) in EngineEffects.drawn(config).enumerated() {
+            guard case .atmosphere(let file) = try file(layer.effect, "atmosphere") else { continue }
+            // Music moves a value of the first one, which only the uniforms have.
+            let live = k == 0 && layer.id == SurfaceEffectConfig.firstID ? u?.atmosphereEffect.parameters : nil
+            scene.atmospheres.append(file.atmosphere(live.map(numbers) ?? Dictionary(uniqueKeysWithValues: (0..<16).map { ($0, layer.value(at: $0)) })))
+        }
+        if let effect = config.effect, case .surface(let file) = try file(effect, "surface") {
+            scene.surface = file.surface(u.map { numbers($0.surfaceEffect.parameters) } ?? [:], usesSceneColors: u?.surfaceEffect.useSceneColors != 0)
+        } else if c.cellShadingEnabled != 0 { scene.surface = cel.surface([0: c.cellShadingLevels]) }
+        scene.palette = p
+        guard let u else { return scene }
+
+        // The room kept clear. Off is a strength of 0: leaving it out would compile another program.
+        let clears = u.safetyBubbleEnabled != 0 && u.safetyBubbleRadius > 0
+        scene.clearing = Clearing(radius: max(u.safetyBubbleRadius, 1e-4), squareness: u.safetyBubbleShape, fade: u.safetyBubbleFadeEnabled != 0 ? u.safetyBubbleFadeWidth : 0,
+                                  strength: clears ? u.safetyBubbleStrength : 0)
+        let light = u.precomputedLighting
         p.mapping = Palette.Mapping(rawValue: Int(c.colorMappingMode)) ?? .blended
         p.repeats = c.gradientRepeat; p.smoothing = c.gradientSmoothing; p.loops = c.gradientLoopSmooth != 0
         p.mix = u.colorMix; p.passes = max(Int(u.colorIterations), 1)
         // The app has already moved the colours, so the engine is told a speed that brings it to the same place.
         scene.time = Double(max(u.time, 0.001))
         p.offset = c.gradientOffset; p.cycling = 0
-        p.hueSpeed = Float(Double(c.hueCyclePhase) / (2 * .pi) / scene.time); p.hueAmount = c.hueRotationEnabled != 0 ? c.hueRotationIntensity : 0;
+        p.hueSpeed = Float(Double(c.hueCyclePhase) / (2 * .pi) / scene.time); p.hueAmount = c.hueRotationEnabled != 0 ? c.hueRotationIntensity : 0
         p.sun = light.sunDir; p.sunStrength = light.sunDiffuseScale; if simd_length(p.sun) > 1e-4 { scene.light = simd_normalize(p.sun) }
         p.spot = light.spotLightPosition; p.spotStrength = light.lightIntensity; p.spotWarmth = light.spotWarmth; p.shininess = light.specPower
         p.spotSize = light.spotSize; p.sunLevel = light.sunStrength
         p.corners = c.aoStrength
-        p.bloom = color(c.bloomColorRGB10); p.bloomStrength = c.bloomEnabled != 0 ? c.bloomStrength : 0
-        p.saturation = c.saturation * (1 + 0.35 * u.precomputedAudio.bands.x); p.contrast = c.contrast; p.gamma = c.gamma; p.vibrance = c.vibrance
+        p.bloom = color(c.bloomColorRGB10); p.bloomStrength = c.bloomEnabled != 0 ? c.bloomStrength : 0; p.bloomPassing = c.glowEnabled != 0 ? c.glowIntensity : 0
+        // The pulse is a saturation that swells, further on a beat.
+        let swell = c.pulseEnabled != 0 ? c.pulseAmount * 0.5 * sin(c.pulseCyclePhase) * (1 + 0.35 * u.precomputedAudio.energy.y + 0.25 * u.precomputedAudio.bands.w) : 0
+        p.saturation = c.saturation * (1 + swell) * (1 + 0.35 * u.precomputedAudio.bands.x)
+        p.contrast = c.contrast; p.gamma = c.gamma; p.vibrance = c.vibrance
         p.shadows = c.shadows; p.highlights = c.highlights; p.curve = c.colorCurve; p.tonemap = c.tonemapStrength; p.vignette = c.vignetteStrength
         scene.palette = p
-        let tint = u.precomputedFog.color
-        scene.atmospheres = [fog.atmosphere([0: u.precomputedFog.fog.x, 1: tint.x, 2: tint.y, 3: tint.z])]
-        if c.glowEnabled != 0, c.glowIntensity > 0 { let halo = color(c.glowColorRGB10); scene.atmospheres.append(glow.atmosphere([0: c.glowIntensity, 1: halo.x, 2: halo.y, 3: halo.z])) }
-        if isCurrent {
-            values.surface = numbers(u.surfaceEffect.parameters); values.usesSceneColors = u.surfaceEffect.useSceneColors != 0
-            values.atmospheres = EngineEffects.drawn(config).enumerated().map { k, layer in
-                // Music moves a value of the first one, which only the uniforms have.
-                k == 0 && layer.id == SurfaceEffectConfig.firstID ? numbers(u.atmosphereEffect.parameters)
-                    : Dictionary(uniqueKeysWithValues: (0..<16).map { ($0, layer.value(at: $0)) })
-            }
-        }
-        for (k, file) in atmospheres.enumerated() { scene.atmospheres.append(file.atmosphere(values.atmospheres.indices.contains(k) ? values.atmospheres[k] : [:])) }
-        if let surface { scene.surface = surface.surface(values.surface, usesSceneColors: values.usesSceneColors) }
         return scene
+    }
+
+    /// The scene's transforms with this frame's music in them. All that are switched on, also those that do nothing at the
+    /// moment: leaving one out would compile another program.
+    private static func steps(_ settings: RenderSettingsSnapshot) -> [TransformStep] {
+        settings.warpSteps.filter { $0.isEffectivelyEnabled && SpaceWarpKind(rawValue: $0.type) != nil }.map { op in
+            var step = TransformStep(kind: Int(op.type), strength: op.strength, p1: op.p1, p2: op.p2, p3: op.p3, axis: op.axis)
+            if op.isGeneralMobius, let g = op.general {
+                var m = TransformStep.Mobius(); m.inverts = g.inverts; m.limitsStretch = g.limitsStretch; m.scale = g.packedScale; m.radius = g.packedRadius
+                m.centre = g.packedCentre; m.move = g.move; m.axis = g.rotationAxis; m.degrees = g.rotationDegrees; step.mobius = m
+            }
+            step.group = op.groupID?.uuidString; step.passes = op.effectiveGroupIterations; step.addsStart = op.effectiveGroupMode == .mandelboxRecurrence
+            return step
+        }
     }
 
     /// Whether the engine probably draws this scene, known before the frame's uniforms are.
     static func mayDraw(_ settings: RenderSettingsSnapshot) -> Bool {
-        EngineTrialSwitch.isEnabled && settings.fractalType == .kleinian && settings.spaceWarpTypeMask == 0 && settings.scenePrimitives.isEmpty
+        let isOwn = settings.fractalType == .custom ? settings.formulaDefinition?.effectKind == .fractal
+            : names[settings.fractalType] != nil && (settings.shaderBinding == nil || settings.surfaceEffect.needsCustomLibrary && settings.formulaDefinition == nil)
+        return isOwn && settings.scenePrimitives.isEmpty && TransformStep.chain(steps(settings)).missing == 0
     }
 
     /// Whether the frame uses nothing the engine lacks. The glass floor and hand attraction do not count: they are left out.
     static func canDraw(_ settings: RenderSettingsSnapshot, _ u: Uniforms) -> Bool {
         let c = u.colorScheme
-        let shape = settings.fractalType == .kleinian && (settings.shaderBinding == nil || settings.surfaceEffect.needsCustomLibrary && settings.formulaDefinition == nil) && u.spaceWarpStack.count == 0
-            && settings.scenePrimitives.isEmpty && u.boundingSphereRadius == 0 && u.boundToSpaceMode == 0
+        let shape = u.boundingSphereRadius == 0 && u.boundToSpaceMode == 0
             && u.sphericalInversionMode == 0 && u.sphereProjectionBlend == 0 && u.safetyBubbleShape <= 1
         let look = (u.surfaceEffect.mode != 0 || u.precomputedLighting.surfaceLighting.x == 0) && !settings.foldSeams.enabled
-            && c.cellShadingEnabled == 0 && c.pulseEnabled == 0 && c.edgeDetectionEnabled == 0 && c.beatFlashEnabled == 0
+            // The banded shading is a surface file, and those are not told how open a place is.
+            && (c.cellShadingEnabled == 0 || u.surfaceEffect.mode != 0 || c.aoStrength <= 0.001) && c.edgeDetectionEnabled == 0 && c.beatFlashEnabled == 0
             && c.neonIntensity == 0
-        return shape && look
+        return shape && look && mayDraw(settings)
     }
 
-    /// Makes the pictures, for one eye or two.
-    private func encode(_ u: Uniforms, _ config: SurfaceEffectConfig, viewer: SIMD3<Float>, views: [EyeView], to command: MTLCommandBuffer) throws {
-        try renderer.encode(scene(u, config, viewer: viewer), views: views, options: .init(castsShadows: u.shadowsEnabled != 0), to: command)
+    /// Makes the pictures of the chosen scene, for one eye or two.
+    private func encode(_ views: [EyeView], to command: MTLCommandBuffer) throws {
+        guard let chosen else { throw Missing() }
+        renderer.encode(chosen, views: views, to: command)
     }
 
     private func show(eye k: Int, _ view: EyeView, in pass: MTLRenderPassDescriptor, corner: SIMD2<Float> = .zero, to command: MTLCommandBuffer) throws {
@@ -189,11 +257,10 @@ final class EngineTrial: @unchecked Sendable {
 
     /// Adds the whole scene, colour and depth, to a window's frame, in the pass the app's renderer would have used. So
     /// upscaling, antialiasing and filters go on from there as usual. When it throws, that renderer can still draw the frame.
-    func encode(_ u: Uniforms, _ config: SurfaceEffectConfig, into pass: MTLRenderPassDescriptor, to command: MTLCommandBuffer) throws {
+    func encode(_ u: Uniforms, into pass: MTLRenderPassDescriptor, to command: MTLCommandBuffer) throws {
         guard let target = pass.colorAttachments[0].texture else { throw Missing() }
-        let eye = u.inverseModelViewMatrix, viewer = SIMD3(eye[3].x, eye[3].y, eye[3].z)
-        let view = EyeView(sceneFromEye: eye, projection: u.projectionMatrix, width: target.width, height: target.height, far: u.maxViewDistance)
-        try encode(u, config, viewer: viewer, views: [view], to: command)
+        let view = EyeView(sceneFromEye: u.inverseModelViewMatrix, projection: u.projectionMatrix, width: target.width, height: target.height, far: u.maxViewDistance)
+        try encode([view], to: command)
         try show(eye: 0, view, in: pass, to: command)
     }
 
@@ -201,7 +268,7 @@ final class EngineTrial: @unchecked Sendable {
     /// Adds the whole scene, colour and depth, to a frame. When it throws, the app's renderer can still draw the
     /// frame: that clears what is there.
     /// Returns the pixels drawn for one eye.
-    func encode(_ uniforms: UniformsArray, _ config: SurfaceEffectConfig, drawable: LayerRenderer.Drawable, to command: MTLCommandBuffer) throws -> SIMD2<Int> {
+    func encode(_ uniforms: UniformsArray, drawable: LayerRenderer.Drawable, to command: MTLCommandBuffer) throws -> SIMD2<Int> {
         let u = uniforms.uniforms.0, modelFromEyes = [u.inverseModelViewMatrix, uniforms.uniforms.1.inverseModelViewMatrix]
         let head = modelFromEyes[0] * drawable.views[0].transform.inverse, viewer = SIMD3(head[3].x, head[3].y, head[3].z)
         let maps = drawable.rasterizationRateMaps
@@ -214,7 +281,7 @@ final class EngineTrial: @unchecked Sendable {
                            width: size.width, height: size.height, viewer: viewer, rates: map, layer: layer,
                            far: u.maxViewDistance)
         }
-        try encode(u, config, viewer: viewer, views: views, to: command)
+        try encode(views, to: command)
         for (k, view) in drawable.views.enumerated() {
             let place = view.textureMap, pass = MTLRenderPassDescriptor()
             let color = drawable.colorTextures[place.textureIndex], depth = drawable.depthTextures[place.textureIndex]
@@ -234,13 +301,11 @@ final class EngineTrial: @unchecked Sendable {
 
 /// Decides, frame by frame, whether the engine draws, and gets it ready in the background. Used only by one renderer's thread.
 final class EngineTrialDriver {
-    /// Filled by a background task and read by the next frame.
+    /// Work on a background task. The next frame takes in what it made.
     private final class Making: Sendable {
-        let made = Mutex<Result<EngineTrial, any Error>?>(nil)
+        let done = Mutex<(@Sendable (EngineTrialDriver) -> Void)?>(nil)
     }
-    private var ready: EngineTrial?, making: Making?, hasFailed = false
-    /// The effects the scene has now.
-    private var effects = ""
+    private var trial: EngineTrial?, making: Making?, hasFailed = false
     private var published: EngineTrialSwitch.Status?
     /// Told each time another engine takes over, or gets ready to.
     var announce: (String) -> Void = { text in Task { @MainActor in EngineTrialSwitch.shared.notice = .init(text: text) } }
@@ -249,47 +314,58 @@ final class EngineTrialDriver {
     /// own renderer. `isPlain` is false for a frame with something around the scene that the engine would lose.
     func engine(for settings: RenderSettingsSnapshot, _ u: Uniforms, isPlain: Bool = true, device: MTLDevice) -> EngineTrial? {
         guard EngineTrialSwitch.isEnabled else {
-            if published != nil { published = nil; ready = nil; making = nil; hasFailed = false; announce(EngineTrialSwitch.standardName) }   // gives its memory back
+            if published != nil { published = nil; trial = nil; making = nil; hasFailed = false; announce(EngineTrialSwitch.standardName) }   // gives its memory back
             return nil
         }
         guard isPlain, !MarchHeatmapSwitch.isEnabled, EngineTrial.canDraw(settings, u) else { publish(.unavailable); return nil }
-        return prepare(for: settings, device: device)
+        return prepare(for: settings, u, device: device)
     }
 
-    /// Gets the engine ready for the scene's effects. The engine that can draw it now, if there is one.
-    func prepare(for settings: RenderSettingsSnapshot, device: MTLDevice) -> EngineTrial? {
-        let wanted = EngineEffects(settings.surfaceEffect)
-        if effects != wanted.key { effects = wanted.key; making = nil; hasFailed = false }
-        if let made = making?.made.withLock({ $0 }) {
-            making = nil
-            switch made {
-            case .success(let trial): ready = trial
-            case .failure(let error): report(error)
+    /// Gets the engine ready for a scene. The engine that can draw it now, if there is one. Without uniforms it only asks.
+    func prepare(for settings: RenderSettingsSnapshot, _ u: Uniforms? = nil, device: MTLDevice) -> EngineTrial? {
+        if let done = making?.done.withLock({ $0 }) { making = nil; done(self) }
+        if hasFailed { publish(.failed); return nil }
+        guard let trial else {
+            inBackground {
+                let made = Result { try EngineTrial(device: device) }
+                return { driver in switch made { case .success(let trial): driver.trial = trial; case .failure(let error): driver.fail(error) } }
+            }
+            publish(.preparing); return nil
+        }
+        let unread = trial.unread(settings)
+        if !unread.isEmpty {
+            inBackground {
+                let read = Dictionary(uniqueKeysWithValues: Dictionary(grouping: unread, by: \.key).map { ($0.key, trial.read($0.value[0])) })
+                return { $0.trial?.keep(read) }
             }
         }
-        // An effect of the scene's that the engine cannot compile is one it does not support.
-        if hasFailed { publish(wanted.isEmpty ? .failed : .unavailable); return nil }
-        if let ready, ready.effects == effects { ready.isCurrent = true; return ready }
-        if making == nil {
-            let making = Making(); self.making = making
-            Task.detached(priority: .userInitiated) {
-                let made = Result { try EngineTrial(device: device, effects: wanted) }
-                making.made.withLock { $0 = made }
-            }
+        let eye = u?.inverseModelViewMatrix[3] ?? .zero
+        do {
+            let isReady = unread.isEmpty ? try trial.choose(settings, u, viewer: SIMD3(eye.x, eye.y, eye.z)) { scene in
+                // What does not compile is kept by the engine, and thrown at the next frame.
+                inBackground { _ = try? trial.renderer.prepare(scene); return { _ in } }
+            } : trial.stays()
+            if isReady { return trial }
+            publish(.preparing); return nil
+        } catch {   // the scene brings something the engine cannot read or compile
+            if published != .unavailable { print("⚠️ Verified Engine: \(error.localizedDescription)") }
+            publish(.unavailable); return nil
         }
-        // The scene keeps the effects it had until its new ones are ready.
-        if let ready { ready.isCurrent = false; return ready }
-        publish(.preparing); return nil
+    }
+
+    /// One piece of work at a time. A frame that still needs something else asks again.
+    private func inBackground(_ work: @escaping @Sendable () -> @Sendable (EngineTrialDriver) -> Void) {
+        guard making == nil else { return }
+        let making = Making(); self.making = making
+        Task.detached(priority: .userInitiated) { let done = work(); making.done.withLock { $0 = done } }
     }
 
     func drew(width: Int, height: Int) { publish(.drawing(width: width, height: height)) }
 
-    /// Drawing went wrong, so the app's own renderer draws until the effects change.
-    func fail(_ error: any Error) { ready = nil; report(error) }
-
-    private func report(_ error: any Error) {
+    /// Something is wrong with the engine itself, so the app's own renderer draws until the switch is used again.
+    func fail(_ error: any Error) {
         print("⚠️ Verified Engine: \(error.localizedDescription)")
-        hasFailed = true
+        trial = nil; hasFailed = true
     }
 
     private func publish(_ status: EngineTrialSwitch.Status) {
@@ -331,7 +407,7 @@ extension Renderer {
         defer { if let said { engineTrial.banner.show(said) } }
         guard let trial = driver.engine(for: settings, uniforms[0].uniforms.0, isPlain: isPlain && !passthroughBackgroundActive && !FoveationViewSwitch.isEnabled, device: device) else { return false }
         do {
-            let drawn = try trial.encode(uniforms[0], settings.surfaceEffect, drawable: drawable, to: commandBuffer)
+            let drawn = try trial.encode(uniforms[0], drawable: drawable, to: commandBuffer)
             driver.drew(width: drawn.x, height: drawn.y)
             return true
         } catch { driver.fail(error); return false }
