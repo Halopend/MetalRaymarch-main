@@ -276,7 +276,7 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
         case .ripple:       return "p ↦ p + axis · strength · sin((p·axis) · frequency + phase)"
         case .circle:       return "sphere fold confined to the plane across the axis (inner/outer radius)"
         case .shells:       return "r = |p| − o,  o = offset · d. At full strength the new radius is |r − d·round(r/d)|"
-        case .scaleRepeat:  return "k = ⌊log_s|p| − φ⌋,  p ↦ p ÷ s^(k + φ)   — shrink p into the kept band 1 ≤ |p| < s; the band reappears ×s in every ring, and φ grows the copies through one ring and loops"
+        case .scaleRepeat:  return "k = ⌊log_s(|p| ÷ R) − φ⌋,  p ↦ p ÷ s^(k + φ)   — shrink p into the kept band R ≤ |p| < R·s; the band reappears ×s in every ring, and φ grows the copies through one ring and loops"
         case .coxeter:      return "rotate by −α, fold into the {p,q} or {p,q,r} chamber, rotate back by α, then blend by Mirror"
         case .planeFold:    return "if p·n < d:  p −= 2 (p·n − d) · n · strength   — reflect when behind the plane"
         case .mengerFold:   return "p ↦ abs(p), then sort so |x|≥|y|≥|z|   — fold + permute into one octant (Menger prep)"
@@ -599,9 +599,10 @@ enum WarpCatalog {
         WarpDescriptor(.scaleRepeat, "Scale Repeat", icon: "infinity",
                        family: .selfSimilar, tagline: "Nested copies, each one bigger by the Scale Factor",
                        params: [WarpParamSpec(slot: 1, label: "Scale Factor", icon: "infinity", range: 1.1...4.0, defaultValue: 2.0),
-                                WarpParamSpec(slot: 2, label: "Zoom Phase", icon: "arrow.up.left.and.arrow.down.right", range: 0.0...1.0, defaultValue: 0)],
+                                WarpParamSpec(slot: 2, label: "Zoom Phase", icon: "arrow.up.left.and.arrow.down.right", range: 0.0...1.0, defaultValue: 0),
+                                WarpParamSpec(slot: 3, label: "Initial Radius", icon: "circle", range: 0.05...4.0, defaultValue: 1.0)],
                        gpuApplyFn: "warpScaleRepeat", gpuDEScaleFn: "warpScaleRepeatDEScale",
-                       blurb: "Keeps only the part of the shape between radius 1 and the Scale Factor, and repeats it in every ring inward and outward, each ring Scale Factor times bigger than the one inside it, like nested dolls. Anything outside that band never appears. Zoom Phase grows every copy until it takes the place of the next one, so sweeping it from 0 to 1 is an endless zoom that loops. Contrast: Shells repeat at an even spacing; here each ring is bigger than the last."),
+                       blurb: "Keeps only the part of the shape between the Initial Radius and Scale Factor times that radius, and repeats it in every ring inward and outward, each ring Scale Factor times bigger than the one inside it, like nested dolls. Anything outside that band never appears. Zoom Phase grows every copy until it takes the place of the next one, so sweeping it from 0 to 1 is an endless zoom that loops. Contrast: Shells repeat at an even spacing; here each ring is bigger than the last."),
         WarpDescriptor(.spiralRepeat, "Spiral Repeat", icon: "arrow.triangle.2.circlepath",
                        family: .selfSimilar, tagline: "Turn each nested copy as its size changes",
                        amountLabel: "Turn per Copy", usesAxis: true, defaultAxis: SIMD3<Float>(0, 0, 1),
@@ -940,7 +941,7 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
     private static func axisIsLateControl(_ type: Int32) -> Bool {
         switch SpaceWarpKind(rawValue: type) {
         case .kaleidoscope, .circle, .inversion, .tiling, .icosahedralCut,
-             .mirror, .boxFold, .mandelboxStep, .compressionShells: return true
+             .mirror, .boxFold, .mandelboxStep, .compressionShells, .scaleRepeat: return true
         default: return false
         }
     }
@@ -994,6 +995,7 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
         case (.circle, 2): return max(p1, 0.05) + 0.05
         case (.shells, 1), (.compressionShells, 1): return 0.1
         case (.scaleRepeat, 1), (.spiralRepeat, 1): return 1.1
+        case (.scaleRepeat, 3): return 0.01
         default: return nil
         }
     }
@@ -1220,6 +1222,7 @@ func spaceWarpUnitAxis(_ axis: SIMD3<Float>, for kind: SpaceWarpKind) -> SIMD3<F
 ///          raw vector (offset fold offset · move offset · inversion centre),
 ///          tiling per-axis cell edge · box fold per-axis limit · mirror per-axis share
 ///   • Mandelbox Step axisX = fixed radius² · Compression Shells axisX/Y = flat core, slope divisor
+///   • Scale Repeat axisX = initial radius (its log_s is folded into p2)
 ///   • Rotate p1/p2 = cos/sin of its angle
 ///   • Coxeter / Icosahedral Space Cut axisZ = user-authored vertical source angle (radians)
 ///   • p1 = boxFold L · sphereFold/circle minR² · inversion R² · kaleido seg(π/N)
@@ -1325,7 +1328,16 @@ private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
         let core = min(max(v.axis.x, 0.05), 0.95)
         return SpaceWarpOp(type: v.type, strength: 0, p1: p1, p2: p2,
                            axisX: core, axisY: 1.5 / (1 - core), axisZ: 0, groupControl: 0)
-    case .scaleRepeat, .spiralRepeat:
+    case .scaleRepeat:
+        p1 = logf(max(v.p1, 1.1))                                // log(scale), float-precision (matches GPU log)
+        // Initial Radius R: rings at R·s^(k + φ). The shader places rings from
+        // the phase alone, so R goes in as a phase shift of log_s R, and in
+        // axisX as the size of the kept band (see warpScaleRepeatBase).
+        let radius = v.axis.x > 0 ? max(v.axis.x, 0.01) : 1      // unset reads as the old fixed radius, 1
+        let phase = v.p2 + logf(radius) / p1
+        return SpaceWarpOp(type: v.type, strength: 0, p1: p1, p2: phase - phase.rounded(.down),
+                           axisX: radius, axisY: 0, axisZ: 0, groupControl: 0)
+    case .spiralRepeat:
         p1 = logf(max(v.p1, 1.1))                                // log(scale), float-precision (matches GPU log)
         p2 = v.p2 - v.p2.rounded(.down)                          // zoom phase: fraction of one octave
     case .coxeter, .icosahedralCut:

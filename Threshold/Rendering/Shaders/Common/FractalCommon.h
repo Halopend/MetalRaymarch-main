@@ -355,6 +355,16 @@ FORCE_INLINE float warpCompressionShellsDEScale(float3 p, SpaceWarpOp op) {
 // innermost copies. At 65,536× a 1e-5 model radius spans 0.655 world units.
 constant float kRepeatMinRadius = 1e-10f;
 
+// Scale Repeat's Initial Radius R: the kept band is R <= |p| < R·s, and the
+// rings sit at R·s^(k + phase). The CPU folds log_s R into op.p2, so every
+// ring boundary computed from the phase alone is already in the right place
+// (octave walks, cuts, the march's ring crossings). What is left for the GPU
+// is the size of the result: exp(-(octave + p2)·logS) lands in [1, s), and
+// this factor carries it out to [R, R·s). An op packed without it reads 1.
+FORCE_INLINE float warpScaleRepeatBase(SpaceWarpOp op) {
+    return op.axisX > 0.0f ? op.axisX : 1.0f;
+}
+
 FORCE_INLINE float3 warpScaleRepeat(float3 p, SpaceWarpOp op) { // 10 — log-radial Droste (growing scales)
     float t = clamp(op.strength, 0.0f, 1.0f);
     float logS = op.p1;   // precomputed log(max(scale, 1.1))
@@ -363,7 +373,8 @@ FORCE_INLINE float3 warpScaleRepeat(float3 p, SpaceWarpOp op) { // 10 — log-ra
     // op.p2 = zoom phase, a fraction of one octave: the octave boundaries and the
     // output shrink together, so the result is periodic in the phase.
     float octave = floor(log(r) / logS - op.p2);
-    float scale = exp(-(octave + op.p2) * logS);   // map r into the base octave [1, s) (uniform scale within an octave)
+    // Map r into the base octave [R, R·s) (uniform scale within an octave).
+    float scale = exp(-(octave + op.p2) * logS) * warpScaleRepeatBase(op);
     return mix(p, p * scale, t);
 }
 FORCE_INLINE float warpScaleRepeatDEScale(float3 p, SpaceWarpOp op) {
@@ -372,7 +383,8 @@ FORCE_INLINE float warpScaleRepeatDEScale(float3 p, SpaceWarpOp op) {
     float logS = op.p1;   // precomputed log(max(scale, 1.1))
     float r = max(length(p), kRepeatMinRadius);
     float octave = floor(log(r) / logS - op.p2);
-    float scale = exp(-(octave + op.p2) * logS);   // within an octave the map is a uniform scale → Lipschitz = scale
+    // Within an octave the map is a uniform scale → Lipschitz = scale.
+    float scale = exp(-(octave + op.p2) * logS) * warpScaleRepeatBase(op);
     return max(mix(1.0f, scale, t), 1e-3f);
 }
 
@@ -1203,7 +1215,7 @@ FORCE_INLINE SpaceTransform transformWarpOpCore(SpaceTransform input,
             float radius = length(p);
             float t = clamp(op.strength, 0.0f, 1.0f);
             float octave = floor(log(max(radius, kRepeatMinRadius)) / op.p1 - op.p2);
-            float scale = exp(-(octave + op.p2) * op.p1);
+            float scale = exp(-(octave + op.p2) * op.p1) * warpScaleRepeatBase(op);
             if (op.strength > 0.0f)
                 r.deScale *= max(mix(1.0f, scale, t), 1e-3f);
             if (radius < kRepeatMinRadius) return r;
@@ -1304,7 +1316,7 @@ FORCE_INLINE SpaceTransform transformWarpCut(SpaceTransform input, SpaceTransfor
         const float side = float(input.probe);
         const float edge = input.probe < 0 ? inner * (1.0f - kWarpCutEdgeNudge) : outer * (1.0f + kWarpCutEdgeNudge);
         const float3 e = input.point * (edge / radius);
-        const float scale = exp(-(octave + side + op.p2) * op.p1);
+        const float scale = exp(-(octave + side + op.p2) * op.p1) * warpScaleRepeatBase(op);
         const float t = clamp(op.strength, 0.0f, 1.0f);
         r.point = mix(e, e * scale, t);
         r.deScale = input.deScale * max(mix(1.0f, scale, t), 1e-3f);

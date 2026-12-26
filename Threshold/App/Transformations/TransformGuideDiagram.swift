@@ -2627,7 +2627,9 @@ enum TransformGuideArt {
             target = abs(shifted - spacing * (shifted / spacing).rounded())
         } else {
             let logS = log(max(Double(op.p1), 1.1))
-            let octave = (log(r) / logS - phase).rounded(.down)
+            // Scale Repeat's rings start at its Initial Radius.
+            let base = op.kind == .scaleRepeat && op.axis.x > 0 ? max(Double(op.axis.x), 0.01) : 1
+            let octave = (log(r / base) / logS - phase).rounded(.down)
             target = r * exp(-(octave + phase) * logS)
         }
         return r + (target - r) * min(max(Double(op.strength), 0), 1)
@@ -2661,6 +2663,7 @@ enum TransformGuideArt {
     private static func drawScaleRepeat(_ op: SpaceWarpOpValue, pen: GuidePen) {
         let s = max(Double(op.p1), 1.1)
         let phase = fraction(Double(op.p2))
+        let base = op.axis.x > 0 ? max(Double(op.axis.x), 0.01) : 1   // Initial Radius
         guard let p = pen.start else { return }
         let width = pen.projection.size.width
         let view = GuidePen(ctx: pen.ctx, projection: pen.projection)
@@ -2670,8 +2673,8 @@ enum TransformGuideArt {
             return Path(ellipseIn: CGRect(x: centre.x - r, y: centre.y - r, width: 2 * r, height: 2 * r))
         }
         // The kept band never moves: it is where every sample lands.
-        var band = circle(s)
-        band.addPath(circle(1))
+        var band = circle(s * base)
+        band.addPath(circle(base))
         pen.ctx.fill(band, with: .color(GuidePen.wash), style: FillStyle(eoFill: true))
 
         // A lopsided flag, so each copy reads as the same shape, scaled and
@@ -2688,9 +2691,9 @@ enum TransformGuideArt {
         // Copies from the outermost visible ring inward, until they are
         // smaller than a few pixels.
         let logS = log(s)
-        var k = Int(ceil(log(view.extent * 1.5) / logS - phase))
+        var k = Int(ceil(log(view.extent * 1.5 / base) / logS - phase))
         while k > -64 {
-            let scale = exp((Double(k) + phase) * logS)
+            let scale = base * exp((Double(k) + phase) * logS)
             if s * scale * view.scale < 4 { break }
             if scale <= view.extent * 1.5 {
                 pen.ctx.stroke(circle(scale), with: .color(GuidePen.faint), lineWidth: 0.7)
@@ -2700,9 +2703,9 @@ enum TransformGuideArt {
             }
             k -= 1
         }
-        view.path(shape(1), GuidePen.ink, width: 1.3, closed: true, dash: [3, 3])
+        view.path(shape(base), GuidePen.ink, width: 1.3, closed: true, dash: [3, 3])
         view.label(String(localized: "Kept"),
-                   at: V(0, -1, 0) * (1 + 0.5 * (s - 1)))
+                   at: V(0, -1, 0) * ((1 + 0.5 * (s - 1)) * base))
 
         // The mechanism for one point: shrink it by the scale of its ring.
         let start = simd_length(p)

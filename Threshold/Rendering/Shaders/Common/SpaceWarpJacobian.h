@@ -223,7 +223,7 @@ FORCE_INLINE bool warpOpDerivative(float3 p, SpaceWarpOp op, SpaceWarpOp tail, t
             float octave = floor(log(r) / op.p1 - op.p2) + op.p2;
             float scale = exp(-octave * op.p1);
             if (kind == 10) {
-                m = warpDiagonal(float3(mix(1.0f, scale, t)));
+                m = warpDiagonal(float3(mix(1.0f, scale * warpScaleRepeatBase(op), t)));
             } else {
                 float c; float s = sincos(octave * (op.strength * (M_PI_F / 180.0f)), c);
                 m = scale * warpRotationMatrix(axis, c, s);

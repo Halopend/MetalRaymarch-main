@@ -354,7 +354,7 @@ typedef struct
     float strength;   // Fold blend or warp magnitude; signed factor for Scale/Mandelbox Step; Rotate's angle in degrees (the shader reads p1/p2).
     float p1;         // PRECOMPUTED: boxFold L · sphere/circle minR² · inversion R² · kaleido seg(π/N) · ripple freq · shell/base spacing · scaleRepeat log(scale) · Rotate cos θ
     float p2;         // Sphere/circle maxR², Twist handedness (+1 or -1), Ripple phase (radians), Kaleidoscope rotation (radians), Shells offset (distance), Scale Repeat zoom phase (fraction), Tiling mirror-cells flag, Rotate sin θ
-    float axisX;      // PRE-NORMALIZED axis (Twist/Bend/Ripple/Kaleidoscope/Tube Fold/Rotate) · RAW vector (Offset Fold and Move offset, Sphere Inversion centre) · per-axis Tiling cell edge, Box Fold limit, Mirror Fold share · Mandelbox Step fixed radius² · Compression Shells flat core
+    float axisX;      // Scale Repeat initial radius · PRE-NORMALIZED axis (Twist/Bend/Ripple/Kaleidoscope/Tube Fold/Rotate) · RAW vector (Offset Fold and Move offset, Sphere Inversion centre) · per-axis Tiling cell edge, Box Fold limit, Mirror Fold share · Mandelbox Step fixed radius² · Compression Shells flat core
     float axisY;      // Compression Shells: displacement divisor (1.5 / shoulder width)
     float axisZ;      // Coxeter / Icosahedral Space Cut: user-authored vertical source angle (radians)
     // First op in a repeat group: low 8 bits = contiguous group length, next
