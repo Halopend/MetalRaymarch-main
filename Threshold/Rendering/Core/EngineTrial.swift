@@ -137,6 +137,8 @@ final class EngineTrial: @unchecked Sendable {
             pass.colorAttachments[0].loadAction = isShared ? .load : .clear; pass.colorAttachments[0].storeAction = .store
             pass.depthAttachment.texture = depth; pass.depthAttachment.slice = place.sliceIndex
             pass.depthAttachment.loadAction = isShared ? .load : .clear; pass.depthAttachment.clearDepth = 0; pass.depthAttachment.storeAction = .store
+            // The engine's vertex shader names a layer. Metal's validation, on when run from Xcode, stops the app if the pass has none.
+            pass.renderTargetArrayLength = 1
             guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { throw Missing() }
             defer { encoder.endEncoding() }
             encoder.label = "Verified Engine"
