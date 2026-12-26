@@ -587,9 +587,7 @@ class AppModel {
     /// Edits to library scenes not yet saved to their files.
     let pendingSceneEdits = PendingSceneEdits()
     /// The library scene on screen whose edits are tracked; nil when none is.
-    @ObservationIgnored var editingScene: EditingSceneContext? {
-        didSet { EngineTrialSwitch.sceneChanged(to: editingScene?.source.id) }
-    }
+    @ObservationIgnored var editingScene: EditingSceneContext?
     /// Tests set this to stand in for a scene being in Edit Mode or not.
     @ObservationIgnored var keepsSceneEditsOverride: Bool?
     /// Whether changes to scenes outside Edit Mode are kept too, as the Mac

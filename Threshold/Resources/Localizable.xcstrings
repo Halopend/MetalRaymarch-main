@@ -37875,16 +37875,6 @@
         }
       }
     },
-    "Open A Space Ring Odyssey" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvrez A Space Ring Odyssey"
-          }
-        }
-      }
-    },
     "Preparing…" : {
       "localizations" : {
         "fr-CA" : {
@@ -37925,38 +37915,12 @@
         }
       }
     },
-    "A trial. Draws A Space Ring Odyssey with the new engine. It follows the shape, color, light and music controls, but leaves out the platform and Hand Attraction. When something else in the scene is not supported yet, the Standard Engine draws it. Off again at the next launch." : {
-      "localizations" : {
-        "en-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A trial. Draws A Space Ring Odyssey with the new engine. It follows the shape, colour, light and music controls, but leaves out the platform and Hand Attraction. When something else in the scene is not supported yet, the Standard Engine draws it. Off again at the next launch."
-          }
-        },
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un essai. Dessine A Space Ring Odyssey avec le nouveau moteur. Il suit les commandes de forme, de couleur, de lumière et de musique, mais omet la plateforme et l’attraction des mains. Quand un autre élément de la scène n’est pas encore pris en charge, le moteur standard la dessine. Désactivé de nouveau au prochain lancement."
-          }
-        }
-      }
-    },
     "Standard Engine" : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Moteur standard"
-          }
-        }
-      }
-    },
-    "Standard Engine · This scene is not in the trial" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Moteur standard · Cette scène ne fait pas partie de l’essai"
           }
         }
       }
@@ -37997,6 +37961,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Le moteur qui dessine la scène."
+          }
+        }
+      }
+    },
+    "A trial. Draws a scene with the new engine when it supports everything in it. So far that is Kleinian scenes without transforms or filters. The platform and Hand Attraction are left out. The Standard Engine draws every other scene. Off again at the next launch." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un essai. Dessine une scène avec le nouveau moteur quand il prend en charge tout ce qu’elle contient. Pour l’instant, ce sont les scènes Kleinian sans transformations ni filtres. La plateforme et l’attraction des mains sont omises. Le moteur standard dessine toutes les autres scènes. Désactivé de nouveau au prochain lancement."
           }
         }
       }
