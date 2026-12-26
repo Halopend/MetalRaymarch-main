@@ -114,6 +114,11 @@ enum FoveatedUpscale {
         var sliceIndex: Int
         var rateMap: MTLRasterizationRateMap?
         var layer: Int
+        /// Peripheral Detail below full: see FoveatedPeriphery.swift.
+        var packing: Packing?
+
+        /// The region the low-resolution image stands for.
+        var packedSize: Size { packing?.size ?? physicalSize }
 
         init(physicalSize: Size, viewport: MTLViewport, textureIndex: Int = 0, sliceIndex: Int,
              rateMap: MTLRasterizationRateMap?, layer: Int) {
@@ -151,10 +156,11 @@ enum FoveatedUpscale {
 
         var viewCount: Int { eyes.count }
 
-        /// Pmax: the per-axis largest physical size over the eyes.
+        /// Pmax: the per-axis largest physical size over the eyes. With the
+        /// periphery packed, the largest packed size at any fovea position.
         var maximumPhysicalSize: Size {
-            Size(width: eyes.map(\.physicalSize.width).max() ?? 0,
-                 height: eyes.map(\.physicalSize.height).max() ?? 0)
+            let sizes = eyes.map { $0.packing?.largestSize ?? $0.physicalSize }
+            return Size(width: sizes.map(\.width).max() ?? 0, height: sizes.map(\.height).max() ?? 0)
         }
     }
 
@@ -439,6 +445,10 @@ enum FoveatedUpscale {
         /// Low-res texels shaded: the content plus the replicated margin,
         /// held inside the low-res texture.
         var shadedSize: Size
+        var packing: Packing?
+
+        /// The reconstruction's region: P, or its packed size.
+        var packedSize: Size { packing?.size ?? physicalSize }
 
         /// The low-res pass scissor; like the regions below it starts at the
         /// texture's origin, where the system map puts the physical region.
@@ -613,16 +623,17 @@ enum FoveatedUpscale {
         let eyes: [EyePlan] = selection.entry.map { entry in
             inputs.eyes.map { eye in
                 let content = Size(
-                    width: contentExtent(physical: eye.physicalSize.width, numerator: selection.numerator.width,
+                    width: contentExtent(physical: eye.packedSize.width, numerator: selection.numerator.width,
                                          denominator: selection.denominator.width),
-                    height: contentExtent(physical: eye.physicalSize.height, numerator: selection.numerator.height,
+                    height: contentExtent(physical: eye.packedSize.height, numerator: selection.numerator.height,
                                           denominator: selection.denominator.height))
                 let low = entry.lowResolutionSize
                 return EyePlan(
                     physicalSize: eye.physicalSize,
                     contentSize: content,
                     shadedSize: Size(width: min(low.width, content.width + scissorMargin),
-                                     height: min(low.height, content.height + scissorMargin)))
+                                     height: min(low.height, content.height + scissorMargin)),
+                    packing: eye.packing)
             }
         } ?? []
 
@@ -821,10 +832,13 @@ enum FoveatedUpscale {
               let basis = directionBasis(projection: projection, modelView: modelView) else { return nil }
         let viewport = inputs.eyes[eye].viewport
         let physical = plan.eyes[eye].physicalSize
+        // The packed extent is not whole: the far edge lies exactly at v(P).
+        let region = plan.eyes[eye].packing.map { SIMD2(Float($0.x.packedExtent), Float($0.y.packedExtent)) }
+            ?? SIMD2(Float(physical.width), Float(physical.height))
         let factor = plan.factor
         return EyeParams(enabled: 1,
                          factor: SIMD2(Float(factor.x), Float(factor.y)),
-                         physicalSize: SIMD2(Float(physical.width), Float(physical.height)),
+                         physicalSize: region,
                          viewportOrigin: SIMD2(Float(viewport.originX), Float(viewport.originY)),
                          viewportSize: SIMD2(Float(viewport.width), Float(viewport.height)),
                          basis: basis,

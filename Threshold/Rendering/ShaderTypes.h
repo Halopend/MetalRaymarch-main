@@ -705,15 +705,21 @@ typedef struct
     uint32_t eye;               // slice of the low-res and reconstructed arrays
     uint32_t spatial;           // 1 = colour from the reconstructed array, 0 = bilinear from low-res
     uint32_t colorEncoding;     // kFoveatedUpscaleEncoding* of both arrays
+    uint32_t packed;            // 1 = the periphery is packed (Rendering/FoveatedPeriphery.swift)
+    float edgeDensity;          // packed pixels per physical pixel at the edge
+    vector_float2 packingHalf;  // distance from the centre past which the density is edgeDensity
     // The scene's edge outline, drawn here on physical pixels: x = window
     // radius (0 = off), y = strength, z = threshold, w = softness.
     vector_float4 edge;
+    // Per axis: centre (physical), origin (packed), clear radius, falloff length.
+    vector_float4 packingX;
+    vector_float4 packingY;
 } FoveatedUpscaleLandingParams;
 
 #ifdef __METAL_VERSION__
 static_assert(sizeof(FoveatedUpscaleParams) == 224,
               "FoveatedUpscaleParams layout changed: FoveatedUpscale.swift fills it field for field");
-static_assert(sizeof(FoveatedUpscaleLandingParams) == 48,
+static_assert(sizeof(FoveatedUpscaleLandingParams) == 96,
               "FoveatedUpscaleLandingParams layout changed");
 
 // How the low-resolution pass stores colour (FoveatedUpscale.ColorEncoding).

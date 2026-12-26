@@ -1500,6 +1500,19 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
+    /// visionOS-only: rays kept per axis at the edge of vision while the
+    /// upscale runs; 1.0 = no extra falloff. Always one of
+    /// `QualityConfig.visionPeripheralDetailOptions`.
+    var visionPeripheralDetail: Float {
+        get { withLock { device.quality.visionPeripheralDetail } }
+        set {
+            withLock {
+                device.quality.visionPeripheralDetail = QualityConfig.nearestVisionPeripheralDetailOption(newValue)
+            }
+            persistQuality()
+        }
+    }
+
     /// A benchmark sweep is measuring the direct path: the upscale stays off
     /// whatever the stored scale or THRESHOLD_VISION_UPSCALE say. Run state,
     /// never persisted; `BenchmarkSweepPolicy` sets and clears it.
@@ -4586,6 +4599,7 @@ final class RenderSettings: @unchecked Sendable {
             value.resolutionScale = ControlCatalog.resolutionScale.clamp(value.resolutionScale)
             value.renderQuality = QualityConfig.clampedVisionRenderQuality(value.renderQuality)
             value.visionUpscaleScale = QualityConfig.nearestVisionUpscaleScaleOption(value.visionUpscaleScale)
+            value.visionPeripheralDetail = QualityConfig.nearestVisionPeripheralDetailOption(value.visionPeripheralDetail)
             // Restoring legacy config must not resurrect retired rendering paths.
             value.tileSize = 0
             value.distanceLODStrength = 0

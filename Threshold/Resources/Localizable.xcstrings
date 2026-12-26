@@ -37844,6 +37844,56 @@
           }
         }
       }
+    },
+    "Full Detail" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Complet"
+          }
+        }
+      }
+    },
+    "Low Detail" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bas"
+          }
+        }
+      }
+    },
+    "Peripheral Detail" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Détail périphérique"
+          }
+        }
+      }
+    },
+    "Reduced Detail" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réduit"
+          }
+        }
+      }
+    },
+    "Renders fewer rays toward the edge of your vision and keeps the centre as it is. Works while Upscaling is on." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calcule moins de rayons vers le bord de votre vision et garde le centre tel quel. Fonctionne lorsque la mise à l’échelle est activée."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

@@ -541,7 +541,7 @@ struct FoveatedUpscaleTests {
     func parameterLayout() {
         #expect(MemoryLayout<FoveatedUpscaleParams>.stride == 224)
         #expect(MemoryLayout<FoveatedUpscaleEyeParams>.stride == 112)
-        #expect(MemoryLayout<FoveatedUpscaleLandingParams>.stride == 48)
+        #expect(MemoryLayout<FoveatedUpscaleLandingParams>.stride == 96)
         var eye = FoveatedUpscale.EyeParams.disabled
         eye.enabled = 1
         eye.lutOffset = SIMD2(7, 11)
