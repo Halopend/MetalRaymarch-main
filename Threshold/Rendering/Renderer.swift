@@ -1259,6 +1259,7 @@ actor Renderer {
             drawable: drawable,
             preserveSceneDepth: true
         )
+        encodeEngineBanner(commandBuffer: commandBuffer, drawable: drawable)
         
         frameBreakdown.renderPathEncodeMs = (CACurrentMediaTime() - renderEncodeStart) * 1000.0
 

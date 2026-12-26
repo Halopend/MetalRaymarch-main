@@ -317,6 +317,23 @@ struct ExternalFileImportSheet: View {
 
 // MARK: - FPS Indicator (isolated to prevent 90Hz invalidation of ContentView)
 
+#if os(visionOS)
+/// Which engine draws the scene, at the foot of every page.
+struct EngineNameLabel: View {
+    private var isVerified: Bool { EngineTrialSwitch.shared.enabled && EngineTrialSwitch.shared.status.isDrawing }
+
+    var body: some View {
+        Label(isVerified ? EngineTrialSwitch.verifiedName : EngineTrialSwitch.standardName,
+              systemImage: isVerified ? "checkmark.seal.fill" : "cube")
+            .font(.caption)
+            .foregroundStyle(isVerified ? Color.cyan : .secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .help("The engine that is drawing the scene.")
+    }
+}
+#endif
+
 /// Standalone view that reads `renderMetrics.fps` so the ~2Hz render-loop updates
 /// only invalidate this small capsule, not the entire ContentView tree.
 struct FPSIndicatorView: View {

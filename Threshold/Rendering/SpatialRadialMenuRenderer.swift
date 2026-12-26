@@ -11,7 +11,7 @@ struct SpatialRadialLabelAtlas {
     let uvByNodeID: [String: SIMD4<Float>]
 }
 
-private struct SpatialRadialGPUInstance {
+struct SpatialRadialGPUInstance {
     var centerAndKind: SIMD4<Float>
     var rightAndHalfWidth: SIMD4<Float>
     var upAndHalfHeight: SIMD4<Float>
@@ -20,12 +20,12 @@ private struct SpatialRadialGPUInstance {
     var labelUVRect: SIMD4<Float>
 }
 
-private struct SpatialRadialViewUniforms {
+struct SpatialRadialViewUniforms {
     var viewProjection0: matrix_float4x4
     var viewProjection1: matrix_float4x4
 }
 
-private enum SpatialRadialPrimitiveKind: Float {
+enum SpatialRadialPrimitiveKind: Float {
     case card = 0
     case ring = 1
     case hub = 2
@@ -200,6 +200,24 @@ extension Renderer {
             )
         }
 
+        encodeSpatialCards(commandBuffer: commandBuffer, drawable: drawable, pipeline: pipeline, depthState: depthState,
+                           instanceBuffer: instanceBuffer, instanceBufferOffset: slotOffset, instanceCount: instances.count,
+                           atlas: atlas.texture, preserveSceneDepth: preserveSceneDepth)
+    }
+
+    /// Draws cards that stand in the room, over the scene. Shared by the menu
+    /// and the engine banner.
+    func encodeSpatialCards(
+        commandBuffer: MTLCommandBuffer,
+        drawable: LayerRenderer.Drawable,
+        pipeline: MTLRenderPipelineState,
+        depthState: MTLDepthStencilState,
+        instanceBuffer: MTLBuffer,
+        instanceBufferOffset slotOffset: Int,
+        instanceCount: Int,
+        atlas: MTLTexture,
+        preserveSceneDepth: Bool
+    ) {
         // A position-only fallback loses head orientation and makes a planted
         // world-space menu visibly rotate on a transient anchor miss. Preserve
         // spatial stability by omitting that overlay frame instead.
@@ -227,8 +245,8 @@ extension Renderer {
                 depthState: depthState,
                 instanceBuffer: instanceBuffer,
                 instanceBufferOffset: slotOffset,
-                instanceCount: instances.count,
-                atlas: atlas.texture,
+                instanceCount: instanceCount,
+                atlas: atlas,
                 uniforms: &uniforms,
                 preserveSceneDepth: preserveSceneDepth
             )
@@ -243,8 +261,8 @@ extension Renderer {
             depthState: depthState,
             instanceBuffer: instanceBuffer,
             instanceBufferOffset: slotOffset,
-            instanceCount: instances.count,
-            atlas: atlas.texture,
+            instanceCount: instanceCount,
+            atlas: atlas,
             preserveSceneDepth: preserveSceneDepth
         )
     }
@@ -264,7 +282,7 @@ extension Renderer {
         return nil
     }
 
-    private func ensureSpatialRadialResources() -> Bool {
+    func ensureSpatialRadialResources() -> Bool {
         if spatialRadialPipeline != nil,
            spatialRadialDepthState != nil,
            spatialRadialInstanceBuffer != nil,

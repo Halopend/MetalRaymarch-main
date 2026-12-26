@@ -842,7 +842,7 @@ extension ContentView {
 
                 accelToggleCompact("Verified Engine",
                             isOn: EngineTrialSwitch.shared.enabled,
-                            help: "A trial. Draws A Space Ring Odyssey with the new engine. It follows the shape, color, light and music controls, but leaves out the platform and Hand Attraction. When something else in the scene is not supported yet, the usual renderer draws it. Off again at the next launch.",
+                            help: "A trial. Draws A Space Ring Odyssey with the new engine. It follows the shape, color, light and music controls, but leaves out the platform and Hand Attraction. When something else in the scene is not supported yet, the Standard Engine draws it. Off again at the next launch.",
                             status: EngineTrialSwitch.shared.enabled ? AnyView(Text(EngineTrialSwitch.shared.status.title).font(.caption2).foregroundStyle(.secondary)) : nil) { v in
                     EngineTrialSwitch.shared.enabled = v
                 }

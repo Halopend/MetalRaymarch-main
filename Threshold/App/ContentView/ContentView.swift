@@ -2337,6 +2337,9 @@ struct ContentView: View {
 
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
+                #if os(visionOS)
+                EngineNameLabel()
+                #endif
                 if showPerformanceInMenu {
                     BottomPerformanceStripView()
                 }

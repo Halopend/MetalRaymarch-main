@@ -8,6 +8,10 @@ import Synchronization
 final class EngineTrialSwitch {
     @MainActor static let shared = EngineTrialSwitch()
 
+    /// What the two renderers are called wherever the app names them.
+    static var verifiedName: String { String(localized: "Verified Engine") }
+    static var standardName: String { String(localized: "Standard Engine") }
+
     /// A Space Ring Odyssey: a plain Kleinian, without the glow and surface effects the engine does not draw.
     static let sceneID = UUID(uuidString: "43F8F97E-592A-4511-A12E-4EDACFAA5BD4")!
 
@@ -22,6 +26,17 @@ final class EngineTrialSwitch {
             case .preparing: String(localized: "Preparing…")
             case .drawing(let width, let height): String(localized: "Drawing at \(width) × \(height)")
             case .failed: String(localized: "Could not start")
+            }
+        }
+        var isDrawing: Bool { if case .drawing = self { true } else { false } }
+        /// Said in the scene when it changes: which engine draws now, and why.
+        var banner: String {
+            switch self {
+            case .otherScene: String(localized: "Standard Engine · This scene is not in the trial")
+            case .unavailable: String(localized: "Standard Engine · Something here is not supported yet")
+            case .preparing: String(localized: "Preparing the Verified Engine…")
+            case .drawing: EngineTrialSwitch.verifiedName
+            case .failed: String(localized: "Standard Engine · The Verified Engine could not start")
             }
         }
     }
@@ -158,6 +173,7 @@ struct EngineTrialState {
     /// The GPU's time for a frame, smoothed, whichever renderer drew it.
     var gpuMs = 0.0
     var published: EngineTrialSwitch.Status?
+    var banner = EngineBanner()
 }
 
 extension Renderer {
@@ -165,7 +181,10 @@ extension Renderer {
     /// renderer, which is also what draws while the engine gets ready. `isPlain` is a frame without filters.
     func encodeEngineTrial(isPlain: Bool, settings: RenderSettingsSnapshot, drawable: LayerRenderer.Drawable, commandBuffer: MTLCommandBuffer) -> Bool {
         guard EngineTrialSwitch.isEnabled else {
-            if case .none = engineTrial.engine {} else { engineTrial.engine = .none }   // gives its memory back
+            if engineTrial.published != nil {
+                engineTrial.published = nil; engineTrial.engine = .none   // gives its memory back
+                engineTrial.banner.show(EngineTrialSwitch.standardName)
+            }
             return false
         }
         guard EngineTrialSwitch.isSceneOpen else { publishEngineTrial(.otherScene); return false }
@@ -209,6 +228,8 @@ extension Renderer {
 
     private func publishEngineTrial(_ status: EngineTrialSwitch.Status) {
         guard engineTrial.published != status else { return }
+        // Another size is no news.
+        if case .drawing = status, case .drawing = engineTrial.published {} else { engineTrial.banner.show(status.banner) }
         engineTrial.published = status
         Task { @MainActor in EngineTrialSwitch.shared.status = status }
     }
