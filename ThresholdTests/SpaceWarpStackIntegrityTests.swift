@@ -12,6 +12,7 @@
 //
 
 import Foundation
+import Metal
 import Testing
 @testable import Threshold
 
@@ -658,5 +659,47 @@ struct SpaceWarpStackIntegrityTests {
             settings.spaceWarpStack = []
             #expect(settings.snapshot().spaceWarpTypeMask == 0)
         }
+    }
+
+    @Test("Only a custom space warp drops the type mask; other custom shaders keep it",
+          arguments: [(EffectKind.spaceWarp, true), (.fractal, false)])
+    func customShadersKeepTheTypeMask(kind: EffectKind, replacesStack: Bool) {
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            settings.spaceWarpStack = [SpaceWarpOpValue(kind: .twist)]
+            var preset = FractalPreset.fromSettings(settings, name: "Custom over twist")
+            preset.embeddedFormula = EmbeddedFormula(
+                kind: kind, id: "test.\(kind.rawValue)", name: "Test", functionStem: "Test",
+                metalSource: "// test", params: [])
+            let identity = FragmentPipelineIdentity(preset: preset)
+            #expect(identity.spaceWarp)
+            #expect(identity.warpTypeMask == (replacesStack ? nil : 1 << SpaceWarpKind.twist.rawValue))
+        }
+    }
+
+    /// The live path, which a surface effect takes: it binds a library of its
+    /// own, and the scene's transforms still run.
+    @Test("A surface effect's binding leaves the transform stack in place")
+    func surfaceBindingKeepsTheTypeMask() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let library = try device.makeLibrary(source: """
+            #include <metal_stdlib>
+            using namespace metal;
+            vertex float4 v() { return float4(0); }
+            fragment float4 f() { return float4(0); }
+            """, options: nil)
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: "v")
+        descriptor.fragmentFunction = library.makeFunction(name: "f")
+        descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
+        let pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
+        func binding(_ formula: EmbeddedFormula?) -> SceneShaderBinding {
+            SceneShaderBinding(library: library, hash: "test", pipeline: pipeline, formula: formula)
+        }
+        let warp = EmbeddedFormula(
+            kind: .spaceWarp, id: "test.warp", name: "Warp", functionStem: "Test",
+            metalSource: "// test", params: [])
+        #expect(!binding(nil).replacesTransformStack)
+        #expect(binding(warp).replacesTransformStack)
     }
 }
