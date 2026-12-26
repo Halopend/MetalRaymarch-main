@@ -1045,7 +1045,7 @@ Geometry and look in GPU milliseconds at 1024 × 1024, fastest frame.
 
 **A mistake found by comparing pictures:** the app turns every scene a quarter about its vertical axis before the scene's own turn. The engine did not, so it opened scenes from another side. Fixed. **The scene timings above were taken from that other side.** *Syncope* looks the same from both, so it is hardly touched. The others have to be timed again before they are compared with the app.
 
-**Compared** with the app's benchmark pictures at 1024 × 1024, the moving colours held still: *Kettle* is within 24 of 255 for 90% of pixels, *Wings* 67%, *Crystal Palace* 63%. By eye the hues agree in all three. The rest is mostly at edges and in the brightness of shaded places.
+**Compared** with the app's benchmark pictures at 1024 × 1024, a build of December 24, the moving colours held still. Pixels within 24 of 255, and the same for those the app lights: *Kettle* 90% and 91%, *Wings* 76% and 68%, *Crystal Palace* 65% and 35%. In the last, colours and mean brightness are close by eye and the fine detail is not in the same place. Older files leave values out, and those must take the app's defaults: dark corners off, a warm bloom, a faint blue fog. Taking them as none made *Crystal Palace* far too dark. Still missing: glow, and the app's thicker thin parts where Cone Marching is on, such as *Kettle*'s rod.
 
 ### Fewer pixels away from the gaze, and hands (2026-12-26)
 

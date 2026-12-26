@@ -81,17 +81,18 @@ public struct SceneFile: Sendable {
         scene = Scene(nodes: [Node(content, placement: Placement(position: position, scale: size, rotation: simd_normalize(turn)), color: SIMD3(0.9, 0.7, 0.45), reach: around)], clearing: clearing)
         camera = Camera(eye: eye, target: eye - SIMD3(0, 0, 1), fieldOfView: .pi / 3, far: far * size)
         scene.palette = palette(); if let sun = scene.palette?.sun { scene.light = simd_normalize(sun) }
-        // The app's own numbers for its lights and grade (makePrecomputedLighting), in the scene's space.
+        // The app's own numbers for its lights and grade (makePrecomputedLighting), in the scene's space. What a file
+        // leaves out takes the value the app gives it.
         func palette() -> Palette? {
             guard let g = body.gradientState?.gradient, let stops = g.stops?.filter({ $0.color.count == 3 }).prefix(8), !stops.isEmpty else { return nil }
             func on(_ e: Body.Effect?) -> Body.Effect? { e?.enabled == true ? e : nil }
-            func color(_ e: Body.Effect?) -> SIMD3<Float> { SIMD3(e?.colorRed ?? 0, e?.colorGreen ?? 0, e?.colorBlue ?? 0) }
+            func color(_ e: Body.Effect, _ usual: SIMD3<Float>) -> SIMD3<Float> { SIMD3(e.colorRed ?? usual.x, e.colorGreen ?? usual.y, e.colorBlue ?? usual.z) }
             func direction(_ azimuth: Float, _ elevation: Float) -> SIMD3<Float> { let a = azimuth * .pi / 180, e = elevation * .pi / 180; return SIMD3(sin(a) * cos(e), sin(e), cos(a) * cos(e)) }
             var p = Palette(); let turn = simd_normalize(turn)
             p.stops = stops.map { SIMD4($0.color[0], $0.color[1], $0.color[2], $0.position) }.sorted { $0.w < $1.w }
             p.mapping = Palette.Mapping(rawValue: g.mappingMode ?? 5) ?? .trap; p.repeats = g.repeatCount ?? 1; p.offset = g.offset ?? 0; p.smoothing = g.smoothing ?? 1
-            p.loops = body.gradientCycleEffect?.mirrorLoop ?? false; p.mix = body.colorMix ?? 1; p.passes = max(Int(body.colorIterations ?? 8), 1); p.unit = size; p.corners = body.aoStrength ?? 1
-            let vibrance = body.colorSchemeVibrance ?? 0, softness = min(max(body.lightingSoftness ?? 0, 0), 1), soft = SIMD3<Float>(0.3235, 0.0924, 0.2773), sharp = SIMD3<Float>(0.7420, 0.2119, 0.6360), l = body.lights
+            p.loops = body.gradientCycleEffect.map { $0.mirrorLoop ?? true } ?? true; p.mix = body.colorMix ?? 0.5; p.passes = max(Int(body.colorIterations ?? 8), 1); p.unit = size; p.corners = body.aoStrength ?? 0
+            let vibrance = body.colorSchemeVibrance ?? 0.8, softness = min(max(body.lightingSoftness ?? 0.35, 0), 1), soft = SIMD3<Float>(0.3235, 0.0924, 0.2773), sharp = SIMD3<Float>(0.7420, 0.2119, 0.6360), l = body.lights
             let blended = soft + (sharp - soft) * vibrance; var sun = blended + (soft - blended) * softness
             if let a = l?.sunAzimuth, let e = l?.sunElevation, a != 49.399 || e != 12.234 { sun = direction(a, e) * simd_length(sun) }
             // Where the moving and musical lights stand at the start, in silence.
@@ -104,11 +105,11 @@ public struct SceneFile: Sendable {
             }
             p.sun = turn.act(sun); p.sunStrength = (0.15 + 0.05 * softness) * (l?.sunStrength ?? 1); p.spot = position + size * turn.act(spot); p.spotWarmth = l?.spotWarmth ?? 0
             let intensity: Float = 0.7 + 0.5 * vibrance; p.spotStrength = bright * (intensity + (1 - intensity) * softness) * (body.spotlightBrightness ?? 1); p.shininess = 20 + 90 * (1 - softness)
-            if let fog = on(body.fogEffect) { p.fog = color(fog); p.fogAmount = (fog.intensity ?? 0) * min(max(size, 1e-4), 1) }
-            if let bloom = on(body.bloomEffect) { p.bloom = color(bloom); p.bloomStrength = bloom.strength ?? 0 }
-            if let cycle = on(body.gradientCycleEffect) { p.cycling = cycle.speed ?? 0 }
-            if let hue = on(body.hueRotationEffect) { p.hueSpeed = hue.speed ?? 0; p.hueAmount = hue.intensity ?? 0 }
-            p.saturation = body.colorSchemeSaturation ?? 1; p.contrast = body.colorSchemeContrast ?? 1; p.gamma = body.colorSchemeGamma ?? 1; p.vibrance = vibrance
+            if let fog = body.fogEffect, fog.enabled ?? true { p.fog = color(fog, SIMD3(0.01, 0.015, 0.02)); p.fogAmount = (fog.intensity ?? 0.32) * min(max(size, 1e-4), 1) }
+            if let bloom = on(body.bloomEffect) { p.bloom = color(bloom, SIMD3(1, 0.96, 0.88)); p.bloomStrength = bloom.strength ?? 0.2 }
+            if let cycle = on(body.gradientCycleEffect) { p.cycling = cycle.speed ?? 0.1 }
+            if let hue = on(body.hueRotationEffect) { p.hueSpeed = hue.speed ?? 0.1; p.hueAmount = hue.intensity ?? 0.5 }
+            p.saturation = body.colorSchemeSaturation ?? 1.7; p.contrast = body.colorSchemeContrast ?? 1; p.gamma = body.colorSchemeGamma ?? 1; p.vibrance = vibrance
             p.shadows = body.colorSchemeShadows ?? 0; p.highlights = body.colorSchemeHighlights ?? 0; p.curve = body.colorSchemeCurve ?? 0; p.tonemap = body.tonemapStrength ?? 0
             return p
         }
