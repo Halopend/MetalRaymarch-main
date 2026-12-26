@@ -11,6 +11,8 @@
 1. **Speed.** Render fractals with the least work possible.
 2. **Generality.** One small engine for any shape, any map and any dimension.
 
+**The target is 90 frames a second on Vision Pro:** about 11 ms for both eyes together, with the scene's colours and shadows, at the headset's default quality. A scene that takes longer is not fast enough yet.
+
 Correctness is a condition, not a third goal: a fast wrong picture does not count. **Proofs serve speed.** A proven law lets the engine skip work it would otherwise do to be careful.
 
 **The engine stays lightweight and simple.** This is a rule, not a wish:
@@ -588,7 +590,7 @@ Each loop has a cap: 512 turns for a cube repeat's walk, 400 pieces through fold
 
 **Speed, in the order to work on it**
 
-1. **Time it on the headset,** with colours and foveation. The [first rough figures](VERIFIED_ENGINE_FINDINGS.md#first-frames-on-a-headset-2026-12-26) were 11 to 62 frames a second.
+1. **Time it on the headset,** with colours and foveation. The [first rough figures](VERIFIED_ENGINE_FINDINGS.md#first-frames-on-a-headset-2026-12-26) were 11 to 62 frames a second, and the target is 90.
 2. **Fewer last steps near a surface.** That is [where the time goes](VERIFIED_ENGINE_FINDINGS.md#two-eyes-and-a-headsets-pixels-2026-12-26).
 3. **Syncope with its colours.** The app is [still ahead there](VERIFIED_ENGINE_FINDINGS.md#the-apps-scenes-again-from-the-right-view-2026-12-26). It is the kind of scene the engine is meant for.
 4. **Reuse rays while turning.** The app [saves about 30%](VERIFIED_ENGINE_FINDINGS.md#reusing-the-last-frame-2026-12-25) that way, with a margin that is not proven.
@@ -606,10 +608,9 @@ Each loop has a cap: 512 turns for a cube repeat's walk, 400 pieces through fold
 
 **Undecided**
 
-1. **How fast is fast enough?** This spec has no target. Without one, no scene can pass or fail.
-2. **What happens to scenes whose look depends on the app's mistakes?** *Red Right Hand* and *Crash Course* show what lies behind a surface the app steps through. [Drawn correctly, they look different](VERIFIED_ENGINE_FINDINGS.md#space-transforms-in-the-engine-2026-12-25).
-3. How are edges smoothed when there are no steps to show how near a ray came?
-4. Can exact soft shadows be asked as ray questions, without distance?
+1. **What happens to scenes whose look depends on the app's mistakes?** *Red Right Hand* and *Crash Course* show what lies behind a surface the app steps through. [Drawn correctly, they look different](VERIFIED_ENGINE_FINDINGS.md#space-transforms-in-the-engine-2026-12-25).
+2. How are edges smoothed when there are no steps to show how near a ray came?
+3. Can exact soft shadows be asked as ray questions, without distance?
 
 ## 10. How work is done
 
