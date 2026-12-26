@@ -52,8 +52,9 @@ final class FrameLoop {
         drawable.deviceAnchor = anchor
         let head = anchor?.originFromAnchorTransform ?? matrix_identity_float4x4, middle = SIMD3(head[3].x, head[3].y, head[3].z)
         // A step in the room is a step in the scene, from where its camera stands, until hands move it.
-        if place != wanted.place { let offset = wanted.eye - middle; shared.hold { $0 = Standing(offset: offset) }; if anchor != nil { place = wanted.place } }
-        let standing = shared.hold { $0 }, sceneFromHead = standing.matrix * head, viewer = SIMD3(sceneFromHead[3].x, sceneFromHead[3].y, sceneFromHead[3].z)
+        if place != wanted.place { let offset = wanted.eye - middle; shared.hold { $0 = Momentum(Standing(offset: offset)) }; if anchor != nil { place = wanted.place } }
+        let passed = Float(min(max(at - stepped, 0), 0.1)); stepped = at
+        let standing = shared.hold { $0.step(passed); return $0.shown }, sceneFromHead = standing.matrix * head, viewer = SIMD3(sceneFromHead[3].x, sceneFromHead[3].y, sceneFromHead[3].z)
         let views = drawable.views.indices.map { k -> EyeView in
             let view = drawable.views[k], map = map(drawable, view)
             let size = map.map { $0.0.physicalSize(layer: $0.1) } ?? MTLSize(width: Int(view.textureMap.viewport.width), height: Int(view.textureMap.viewport.height), depth: 1)
@@ -90,6 +91,8 @@ final class FrameLoop {
         count += 1; if count % 270 == 0 { let r = shared.readout; print(String(format: "%@%@: %.1f ms GPU, %.1f ms a frame, slowest %.1f, %.0f fps, %d x %d", wanted.name, wanted.options.castsShadows ? " with shadows" : "", r.meter.gpu * 1000, r.meter.frame * 1000, r.meter.slowest * 1000, r.meter.framesPerSecond, r.drawn.x, r.drawn.y) + (wanted.options.isLocked ? ", locked" : "")); fflush(stdout) }
     }
     private var count = 0
+    /// When the last frame was shown, for what moves on its own.
+    private var stepped = 0.0
     /// The scene as last drawn, on its way to the one asked for, and when.
     private var glided: (VerifiedEngine.Scene, Double)?
     private let began = CACurrentMediaTime()

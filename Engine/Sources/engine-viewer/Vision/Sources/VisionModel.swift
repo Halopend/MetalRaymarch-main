@@ -9,9 +9,9 @@ import simd
 final class Shared: Sendable {
     struct Wanted: Sendable { var scene = VerifiedEngine.Scene(nodes: []), eye = SIMD3<Float>(), far: Float = 200, options = Renderer.Options(), place = 0, name = "", foveation: Float = 0 }
     struct Readout: Sendable { var meter = FrameMeter(), drawn = SIMD2<Int>(), covers = SIMD2<Int>(), problem: String? }
-    private let state = Mutex((Wanted(), Readout(), Standing()))
+    private let state = Mutex((Wanted(), Readout(), Momentum()))
     /// How the room stands in the scene. Hands change it, and so does choosing a scene.
-    func hold<T: Sendable>(_ body: @Sendable (inout Standing) -> T) -> T { state.withLock { body(&$0.2) } }
+    func hold<T: Sendable>(_ body: @Sendable (inout Momentum) -> T) -> T { state.withLock { body(&$0.2) } }
     var wanted: Wanted { get { state.withLock { $0.0 } } set { state.withLock { $0.0 = newValue } } }
     var readout: Readout { state.withLock { $0.1 } }
     func report(_ body: @Sendable (inout Readout) -> Void) { state.withLock { body(&$0.1) } }

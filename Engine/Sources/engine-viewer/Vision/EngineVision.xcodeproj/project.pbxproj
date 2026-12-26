@@ -14,6 +14,7 @@
 		387A8479DD3C042262CEA89B /* Scenes in Resources */ = {isa = PBXBuildFile; fileRef = 8F40CF4EBD938CA89FD6EFFE /* Scenes */; };
 		5F04BAF0D4FBA7C7E199F7E2 /* Hands.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD6507277E67DDDD775C1C6A /* Hands.swift */; };
 		9F191205F1198502B50429F5 /* EngineVisionApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9543B1DF5E2798891F30F4C5 /* EngineVisionApp.swift */; };
+		A0751E68EF9F707F732A23D0 /* Momentum.swift in Sources */ = {isa = PBXBuildFile; fileRef = 183C2CBD3938C5E0B08623C3 /* Momentum.swift */; };
 		C557583818C7CF773600C312 /* Examples in Resources */ = {isa = PBXBuildFile; fileRef = 3C7DA2E2AF170CA0688D6160 /* Examples */; };
 		C722DC96D21592775D8E6AF3 /* FrameLoop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8113E9C825CEA5084E24EA69 /* FrameLoop.swift */; };
 		D11FD5FE5909736E69578335 /* FrameReadout.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6DFF0DE4303DB8AA13E9197 /* FrameReadout.swift */; };
@@ -21,6 +22,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		183C2CBD3938C5E0B08623C3 /* Momentum.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Momentum.swift; sourceTree = "<group>"; };
 		3C7DA2E2AF170CA0688D6160 /* Examples */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Examples; path = ../../../../Threshold/Examples; sourceTree = SOURCE_ROOT; };
 		51F7AFCA216BE72A3A5E426D /* EngineVision.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = EngineVision.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7B2543C427D7D59ACA72900F /* VisionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionModel.swift; sourceTree = "<group>"; };
@@ -93,6 +95,7 @@
 				9543B1DF5E2798891F30F4C5 /* EngineVisionApp.swift */,
 				8113E9C825CEA5084E24EA69 /* FrameLoop.swift */,
 				FD6507277E67DDDD775C1C6A /* Hands.swift */,
+				183C2CBD3938C5E0B08623C3 /* Momentum.swift */,
 				7B2543C427D7D59ACA72900F /* VisionModel.swift */,
 			);
 			path = Sources;
@@ -181,6 +184,7 @@
 				C722DC96D21592775D8E6AF3 /* FrameLoop.swift in Sources */,
 				D11FD5FE5909736E69578335 /* FrameReadout.swift in Sources */,
 				5F04BAF0D4FBA7C7E199F7E2 /* Hands.swift in Sources */,
+				A0751E68EF9F707F732A23D0 /* Momentum.swift in Sources */,
 				F85C2A1ACD26D51A89F859D5 /* SpeedTest.swift in Sources */,
 				03E643775BF3D774D8EAC9D9 /* VisionModel.swift in Sources */,
 			);
