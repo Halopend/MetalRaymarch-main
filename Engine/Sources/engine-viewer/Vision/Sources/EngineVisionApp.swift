@@ -37,7 +37,7 @@ struct ControlView: View {
         Form {
             Section("Scene") {
                 Picker("Scene", selection: $model.name) { ForEach(model.scenes, id: \.name) { Text($0.name).tag($0.name) } }
-                Button(model.isInside ? "Leave" : "Enter") { Task { await toggle() } }
+                Button(model.isInside ? "Leave" : "Enter") { Task { await toggle() } }.disabled(model.isTiming)   // a scene would share the GPU with the test
                 Button("Back to the start") { model.goBack() }
                 Text("Pinch and drag to move the scene. Pinch with both hands and pull apart to make it larger.").font(.callout).foregroundStyle(.secondary)
             }
@@ -67,6 +67,6 @@ struct ControlView: View {
     }
 
     private func toggle() async {
-        if model.isInside { await dismiss(); model.isInside = false } else if case .opened = await open(id: "engine") { model.isInside = true }
+        if model.isInside { await dismiss(); model.isInside = false } else if !model.isTiming, case .opened = await open(id: "engine") { model.isInside = true }
     }
 }
