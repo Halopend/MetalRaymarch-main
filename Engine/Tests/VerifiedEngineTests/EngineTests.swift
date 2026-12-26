@@ -298,9 +298,10 @@ struct EngineTests {
         #expect(hits > 2500 && missed == 0 && late == 0 && Double(early) < 0.06 * Double(hits), "\(missed) missed, \(late) late, \(early) early, of \(hits)")
     }
 
-    @Test("Turning, resizing and reshaping a level of mixed polytopes does not compile. Another polytope does, unless drawn exactly")
+    @Test("Turning further, resizing and reshaping a level of mixed polytopes does not compile. Another polytope does, unless drawn exactly, and so does a first turn")
     func polytopeValues() throws {
-        var levels = [PolytopeRepeat.Level(group: .cube, corner: 0), .init(group: .icosahedron, corner: 1)]
+        // Which levels turn at all is compiled in: undoing a turn that is none is work for every step.
+        var levels = [PolytopeRepeat.Level(group: .cube, corner: 0, turn: 0.2), .init(group: .icosahedron, corner: 1)]
         _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(levels: levels)))])); #expect(renderer.geometryCompiles == 1)
         levels[0].turn = 1; levels[1].ratio = 0.3; levels[1].shape = .solid(corner: 2)
         let exact = Renderer.Options(isExact: true)
@@ -308,6 +309,8 @@ struct EngineTests {
         levels[0].group = .tetrahedron; _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(levels: levels)))])); #expect(renderer.geometryCompiles == 2)
         _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(levels: levels)))]), exact); #expect(renderer.geometryCompiles == 3)
         levels[0].group = .cube; _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(levels: levels)))]), exact); #expect(renderer.geometryCompiles == 3)
+        levels[1].tilt = 0.3; _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(levels: levels)))])); #expect(renderer.geometryCompiles == 4)
+        levels[1].tilt = 0.5; levels[1].turn = -1; _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(levels: levels)))])); #expect(renderer.geometryCompiles == 4)
     }
 
     static let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

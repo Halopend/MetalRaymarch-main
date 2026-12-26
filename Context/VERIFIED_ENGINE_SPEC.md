@@ -32,7 +32,7 @@ Correctness is a condition, not a third goal: a fast wrong picture does not coun
 | | The next frame | `Clear.of_neighbour` | Yes, with a distance bound | Only while nothing changes |
 | **Steps** | Solve instead of march | `quadric_hit`, `ray_mem_faces` | No | Yes |
 | | Skip everything inside a missed container | `Clear.mono` | Yes, where a container is known | Yes |
-| | Take long steps while the end balls overlap | `Clear.of_overlap` | Yes, with a distance bound | No: no gain |
+| | Take long steps while the end balls overlap | `Clear.of_overlap` | Yes, with a distance bound | No: no gain, on a Mandelbox or on repeats |
 | **Levels** | Far away, a few levels already prove the ray is clear | `Clear.of_shallower`, `staysIn_antitone` | Yes, with a distance bound | No: on polytope repeats, looking for a reason to stop cost more than it saved |
 | | Stop when a copy is smaller than a pixel | `infDist_le_of_container` | Self-similar shapes; iterated ones to be proven | No: not timed |
 | | Stop once the orbit is far outside | `far_stop` | The Mandelbox | Yes |
@@ -559,6 +559,7 @@ While nothing that geometry depends on changes, steps 2 to 5 are skipped and the
 | Adding, removing or reordering nodes or transforms | Yes |
 | A shape's dimension, number of levels or number of faces | Yes |
 | Another polytope for a level of a marched repeat | Yes |
+| The first turn or tilt of a level that had none, or its return to none | Yes. Turning it further does not |
 | Another solid for a mirror transform | Only if it folds in another number of rounds |
 | Any value the shape depends on, in a **locked** scene | Yes. Locking compiles those in, for a finished scene. Colours stay free |
 

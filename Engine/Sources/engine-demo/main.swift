@@ -162,6 +162,7 @@ if CommandLine.arguments.dropFirst().first == "editing" {
     let made: [(String, (Float) -> PolytopeRepeat)] = [
         ("Starburst: balls on a cube's faces, 5 levels", { s in touching(.ball, (0..<5).map { _ in Level(group: .cube, corner: 2, ratio: s) }) }),
         ("Corner Blocks: cubes on a cube's corners, 5 levels", { s in touching(.solid(corner: 2), (0..<5).map { _ in Level(group: .cube, corner: 0, ratio: s, shape: .solid(corner: 2)) }) }),
+        ("Corner Blocks turned by nothing to see",  { s in touching(.solid(corner: 2), (0..<5).map { _ in Level(group: .cube, corner: 0, ratio: s, turn: 1e-5, shape: .solid(corner: 2)) }) }),
         ("Corner Blocks turned 10 degrees", { s in touching(.solid(corner: 2), (0..<5).map { _ in Level(group: .cube, corner: 0, ratio: s, turn: 0.17, shape: .solid(corner: 2)) }) }),
         ("Icosahedral Bloom: balls on 12 corners, 4 levels", { s in touching(.ball, (0..<4).map { _ in Level(group: .icosahedron, corner: 0, ratio: s * 0.3 / 0.45) }) }),
         ("Dodecahedra on 12 corners, 4 levels", { s in touching(.solid(corner: 0), (0..<4).map { _ in Level(group: .icosahedron, corner: 0, ratio: s * 0.3 / 0.45, shape: .solid(corner: 0)) }) })]
@@ -189,6 +190,7 @@ if CommandLine.arguments.dropFirst().first == "editing" {
             var gpu: [Double] = []; for i in 0..<12 { let t = try renderer.render(scene(0.45), camera: Camera(eye: SIMD3(1.0 + 0.02 * Float(i), 1.9, 7.5)), width: w, height: h, options: o); if i > 1 { gpu.append(t.total) } }
             return String(format: "%@ %.2f", label, gpu.sorted()[gpu.count / 2])
         }
+        print("    turning, no shadows, by the most steps a ray may take: " + (try [4, 8, 16, 32, 64, 1000].map { try turning("\($0):", .init(castsShadows: false, steps: $0)) }).joined(separator: ", "))
         print("    turning, GPU: " + (try [turning("no shadows", .init(castsShadows: false)), turning("no shared rays", .init(sharesRays: false)), turning("neither", .init(sharesRays: false, castsShadows: false)), turning("exact edges", .init(isExact: true)), turning("exact, no shadows", .init(isExact: true, castsShadows: false)), turning("all marched", .init(strategy: .marched)), turning("all marched, no shadows", .init(strategy: .marched, castsShadows: false))]).joined(separator: ", "))
         let before = renderer.geometryCompiles
         var hitch = 0.0; for (i, turn) in [Float(0), 0.01, 0, 0.3].enumerated() {

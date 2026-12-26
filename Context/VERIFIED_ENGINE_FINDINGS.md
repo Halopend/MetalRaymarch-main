@@ -36,6 +36,7 @@ What was measured while building the engine in `Engine/`, in the order it was fo
 - [First frames on a headset (2026-12-26)](#first-frames-on-a-headset-2026-12-26)
 - [Checks of the walk (2026-12-25)](#checks-of-the-walk-2026-12-25)
 - [What a frame costs while editing (2026-12-26)](#what-a-frame-costs-while-editing-2026-12-26)
+- [Where a marched repeat's frame goes (2026-12-26)](#where-a-marched-repeats-frame-goes-2026-12-26)
 
 ## Entries
 
@@ -661,4 +662,42 @@ Repeats as the viewer sets them up, copies touching, size 0.45. GPU milliseconds
 - **The smallest turn doubles the cost of cubes on corners:** they leave the short solved walk for the general march. Marched by their own distance they take 8.0 ms without shadows, and by the general one 13.2.
 - **Hard shadows are a third to a half of a frame,** and most for the solved cubes: 6 of 10 ms. Marched with the light's map, the same shadows take 4.
 - **Exact edges cost two to three times as much** on all but the unturned cubes.
+
+### Where a marched repeat's frame goes (2026-12-26)
+
+The same repeats, camera turning, 2560 × 1600, no shadows. The Mac was busy, so these are good to about a tenth.
+
+**Cubes on a cube's corners, turned 10°, 13.3 ms:**
+
+| Part | Milliseconds |
+|---|---|
+| Blocks of pixels, and everything but marching | 2.9 |
+| Each pixel's first 4 steps, and its normal | 2.7 |
+| Steps 5 to 16 | 3.0 |
+| Steps past 16 | 5.0 |
+
+- **Time follows steps.** A pixel takes 6.5 on average, 9.2 where it hits. Rays that take more than 16 are few, and take 60% of all steps: they graze a surface, or pass close by an outline and miss.
+- **Normals are a tenth** of a frame.
+- **The general distance costs twice the cubes' own** for the same shape: 15.6 ms against 8.0, for cubes turned too little to see.
+
+**Tried**
+
+| Lever | Result |
+|---|---|
+| Long steps while the balls at both ends overlap (`Clear.of_overlap`), 1.2 to 1.8 times as long, going back to plain steps for good after a failure or not | Nothing, at any length. Grazing rays run into wedges, where the next ball is smaller and the long step fails |
+| Other sizes of blocks: 16 and 4; 8 and 2; 16 and 2; 32, 8 and 2; 16, 8, 4 and 2; 4; 2 | All within a tenth of 16, 4 and 2 |
+| Not undoing a level's turn when it has none | **Kept.** It was a fifth of each step |
+
+**Kept: which levels turn is compiled in.** With hard shadows, before and after:
+
+| Repeat | Before | After |
+|---|---|---|
+| Balls on a cube's faces, 5 levels | 8.4 | 6.9 |
+| Balls on an icosahedron's corners, 4 levels | 7.6 | 6.8 |
+| Dodecahedra on an icosahedron's corners, 4 levels | 4.2 | 4.0 |
+| Cubes turned 10° | 23 | 22, the same |
+
+**The cost:** the first turn or tilt of a level compiles, about 0.2 s, once.
+
+**Left to try:** the rays that graze. Solving them is exact but costs a whole ray about 30 steps' worth, so it does not pay as it is.
 

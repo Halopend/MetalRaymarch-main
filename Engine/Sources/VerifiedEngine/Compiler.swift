@@ -159,7 +159,7 @@ public enum SceneCompiler {
         r.isCornerCubes ? "cornerWalk<\(r.dimension), \(r.levels.count), \(normal)>" : "chamberWalk\(chamberShape(r).dropLast()), \(normal)>"
     }
     private static func distance(_ r: PolytopeRepeat) -> String {
-        r.isCornerCubes ? "cornerDistance<\(r.dimension), \(r.levels.count)>" : "chamberDistance<\(r.dimension), \(r.levels.count), \(groupsShape(r))>"
+        r.isCornerCubes ? "cornerDistance<\(r.dimension), \(r.levels.count)>" : "chamberDistance<\(r.dimension), \(r.levels.count), \(groupsShape(r)), \(r.levels.indices.reduce(UInt64(0)) { $0 | (r.levels[$1].turn != 0 || r.levels[$1].tilt != 0 ? 1 << UInt64($1) : 0) })ul>"
     }
     /// How far `q` is from its container, at least. Only for a repeat without a placement of its own.
     private static func outside(_ r: PolytopeRepeat) -> String {

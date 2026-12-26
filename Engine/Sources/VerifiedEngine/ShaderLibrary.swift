@@ -362,7 +362,7 @@ enum ShaderLibrary {
         }
     }
     // The same shape as a distance, for comparison.
-    template<int D, int L, ulong GROUPS> static float chamberDistance(float3 world, constant float* v, thread int& level) {
+    template<int D, int L, ulong GROUPS, ulong TURNS> static float chamberDistance(float3 world, constant float* v, thread int& level) {
         level = 0;   // every level is measured: looking for a reason to stop costs more
         Vec<D> q = lift<D>(world, 1, 1, v + 1); float s = 1, best = 1e9f;
         #pragma unroll
@@ -380,7 +380,9 @@ enum ShaderLibrary {
             if (k == L) break;
             constant float* link = linkAt<D, L>(v, k);
             for (int j = 0; j < D; ++j) q.v[j] -= s * link[j];
-            q = turnedBack(q, link + D); s *= link[D + D * D];
+            // Which levels turn their copies is compiled in too: undoing a turn that is none was a fifth of the work.
+            if ((TURNS >> k) & 1) q = turnedBack(q, link + D);
+            s *= link[D + D * D];
         }
         return best * v[0];
     }
