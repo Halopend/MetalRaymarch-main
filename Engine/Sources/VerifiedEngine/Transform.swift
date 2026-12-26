@@ -1,0 +1,81 @@
+import Foundation
+import simd
+
+/// A change of space, applied to a node's own space before its shape. The kind is structure, and its
+/// numbers are values. Each keeps the step rule proven for it, named here.
+public enum SpaceMap: Sendable {
+    /// Turns space inside out through a sphere. The stretch stays between 1/20 and 20. (limited_inversion)
+    case inversion(centre: SIMD3<Float>, radius: Float)
+    /// Leaves the outside alone, turns the shell inside out, magnifies the core. (sphereFold_isRadial)
+    case sphereFold(inner: Float, outer: Float)
+    /// Folds each axis back past its limit, once, or for ever. (per_axis, mirror_wave)
+    case boxFold(limit: SIMD3<Float>, repeats: Bool)
+    /// To the positive side of every axis, then largest coordinate first: nine mirrors. (foldAll_dist_le)
+    case mengerFold
+    /// Every coordinate positive, after a move.
+    case offsetFold(SIMD3<Float>)
+    /// Mirrored wedges around an axis. (across_axis)
+    case kaleidoscope(segments: Float, rotation: Float, axis: SIMD3<Float>)
+    /// Onion layers. (mirror_wave, radial_core)
+    case shells(spacing: Float)
+    /// Smaller and larger copies for ever. Tears at every ring. (same_ring)
+    case scaleRepeat(ratio: Float, phase: Float)
+    /// The same, each copy turned a little further.
+    case spiralRepeat(ratio: Float, phase: Float, axis: SIMD3<Float>, turn: Float)
+    /// The mirrors of the solid {p, q}, turned about the vertical axis. (foldAll_reaches_chamber)
+    case mirrors(p: Int, q: Int, turn: Float)
+    /// The mirrors of a honeycomb {p, q, r} of curved space, in a ball of this size. The last one is a sphere.
+    case honeycomb(p: Int, q: Int, r: Int, size: Float, turn: Float)
+    /// The same cell for ever; an axis with no length does not repeat. Tears at every wall, unless mirrored. (same_cell)
+    case tiling(cell: SIMD3<Float>, mirrored: Bool)
+    case scale(Float)
+    /// One turn of the Mandelbox: box fold, sphere fold, scale, and the point the transforms started from. (carried_feedback)
+    case mandelboxStep(limit: Float, inner: Float, outer: Float, scale: Float)
+
+    var tears: Bool { switch self { case .scaleRepeat, .spiralRepeat, .tiling(_, false): true; default: false } }
+
+    /// The shader function, and its numbers in the order it reads them.
+    func packed(amount: Float) -> (function: String, words: [Float]) {
+        let t = min(max(amount, 0), 1)
+        func list(_ v: SIMD3<Float>) -> [Float] { [v.x, v.y, v.z] }
+        func unit(_ v: SIMD3<Float>) -> SIMD3<Float> { simd_length(v) > 1e-6 ? simd_normalize(v) : SIMD3(0, 1, 0) }
+        /// The three mirrors of {p, q} that pass through the centre: x = 0, then these two.
+        func walls(_ p: Int, _ q: Int) -> [Float] {
+            let sp = sin(Double.pi / Double(p)), cp = cos(Double.pi / Double(p)), a = -cos(Double.pi / Double(q)) / sp
+            return [-cp, sp, a, max(1 - a * a, 0).squareRoot()].map(Float.init)
+        }
+        switch self {
+        case .inversion(let c, let r): return ("mapInversion", list(c) + [r * r, t])
+        case .sphereFold(let a, let b): return ("mapSphereFold", [a * a, b * b, t])
+        case .boxFold(let l, let repeats): return ("mapBox<\(repeats)>", list(simd_max(l, SIMD3(repeating: 0.01))) + [t])
+        case .mengerFold: return ("mapMenger", [t])
+        case .offsetFold(let c): return ("mapOffset", list(c) + [t])
+        case .kaleidoscope(let n, let turn, let axis):
+            // Straight down is the one direction the shader's turn cannot start from.
+            var n1 = unit(axis); if n1.y < -0.999999 { n1 = simd_normalize(SIMD3(1e-3, n1.y, 0)) }
+            return ("mapKaleido", [.pi / max(n.rounded(), 2), turn] + list(n1) + [t])
+        case .shells(let d): return ("mapShells", [max(d, 0.1), t])
+        case .scaleRepeat(let s, let phase): return ("mapScaleRepeat", [log(max(s, 1.1)), phase - phase.rounded(.down), t])
+        case .spiralRepeat(let s, let phase, let axis, let turn): return ("mapSpiral", [log(max(s, 1.1)), phase - phase.rounded(.down)] + list(unit(axis)) + [turn])
+        case .mirrors(let p, let q, let turn):
+            // As many passes as the group has mirrors always reach the chamber (foldAll_iterate_chamber), and
+            // it has no more than the solid has edges, and one. The shader stops as soon as it is there.
+            let mirrors = 1 + 2 * p * q / max(4 - (p - 2) * (q - 2), 1)
+            return ("mapMirrors<false>", [cos(turn), sin(turn)] + walls(p, q) + [0, 0, Float(mirrors), t])
+        case .honeycomb(let p, let q, let r, let size, let turn):
+            // The sphere meets the ball's edge squarely, and the third wall at the angle of `r`.
+            let w = walls(p, q), z = Double(w[3]), c = cos(Double.pi / Double(r)), radius = Double(size) * z / max(c * c - z * z, 1e-9).squareRoot()
+            return ("mapMirrors<true>", [cos(turn), sin(turn)] + w + [Float(radius * c / z), Float(radius), 64, t])
+        case .tiling(let cell, let mirrored): return ("mapTiling<\(mirrored)>", list(simd_max(cell, .zero)) + [t])
+        case .scale(let s): return ("mapScale", [s])
+        case .mandelboxStep(let l, let a, let b, let s): return ("mapStep", [l, a * a, b * b, s])
+        }
+    }
+}
+
+public struct Transform: Sendable {
+    public var map: SpaceMap
+    /// From 0, not there, to 1. Scale, Spiral Repeat and the Mandelbox step have no use for it.
+    public var amount: Float
+    public init(_ map: SpaceMap, amount: Float = 1) { self.map = map; self.amount = amount }
+}

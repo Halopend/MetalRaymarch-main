@@ -17,13 +17,34 @@ public enum Strategy: Sendable { case solved, marched }
 public enum SceneCompiler {
     public static func compile(_ scene: Scene, strategy: Strategy = .solved) -> CompiledScene {
         var layout: [NodeID: Range<Int>] = [:], next = 0
-        var functions: [String: String] = [:], preludes: [String] = [], solve = "", occlude = "", march = "", blocks = "", hasMarched = false
+        var functions: [String: String] = [:], preludes: [String] = [], solve = "", occlude = "", march = "", blocks = "", hasMarched = false, tears = false
         for (index, node) in scene.nodes.enumerated() {
             let words = pack(node).count
             layout[node.id] = next..<(next + words)
-            let v = "a.v + \(next)"
+            let v = "a.v + \(next)", strategy = node.transforms.isEmpty ? strategy : .marched
             let before = march
-            switch node.content {
+            if !node.transforms.isEmpty {
+                // Words: a placement as for a formula, each transform's own, then the shape's, unplaced.
+                hasMarched = true; tears = tears || node.transforms.contains { $0.map.tears }
+                var at = next + placedWords, maps = "", rest: String?
+                for t in node.transforms { let m = t.map.packed(amount: t.amount); 
+                    // The first tear is looked across. Any after it only stop the step.
+                    let isFirst = t.map.tears && rest == nil, name = isFirst ? m.function.replacingOccurrences(of: "<false>", with: "") : m.function
+                    let call = "m = \(name)(m, a.v + \(at)\(isFirst ? ", x" : m.function == "mapStep" ? ", from" : "")); "
+                    if let r = rest { rest = r + call } else { maps += call; if isFirst { rest = "" } }
+                    at += m.words.count
+                }
+                let shape: String
+                switch node.content {
+                case .cubeRepeat(let r): shape = "cubeDistance<\(r.dimension), \(r.levels), \(r.shape.rawValue)>(m.p, a.v + \(at))"
+                case .polytopeRepeat(let r): shape = "chamberDistance<\(r.dimension), \(r.levels.count), 0>(m.p, a.v + \(at))"
+                case .solid(let s): shape = "solidDistance<\(s.normals.count)>(m.p, a.v + \(at))"
+                case .formula(let f):
+                    functions[f.function] = f.source; shape = "\(f.function)(m.p, a.v + \(at))"
+                    if !f.prelude.isEmpty, !preludes.contains(f.prelude) { preludes.append(f.prelude) }
+                }
+                march += "    { \(rest.map { "TORN(\(v), \(maps), \($0), \(shape))" } ?? "WARPED(\(v), \(maps), \(shape))") if (e < best) { best = e; owner = \(index); } }\n"
+            } else { switch node.content {
             case .cubeRepeat(let r):
                 let shape = "<\(r.dimension), \(r.levels), \(r.shape.rawValue)>"
                 if strategy == .solved {
@@ -56,7 +77,7 @@ public enum SceneCompiler {
                 functions[f.function] = f.source; hasMarched = true
                 if !f.prelude.isEmpty, !preludes.contains(f.prelude) { preludes.append(f.prelude) }
                 march += "    { FORMULA(\(f.function), \(v), \(f.isCut)) if (e < best) { best = e; owner = \(index); } }\n"
-            }
+            } }
             if case .formula(let f) = node.content, !f.sharesRays { blocks += "    best = min(best, CONTAINER(\(v)));\n" } else { blocks += march.dropFirst(before.count) }
             next += words
         }
@@ -66,6 +87,7 @@ public enum SceneCompiler {
         struct Arena { float v[\(count)]; };
         \(ShaderLibrary.cubeRepeat)
         \(ShaderLibrary.polytopeRepeat)
+        \(scene.nodes.contains { !$0.transforms.isEmpty } ? ShaderLibrary.transforms : "")
         \(preludes.joined(separator: "\n"))
         \(functions.sorted { $0.key < $1.key }.map(\.value).joined(separator: "\n"))
         static SolvedHit solveAll(float3 o, float3 d, constant Arena& a, thread int& owner) {
@@ -76,15 +98,16 @@ public enum SceneCompiler {
         \(occlude)    return false;
         }
         constant bool kClears = \(scene.clearing != nil);
-        static float marchAll(float3 p, constant Frame& f, constant Arena& a, thread int& owner) {
+        constant bool kTears = \(tears);
+        static float marchAll(float3 p, constant Frame& f, constant Arena& a, thread int& owner, thread float& tear) {
             const bool clearing = kClears;
             float best = 1e9f; owner = -1;
         \(march)    return best;
         }
         // The same for a block of rays: a formula that is not good for its neighbours is only its container.
         static float marchBlocks(float3 p, constant Frame& f, constant Arena& a, bool clearing) {
-            float best = 1e9f; int owner;
-        \(blocks)    return best;
+            float best = 1e9f, tear = 1e9f; int owner;
+        \(blocks)    return min(best, tear);
         }
         constant bool kMarches = \(hasMarched);
         \(ShaderLibrary.geometryPasses)
@@ -95,6 +118,7 @@ public enum SceneCompiler {
     /// A ball that holds every marched node: centre, then radius. Nothing outside it can cast a marched shadow.
     static func marchedBounds(_ scene: Scene, strategy: Strategy) -> SIMD4<Float> {
         let balls = scene.nodes.compactMap { node -> SIMD4<Float>? in
+            if !node.transforms.isEmpty { return SIMD4(node.placement.position, node.ball * node.placement.scale) }
             switch node.content {
             case .formula(let f): return SIMD4(node.placement.position, f.container * node.placement.scale)
             case .cubeRepeat(let c) where strategy == .marched: return SIMD4(node.placement.position, Float(containers(c)[0]) * node.placement.scale)
@@ -146,9 +170,22 @@ public enum SceneCompiler {
         return columns
     }
 
+    /// The way into a marched node: 3 rows of 4, scale, container, step.
+    private static let placedWords = 15
+    private static func placed(_ p: Placement, container: Float, step: Float) -> [Float] {
+        let turn = simd_double3x3(simd_quatd(p.rotation).inverse) * (1 / Double(p.scale)), shift = -(turn * SIMD3<Double>(p.position))
+        return (0..<3).flatMap { r in [turn[0][r], turn[1][r], turn[2][r], shift[r]].map(Float.init) } + [p.scale, container, step]
+    }
+
     /// One node's numbers, in the order its shader reads them. Anything that is the same for every
     /// pixel is worked out here, in double precision.
     static func pack(_ node: Node) -> [Float] {
+        guard node.transforms.isEmpty else {
+            var plain = node; plain.transforms = []; plain.placement = Placement()
+            var step: Float = 1, inner = pack(plain)
+            if case .formula(let f) = node.content { step = f.step; inner = f.values }
+            return placed(node.placement, container: node.ball, step: step) + node.transforms.flatMap { $0.map.packed(amount: $0.amount).words } + inner
+        }
         let scale = Double(node.placement.scale), back = simd_double3x3(simd_quatd(node.placement.rotation).inverse)
         let position = SIMD3<Double>(node.placement.position)
         // World to node: q = R⁻¹ (p - position) / scale.
@@ -173,8 +210,7 @@ public enum SceneCompiler {
                 return size > 1e-9 ? [l.x / size, l.y / size, l.z / size, height / size].map(Float.init) : [0, 0, 0, height >= 0 ? 1 : -1]
             }
         case .formula(let f):
-            let rows = (0..<3).flatMap { r in [turn[0][r], turn[1][r], turn[2][r], shift[r]] }
-            return rows.map(Float.init) + [node.placement.scale, f.container, f.step] + f.values
+            return placed(node.placement, container: f.container, step: f.step) + f.values
         case .polytopeRepeat(let r):
             return ([scale] + rows(r.dimension, slice(r.dimension, r.sliceTurns), r.sliceOffset, turn, shift) + r.words()).map(Float.init)
         case .cubeRepeat(let c):
@@ -184,6 +220,11 @@ public enum SceneCompiler {
             return (words + containers(c)).map(Float.init)
         }
     }
+}
+
+private extension Node {
+    /// What a node with transforms is cut to.
+    var ball: Float { if case .formula(let f) = content { f.container } else { reach } }
 }
 
 private extension simd_quatd {

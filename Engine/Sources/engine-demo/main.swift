@@ -62,24 +62,55 @@ let scenes: [(String, Scene)] = formulas ? try formulaScenes() : polytopes
     let out = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "\(folder)/\(name).png") as CFURL, UTType.png.identifier as CFString, 1, nil)!
     CGImageDestinationAddImage(out, image, nil); CGImageDestinationFinalize(out)
 }
-/// `engine-demo scenes folder`: scenes of the app that need no space transform, opened as they are.
+/// `engine-demo scenes folder [part of a name]`: every scene of the app that the engine can draw whole.
 /// With `<scene>.depth` files in the folder (1024 x 1024 floats, the app's own depth), compares every pixel.
 if CommandLine.arguments.dropFirst().first == "scenes", let folder = CommandLine.arguments.dropFirst(2).first {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let kleinian = try FormulaFile(contentsOf: root.appending(path: "Engine/Formulas/Kleinian.threshfx")), side = 1024
+    func contents(_ path: String) throws -> [URL] { try FileManager.default.contentsOfDirectory(at: root.appending(path: path), includingPropertiesForKeys: nil) }
+    let formulas = SceneFile.formulas(try (contents("Engine/Formulas") + contents("Threshold/Examples/Formulas/DE")).map { try FormulaFile(contentsOf: $0, helpers: [kleinian]) })
+    let only = CommandLine.arguments.dropFirst(3).first
     try FileManager.default.createDirectory(atPath: folder + "/engine", withIntermediateDirectories: true)
     print("Scene: GPU ms at \(side) x \(side) without shadows, every ray alone / rays shared, then the same with shadows")
-    for url in try FileManager.default.contentsOfDirectory(at: root.appending(path: "Threshold/Examples/Scenes"), includingPropertiesForKeys: nil).sorted(by: { $0.path < $1.path }) {
-        guard let file = try? SceneFile(data: Data(contentsOf: url), formulas: ["kleinian": kleinian]), file.missing.isEmpty else { continue }
+    for url in try ["Scenes", "Mixed", "Music Presets"].flatMap({ try contents("Threshold/Examples/\($0)") }).sorted(by: { $0.path < $1.path }) {
+        if let only, !url.lastPathComponent.localizedCaseInsensitiveContains(only) { continue }
+        var file: SceneFile
+        do { file = try SceneFile(data: Data(contentsOf: url), formulas: formulas) } catch { print("\(url.lastPathComponent): \(error.localizedDescription)"); continue }
+        if let s = ProcessInfo.processInfo.environment["STEP"].flatMap(Float.init), case .formula(var f) = file.scene.nodes[0].content { f.step = s; file.scene.nodes[0].content = .formula(f) }
+        guard file.missing.isEmpty else { print("\(file.name): not whole, without \(file.missing.joined(separator: ", "))"); continue }
+        // `TRUTH=1`: what each engine steps past, against very careful steps in this one.
+        if ProcessInfo.processInfo.environment["TRUTH"] != nil {
+            let name = url.deletingPathExtension().lastPathComponent
+            guard let data = try? Data(contentsOf: URL(fileURLWithPath: "\(folder)/\(name).depth")) else { continue }
+            func ts(_ o: Renderer.Options, step: Float) throws -> [Float] {
+                var scene = file.scene; if case .formula(var f) = scene.nodes[0].content { f.step = step; scene.nodes[0].content = .formula(f) }
+                try renderer.render(scene, camera: file.camera, width: side, height: side, options: o)
+                return UnsafeBufferPointer(start: renderer.records.contents().bindMemory(to: Record.self, capacity: side * side), count: side * side).map { $0.owner == Record.nothing ? .infinity : $0.t }
+            }
+            let alone = Renderer.Options(sharesRays: false, castsShadows: false, hitSize: 0.1, steps: 6000), truth = try ts(alone, step: 0.1)
+            let mine = try ts(.init(castsShadows: false, hitSize: 0.1), step: 1), depth = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }, half = tan(Double(file.camera.fieldOfView) / 2)
+            var hits = 0, past = 0, theirs = 0, short = 0
+            for i in truth.indices where truth[i].isFinite {
+                hits += 1; if mine[i] > 1.02 * truth[i] { past += 1 }; if mine[i] < 0.98 * truth[i] { short += 1 }
+                let d = Double(depth[i]), x = (Double(i % side) - 511.5) / 512 * half, y = (Double(i / side) - 511.5) / 512 * half
+                if d >= 0.99999 || 0.0100002 / (1.00002 - d) * (1 + x * x + y * y).squareRoot() > 1.02 * Double(truth[i]) { theirs += 1 }
+            }
+            let share = { (n: Int) in String(format: "%5.1f%%", 100 * Double(n) / Double(max(hits, 1))) }
+            print("\(file.name.padding(toLength: 22, withPad: " ", startingAt: 0)) goes past: the app \(share(theirs)), here \(share(past)); stops short here \(share(short))"); continue
+        }
+        let near = ProcessInfo.processInfo.environment["NEAR"].flatMap(Float.init) ?? 0.5
         func fastest(_ o: Renderer.Options) throws -> Double {
+            if ProcessInfo.processInfo.environment["NEAR"] != nil { return 0 }
             _ = try renderer.render(file.scene, camera: file.camera, width: side, height: side, options: o)
             return try (0..<12).map { _ in let t = try renderer.render(file.scene, camera: file.camera, width: side, height: side, options: o); return t.geometry + t.look }.min()!
         }
         let times = try [fastest(.init(sharesRays: false, castsShadows: false)), fastest(.init(castsShadows: false)), fastest(.init(sharesRays: false, sharesShadows: false)), fastest(.init())]
         var line = file.name.padding(toLength: 22, withPad: " ", startingAt: 0) + String(format: "%6.2f /%6.2f   %6.2f /%6.2f", times[0], times[1], times[2], times[3])
         let name = url.deletingPathExtension().lastPathComponent
-        try renderer.render(file.scene, camera: file.camera, width: side, height: side)
+        try renderer.render(file.scene, camera: file.camera, width: side, height: side, options: .init(hitSize: near))
         let mine = Array(UnsafeBufferPointer(start: renderer.records.contents().bindMemory(to: Record.self, capacity: side * side), count: side * side))
+        // Distances along each ray, -1 for none, for other tools.
+        try mine.map { $0.owner == Record.nothing ? -1 : $0.t }.withUnsafeBytes { Data($0) }.write(to: URL(fileURLWithPath: "\(folder)/engine/\(name).t"))
         if let data = try? Data(contentsOf: URL(fileURLWithPath: "\(folder)/\(name).depth")), data.count == side * side * 4 {
             let depth = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }, half = tan(Double(file.camera.fieldOfView) / 2)
             var both = 0, same = 0, close = 0, nearer = 0, onlyApp = 0, onlyMine = 0

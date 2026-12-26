@@ -406,7 +406,7 @@ struct EngineTests {
     /// The numbers are what the app's own code packs for the same files.
     @Test("Scenes open where the app opens them, and say what is not drawn")
     func scenes() throws {
-        func open(_ name: String) throws -> SceneFile { try SceneFile(data: Data(contentsOf: Self.repository.appending(path: "Threshold/Examples/Scenes/\(name).thresh")), formulas: ["kleinian": Self.formulas["Kleinian"]!, "Pseudo Knightyan": Self.formulas["Pseudo Knightyan"]!]) }
+        func open(_ name: String) throws -> SceneFile { try SceneFile(data: Data(contentsOf: Self.repository.appending(path: "Threshold/Examples/Scenes/\(name).thresh")), formulas: SceneFile.formulas(Self.formulas.values.filter { $0.name != "Menger Sponge" })) }
         let palace = try open("Crystal Palace"), node = palace.scene.nodes[0], turn = simd_float3x3(node.placement.rotation) * node.placement.scale
         #expect(simd_distance(turn.columns.0, SIMD3(1.6304601, -0.04794254, -0.16536044)) < 1e-4 && simd_distance(turn.columns.2, SIMD3(-0.1080629, 0.9409125, -1.3383008)) < 1e-4)
         #expect(node.placement.position == SIMD3(0.10291105, -4.620385, 2.089306) && palace.missing.isEmpty)
@@ -414,11 +414,125 @@ struct EngineTests {
         let c = try #require(palace.scene.clearing), size = node.placement.scale
         #expect(abs(c.radius / size - 1.0061697) < 1e-5 && abs(c.fade / size - 0.060993265) < 1e-5 && c.strength == 0.097609855 && c.squareness == 0.5)
         #expect(abs(try open("Ladybug two").camera.far / 0.8150382 - 29.447723) < 0.01)
-        #expect(try open("Noise_Series_E16ED7E1").missing == ["2 space transforms", "Linear Rail"])
+        #expect(try open("Noise_Series_E16ED7E1").missing.isEmpty && open("Noise_Series_E16ED7E1").moves)
         #expect(try open("Pseudo_Knightyan_F2F53E77").missing.isEmpty)
         #expect(throws: SceneFile.Problem.self) { try open("Menger_Sponge_74E75FBE") }
         #expect(throws: SceneFile.Problem.self) { try SceneFile(data: Data([0x1f, 0x8b, 1, 2]), formulas: [:]) }
         #expect(throws: SceneFile.Problem.self) { try SceneFile(data: Data([0x1f, 0x8b, 8, 4] + [UInt8](repeating: 0xff, count: 40)), formulas: [:]) }
+    }
+
+    /// Every transform worked out again on the CPU, in double precision, from what it is meant to do.
+    func moved(_ p0: SIMD3<Double>, _ maps: [Transform]) -> SIMD3<Double> {
+        func d(_ v: SIMD3<Float>) -> SIMD3<Double> { SIMD3<Double>(v) }
+        func each(_ p: SIMD3<Double>, _ f: (Double, Int) -> Double) -> SIMD3<Double> { SIMD3(f(p.x, 0), f(p.y, 1), f(p.z, 2)) }
+        func about(_ p: SIMD3<Double>, _ axis: SIMD3<Double>, _ angle: Double) -> SIMD3<Double> { simd_quatd(angle: angle, axis: simd_normalize(axis)).act(p) }
+        var p = p0
+        for t in maps {
+            let amount = min(max(Double(t.amount), 0), 1); var q = p
+            switch t.map {
+            case .inversion(let c, let r): let v = p - d(c); q = d(c) + v * min(max(Double(r * r) / simd_length_squared(v), 0.05), 20)
+            case .sphereFold(let i, let o): let r = simd_length(p); q = r < Double(o) ? p * pow(Double(o) / max(r, Double(i)), 2) : p
+            case .boxFold(let l, let repeats):
+                q = each(p) { x, k in
+                    var x = x; let l = Double(l[k])
+                    repeat { if x > l { x = 2 * l - x } else if x < -l { x = -2 * l - x } } while repeats && abs(x) > l
+                    return x
+                }
+            case .mengerFold: let a = [abs(p.x), abs(p.y), abs(p.z)].sorted(by: >); q = SIMD3(a[0], a[1], a[2])
+            case .offsetFold(let c): q = simd_abs(p + d(c))
+            case .kaleidoscope(let n, let turn, let axis):
+                // Upright, then mirrored in the wedge's two edges until it is in it.
+                let up = simd_quatd(from: simd_normalize(d(axis)), to: SIMD3(0, 1, 0)), wedge = Double.pi / Double(n); q = up.act(p)
+                var a = atan2(q.z, q.x) - Double(turn); let r = hypot(q.x, q.z); a = abs(atan2(sin(a), cos(a)))
+                while abs(a) > wedge + 1e-12 { a = a > 0 ? 2 * wedge - a : -2 * wedge - a }
+                q = up.inverse.act(SIMD3(r * cos(a + Double(turn)), q.y, r * sin(a + Double(turn))))
+            case .shells(let s): let r = simd_length(p), s = Double(s); q = p / r * abs(r - s * (r / s).rounded())
+            case .scaleRepeat(let s, let phase), .spiralRepeat(let s, let phase, _, _):
+                let s = Double(s); var k = pow(s, Double(phase)), n = Double(phase)
+                while simd_length(p) < k { k /= s; n -= 1 }; while simd_length(p) >= k * s { k *= s; n += 1 }
+                q = p / k; if case .spiralRepeat(_, _, let axis, let turn) = t.map { p = about(q, d(axis), n * Double(turn)); continue }
+            case .mirrors(let a, let b, let turn), .honeycomb(let a, let b, _, _, let turn):
+                q = about(p, SIMD3(0, 1, 0), -Double(turn))
+                let wedge = Double.pi / Double(a), n1 = SIMD3<Double>(-cos(wedge), sin(wedge), 0), y: Double = -cos(Double.pi / Double(b)) / n1.y, n2 = SIMD3<Double>(0, y, (1 - y * y).squareRoot())
+                let walls = [SIMD3<Double>(1, 0, 0), n1, n2]
+                var ball: (SIMD3<Double>, Double)?
+                if case .honeycomb(_, _, let c, let size, _) = t.map {
+                    // Square to the ball of this size, and at the angle of `c` to the third wall.
+                    let h: Double = cos(.pi / Double(c)) / n2.z; let r: Double = Double(size) / (h * h - 1).squareRoot(); ball = (SIMD3(0, 0, r * h), r)
+                }
+                for _ in 0..<2000 {
+                    let before = q
+                    for n in walls { let d = simd_dot(q, n); if d < 0 { q -= 2 * d * n } }
+                    if let (c, r) = ball, simd_distance(q, c) < r { let v = q - c; q = c + v * (r * r / simd_length_squared(v)) }
+                    if simd_distance(q, before) < 1e-13 { break }
+                }
+                q = about(q, SIMD3(0, 1, 0), Double(turn))
+            case .tiling(let cell, let mirrored): q = each(p) { x, k in let c = Double(cell[k]); if c == 0 { return x }; let n = (x / c).rounded(), y = x - n * c; return mirrored && Int(n) % 2 != 0 ? -y : y }
+            case .scale(let k): p *= Double(k); continue
+            case .mandelboxStep(let l, let i, let o, let k):
+                let b = moved(p, [Transform(.boxFold(limit: SIMD3(repeating: l), repeats: false)), Transform(.sphereFold(inner: i, outer: o))]); p = b * Double(k) + p0; continue
+            }
+            p += amount * (q - p)
+        }
+        return p
+    }
+
+    static let maps: [(String, [Transform])] = [
+        ("inversion", [.init(.inversion(centre: SIMD3(0.4, 0.2, -0.1), radius: 1.3), amount: 0.7)]),
+        ("sphere fold", [.init(.sphereFold(inner: 0.5, outer: 1.4))]), ("box fold", [.init(.boxFold(limit: SIMD3(0.7, 0.5, 0.9), repeats: false), amount: 0.8)]),
+        ("mirror hall", [.init(.boxFold(limit: SIMD3(0.7, 0.5, 0.9), repeats: true))]), ("menger", [.init(.mengerFold)]), ("offset", [.init(.offsetFold(SIMD3(-0.4, 0.3, -0.2)), amount: 0.9)]),
+        ("kaleidoscope", [.init(.kaleidoscope(segments: 5, rotation: 0.3, axis: SIMD3(0.3, 1, 0.2)))]), ("shells", [.init(.shells(spacing: 0.9), amount: 0.8)]),
+        ("scale repeat", [.init(.scaleRepeat(ratio: 1.8, phase: 0.3), amount: 0.6)]), ("spiral", [.init(.spiralRepeat(ratio: 1.7, phase: 0.2, axis: SIMD3(0, 1, 1), turn: 0.7))]),
+        ("icosahedron", [.init(.mirrors(p: 5, q: 3, turn: 0.4))]), ("prism", [.init(.mirrors(p: 2, q: 7, turn: 0))]), ("honeycomb", [.init(.honeycomb(p: 5, q: 3, r: 4, size: 3.2, turn: 0.5), amount: 0.7)]),
+        ("tiling", [.init(.tiling(cell: SIMD3(1.1, 0, 1.4), mirrored: false))]), ("mirrored tiling", [.init(.tiling(cell: SIMD3(1.1, 0.9, 1.4), mirrored: true), amount: 0.8)]),
+        ("mandelbox steps", [.init(.mandelboxStep(limit: 1, inner: 0.5, outer: 1, scale: 1.8)), .init(.mandelboxStep(limit: 1, inner: 0.5, outer: 1, scale: 1.8))]),
+        ("a chain", [.init(.sphereFold(inner: 0.6, outer: 1.5), amount: 0.7), .init(.mirrors(p: 4, q: 3, turn: 0.2)), .init(.scale(1.6)), .init(.tiling(cell: SIMD3(1.5, 1.5, 1.5), mirrored: false)), .init(.inversion(centre: SIMD3(0.2, 0, 0), radius: 0.8), amount: 0.6)]),
+    ]
+    /// Points a little way in front of every hit, and all along the ray before it, are outside the shape;
+    /// the hit is on it. The shape is a ball off centre, seen through the transforms.
+    @Test("Transformed shapes: nothing passed, nothing invented", arguments: maps.map(\.0))
+    func transforms(name: String) throws {
+        let maps = Self.maps.first { $0.0 == name }!.1, isFar = ["inversion", "sphere fold", "scale repeat", "spiral"].contains(name)
+        // Further out and larger where the transform would leave only a speck of it.
+        let centre = isFar ? SIMD3(1.0, 0.5, 0.4) : SIMD3(0.35, 0.3, 0.25), size = isFar ? 0.55 : 0.3
+        let ball = Formula(function: "offBall", source: "static float offBall(float3 p, constant float* v) { return length(p - float3(v[0], v[1], v[2])) - v[3]; }", values: [centre.x, centre.y, centre.z, size].map(Float.init), container: 2.2)
+        // Hits within a tenth of a pixel, so that the search below can be tight.
+        let drawn = try draw(Scene(nodes: [Node(.formula(ball), transforms: maps)]), .init(hitSize: 0.1)), marked = drawn.count { $0.owner == 0 }
+        // How far outside, in the ball's own space.
+        func outside(_ p: SIMD3<Double>) -> Double { max(simd_length(moved(p, maps) - centre) - size, simd_length(p) - 2.2) }
+        let eye = SIMD3<Double>(camera.eye); var passed = 0, invented = 0, checked = 0
+        for y in stride(from: 3, to: self.size.1, by: 9) { for x in stride(from: 3, to: self.size.0, by: 9) {
+            let r = drawn[y * self.size.0 + x], d = ray(x, y), hit = r.owner == 0, end = hit ? Double(r.t) : 7.6; checked += 1
+            // The hit is on the surface: within a pixel of it there is a point inside.
+            if hit {
+                let p = eye + end * d; var near = outside(p) < 1e-3
+                for i in 0..<4000 where !near {
+                    let a = Double(i) * 2.399963, z: Double = 1 - 2 * (Double(i) + 0.5) / 4000, w = (1 - z * z).squareRoot(), reach = 0.004 * Double(1 + i % 3)
+                    let away = SIMD3<Double>(w * cos(a), w * sin(a), z)
+                    near = outside(p + reach * away) < 0
+                }
+                if !near { invented += 1 }
+            }
+            // Deeper than a thin graze: three samples in a row inside.
+            var t = 2.7, run = 0; while t < end - 0.012 { run = outside(eye + t * d) < -2e-3 ? run + 1 : 0; if run > 2 { passed += 1; break }; t += 0.004 }
+        } }
+        #expect(marked > 150, "\(marked)"); #expect(passed == 0 && invented == 0, "passed \(passed), invented \(invented), of \(checked)")
+    }
+
+    @Test("Transforms work on every kind of shape, share rays, and only a new kind of transform compiles")
+    func transformedShapes() throws {
+        let maps = [Transform(.mirrors(p: 4, q: 3, turn: 0.2)), Transform(.tiling(cell: SIMD3(1.6, 1.6, 1.6), mirrored: false), amount: 0.9)]
+        for content in [Content.cubeRepeat(CubeRepeat(levels: 2)), .solid(Solid(.dodecahedron)), .polytopeRepeat(PolytopeRepeat(levels: [.init(group: .icosahedron, corner: 0)])), .formula(Self.formulas["Menger Sponge"]!.formula(iterations: 3))] {
+            let scene = Scene(nodes: [Node(content, placement: Placement(scale: 0.7), transforms: maps, reach: 2)])
+            let alone = try draw(scene, .init(sharesRays: false, sharesShadows: false)), shared = try draw(scene), hits = alone.count { $0.owner == 0 }
+            var apart = 0
+            for (a, b) in zip(alone, shared) { if a.owner != b.owner { apart += 1 } else if a.owner == 0, abs(a.t - b.t) > 0.01 * a.t { apart += 1 } }
+            #expect(hits > 1000); #expect(Double(apart) < 0.03 * Double(hits), "\(apart) of \(hits)")
+        }
+        let before = renderer.geometryCompiles; var node = Node(.solid(Solid(.cube)), transforms: maps, reach: 2)
+        _ = try draw(Scene(nodes: [node])); #expect(renderer.geometryCompiles == before + 1)
+        node.transforms = [Transform(.mirrors(p: 5, q: 3, turn: 1), amount: 0.5), Transform(.tiling(cell: SIMD3(1, 2, 0), mirrored: false), amount: 0.3)]; node.reach = 1
+        _ = try draw(Scene(nodes: [node])); #expect(renderer.geometryCompiles == before + 1)
     }
 
     @Test("Only structure compiles: values, colours, light and camera do not")

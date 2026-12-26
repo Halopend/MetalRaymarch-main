@@ -200,7 +200,39 @@ struct SceneControls: View {
             if model.sceneFile?.scene.clearing != nil { Toggle("Safety bubble", isOn: $model.clears) }
             Text("Drag to look around, scroll to move. Colours, lights and music are not read.").font(.callout).foregroundStyle(.secondary)
         }
+        if let transforms = model.sceneFile?.scene.nodes.first?.transforms, !transforms.isEmpty {
+            Section("Space transforms") {
+                ForEach(transforms.indices, id: \.self) { k in
+                    Toggle(transforms[k].map.title, isOn: Binding { !model.offTransforms.contains(k) } set: { if $0 { model.offTransforms.remove(k) } else { model.offTransforms.insert(k) } })
+                    if transforms[k].map.hasAmount, !model.offTransforms.contains(k) {
+                        Dial("Amount", Binding { Double(min(model.transformAmounts[k] ?? transforms[k].amount, 1)) } set: { model.transformAmounts[k] = Float($0) }, 0...1)
+                    }
+                }
+            }
+        }
     }
+}
+
+private extension SpaceMap {
+    var title: String {
+        switch self {
+        case .inversion: "Sphere Inversion"
+        case .sphereFold: "Sphere Fold"
+        case .boxFold(_, let repeats): repeats ? "Hall of Mirrors" : "Box Fold"
+        case .mengerFold: "Menger Fold"
+        case .offsetFold: "Offset Fold"
+        case .kaleidoscope: "Kaleidoscope"
+        case .shells: "Shells"
+        case .scaleRepeat: "Scale Repeat"
+        case .spiralRepeat: "Spiral Repeat"
+        case .mirrors(let p, let q, _): "Mirrors {\(p), \(q)}"
+        case .honeycomb(let p, let q, let r, _, _): "Honeycomb {\(p), \(q), \(r)}"
+        case .tiling: "Tiling"
+        case .scale: "Scale"
+        case .mandelboxStep: "Mandelbox Step"
+        }
+    }
+    var hasAmount: Bool { switch self { case .scale, .spiralRepeat, .mandelboxStep: false; default: true } }
 }
 
 struct LevelShapePicker: View {

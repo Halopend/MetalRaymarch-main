@@ -221,6 +221,9 @@ A tear is where a repeat jumps to its next copy, or an iteration stops.
 |---|---|---|
 | Step form | A stretch `S` and a bend `C` give the step `d / (S + C·d)`, which grows to exactly `d` | `carried_step` |
 | Bend of a radial fold | `S' = S·factor`, `C' = C + S / r` | `radial_growth_le`, `carried_radial` |
+| Partial strength | A radial fold mixed with leaving space alone is a radial fold, so it needs no rule of its own | `IsRadialFold.partial` |
+| The shader's inversion | With its factor held between two limits, at any strength, is a radial fold. It is defined at the centre too | `limitedInversion_isRadial` |
+| Tear after a chain | A step of `g / (S + C·g)` does not reach a tear at distance `g` | `carried_to_cut` |
 | Bend and feedback | Adding the starting point adds the starting `S` and keeps `C` | `carried_feedback` |
 | Free reach | Outside a fold, a step that does not reach it needs no bend | `radial_free` |
 
@@ -801,6 +804,52 @@ Of the 23 Kleinian scenes, 12 use no space transform. The engine opens ten of th
 - **Ray for ray the new engine is no faster** on a Kleinian. All of the gain is shared rays. The formula is the same, and the app has its values compiled in.
 - **Shadows were not compared.** They cost the new engine 0.1 to 7.7 ms here, and the two light the scenes differently.
 
+### Space transforms in the engine (2026-12-25)
+
+Fourteen kinds, which cover all 13 that the bundled scenes use: Sphere Inversion, Sphere Fold, Box Fold, Menger Fold, Offset Fold, Kaleidoscope, Shells, Scale Repeat, Spiral Repeat, the mirrors of a solid, the mirrors of a curved honeycomb, Tiling, Scale, and the Mandelbox step. A node takes any list of them, whatever its shape. Kinds and their order compile. Amounts, sizes and turns are values. A node with transforms is marched, never solved, and is cut to a ball.
+
+**How each stays safe.** The chain carries a point, a stretch, a bend, a free reach and the nearest tear.
+
+- Mirrors never stretch, so they carry nothing.
+- Inversion, Sphere Fold and the honeycomb's curved mirror are one rule: a radial fold about a centre.
+- Tiling, Scale Repeat and Spiral Repeat tear space. The step stops at the first tear only if one look across it finds something there (`look_across`). Later tears in the same chain always stop it.
+
+**Checked** against each transform worked out again on the CPU in double precision, 17 chains: no ray passes the shape, and no hit is away from it.
+
+**What each engine steps past.** The same scene at 1024 × 1024 with steps a tenth as long and a budget of 6000 is taken as true. This counts the pixels where an engine lands more than 2% further, or misses. The app had 3000 steps, no Cone Marching, and a fine hit distance.
+
+| Scene | App | New engine | Scene | App | New engine |
+|---|---|---|---|---|---|
+| Red Right Hand | **53.7%** | 0.0% | Pastel | 9.0% | **12.7%** |
+| Crash Course | **18.3%** | 0.0% | Rock Steady | 6.4% | **9.8%** |
+| Add Rotation | **10.4%** | 0.7% | Forward | 0.0% | 0.6% |
+| Highlighter | 4.3% | 0.4% | Balanced, Dancing Math, Tuned | 0.0% | 0.2% |
+| Mandala | 3.4% | 0.1% | The other 10 | 0.0 to 0.6% | 0.0 to 0.1% |
+| Adrift | 1.3% | 0.0% | | | |
+
+- **The honeycomb scenes are where the app fails.** It uses the curved mirror's stretch at the sample only, which grows on the way. A separate program with no step rule walked 1500 of *Crash Course*'s disputed rays in tiny steps: there was surface where the new engine stops on all 1500.
+- **Pastel and Rock Steady** are the fractal's own estimate, which is too long in places. A shorter step length is the remedy. Shared rays may add to it; that was not separated.
+
+**Speed.** As in the last section: GPU milliseconds at 1024 × 1024, no shadows, fastest frame, app from scratch and with Cone Marching off.
+
+| Scene | App, from scratch | App, reusing | New engine | Against scratch |
+|---|---|---|---|---|
+| Box | 29.6 | 28.2 | 6.5 | 4.6× |
+| Cross Stem | 11.2 | 11.0 | 3.9 | 2.9× |
+| Forward | 48.5 | 48.7 | 17.5 | 2.8× |
+| Crash Course | 19.3 | 13.5 | 7.1 | 2.7× |
+| Noise Series | 8.3 | 7.0 | 2.4 to 3.2 | 2.6 to 3.5× |
+| Blackout | 7.1 | 4.3 | 5.5 | 1.3× |
+| Dancing Math | 6.7 | 6.6 | 6.3 | 1.1× |
+| Lost in the woods | 21.3 | 20.8 | **44.4** | **0.5×** |
+
+- The app also computes fog, glow and colours in that time, as before.
+- **Lost in the woods is twice as slow.** Its honeycomb is followed by a Tiling. Stopping at every wall took 87 ms and looking across takes 44. Ignoring the walls, as the app does, takes 33, and here it would have been nearly right: the app passes 0.2%.
+
+- **Being right changes the look.** *Red Right Hand* and *Crash Course* were made in an engine that steps through their outer surface, and what shows today is partly what lies behind it. Drawn correctly, that surface hides it. Such a scene needs its values adjusted, or its own `.threshfx` formula with the old step, as section 2's rule for shortcuts says. Not decided.
+
+**Scenes that open whole:** 43 of 68. **Not yet:** the Mandelbox scenes (18), Sphere Projection or the Bounding Shape (6), and one plain solid. Flat and other curved tilings are not here either, and no bundled scene uses them. The Linear Rail, which moves a scene as it plays, is noted but not played.
+
 ## 9. Order of work
 
 1. **Check** section 7. Done, and repeated on every change.
@@ -808,7 +857,7 @@ Of the 23 Kleinian scenes, 12 use no space transform. The engine opens ten of th
 3. **Re-read this spec** against the proofs, and drop what does not remove work.
 4. **Time each lever alone,** in the smallest program that shows it. Done: solving and shared rays won, long steps did not.
 5. **Build** the engine from the levers that won. Started: `Engine/`.
-6. **Next in the engine:** the space transforms the app's scenes use, reusing the last frame, intersect and subtract; locking. Done: shared shadow rays, the far stop, flat faces, turned levels and other polytopes, `.threshfx` files, opening scenes that need no space transform.
+6. **Next in the engine:** reusing the last frame, intersect and subtract; locking. Done: shared shadow rays, the far stop, flat faces, turned levels and other polytopes, `.threshfx` files, opening the app's scenes, the space transforms they use.
 
 Step 4 is the gate. A lever that is proven but not faster is left out.
 

@@ -3,7 +3,7 @@ enum ShaderLibrary {
     static let common = """
     #include <metal_stdlib>
     using namespace metal;
-    struct Frame { float4 eye, right, up, forward, light, lightRight, lightUp, marched, clearing; float pixel, far; uint2 size; uint lightCells; float step; uint shadows, pad0; };
+    struct Frame { float4 eye, right, up, forward, light, lightRight, lightUp, marched, clearing; float pixel, far; uint2 size; uint lightCells; float step; uint shadows; float hitSize; uint steps, pad0, pad1, pad2; };
     struct Record { float t; uint normal, owner; float light; };   // the hit record: all the look pass knows
     struct SolvedHit { float t; float3 normal; };
     constant uint kNothing = 0xffffffff;
@@ -332,6 +332,165 @@ enum ShaderLibrary {
     }
     """
 
+    /// Changes of space. Each takes a point with what its chain has done to lengths, and gives both on.
+    /// `s` and `c`: a step of d / (s + c d) is safe for a distance d (carried_step). `free`: up to here `c`
+    /// is not needed (radial_free). `cut`: how far the nearest tear is, in the node's space (carried_to_cut).
+    static let transforms = """
+    struct Warp { float3 p; float s, c, free, cut; };
+    static float stepFor(float d, Warp m) { const float plain = d / m.s; return plain <= m.free ? plain : max(m.free, d / (m.s + m.c * d)); }
+    static void tearAt(thread Warp& m, float gap) { m.cut = min(m.cut, stepFor(max(gap, 0.0f), m)); }
+    // The first tear of a chain, looked across: where the chain stood, the point of the nearest edge as the
+    // other side maps it, how far that edge is, and how far anything beyond the next piece must be.
+    struct Across { Warp at, next; float gap, far; };
+    static float acrossStep(float beyond, Across x) { return stepFor(max(x.gap, min(beyond - x.gap, x.far)), x.at); }   // (look_across)
+    #define WARPED(words, maps, ...) \\
+        constant float* w = words; Warp m = { placed(float4(p, 1), w), 1.0f, 0.0f, 1e9f, 1e9f }; \\
+        float e = length(m.p) - w[13]; \\
+        if (e < 0.05f * w[13]) { const float3 from = m.p; (void)from; maps e = max(e, stepFor(__VA_ARGS__, m)); tear = min(tear, m.cut * w[12]); } \\
+        e *= w[12]; if (clearing) e = cleared(e, w[12] * placed(float4(p - f.eye.xyz, 0), w), f); \\
+        e *= w[14];
+    // The same for a chain that tears: `rest` are the maps after the tear. The other side is only looked
+    // at when the step would cross.
+    #define TORN(words, maps, rest, ...) \\
+        constant float* w = words; Warp m = { placed(float4(p, 1), w), 1.0f, 0.0f, 1e9f, 1e9f }; \\
+        float e = length(m.p) - w[13]; \\
+        if (e < 0.05f * w[13]) { \\
+            const float3 from = m.p; (void)from; Across x; x.gap = 1e9f; maps rest \\
+            const float own = stepFor(__VA_ARGS__, m); e = max(e, own); \\
+            if (x.gap < 1e9f && min(own, m.cut) > stepFor(x.gap, x.at)) { \\
+                const float later = m.cut; m = x.next; rest \\
+                m.cut = min(later, acrossStep(min(stepFor(__VA_ARGS__, m), m.cut), x)); \\
+            } \\
+            tear = min(tear, m.cut * w[12]); \\
+        } \\
+        e *= w[12]; if (clearing) e = cleared(e, w[12] * placed(float4(p - f.eye.xyz, 0), w), f); \\
+        e *= w[14];
+
+    // Multiplies by `k` what lies `rel` from a centre: its factor now, whether the factor still grows
+    // inwards, and how far away it starts to differ from a constant. (fold_bend, free_reach)
+    static void radial(thread Warp& m, float3 centre, float3 rel, float r, float k, bool grows, float away) {
+        m.p = centre + rel * k;
+        if (grows) { m.c += m.s / max(r, 1e-6f); m.free = away > 0 ? min(m.free, away / m.s) : 0.0f; }
+        m.s *= max(k, 1e-6f);
+    }
+    // Words: centre, radius squared, amount.
+    static Warp mapInversion(Warp m, constant float* v) {
+        const float3 centre = float3(v[0], v[1], v[2]), rel = m.p - centre; const float r2 = max(length_squared(rel), 1e-6f), r = sqrt(r2);
+        const float k = clamp(v[3] / r2, 0.05f, 20.0f);
+        radial(m, centre, rel, r, mix(1.0f, k, v[4]), k < 20.0f && v[4] > 0, r - 4.4721360f * sqrt(v[3])); return m;
+    }
+    // Words: inner and outer radius squared, amount.
+    static Warp mapSphereFold(Warp m, constant float* v) {
+        const float r2 = length_squared(m.p), r = sqrt(r2), k = r2 < v[1] ? v[1] / max(r2, v[0]) : 1.0f;
+        radial(m, float3(0), m.p, r, mix(1.0f, k, v[2]), r2 > v[0] && v[2] > 0, r - sqrt(v[1])); return m;
+    }
+    // Words: limit on each axis, amount.
+    template<bool REPEATS> static Warp mapBox(Warp m, constant float* v) {
+        const float3 l = float3(v[0], v[1], v[2]);
+        float3 q; if (REPEATS) { const float3 u = m.p + l; q = l - abs(u - 4.0f * l * floor(u / (4.0f * l)) - 2.0f * l); } else q = 2.0f * clamp(m.p, -l, l) - m.p;
+        m.p = mix(m.p, q, v[3]); return m;
+    }
+    static Warp mapMenger(Warp m, constant float* v) {
+        float3 a = abs(m.p); a.xy = float2(max(a.x, a.y), min(a.x, a.y)); a.xz = float2(max(a.x, a.z), min(a.x, a.z)); a.yz = float2(max(a.y, a.z), min(a.y, a.z));
+        m.p = mix(m.p, a, v[0]); return m;
+    }
+    static Warp mapOffset(Warp m, constant float* v) { m.p = mix(m.p, abs(m.p + float3(v[0], v[1], v[2])), v[3]); return m; }
+    static float3 toUpright(float3 p, float3 n, bool back) { float3 v = float3(-n.z, 0, n.x); if (back) v = -v; const float3 w = cross(v, p); return p + w + cross(v, w) / (1.0f + n.y); }
+    // Words: half a wedge, turn, axis, amount.
+    static Warp mapKaleido(Warp m, constant float* v) {
+        const float wedge = v[0]; const float3 n = float3(v[2], v[3], v[4]); const bool tilted = n.y < 0.999999f;
+        const float3 q = tilted ? toUpright(m.p, n, false) : m.p;
+        const float r = length(q.xz); float a = r > 0 ? atan2(q.z, q.x) - v[1] : 0.0f; a -= 2.0f * M_PI_F * round(a / (2.0f * M_PI_F));
+        a = wedge - abs(fmod(abs(a) + wedge, 4.0f * wedge) - 2.0f * wedge) + v[1];
+        float ca; const float sa = sincos(a, ca); float3 g = float3(ca * r, q.y, sa * r); if (tilted) g = toUpright(g, n, true);
+        m.p = mix(m.p, g, v[5]); return m;
+    }
+    // Words: spacing, amount.
+    static Warp mapShells(Warp m, constant float* v) {
+        const float r = length(m.p); if (r > 1e-5f) m.p *= mix(1.0f, abs(r - v[0] * round(r / v[0])) / r, v[1]); return m;
+    }
+    // Which ring the point is in, and the tear at its nearer edge. (same_ring)
+    static float ring(thread Warp& m, float r, float size, float phase) {
+        const float k = floor(log(r) / size - phase) + phase, inner = exp(k * size); tearAt(m, min(r - inner, inner * exp(size) - r)); return k;
+    }
+    // The same, recorded to be looked across. `k` is this ring, and the answer is the next one's.
+    static float ringAcross(thread Warp& m, float r, float size, float phase, thread Across& x, thread float& k) {
+        k = floor(log(r) / size - phase) + phase; const float inner = exp(k * size), outer = inner * exp(size), in = r - inner, out = outer - r; const bool inward = in < out;
+        x.at = m; x.gap = max(min(in, out), 0.0f); const float across = inward ? inner * (1.0f - exp(-size)) : outer * (exp(size) - 1.0f);
+        x.far = min(max(in, out), x.gap + across); x.next = m; x.next.p = m.p * ((inward ? inner : outer) / r);
+        x.next.s = 1.0f; x.next.c = 0.0f; x.next.free = 1e9f; x.next.cut = 1e9f; return inward ? k - 1.0f : k + 1.0f;
+    }
+    // Words: log of the ratio, phase, amount.
+    static Warp mapScaleRepeat(Warp m, constant float* v, thread Across& x) {
+        const float r = length(m.p); if (r < 1e-10f || v[2] <= 0) return m;
+        float o; const float n = ringAcross(m, r, v[0], v[1], x, o), k = mix(1.0f, exp(-o * v[0]), v[2]), k2 = mix(1.0f, exp(-n * v[0]), v[2]);
+        x.next.p *= k2; x.next.s = max(k2, 1e-6f); m.p *= k; m.s *= max(k, 1e-6f); return m;
+    }
+    static Warp mapScaleRepeat(Warp m, constant float* v) {
+        const float r = length(m.p); if (r < 1e-10f || v[2] <= 0) return m;
+        const float k = mix(1.0f, exp(-ring(m, r, v[0], v[1]) * v[0]), v[2]); m.p *= k; m.s *= max(k, 1e-6f); return m;
+    }
+    // Words: log of the ratio, phase, axis, turn for each ring.
+    static float3 turned(float3 p, float3 n, float a) { float c; const float s = sincos(a, c); return p * c + cross(n, p) * s + n * dot(n, p) * (1.0f - c); }
+    static Warp mapSpiral(Warp m, constant float* v, thread Across& x) {
+        const float r = length(m.p); if (r < 1e-10f) return m;
+        const float3 axis = float3(v[2], v[3], v[4]); float o; const float n = ringAcross(m, r, v[0], v[1], x, o), k = exp(-o * v[0]), k2 = exp(-n * v[0]);
+        x.next.p = k2 * turned(x.next.p, axis, n * v[5]); x.next.s = max(k2, 1e-6f); m.p = k * turned(m.p, axis, o * v[5]); m.s *= max(k, 1e-6f); return m;
+    }
+    static Warp mapSpiral(Warp m, constant float* v) {
+        const float r = length(m.p); if (r < 1e-10f) return m;
+        const float o = ring(m, r, v[0], v[1]), k = exp(-o * v[0]); m.p = k * turned(m.p, float3(v[2], v[3], v[4]), o * v[5]); m.s *= max(k, 1e-6f); return m;
+    }
+    // Words: cos and sin of the turn, two walls, the sphere's height and radius, passes, amount.
+    template<bool SPHERE> static Warp mapMirrors(Warp m, constant float* v) {
+        const float3 from = m.p; const float stretch = m.s, t = v[9]; if (t <= 0) return m;
+        float3 q = float3(v[0] * from.x - v[1] * from.z, from.y, v[1] * from.x + v[0] * from.z);
+        const float3 n1 = float3(v[2], v[3], 0), n2 = float3(0, v[4], v[5]), centre = float3(0, 0, v[6]);
+        int left = int(v[8]);
+        while (left > 0) {
+            // First the flat mirrors, until none has anything to do.
+            for (; left > 0; --left) {
+                bool moved = q.x < 0; q.x = abs(q.x);
+                const float d1 = min(dot(q, n1), 0.0f); q -= 2.0f * d1 * n1; const float d2 = min(dot(q, n2), 0.0f); q -= 2.0f * d2 * n2;
+                if (!moved && d1 == 0 && d2 == 0) break;
+            }
+            if (!SPHERE) break;
+            // Then inside out through the sphere, when inside it (sphereFold_isRadial). Each visit adds a
+            // bend, so it is asked only once the flat ones are done.
+            const float3 rel = q - centre; const float r2 = max(length_squared(rel), 1e-12f), r = sqrt(r2), k = max(1.0f, v[7] * v[7] / r2);
+            m.p = q; radial(m, centre, rel, r, k, true, r - v[7]); q = m.p; --left;
+            if (k <= 1.0f) break;
+        }
+        q = float3(v[0] * q.x + v[1] * q.z, q.y, -v[1] * q.x + v[0] * q.z);
+        m.p = mix(from, q, t); m.s = mix(stretch, m.s, t); return m;   // (amount_slider)
+    }
+    // Words: cell on each axis, amount. This one is recorded to be looked across.
+    static Warp mapTiling(Warp m, constant float* v, thread Across& x) {
+        const float3 size = float3(v[0], v[1], v[2]), cell = round(m.p / max(size, 1e-6f)), q = m.p - size * cell; if (v[3] <= 0) return m;
+        const float3 gap = select(float3(1e9f), 0.5f * size - abs(q), size > 0.0f);
+        const int a = gap.x <= gap.y && gap.x <= gap.z ? 0 : gap.y <= gap.z ? 1 : 2;
+        if (gap[a] < 1e9f) {
+            float3 others = gap; others[a] = size[a] - gap[a]; float3 e = m.p, there = cell; const float side = q[a] < 0 ? -1.0f : 1.0f;
+            e[a] += side * gap[a]; there[a] += side; x.at = m; x.gap = max(gap[a], 0.0f); x.far = min(others.x, min(others.y, others.z));
+            x.next = m; x.next.p = e - v[3] * size * there; x.next.s = 1.0f; x.next.c = 0.0f; x.next.free = 1e9f; x.next.cut = 1e9f;
+        }
+        m.p -= v[3] * size * cell; return m;
+    }
+    template<bool MIRRORED> static Warp mapTiling(Warp m, constant float* v) {
+        const float3 size = float3(v[0], v[1], v[2]), cell = round(m.p / max(size, 1e-6f)); float3 q = m.p - size * cell;
+        if (MIRRORED) q = select(q, -q, fmod(abs(cell), 2.0f) > 0.5f && size > 0.0f);
+        else if (v[3] > 0) { const float3 gap = select(float3(1e9f), 0.5f * size - abs(q), size > 0.0f); tearAt(m, min(gap.x, min(gap.y, gap.z))); }   // (same_cell)
+        m.p = mix(m.p, q, v[3]); return m;
+    }
+    static Warp mapScale(Warp m, constant float* v) { m.p *= v[0]; m.s *= max(abs(v[0]), 1e-6f); return m; }
+    // Words: limit, inner and outer radius squared, scale. `from` is where the transforms started.
+    static Warp mapStep(Warp m, constant float* v, float3 from) {
+        const float3 q = 2.0f * clamp(m.p, -v[0], v[0]) - m.p; const float r2 = length_squared(q), r = sqrt(r2);
+        radial(m, float3(0), q, r, r2 < v[2] ? v[2] / max(r2, v[1]) : 1.0f, r2 > v[1], r - sqrt(v[2]));
+        m.p = m.p * v[3] + from; m.s = m.s * abs(v[3]) + 1.0f; return m;   // (feedback_bend)
+    }
+    """
+
     static let geometryPasses = """
     struct Pass { uint block, parent; };
     // Shared rays: how far a whole block of pixels is clear. (Clear.of_neighbour)
@@ -379,9 +538,9 @@ enum ShaderLibrary {
         return radius - t - height;
     }
     static float3 slope(float3 p, float e, constant Frame& f, constant Arena& a) {
-        int o; const float2 k = float2(1, -1);
-        return normalize(k.xyy * marchAll(p + k.xyy * e, f, a, o) + k.yyx * marchAll(p + k.yyx * e, f, a, o)
-                       + k.yxy * marchAll(p + k.yxy * e, f, a, o) + k.xxx * marchAll(p + k.xxx * e, f, a, o));
+        int o; float tear; const float2 k = float2(1, -1);
+        return normalize(k.xyy * marchAll(p + k.xyy * e, f, a, o, tear) + k.yyx * marchAll(p + k.yyx * e, f, a, o, tear)
+                       + k.yxy * marchAll(p + k.yxy * e, f, a, o, tear) + k.xxx * marchAll(p + k.xxx * e, f, a, o, tear));
     }
     kernel void geometry(constant Frame& f [[buffer(0)]], constant Arena& a [[buffer(1)]], constant Pass& pass [[buffer(2)]],
                          device const float* in [[buffer(3)]], device Record* out [[buffer(4)]],
@@ -393,10 +552,10 @@ enum ShaderLibrary {
             const float stop = min(hit.t, f.far);
             float t = 0; int who = -1; bool landed = false;
             if (pass.parent) { uint2 q = id / pass.parent; t = in[q.y * ((f.size.x + pass.parent - 1) / pass.parent) + q.x]; }
-            for (int i = 0; i < 400 && t < stop; ++i) {
-                float e = marchAll(eye + t * rd, f, a, who);
-                if (e < 0.5f * f.pixel * t * f.step) { landed = true; break; }
-                t += e;
+            for (int i = 0; i < int(f.steps) && t < stop; ++i) {
+                float tear = 1e9f, e = marchAll(eye + t * rd, f, a, who, tear);
+                if (e < f.hitSize * f.pixel * t * f.step) { landed = true; break; }
+                t += kTears ? min(e, tear + 0.25f * f.pixel * t + 1e-5f) : e;   // to the tear, and just across (step_to_cut)
             }
             if (landed) { hit.t = t; owner = who; hit.normal = slope(eye + t * rd, 0.5f * f.pixel * t, f, a); }
         }
@@ -410,7 +569,7 @@ enum ShaderLibrary {
                 else if (kMarches) {
                     const float stop = shadowLength(p, f, cleared);
                     float t = lift; int who;
-                    for (int i = 0; i < 160 && t < stop; ++i) { float e = marchAll(p + t * light, f, a, who); if (e < 0.25f * lift * f.step) { r.light = 0; break; } t += e; }
+                    for (int i = 0; i < 160 && t < stop; ++i) { float tear = 1e9f, e = marchAll(p + t * light, f, a, who, tear); if (e < 0.25f * lift * f.step) { r.light = 0; break; } t += kTears ? min(e, tear + 0.25f * lift) : e; }
                 }
             }
         }

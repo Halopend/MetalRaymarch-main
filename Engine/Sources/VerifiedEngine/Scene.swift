@@ -170,11 +170,15 @@ public enum Content: Sendable {
 public struct Node: Sendable, Identifiable {
     public let id: NodeID
     public var placement: Placement
+    /// Applied in order to the node's own space. A node with any is marched, cut to a ball of `reach`.
+    public var transforms: [Transform]
+    /// That ball, for shapes that bring no container of their own.
+    public var reach: Float
     public var content: Content
     /// Look only. Never part of the geometry program.
     public var color: SIMD3<Float>
-    public init(_ content: Content, placement: Placement = Placement(), color: SIMD3<Float> = SIMD3(0.8, 0.8, 0.8)) {
-        id = NodeID(); self.content = content; self.placement = placement; self.color = color
+    public init(_ content: Content, placement: Placement = Placement(), color: SIMD3<Float> = SIMD3(0.8, 0.8, 0.8), transforms: [Transform] = [], reach: Float = 10) {
+        self.transforms = transforms; self.reach = reach; id = NodeID(); self.content = content; self.placement = placement; self.color = color
     }
 }
 

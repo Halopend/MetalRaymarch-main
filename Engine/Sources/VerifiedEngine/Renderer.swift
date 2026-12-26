@@ -10,7 +10,8 @@ public struct Frame {
     var lightCells: UInt32 = 0
     /// The shortest step any formula asks for. Hits are as near as with full steps.
     var step: Float = 1
-    var shadows: UInt32 = 1, pad: UInt32 = 0
+    var shadows: UInt32 = 1, hitSize: Float = 0.5
+    var steps: UInt32 = 1000, pad = (UInt32(0), UInt32(0), UInt32(0))
 }
 
 /// What the geometry pass leaves for the look pass, one per pixel.
@@ -22,8 +23,12 @@ public struct Record: Sendable {
 public final class Renderer {
     public struct Options: Sendable {
         public var strategy = Strategy.solved, sharesRays = true, sharesShadows = true, castsShadows = true
-        public init(strategy: Strategy = .solved, sharesRays: Bool = true, sharesShadows: Bool = true, castsShadows: Bool = true) {
-            self.castsShadows = castsShadows; self.strategy = strategy; self.sharesRays = sharesRays; self.sharesShadows = sharesShadows
+        /// How near counts as a hit, in pixels.
+        public var hitSize: Float
+        /// The most steps a ray may take. One that runs out draws nothing.
+        public var steps: Int
+        public init(strategy: Strategy = .solved, sharesRays: Bool = true, sharesShadows: Bool = true, castsShadows: Bool = true, hitSize: Float = 0.5, steps: Int = 1000) {
+            self.hitSize = hitSize; self.steps = steps; self.castsShadows = castsShadows; self.strategy = strategy; self.sharesRays = sharesRays; self.sharesShadows = sharesShadows
         }
     }
     public struct Timing: Sendable { public var light = 0.0, geometry = 0.0, look = 0.0; public var total: Double { light + geometry + look } }
@@ -95,7 +100,7 @@ public final class Renderer {
         let sideways = abs(scene.light.y) < 0.9 ? SIMD3<Float>(0, 1, 0) : SIMD3(1, 0, 0), lightRight = simd_normalize(simd_cross(sideways, scene.light))
         frame.lightRight = SIMD4(lightRight, 0); frame.lightUp = SIMD4(simd_cross(scene.light, lightRight), 0)
         frame.marched = SceneCompiler.marchedBounds(scene, strategy: options.strategy)
-        frame.far = camera.far; frame.shadows = options.castsShadows ? 1 : 0
+        frame.far = camera.far; frame.shadows = options.castsShadows ? 1 : 0; frame.hitSize = options.hitSize; frame.steps = UInt32(options.steps)
         if let c = scene.clearing { frame.clearing = SIMD4(c.radius, min(max(c.squareness, 0), 1), max(c.fade, 1e-4), min(max(c.strength, 0), 1)) }
         for case .formula(let f) in scene.nodes.map(\.content) { frame.step = min(frame.step, f.step) }
         var timing = Timing()

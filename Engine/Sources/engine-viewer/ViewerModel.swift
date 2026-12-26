@@ -6,12 +6,15 @@ import simd
 @Observable @MainActor
 final class ViewerModel {
     enum Stage: String, CaseIterable { case overview = "Overview", polytopes = "Polytopes", formulas = "Formulas", scenes = "Scenes" }
-    /// `engine-viewer --polytopes`, `--formulas` or `--scenes` starts there.
+    /// `engine-viewer --polytopes`, `--formulas` or `--scenes [name]` starts there.
     var stage = CommandLine.arguments.contains("--polytopes") ? Stage.polytopes : CommandLine.arguments.contains("--formulas") ? .formulas : CommandLine.arguments.contains("--scenes") ? .scenes : .overview
     // A scene of the app
     var sceneFiles: [SceneFile] = []
-    var sceneName = "" { didSet { if sceneName != oldValue { resetCamera() } } }
+    var sceneName = "" { didSet { if sceneName != oldValue { resetCamera(); transformAmounts = [:]; offTransforms = [] } } }
     var clears = true
+    /// Changes to the scene's own transforms, by place in its list.
+    var transformAmounts: [Int: Float] = [:]
+    var offTransforms: Set<Int> = []
     var sceneProblem: String?
     var sceneFile: SceneFile? { sceneFiles.first { $0.name == sceneName } }
     /// In a scene the viewer stands inside: drag to look around, scroll to move.
@@ -99,18 +102,16 @@ final class ViewerModel {
             for url in urls.filter({ $0.pathExtension == "threshfx" }).sorted(by: { ($0.lastPathComponent != "Kleinian.threshfx" ? 1 : 0, $0.path) < ($1.lastPathComponent != "Kleinian.threshfx" ? 1 : 0, $1.path) }) { open(url) }
         }
         fileProblem = files.isEmpty ? "No formulas were found next to the engine's source. Open one instead." : fileProblem
-        for url in (try? FileManager.default.contentsOfDirectory(at: root.appending(path: "Threshold/Examples/Scenes"), includingPropertiesForKeys: nil)) ?? [] {
+        let scenes = ["Scenes", "Mixed", "Music Presets"].flatMap { (try? FileManager.default.contentsOfDirectory(at: root.appending(path: "Threshold/Examples/\($0)"), includingPropertiesForKeys: nil)) ?? [] }
+        for url in scenes {
             if let file = try? read(url), file.missing.isEmpty { sceneFiles.append(file) }
         }
-        sceneFiles.sort { $0.name < $1.name }; sceneName = (sceneFiles.first { $0.name == "Crystal Palace" } ?? sceneFiles.first)?.name ?? ""
+        sceneFiles.sort { $0.name < $1.name }; let asked = CommandLine.arguments.firstIndex(of: "--scenes").flatMap { CommandLine.arguments.dropFirst($0 + 1).first }
+        sceneName = (sceneFiles.first { $0.name == asked } ?? sceneFiles.first { $0.name == "Crystal Palace" } ?? sceneFiles.first)?.name ?? ""
         fileID = (files.first { $0.name == "Kleinian" } ?? files.first)?.id ?? ""
         useDefaults()
     }
-    /// The app's names for its own fractals, and each file's name for those a scene brings along.
-    private func read(_ url: URL) throws -> SceneFile {
-        let own = ["Kleinian": "kleinian", "Theli Pseudo Kleinian": "theliPseudoKleinian", "Mandelbulb": "mandelbulb", "Menger Sponge": "menger", "Quaternion Julia": "quaternionJulia", "Octahedron": "octahedron", "Menger Sphere": "mengerSphere"]
-        return try SceneFile(data: Data(contentsOf: url), formulas: Dictionary(files.map { (own[$0.name] ?? $0.name, $0) }) { a, _ in a })
-    }
+    private func read(_ url: URL) throws -> SceneFile { try SceneFile(data: Data(contentsOf: url), formulas: SceneFile.formulas(files)) }
     func openScene(_ url: URL) {
         do {
             let file = try read(url)
@@ -169,7 +170,13 @@ final class ViewerModel {
             node.content = .formula(.mandelbox(scale: Float(boxScale), innerRadiusSquared: Float(boxInner), iterations: Int(boxIterations)))
             node.placement = Placement(position: SIMD3(0, 0, -1.5), scale: 0.3); node.color = linear(boxColor); nodes.append(node)
         }
-        if stage == .scenes, let file = sceneFile { nodes = file.scene.nodes }
+        if stage == .scenes, let file = sceneFile {
+            nodes = file.scene.nodes
+            for i in nodes.indices { nodes[i].transforms = nodes[i].transforms.enumerated().compactMap { k, t in
+                guard !offTransforms.contains(k) else { return nil }
+                return Transform(t.map, amount: transformAmounts[k] ?? t.amount)
+            } }
+        }
         let a = lightAngle * .pi / 180, h = lightHeight * .pi / 180
         return VerifiedEngine.Scene(nodes: nodes, light: SIMD3(Float(cos(h) * sin(a)), Float(sin(h)), Float(cos(h) * cos(a))), ambient: Float(ambient), clearing: stage == .scenes && clears ? sceneFile?.scene.clearing : nil)
     }
