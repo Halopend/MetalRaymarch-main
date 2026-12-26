@@ -92,6 +92,10 @@ final class ViewerModel {
     var sharesShadows = true
     var resolution = 1.0
     var turns = false
+    /// Each frame builds on the ones before it.
+    var smoothsFrames = true
+    /// Seconds a changed value takes to arrive. The app's gestures take as long.
+    var glide = 0.35
     /// The scene with its values compiled in. While it is, every change of the shape compiles.
     var locks = false
     // Camera

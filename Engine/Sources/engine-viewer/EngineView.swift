@@ -23,6 +23,8 @@ struct EngineView: NSViewRepresentable {
         private(set) var frames = 0
         private var meter = FrameMeter()
         private let started = CACurrentMediaTime()
+        /// The scene as last drawn, on its way to the one the controls ask for.
+        private var shown: VerifiedEngine.Scene?
 
         init(_ model: ViewerModel) {
             self.model = model
@@ -38,11 +40,15 @@ struct EngineView: NSViewRepresentable {
             if view.drawableSize != wanted { view.drawableSize = wanted }
             guard let drawable = view.currentDrawable else { return }
             if model.turns { if model.stage == .scenes { model.look.x += 0.002 } else { model.orbit.x += 0.004 } }
-            model.time = CACurrentMediaTime() - started
+            let now = CACurrentMediaTime() - started, passed = min(now - model.time, 0.1); model.time = now
+            var scene = model.scene
+            // Locked values are compiled in, so gliding would compile every frame.
+            if !model.locks, let shown { scene = shown.moved(toward: scene, share: VerifiedEngine.Scene.share(of: passed, duration: model.glide)) }
+            shown = scene
             let w = drawable.texture.width, h = drawable.texture.height
             do {
-                let time = try renderer.render(model.scene, camera: model.camera, width: w, height: h,
-                                               options: .init(strategy: model.solves ? .solved : .marched, isExact: model.isExact, sharesRays: model.sharesRays, sharesShadows: model.sharesShadows, isLocked: model.locks))
+                let time = try renderer.render(scene, camera: model.camera, width: w, height: h,
+                                               options: .init(strategy: model.solves ? .solved : .marched, isExact: model.isExact, sharesRays: model.sharesRays, sharesShadows: model.sharesShadows, isLocked: model.locks, smoothsFrames: model.smoothsFrames))
                 renderer.show(on: drawable, texture: drawable.texture)
                 frames += 1
                 let end = CACurrentMediaTime(), before = meter.windows; meter.add(start: end - time.total / 1000, end: end)

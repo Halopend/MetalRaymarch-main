@@ -26,6 +26,8 @@ On Vision Pro or in its simulator: open `Sources/engine-viewer/Vision/EngineVisi
 | `ShaderLibrary.swift` | Solved repeats and solids, shared camera and shadow rays, the geometry pass, and the separate look pass |
 | `EyeView.swift` | Where an eye is and where its pixels look: a flat camera's, or a headset's |
 | `Palette.swift` | A scene's own colours, lights, fog and grade |
+| `Easing.swift` | Values that glide to a new setting |
+| `FrameSmoothing.swift` | Pictures built on the ones before them, for smooth edges |
 | `Standing.swift` | How a room stands in a scene, and hands that move it |
 | `Renderer.swift` | Pipelines by source, buffers, one frame |
 | `Formulas/` | The app's built-in fractals as files. Generated: run `Scripts/export_builtin_formulas.py` after changing one |

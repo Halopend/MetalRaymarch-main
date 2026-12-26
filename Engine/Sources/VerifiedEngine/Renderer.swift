@@ -40,7 +40,10 @@ public final class Renderer {
         public var isLocked: Bool
         /// Solves every repeat that can be, for exact edges. Marching the others is two to four times faster.
         public var isExact: Bool
-        public init(strategy: Strategy = .solved, isExact: Bool = false, sharesRays: Bool = true, sharesShadows: Bool = true, castsShadows: Bool = true, hitSize: Float = 0.5, steps: Int = 1000, isLocked: Bool = false) {
+        /// Builds each picture on the ones before it, for smooth, steady edges.
+        public var smoothsFrames: Bool
+        public init(strategy: Strategy = .solved, isExact: Bool = false, sharesRays: Bool = true, sharesShadows: Bool = true, castsShadows: Bool = true, hitSize: Float = 0.5, steps: Int = 1000, isLocked: Bool = false, smoothsFrames: Bool = false) {
+            self.smoothsFrames = smoothsFrames
             self.isLocked = isLocked; self.isExact = isExact
             self.hitSize = hitSize; self.steps = steps; self.castsShadows = castsShadows; self.strategy = strategy; self.sharesRays = sharesRays; self.sharesShadows = sharesShadows
         }
@@ -51,7 +54,7 @@ public final class Renderer {
     /// Geometry programs built so far. A value or look edit must not raise it.
     public private(set) var geometryCompiles = 0
     public private(set) var lastCompileSeconds = 0.0
-    private let queue: MTLCommandQueue, lookPipeline: MTLComputePipelineState, showPipeline: MTLComputePipelineState
+    private let queue: MTLCommandQueue, lookPipeline: MTLComputePipelineState, showPipeline: MTLComputePipelineState, smoothPipeline: MTLComputePipelineState
     private let lookLibrary: MTLLibrary, writesDepth: MTLDepthStencilState
     private var shownPipelines: [[UInt]: MTLRenderPipelineState] = [:]
     private struct Program { let blocks, lightBlocks, geometry: MTLComputePipelineState, nearby, orbits: MTLComputePipelineState? }
@@ -72,6 +75,9 @@ public final class Renderer {
     private struct Eye {
         var width = 0, height = 0, key: FrameKey?, columns: [Float] = [], rows: [Float] = []
         var records: MTLBuffer!, picture: MTLBuffer!, edges: MTLBuffer!, blocks: [MTLBuffer] = [], orbits: MTLBuffer!
+        var smoothing: FrameSmoothing?
+        /// What is shown.
+        var finished: MTLBuffer! { smoothing?.picture ?? picture }
     }
     private var eyes = [Eye()]
     /// Turn off to time frames, or to compare them.
@@ -80,17 +86,18 @@ public final class Renderer {
     public private(set) var frames = 0
     /// The first eye's.
     public var records: MTLBuffer! { eyes[0].records }
-    public var picture: MTLBuffer! { eyes[0].picture }
+    public var picture: MTLBuffer! { eyes[0].finished }
     public func records(eye: Int) -> MTLBuffer { eyes[eye].records }
-    public func picture(eye: Int) -> MTLBuffer { eyes[eye].picture }
+    public func picture(eye: Int) -> MTLBuffer { eyes[eye].finished }
     private static let blockSizes: [UInt32] = [16, 4, 2]
 
     public init(device: MTLDevice) throws {
         self.device = device
         queue = device.makeCommandQueue()!
-        let library = try device.makeLibrary(source: ShaderLibrary.look, options: nil)
+        let library = try device.makeLibrary(source: ShaderLibrary.look + "\n" + FrameSmoothing.source, options: nil)
         lookPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "look")!)
         showPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "show")!)
+        smoothPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "smoothFrame")!)
         lookLibrary = library
         let depth = MTLDepthStencilDescriptor(); depth.depthCompareFunction = .always; depth.isDepthWriteEnabled = true; writesDepth = device.makeDepthStencilState(descriptor: depth)!
     }
@@ -112,8 +119,9 @@ public final class Renderer {
     private func fit(_ i: Int, to view: EyeView) {
         let w = view.width, h = view.height
         if eyes[i].width != w || eyes[i].height != h {
+            let smoothing = eyes[i].smoothing
             eyes[i] = Eye(width: w, height: h, records: device.makeBuffer(length: w * h * MemoryLayout<Record>.stride, options: .storageModeShared), picture: device.makeBuffer(length: w * h * 4, options: .storageModeShared),
-                          blocks: Self.blockSizes.map { device.makeBuffer(length: ((w + Int($0) - 1) / Int($0)) * ((h + Int($0) - 1) / Int($0)) * 4, options: .storageModePrivate)! }, orbits: device.makeBuffer(length: w * h * 16, options: .storageModeShared))
+                          blocks: Self.blockSizes.map { device.makeBuffer(length: ((w + Int($0) - 1) / Int($0)) * ((h + Int($0) - 1) / Int($0)) * 4, options: .storageModePrivate)! }, orbits: device.makeBuffer(length: w * h * 16, options: .storageModeShared), smoothing: smoothing)
         }
         if eyes[i].columns != view.columns || eyes[i].rows != view.rows {   // a new buffer: the GPU may still read the last one
             let edges = view.columns + view.rows
@@ -145,10 +153,28 @@ public final class Renderer {
 
     private func encode(_ scene: Scene, views: [EyeView], options: Options, pass: (WritableKeyPath<Timing, Double>, (MTLComputeCommandEncoder) -> Void) -> Void) throws {
         while eyes.count < views.count { eyes.append(Eye()) }
-        for (i, view) in views.enumerated() { fit(i, to: view) }
         let compiled = SceneCompiler.compile(scene, strategy: options.strategy, isExact: options.isExact, isLocked: options.isLocked), program = try program(compiled)
         let arena = SceneCompiler.pack(scene)
         precondition(arena.count == compiled.wordCount, "program and arena layout must match")
+        struct Look { var sky: SIMD4<Float>, ambient: Float, count: UInt32, pad = SIMD2<Float>() }
+        var look = Look(sky: SIMD4(scene.sky, 0), ambient: scene.ambient, count: UInt32(scene.nodes.count))
+        // Each node's colour, and in `w` where its levels' own colours start. 0 is none.
+        var colors = scene.nodes.map { SIMD4($0.color, 0) } + [SIMD4<Float>()]
+        for (i, node) in scene.nodes.enumerated() where !node.levelColors.isEmpty || !node.levelPulses.isEmpty {
+            colors[i].w = Float(colors.count)
+            colors += (0...node.levels).map { SIMD4(node.color(ofLevel: $0, at: scene.time), 0) }
+        }
+        let palette = scene.palette.flatMap { $0.stops.isEmpty ? nil : $0.packed(at: scene.time) } ?? [.zero]
+        // With smoothing, each frame looks through another part of every pixel.
+        let asked = views; var views = views, plainEdges: [MTLBuffer] = []
+        for i in views.indices {
+            fit(i, to: asked[i]); plainEdges.append(eyes[i].edges)
+            guard options.smoothsFrames else { eyes[i].smoothing = nil; continue }
+            if eyes[i].smoothing == nil { eyes[i].smoothing = FrameSmoothing() }
+            let c = scene.clearing, about = [look.sky, SIMD4(scene.light, look.ambient), SIMD4(c?.radius ?? 0, c?.squareness ?? 0, c?.fade ?? 0, c?.strength ?? 0)] + colors + palette
+            views[i] = eyes[i].smoothing!.aim(.init(source: compiled.geometrySource, arena: arena, look: about, options: [options.hitSize, Float(options.steps), options.castsShadows ? 1 : 0], view: asked[i]))
+            fit(i, to: views[i])
+        }
         var shared = Frame(light: SIMD4(scene.light, 0))
         let sideways = abs(scene.light.y) < 0.9 ? SIMD3<Float>(0, 1, 0) : SIMD3(1, 0, 0), lightRight = simd_normalize(simd_cross(sideways, scene.light))
         shared.lightRight = SIMD4(lightRight, 0); shared.lightUp = SIMD4(simd_cross(scene.light, lightRight), 0)
@@ -216,15 +242,6 @@ public final class Renderer {
             }
         } }
         for i in drawn { eyes[i].key = keys[i] }; self.frames += drawn.count
-        struct Look { var sky: SIMD4<Float>, ambient: Float, count: UInt32, pad = SIMD2<Float>() }
-        var look = Look(sky: SIMD4(scene.sky, 0), ambient: scene.ambient, count: UInt32(scene.nodes.count))
-        // Each node's colour, and in `w` where its levels' own colours start. 0 is none.
-        var colors = scene.nodes.map { SIMD4($0.color, 0) } + [SIMD4<Float>()]
-        for (i, node) in scene.nodes.enumerated() where !node.levelColors.isEmpty || !node.levelPulses.isEmpty {
-            colors[i].w = Float(colors.count)
-            colors += (0...node.levels).map { SIMD4(node.color(ofLevel: $0, at: scene.time), 0) }
-        }
-        let palette = scene.palette.flatMap { $0.stops.isEmpty ? nil : $0.packed(at: scene.time) } ?? [.zero]
         pass(\.look) { encoder in
             encoder.setComputePipelineState(lookPipeline)
             encoder.setBytes(&look, length: MemoryLayout<Look>.stride, index: 1); bind(colors, at: 2, to: encoder); bind(palette, at: 5, to: encoder)
@@ -233,6 +250,8 @@ public final class Renderer {
                 encoder.setBuffer(eyes[i].records, offset: 0, index: 3); encoder.setBuffer(eyes[i].picture, offset: 0, index: 4); encoder.setBuffer(eyes[i].orbits, offset: 0, index: 7)
                 dispatch(encoder, eyes[i].width, eyes[i].height)
             }
+            guard options.smoothsFrames else { return }
+            for i in views.indices { eyes[i].smoothing!.add(eyes[i].picture, records: eyes[i].records, edges: plainEdges[i], frame: &frames[i], pipeline: smoothPipeline, device: device, to: encoder) }
         }
     }
 
@@ -271,7 +290,7 @@ public final class Renderer {
         encoder.setViewport(MTLViewport(originX: Double(corner.x), originY: Double(corner.y), width: Double(shown.x), height: Double(shown.y), znear: 0, zfar: 1))
         encoder.setVertexBytes(&layer, length: 4, index: 0)
         encoder.setFragmentBytes(&frame, length: MemoryLayout<Frame>.stride, index: 0); encoder.setFragmentBytes(&depths, length: 8, index: 1)
-        encoder.setFragmentBuffer(eyes[i].picture, offset: 0, index: 2); encoder.setFragmentBuffer(eyes[i].records, offset: 0, index: 3); encoder.setFragmentBuffer(eyes[i].edges, offset: 0, index: 6)
+        encoder.setFragmentBuffer(eyes[i].finished, offset: 0, index: 2); encoder.setFragmentBuffer(eyes[i].records, offset: 0, index: 3); encoder.setFragmentBuffer(eyes[i].edges, offset: 0, index: 6)
         encoder.setFragmentBytes(&corner, length: 8, index: 7); encoder.setFragmentBytes(&decodes, length: 4, index: 8)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }

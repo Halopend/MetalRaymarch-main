@@ -65,6 +65,8 @@ struct Controls: View {
                 Toggle("Share rays", isOn: $model.sharesRays)
                 Toggle("Share shadow rays", isOn: $model.sharesShadows)
                 Picker("Resolution", selection: $model.resolution) { Text("Full").tag(1.0); Text("Half").tag(0.5) }
+                Toggle("Smooth frames", isOn: $model.smoothsFrames).help("Each frame builds on the ones before it, for smoother, steadier edges.")
+                Dial("Glide to new values (seconds)", $model.glide, 0...2).disabled(model.locks).help("Changed values move to their new setting over this time. Off while the shape is locked, where every value compiles.")
                 Toggle("Turn slowly", isOn: $model.turns)
                 Toggle("Lock the shape", isOn: $model.locks).help("Compiles its values in, so it draws faster. While locked, every change of the shape compiles.")
                 Button("Reset Camera") { model.resetCamera() }

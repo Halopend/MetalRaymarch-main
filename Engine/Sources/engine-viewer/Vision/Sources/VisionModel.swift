@@ -24,6 +24,8 @@ final class VisionModel {
     var castsShadows = true { didSet { send() } }
     var sharesRays = true { didSet { send() } }
     var locks = false { didSet { send() } }
+    /// Each frame builds on the ones before it. Off until its cost on the headset is known.
+    var smoothsFrames = false { didSet { send() } }
     /// The scene's own colours, or plain ones.
     var paints = true { didSet { send() } }
     /// How fast pixels may grow away from the gaze. 0 leaves the display's own spacing.
@@ -48,6 +50,6 @@ final class VisionModel {
     private func send() {
         guard let file = scenes.first(where: { $0.name == name }) else { return }
         var scene = file.scene; if !paints { scene.palette = nil }
-        shared.wanted = .init(scene: scene, eye: file.camera.eye, far: file.camera.far, options: .init(sharesRays: sharesRays, castsShadows: castsShadows, isLocked: locks), place: place, name: name, foveation: Float(foveation))
+        shared.wanted = .init(scene: scene, eye: file.camera.eye, far: file.camera.far, options: .init(sharesRays: sharesRays, castsShadows: castsShadows, isLocked: locks, smoothsFrames: smoothsFrames), place: place, name: name, foveation: Float(foveation))
     }
 }
