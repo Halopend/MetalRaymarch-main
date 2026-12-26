@@ -848,4 +848,113 @@ struct EngineTests {
         #expect(shown[0].x > 200 && shown[0].z == 0)   // blue sky, stored blue first
         #expect(shown[count / 2 + size.0 / 2].z > 100) // red ball in the middle
     }
+
+    /// Two eyes 6 cm apart, off centre as in a headset, whose pixels grow up to four times away from a point left of the middle.
+    func headset(scale: Float = 1, head: simd_float4x4 = simd_float4x4(SIMD4(0.8, 0, -0.6, 0), SIMD4(0, 1, 0, 0), SIMD4(0.6, 0, 0.8, 0), SIMD4(2.6, 0.4, 3.4, 1))) -> (views: [EyeView], map: MTLRasterizationRateMap, projections: [simd_float4x4], eyes: [simd_float4x4]) {
+        let layer = MTLRasterizationRateLayerDescriptor(sampleCount: MTLSize(width: 16, height: 16, depth: 0))
+        for i in 0..<16 { layer.horizontal[i] = max(0.25, 1 - 0.12 * abs(Float(i) - 5)); layer.vertical[i] = max(0.25, 1 - 0.1 * abs(Float(i) - 8)) }
+        let about = MTLRasterizationRateMapDescriptor(); about.screenSize = MTLSize(width: 640, height: 512, depth: 0); about.setLayer(layer, at: 0)
+        let map = renderer.device.makeRasterizationRateMap(descriptor: about)!, size = map.physicalSize(layer: 0)
+        var projections: [simd_float4x4] = [], eyes: [simd_float4x4] = []
+        for side in [-1, 1] as [Float] {
+            var p = simd_float4x4(); p[0].x = 0.85; p[1].y = 1.05; p[2] = SIMD4(0.2 * side, -0.08, 0, -1); p[3].z = 0.1
+            var place = matrix_identity_float4x4; place[3].x = side * 0.03
+            projections.append(p); eyes.append(head * place * simd_float4x4(diagonal: SIMD4(scale, scale, scale, 1)))
+        }
+        return (zip(projections, eyes).map { EyeView(sceneFromEye: $1, projection: $0, width: size.width, height: size.height, rates: map) }, map, projections, eyes)
+    }
+    func records(_ eye: Int, _ view: EyeView) -> [Record] { Array(UnsafeBufferPointer(start: renderer.records(eye: eye).contents().bindMemory(to: Record.self, capacity: view.width * view.height), count: view.width * view.height)) }
+
+    @Test("Both eyes match a list of every ball, where a headset puts them and spaces their pixels")
+    func eyesAndUnevenPixels() throws {
+        let shape = CubeRepeat(levels: 2, ratio: 0.35, site: 1.3), list = balls(shape), h = headset()
+        #expect(h.views[0].width < 500 && h.views[0].height < 420)   // fewer than the 640 x 512 they cover
+        try renderer.render(Scene(nodes: [Node(.cubeRepeat(shape))]), views: h.views)
+        for k in 0...1 {
+            let view = h.views[k], drawn = records(k, view), inverse = h.projections[k].double.inverse, place = h.eyes[k].double, eye = SIMD3(place[3].x, place[3].y, place[3].z)
+            var hits = 0, wrong = 0
+            for y in 0..<view.height { for x in 0..<view.width {
+                // Through the display's own map and the projection run backwards: none of the engine's math.
+                let s = h.map.screenCoordinates(physicalCoordinates: MTLCoordinate2D(x: Float(x) + 0.5, y: Float(y) + 0.5), layer: 0)
+                let q = inverse * SIMD4(Double(s.x) / 320 - 1, 1 - Double(s.y) / 256, 0.05, 1), w = place * SIMD4(q.x / q.w, q.y / q.w, q.z / q.w, 0), d = simd_normalize(SIMD3(w.x, w.y, w.z))
+                var t = Double.infinity
+                for (c, radius) in list { let b = simd_dot(c - eye, d), h = radius * radius - simd_length_squared(c - eye - b * d); if h >= 0, b - sqrt(h) > 0 { t = min(t, b - sqrt(h)) } }
+                let mine = drawn[y * view.width + x]; if t.isFinite { hits += 1 }
+                if t.isFinite != (mine.owner != Record.nothing) || (t.isFinite && abs(Double(mine.t) - t) > 2e-3 * t) { wrong += 1 }
+            } }
+            #expect(hits > 8000); #expect(Double(wrong) < 0.005 * Double(hits), "eye \(k): \(wrong) of \(hits)")
+        }
+    }
+
+    @Test("With uneven pixels, sharing rays leaves the picture alone, and two eyes together are each eye alone")
+    func unevenSharing() throws {
+        renderer.keepsFrames = false
+        let scene = Scene(nodes: [Node(.formula(.mandelbox()), placement: Placement(scale: 0.25)), Node(.cubeRepeat(CubeRepeat(levels: 2)), placement: Placement(position: SIMD3(-2, 0.5, 0.5), scale: 0.5))], clearing: Clearing(radius: 1.2)), h = headset()
+        try renderer.render(scene, views: h.views); let both = (0...1).map { records($0, h.views[$0]) }
+        #expect(renderer.lightMaps == 1)   // one for the two
+        func apart(_ a: [Record], _ b: [Record]) -> Double { Double(zip(a, b).count { $0.owner != $1.owner || ($0.owner != Record.nothing && abs($0.t - $1.t) > 0.01 * $0.t) }) / Double(a.count) }
+        try renderer.render(scene, views: h.views, options: .init(sharesRays: false))
+        for k in 0...1 { let alone = records(k, h.views[k]); #expect(alone.count { $0.owner == 0 } > 8000); #expect(apart(alone, both[k]) < 0.002, "\(apart(alone, both[k]))") }
+        #expect(apart(both[0], both[1]) > 0.05)   // they do see it from two places
+        for k in 0...1 { try renderer.render(scene, views: [h.views[k]]); #expect(apart(records(0, h.views[k]), both[k]) == 0) }
+    }
+
+    @Test("Room cleared around the head is the same room for both eyes, marched or solved through folds", arguments: [false, true])
+    func clearedForBoth(solves: Bool) throws {
+        var h = headset(); let head = h.views[0].eye + 0.5 * (h.views[1].eye - h.views[0].eye); for k in 0...1 { h.views[k].viewer = head }
+        let scene = Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(shape: .solid(corner: 0), levels: [])), placement: Placement(scale: 2), transforms: [Transform(.mengerFold, amount: 0.3)])], clearing: Clearing(radius: 3.2, fade: 0))
+        try renderer.render(scene, views: h.views, options: .init(solvesFolds: solves))
+        for (k, view) in h.views.enumerated() {
+            var edge = 0, inside = 0
+            for (i, r) in records(k, view).enumerated() where r.owner != Record.nothing {
+                let x = i % view.width, y = i / view.width, d = simd_normalize(view.forward + 0.5 * (view.columns[x] + view.columns[x + 1]) * view.right + 0.5 * (view.rows[y] + view.rows[y + 1]) * view.up)
+                let far = simd_distance(view.eye + r.t * d, head); if far < 3.19 { inside += 1 } else if far < 3.21 { edge += 1 }
+            }
+            #expect(inside == 0 && edge > 500, "eye \(k): \(inside) inside, \(edge) on the edge")
+        }
+    }
+
+    @Test("Only the eye that moved is drawn again, and turning the pixels' spacing counts as moving")
+    func eyesKept() throws {
+        let scene = Scene(nodes: [Node(.cubeRepeat(CubeRepeat(levels: 1)))]); var views = headset().views
+        func made() throws -> Int { let before = renderer.frames; try renderer.render(scene, views: views); return renderer.frames - before }
+        #expect(try made() == 2); #expect(try made() == 0)
+        views[1].eye.x += 0.01; #expect(try made() == 1)
+        views[0].columns[7] += 1e-4; #expect(try made() == 1)
+        views[0].depths.y = 0.2; #expect(try made() == 0)
+    }
+
+    @Test("A headset's display gets each eye's colours and depths, in place, without waiting", arguments: [1, 4] as [Float])
+    func onDisplay(scale: Float) throws {
+        let h = headset(scale: scale), w = h.views[0].width, tall = h.views[0].height
+        let scene = Scene(nodes: [Node(.cubeRepeat(CubeRepeat(levels: 1)), color: SIMD3(1, 0.2, 0))])
+        func texture(_ f: MTLPixelFormat) -> MTLTexture {
+            let about = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: w, height: tall, mipmapped: false); about.textureType = .type2DArray; about.arrayLength = 2
+            about.usage = .renderTarget; about.storageMode = .shared; return renderer.device.makeTexture(descriptor: about)!
+        }
+        let color = texture(.bgra8Unorm_srgb), depth = texture(.depth32Float), queue = renderer.device.makeCommandQueue()!, command = queue.makeCommandBuffer()!
+        try renderer.encode(scene, views: h.views, to: command)
+        let pass = MTLRenderPassDescriptor(); pass.colorAttachments[0].texture = color; pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store
+        pass.depthAttachment.texture = depth; pass.depthAttachment.loadAction = .clear; pass.depthAttachment.storeAction = .store; pass.renderTargetArrayLength = 2
+        let encoder = command.makeRenderCommandEncoder(descriptor: pass)!
+        for k in 0...1 { try renderer.show(eye: k, view: h.views[k], layer: k, color: .bgra8Unorm_srgb, depth: .depth32Float, in: encoder) }
+        encoder.endEncoding(); command.commit(); command.waitUntilCompleted(); #expect(command.status == .completed)
+        for k in 0...1 {
+            var shown = [SIMD4<UInt8>](repeating: .zero, count: w * tall), depths = [Float](repeating: -1, count: w * tall); let whole = MTLRegionMake2D(0, 0, w, tall)
+            color.getBytes(&shown, bytesPerRow: w * 4, bytesPerImage: 0, from: whole, mipmapLevel: 0, slice: k); depth.getBytes(&depths, bytesPerRow: w * 4, bytesPerImage: 0, from: whole, mipmapLevel: 0, slice: k)
+            let picture = renderer.picture(eye: k).contents().bindMemory(to: SIMD4<UInt8>.self, capacity: w * tall), drawn = records(k, h.views[k]), inverse = h.projections[k].double.inverse
+            var wrong = 0, colors = 0, hits = 0
+            for y in 0..<tall { for x in 0..<w {
+                let i = y * w + x; if abs(Int(shown[i].z) - Int(picture[i].x)) > 6 || abs(Int(shown[i].x) - Int(picture[i].z)) > 6 { colors += 1 }   // 2.2 there, the sRGB curve here
+                guard drawn[i].owner != Record.nothing else { if depths[i] != 0 { wrong += 1 }; continue }
+                hits += 1
+                // Where the display thinks the point is, against where the ray ended.
+                let s = h.map.screenCoordinates(physicalCoordinates: MTLCoordinate2D(x: Float(x) + 0.5, y: Float(y) + 0.5), layer: 0)
+                let q = inverse * SIMD4(Double(s.x) / 320 - 1, 1 - Double(s.y) / 256, Double(depths[i]), 1), far = simd_length(SIMD3(q.x, q.y, q.z) / q.w) * Double(scale)
+                if abs(far - Double(drawn[i].t)) > 2e-3 * far { wrong += 1 }
+            } }
+            #expect(hits > 4000); #expect(wrong == 0, "\(wrong)"); #expect(colors < 20, "\(colors)")
+        }
+    }
 }
+private extension simd_float4x4 { var double: simd_double4x4 { simd_double4x4(SIMD4<Double>(columns.0), SIMD4<Double>(columns.1), SIMD4<Double>(columns.2), SIMD4<Double>(columns.3)) } }

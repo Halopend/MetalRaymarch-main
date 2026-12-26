@@ -3,13 +3,17 @@ enum ShaderLibrary {
     static let common = """
     #include <metal_stdlib>
     using namespace metal;
-    struct Frame { float4 eye, right, up, forward, light, lightRight, lightUp, marched, clearing; float pixel, far; uint2 size; uint lightCells; float step; uint shadows; float hitSize; uint steps, pad0, pad1, pad2; };
+    struct Frame { float4 eye, viewer, right, up, forward, light, lightRight, lightUp, marched, clearing; float unused, far; uint2 size; uint lightCells; float step; uint shadows; float hitSize; uint steps, pad0, pad1, pad2; };
     struct Record { float t; uint normal, owner; float light; };   // owner: the node, and from bit 24 its level.   // the hit record: all the look pass knows
     struct SolvedHit { float t; float3 normal; int level; };   // level: of a repeat, 0 for its first shape
     constant uint kNothing = 0xffffffff;
-    static float3 rayDirection(float2 pixel, constant Frame& f) {
-        float2 p = (pixel - 0.5f * float2(f.size)) * f.pixel;
-        return normalize(f.forward.xyz + p.x * f.right.xyz - p.y * f.up.xyz);
+    // The middle ray of a block of pixels, and how far from it the block's other rays are. `edges` is where the edges
+    // of all columns look, then those of all rows, so pixels may have any widths and heights. (uneven_block)
+    struct Aim { float3 rd; float spread, pixel; };
+    static Aim aim(uint2 id, uint block, constant Frame& f, constant float* edges) {
+        constant float* rows = edges + f.size.x + 1; const uint2 a = id * block, b = min(a + block, f.size);
+        const float2 p = float2(edges[a.x], rows[a.y]), q = float2(edges[b.x], rows[b.y]), size = abs(q - p), m = 0.5f * (p + q);
+        return { normalize(f.forward.xyz + m.x * f.right.xyz + m.y * f.up.xyz), 0.5001f * length(size), min(size.x, size.y) };
     }
     static float2 foldOct(float2 v) { return (1.0f - abs(v.yx)) * select(float2(-1), float2(1), v >= 0.0f); }
     static uint packNormal(float3 n) { n /= abs(n.x) + abs(n.y) + abs(n.z); return pack_float_to_snorm2x16(n.z >= 0 ? n.xy : foldOct(n.xy)); }
@@ -192,7 +196,7 @@ enum ShaderLibrary {
     #define FORMULA(name, words, cut) \\
         constant float* w = words; const float3 q = placed(float4(p, 1), w); \\
         float e = length(q) - w[13]; if (e < 0.05f * w[13]) { float inner = name(q, w + 15); e = cut ? max(e, inner) : inner; } e *= w[12]; \\
-        if (clearing) e = cleared(e, w[12] * placed(float4(p - f.eye.xyz, 0), w), f); \\
+        if (clearing) e = cleared(e, w[12] * placed(float4(p - f.viewer.xyz, 0), w), f); \\
         e *= w[14];
     """
 
@@ -429,7 +433,7 @@ enum ShaderLibrary {
         constant float* w = words; Warp m = { placed(float4(p, 1), w), 1.0f, 0.0f, 1e9f, 1e9f }; \\
         float e = length(m.p) - w[13]; \\
         if (e < 0.05f * w[13]) { const float3 from = m.p; (void)from; maps e = max(e, stepFor(__VA_ARGS__, m)); tear = min(tear, m.cut * w[12]); } \\
-        e *= w[12]; if (clearing) e = cleared(e, w[12] * placed(float4(p - f.eye.xyz, 0), w), f); \\
+        e *= w[12]; if (clearing) e = cleared(e, w[12] * placed(float4(p - f.viewer.xyz, 0), w), f); \\
         e *= w[14];
     // The same for a chain that tears: `rest` are the maps after the tear. The other side is only looked
     // at when the step would cross.
@@ -445,7 +449,7 @@ enum ShaderLibrary {
             } \\
             tear = min(tear, m.cut * w[12]); \\
         } \\
-        e *= w[12]; if (clearing) e = cleared(e, w[12] * placed(float4(p - f.eye.xyz, 0), w), f); \\
+        e *= w[12]; if (clearing) e = cleared(e, w[12] * placed(float4(p - f.viewer.xyz, 0), w), f); \\
         e *= w[14];
 
     // Multiplies by `k` what lies `rel` from a centre: its factor now, whether the factor still grows
@@ -683,11 +687,10 @@ enum ShaderLibrary {
     struct Pass { uint block, parent; };
     // Shared rays: how far a whole block of pixels is clear. (Clear.of_neighbour)
     kernel void blocks(constant Frame& f [[buffer(0)]], constant Arena& a [[buffer(1)]], constant Pass& pass [[buffer(2)]],
-                       device const float* in [[buffer(3)]], device float* out [[buffer(4)]], uint2 id [[thread_position_in_grid]]) {
+                       device const float* in [[buffer(3)]], device float* out [[buffer(4)]], constant float* edges [[buffer(6)]], uint2 id [[thread_position_in_grid]]) {
         float t = 0;
         if (pass.parent) { uint2 q = id * pass.block / pass.parent; t = in[q.y * ((f.size.x + pass.parent - 1) / pass.parent) + q.x]; }
-        const float3 rd = rayDirection((float2(id) + 0.5f) * float(pass.block), f);
-        const float spread = 0.7072f * float(pass.block) * f.pixel;
+        const Aim look = aim(id, pass.block, f, edges); const float3 rd = look.rd; const float spread = look.spread;
         for (int i = 0; i < 300 && t < f.far; ++i) {
             float e = marchBlocks(f.eye.xyz + t * rd, f, a, kClears), gap = spread * t;
             if (e < 3.0f * gap) break;
@@ -730,26 +733,26 @@ enum ShaderLibrary {
         return normalize(k.xyy * marchAll(p + k.xyy * e, f, a, o, tear) + k.yyx * marchAll(p + k.yyx * e, f, a, o, tear)
                        + k.yxy * marchAll(p + k.yxy * e, f, a, o, tear) + k.xxx * marchAll(p + k.xxx * e, f, a, o, tear));
     }
-    // How far from the viewer the clearing changes anything.
-    static float clearedReach(constant Frame& f) { return f.clearing.x * (f.clearing.y > 0 ? 1.7320509f : 1.0f) + 2.0f * f.clearing.z; }
+    // How far from the eye the clearing changes anything. `viewer.w` is how far the eye is from the viewer's own middle.
+    static float clearedReach(constant Frame& f) { return f.clearing.x * (f.clearing.y > 0 ? 1.7320509f : 1.0f) + 2.0f * f.clearing.z + f.viewer.w; }
     // Room cleared around the viewer has a soft edge, which only a distance can draw. Past it the shape is as
     // it was. So where shapes lie behind folds, everything is marched up to there first, and solved from there
     // on. A pass of its own: few rays need it, and inside the geometry pass it slows them all.
     kernel void nearby(constant Frame& f [[buffer(0)]], constant Arena& a [[buffer(1)]], constant Pass& pass [[buffer(2)]],
-                       device const float* in [[buffer(3)]], device Record* out [[buffer(4)]], uint2 id [[thread_position_in_grid]]) {
+                       device const float* in [[buffer(3)]], device Record* out [[buffer(4)]], constant float* edges [[buffer(6)]], uint2 id [[thread_position_in_grid]]) {
         float t = 0; if (pass.parent) { uint2 q = id / pass.parent; t = in[q.y * ((f.size.x + pass.parent - 1) / pass.parent) + q.x]; }
-        const float3 eye = f.eye.xyz, rd = rayDirection(float2(id) + 0.5f, f); const float stop = min(f.far, clearedReach(f)); Record r = { -1.0f, 0, kNothing, 0 }; int who = -1;
+        const Aim look = aim(id, 1, f, edges); const float3 eye = f.eye.xyz, rd = look.rd; const float pixel = look.pixel, stop = min(f.far, clearedReach(f)); Record r = { -1.0f, 0, kNothing, 0 }; int who = -1;
         for (int i = 0; i < int(f.steps) && t < stop; ++i) {
             float tear = 1e9f, e = marchAll(eye + t * rd, f, a, who, tear);
-            if (e < f.hitSize * f.pixel * t * f.step) { r = { t, packNormal(slope(eye + t * rd, 0.5f * f.pixel * t, f, a)), uint(who), 0 }; break; }
-            t += kTears ? min(e, tear + 0.25f * f.pixel * t + 1e-5f) : e;
+            if (e < f.hitSize * pixel * t * f.step) { r = { t, packNormal(slope(eye + t * rd, 0.5f * pixel * t, f, a)), uint(who), 0 }; break; }
+            t += kTears ? min(e, tear + 0.25f * pixel * t + 1e-5f) : e;
         }
         out[id.y * f.size.x + id.x] = r;
     }
     kernel void geometry(constant Frame& f [[buffer(0)]], constant Arena& a [[buffer(1)]], constant Pass& pass [[buffer(2)]],
                          device const float* in [[buffer(3)]], device Record* out [[buffer(4)]],
-                         device const float* cleared [[buffer(5)]], uint2 id [[thread_position_in_grid]]) {
-        const float3 eye = f.eye.xyz, rd = rayDirection(float2(id) + 0.5f, f), light = f.light.xyz;
+                         device const float* cleared [[buffer(5)]], constant float* edges [[buffer(6)]], uint2 id [[thread_position_in_grid]]) {
+        const Aim look = aim(id, 1, f, edges); const float3 eye = f.eye.xyz, rd = look.rd, light = f.light.xyz; const float pixel = look.pixel;
         int owner; SolvedHit hit = solveAll(eye, rd, a, owner);
         if (kFolds || kMarches) {
             float t = 0; bool landed = false;
@@ -765,10 +768,10 @@ enum ShaderLibrary {
                 const float stop = min(hit.t, f.far); int who = -1;
                 for (int i = 0; i < int(f.steps) && t < stop; ++i) {
                     float tear = 1e9f, e = marchRest(eye + t * rd, f, a, who, tear);
-                    if (e < f.hitSize * f.pixel * t * f.step) { landed = true; break; }
-                    t += kTears ? min(e, tear + 0.25f * f.pixel * t + 1e-5f) : e;   // to the tear, and just across (step_to_cut)
+                    if (e < f.hitSize * pixel * t * f.step) { landed = true; break; }
+                    t += kTears ? min(e, tear + 0.25f * pixel * t + 1e-5f) : e;   // to the tear, and just across (step_to_cut)
                 }
-                if (landed) { hit.t = t; owner = who; hit.normal = slope(eye + t * rd, 0.5f * f.pixel * t, f, a); }
+                if (landed) { hit.t = t; owner = who; hit.normal = slope(eye + t * rd, 0.5f * pixel * t, f, a); }
             }
         }
         Record r = { -1.0f, 0, kNothing, 0 };
@@ -776,7 +779,7 @@ enum ShaderLibrary {
             r.t = hit.t; r.owner = uint(owner); r.normal = packNormal(hit.normal);
             r.light = max(dot(hit.normal, light), 0.0f);
             if (r.light > 0 && f.shadows) {
-                const float lift = 1.5f * f.pixel * hit.t; const float3 p = eye + hit.t * rd + lift * hit.normal;
+                const float lift = 1.5f * pixel * hit.t; const float3 p = eye + hit.t * rd + lift * hit.normal;
                 if (occludedBySolved(p, light, a)) r.light = 0;
                 else if (kFolds || kMarches) {
                     // Shapes behind folds too: a shadow ray only asks whether, not where, and marching answers that sooner.
@@ -795,15 +798,27 @@ enum ShaderLibrary {
 
     struct Look { float4 sky; float ambient; uint count; float2 pad; };
     kernel void look(constant Frame& f [[buffer(0)]], constant Look& look [[buffer(1)]], constant float4* colors [[buffer(2)]],
-                     device const Record* in [[buffer(3)]], device uchar4* out [[buffer(4)]], uint2 id [[thread_position_in_grid]]) {
+                     device const Record* in [[buffer(3)]], device uchar4* out [[buffer(4)]], constant float* edges [[buffer(6)]], uint2 id [[thread_position_in_grid]]) {
         const Record r = in[id.y * f.size.x + id.x];
-        float3 c = look.sky.rgb * mix(1.15f, 0.6f, float(id.y) / float(f.size.y));
+        float3 c = look.sky.rgb * mix(1.15f, 0.6f, saturate(0.5f - aim(id, 1, f, edges).rd.y));
         if (r.owner != kNothing) {
             const float3 n = unpackNormal(r.normal);
             const float4 whole = colors[r.owner & 0xffffff]; const float3 own = whole.w > 0 ? colors[uint(whole.w) + (r.owner >> 24)].rgb : whole.rgb;
             c = own * (look.ambient * (0.65f + 0.35f * n.y) * (0.5f + look.sky.rgb) + (1.0f - look.ambient) * r.light);
         }
         out[id.y * f.size.x + id.x] = uchar4(uchar3(pow(saturate(c), 1.0f / 2.2f) * 255.0f + 0.5f), 255);
+    }
+    // Puts the finished picture on a display that wants colour and depth, pixel for pixel. `depths` turns a distance straight
+    // ahead into the display's depth.
+    struct Corner { float4 at [[position]]; uint layer [[render_target_array_index]]; };
+    struct Shown { float4 color [[color(0)]]; float depth [[depth(any)]]; };
+    vertex Corner corner(uint i [[vertex_id]], constant uint& layer [[buffer(0)]]) { return { float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1), layer }; }
+    fragment Shown shown(Corner c [[stage_in]], constant Frame& f [[buffer(0)]], constant float2& depths [[buffer(1)]], device const uchar4* picture [[buffer(2)]],
+                         device const Record* records [[buffer(3)]], constant float* edges [[buffer(6)]], constant float2& corner [[buffer(7)]], constant uint& decodes [[buffer(8)]]) {
+        const uint2 id = min(uint2(c.at.xy - corner), f.size - 1); const uint i = id.y * f.size.x + id.x; const Record r = records[i];
+        const float ahead = r.t * dot(aim(id, 1, f, edges).rd, f.forward.xyz);
+        const float3 stored = float3(picture[i].rgb) / 255.0f;
+        return { float4(decodes ? pow(stored, 2.2f) : stored, 1), r.owner == kNothing ? 0.0f : saturate((depths.y - depths.x * ahead) / ahead) };
     }
     // Puts the finished picture on screen.
     kernel void show(device const uchar4* picture [[buffer(0)]], texture2d<float, access::write> screen [[texture(0)]], uint2 id [[thread_position_in_grid]]) {
