@@ -1024,7 +1024,7 @@ actor Renderer {
 
             // === UI UPDATE COORDINATION ===
             // Use UIUpdateCoordinator to prevent UI blocking during heavy fractal rendering.
-            uiUpdateCoordinator?.scheduleUIUpdate(fps: updatedFPS, currentTime: time)
+            uiUpdateCoordinator?.scheduleUIUpdate(fps: updatedFPS, gpuMs: engineTrial.gpuMs > 0 ? engineTrial.gpuMs : nil, currentTime: time)
 
             // Periodic FPS console logging (every 2 seconds)
             if RENDERER_DEBUG && time - lastFPSConsoleLogTime > 2.0 {
@@ -1059,7 +1059,7 @@ actor Renderer {
         // The Verified Engine trial draws the whole scene, so the upscale and
         // the direct pass are left out. The menu and the portal still follow.
         let drawnByEngine = encodeEngineTrial(
-            isPlain: prepared.convolution == nil && prepared.stack.isEmpty, castsShadows: settingsSnapshot.shadowsEnabled,
+            isPlain: prepared.convolution == nil && prepared.stack.isEmpty, settings: settingsSnapshot,
             drawable: drawable, commandBuffer: commandBuffer)
 
         // Foveated upscale (Upscaling setting below 100%): raymarch into a
@@ -1228,6 +1228,10 @@ actor Renderer {
         if upscaleReport.resetCostModel { adaptiveRenderQuality.resetCostModel() }
         if engineTrial.isDrawing != drawnByEngine {
             engineTrial.isDrawing = drawnByEngine
+            engineTrial.gpuMs = 0
+            Task { @MainActor [weak appModel] in
+                appModel?.renderMetrics.renderPath = drawnByEngine ? "Verified Engine" : "fragment"
+            }
             frameBreakdown.upscaleCostModelReset = true
             adaptiveRenderQuality.resetCostModel()
         }
