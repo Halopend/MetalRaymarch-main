@@ -83,7 +83,7 @@ enum FoveatedUpscaleLanding {
         let eyePlan = plan.eyes[eye]
         let region = eyePlan.landingRegion
         if let output = spatialOutput(plan: plan, entry: entry) {
-            guard eyePlan.packedSize.width <= output.width, eyePlan.packedSize.height <= output.height,
+            guard region.width <= output.width, region.height <= output.height,
                   eye < output.arrayLength else { return false }
         }
         return region.width > 0 && region.height > 0
@@ -137,18 +137,7 @@ enum FoveatedUpscaleLanding {
             contentSize: SIMD2(Float(eyePlan.contentSize.width), Float(eyePlan.contentSize.height)),
             eye: UInt32(eye), spatial: output == nil ? 0 : 1,
             colorEncoding: FoveatedUpscale.colorEncoding(for: entry.key.colorFormat).rawValue,
-            packed: 0, edgeDensity: 1, packingHalf: .zero, edge: edge, packingX: .zero, packingY: .zero)
-        if let packing = eyePlan.packing {
-            func axis(_ axis: FoveatedUpscale.AxisPacking) -> (map: SIMD4<Float>, half: Float) {
-                (SIMD4(Float(axis.centre), Float(axis.origin), Float(axis.clear), Float(axis.falloff)), Float(axis.half))
-            }
-            let x = axis(packing.x), y = axis(packing.y)
-            params.packed = 1
-            params.edgeDensity = Float(packing.x.edgeDensity)
-            params.packingHalf = SIMD2(x.half, y.half)
-            params.packingX = x.map
-            params.packingY = y.map
-        }
+            edge: edge)
 
         let sharedWidth = min(destination.color.width, destination.depth.width)
         let sharedHeight = min(destination.color.height, destination.depth.height)

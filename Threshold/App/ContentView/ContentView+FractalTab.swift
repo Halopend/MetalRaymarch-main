@@ -832,6 +832,14 @@ extension ContentView {
                             help: "Shows how many steps each ray took to converge instead of the image. Blue is few steps and red is most of the Max Ray Steps budget. White rays ran out of steps. Black rays never marched. Not saved with the scene.") { v in
                     MarchHeatmapSwitch.shared.enabled = v
                 }
+
+                #if os(visionOS)
+                accelToggleCompact("Foveation View",
+                            isOn: FoveationViewSwitch.shared.enabled,
+                            help: "Colours the picture by how closely rays are spaced. Red is the sharpest area and blue the coarsest. If the red area moves with your eyes, foveation is following your gaze. Not saved with the scene.") { v in
+                    FoveationViewSwitch.shared.enabled = v
+                }
+                #endif
             }
           }
           .padding(12)
@@ -1561,34 +1569,6 @@ extension ContentView {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            // ── Peripheral Detail: extra falloff toward the edge of vision. ──
-            // It is part of the upscale pass, so it needs Upscaling on.
-            let peripheralActive = autoUpscaling || stops[stopIndex] < QualityConfig.visionUpscaleScaleOff
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Peripheral Detail")
-                Picker("Peripheral Detail", selection: Binding(
-                    get: { QualityConfig.nearestVisionPeripheralDetailOption(cache.quality.visionPeripheralDetail) },
-                    set: { v in
-                        cache.quality.visionPeripheralDetail = v
-                        cache.push(\.visionPeripheralDetail, value: v)
-                    }
-                )) {
-                    Text("Full Detail").tag(QualityConfig.visionPeripheralDetailFull)
-                    Text("Reduced Detail").tag(QualityConfig.visionPeripheralDetailReduced)
-                    Text("Low Detail").tag(QualityConfig.visionPeripheralDetailLow)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                if explained {
-                    Text("Renders fewer rays toward the edge of your vision and keeps the centre as it is. Works while Upscaling is on.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.top, 4)
-            .disabled(!peripheralActive)
-            .opacity(peripheralActive ? 1 : 0.45)
             // The control shows the stored setting; say so when the renderer
             // is using the developer override instead.
             if let override = QualityConfig.visionUpscaleOverrideScale() {

@@ -414,7 +414,7 @@ inline FragmentOutput fragmentMain(ColorInOut in,
     // Raymarch Heatmap (diagnostic view): replace the shaded image with the
     // primary march's distance-evaluation count. Rays clipped before marching
     // are black; rays that spent the whole budget without converging are white.
-    if (uniforms.marchHeatmapEnabled != 0) {
+    if (uniforms.marchHeatmapEnabled == 1) {
         const bool converged = sceneResult.distGlow.x < kRayMissThreshold;
         // A hit's loop index is one short of its evaluation count.
         const int evals = max(sceneResult.steps, 0) + (converged ? 1 : 0);

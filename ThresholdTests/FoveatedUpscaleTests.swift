@@ -537,11 +537,41 @@ struct FoveatedUpscaleTests {
 
     // MARK: - Layout and estimator
 
+    @Test("Foveation View is reddest where the map is densest, drawn direct or upscaled")
+    func foveationView() async throws {
+        guard let rig = try await Self.rig(.bgra8Unorm_srgb) else { return }
+        let map = try rig.map(quality: 1)
+        var eyes = rig.eyes()
+        eyes.uniforms.0.marchHeatmapEnabled = 2
+        eyes.uniforms.1.marchHeatmapEnabled = 2
+        let clear = rig.clear(passthrough: false)
+        let inputs = try rig.inputs(map: map, scale: 0.5)
+        let direct = try rig.drawable(), upscaled = try rig.drawable()
+        try await rig.renderReference(map: map, eyes: eyes, into: direct, clearColor: clear)
+        let (plan, entry) = try rig.plan(inputs)
+        try await rig.renderUpscaled(plan: plan, entry: entry, inputs: inputs, eyes: eyes, sceneClear: clear,
+                                     landings: [.init(plan: plan, drawable: upscaled, clearColor: clear)])
+        for drawable in [direct, upscaled] {
+            let image = try await rig.read(drawable, inputs: inputs)[0].color
+            // Share of red in the light around a point of the screen.
+            func red(_ x: Float, _ y: Float) -> Float {
+                let size = Float(rig.scene.screenSize)
+                let p = map.physicalCoordinates(screenCoordinates: MTLCoordinate2D(x: x * size, y: y * size), layer: 0)
+                var sum = SIMD4<Float>.zero
+                for dy in -8...8 { for dx in -8...8 { sum += image[Int(p.x) + dx, Int(p.y) + dy] } }
+                return (sum.x - sum.z) / (sum.x + sum.y + sum.z)
+            }
+            // Eye 0's map is densest near (0.65, 0.35) of the screen.
+            #expect(red(0.65, 0.35) > red(0.08, 0.35) + 0.1)
+            #expect(red(0.65, 0.35) > red(0.65, 0.92) + 0.1)
+        }
+    }
+
     @Test("The Swift parameter blocks have the layout the shaders assert")
     func parameterLayout() {
         #expect(MemoryLayout<FoveatedUpscaleParams>.stride == 224)
         #expect(MemoryLayout<FoveatedUpscaleEyeParams>.stride == 112)
-        #expect(MemoryLayout<FoveatedUpscaleLandingParams>.stride == 96)
+        #expect(MemoryLayout<FoveatedUpscaleLandingParams>.stride == 48)
         var eye = FoveatedUpscale.EyeParams.disabled
         eye.enabled = 1
         eye.lutOffset = SIMD2(7, 11)

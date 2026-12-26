@@ -375,6 +375,22 @@ final class MarchHeatmapSwitch {
 }
 
 
+/// Foveation View diagnostic on Vision Pro: colours the picture by how far
+/// apart neighbouring rays are, after the compositor's rate map and Upscaling.
+/// Not saved. The render thread reads the plain `isEnabled` mirror.
+@Observable
+final class FoveationViewSwitch {
+    @MainActor static let shared = FoveationViewSwitch()
+
+    /// Render-thread mirror; written only from the main thread.
+    nonisolated(unsafe) static var isEnabled = false
+
+    var enabled: Bool = FoveationViewSwitch.isEnabled {
+        didSet { Self.isEnabled = enabled }
+    }
+}
+
+
 /// Show Polytope, the guide lines of the primitive repeat being edited. Never
 /// saved, and drawn only while the repeat's panel is on screen, so a scene is
 /// not left with an outline nobody can switch off. The render thread reads the

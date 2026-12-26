@@ -22,35 +22,6 @@ inline float3 postEdgeOutline(float3 color, float gradient, float threshold, flo
 
 constant float3 postLumaWeights = float3(0.2126f, 0.7152f, 0.0722f);
 
-// One axis of FoveatedUpscale.AxisPacking: physical coordinate to packed.
-inline float foveatedPackedCoordinate(float p, float4 axis, float halfWidth, float edgeDensity) {
-    float d = p - axis.x;
-    float a = abs(d);
-    float w = a <= axis.z ? a
-        : axis.z + axis.w * log(1.0f + (min(a, halfWidth) - axis.z) / axis.w) + edgeDensity * max(a - halfWidth, 0.0f);
-    return axis.y + (d < 0.0f ? -w : w);
-}
-
-// Where the reconstruction holds physical position p: p itself, unless the
-// periphery is packed. In the clear zone both are the same pixel centre.
-inline float2 foveatedUpscalePacked(constant FoveatedUpscaleLandingParams& params, float2 p) {
-    if (params.packed == 0) { return p; }
-    return float2(foveatedPackedCoordinate(p.x, params.packingX, params.packingHalf.x, params.edgeDensity),
-                  foveatedPackedCoordinate(p.y, params.packingY, params.packingHalf.y, params.edgeDensity));
-}
-
-// The scaler's output at a packed position: that pixel, or between pixels
-// once the packing has moved off their centres.
-inline float3 foveatedUpscaleReconstructed(texture2d_array<float> reconstructed,
-                                           constant FoveatedUpscaleLandingParams& params, float2 v) {
-    if (params.packed == 0) {
-        uint2 last = uint2(reconstructed.get_width(), reconstructed.get_height()) - 1u;
-        return reconstructed.read(min(uint2(v), last), params.eye).rgb;
-    }
-    constexpr sampler texels(coord::pixel, filter::linear, address::clamp_to_edge);
-    return reconstructed.sample(texels, v, params.eye).rgb;
-}
-
 // Luminance of the upscaled image at another physical pixel of the eye, for
 // an outline window wider than one pixel: the scaler's output or, without
 // one, a filtered read of the low-resolution image. The range and coverage
@@ -58,11 +29,11 @@ inline float3 foveatedUpscaleReconstructed(texture2d_array<float> reconstructed,
 inline float foveatedUpscaleLandingLuma(texture2d_array<float> lowColor, texture2d_array<float> reconstructed,
                                         constant FoveatedUpscaleLandingParams& params, float2 position) {
     float2 extent = params.contentSize * params.factor;
-    position = foveatedUpscalePacked(params, position);
     position = clamp(position, float2(0.5f), extent - 0.5f);
     float3 stored;
     if (params.spatial != 0) {
-        stored = foveatedUpscaleReconstructed(reconstructed, params, position);
+        uint2 last = uint2(reconstructed.get_width(), reconstructed.get_height()) - 1u;
+        stored = reconstructed.read(min(uint2(position), last), params.eye).rgb;
     } else {
         constexpr sampler texels(coord::pixel, filter::linear, address::clamp_to_edge);
         float2 u = clamp(position / params.factor, float2(0.5f), params.contentSize - 0.5f);
@@ -89,8 +60,7 @@ fragment FoveatedUpscaleLandingOut foveatedUpscaleLandingFragment(
     constant FoveatedUpscaleLandingParams& params [[buffer(0)]])
 {
     // Held inside the texels that were shaded for this eye's region.
-    float2 packed = foveatedUpscalePacked(params, in.position.xy);
-    float2 u = clamp(packed / params.factor, float2(0.5f), params.contentSize - 0.5f);
+    float2 u = clamp(in.position.xy / params.factor, float2(0.5f), params.contentSize - 0.5f);
     float2 corner = u - 0.5f;
     float2 weight = corner - floor(corner);
     uint2 lo = uint2(floor(corner));
@@ -117,7 +87,7 @@ fragment FoveatedUpscaleLandingOut foveatedUpscaleLandingFragment(
         // monotonic, so the range is the same one in either space.)
         float3 low = min(min(c00.rgb, c10.rgb), min(c01.rgb, c11.rgb));
         float3 high = max(max(c00.rgb, c10.rgb), max(c01.rgb, c11.rgb));
-        float3 scaled = foveatedUpscaleDecodeColor(foveatedUpscaleReconstructed(reconstructed, params, packed),
+        float3 scaled = foveatedUpscaleDecodeColor(reconstructed.read(uint2(in.position.xy), params.eye).rgb,
                                                    params.colorEncoding);
         rgb = clamp(scaled, low, high);
         // The scaler steepens colour across a coverage edge while alpha (below)

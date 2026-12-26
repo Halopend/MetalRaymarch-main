@@ -296,20 +296,6 @@ struct QualityConfig: Codable, Equatable, Sendable {
         visionUpscaleScale40, visionUpscaleScale33,
     ]
     static let visionMinUpscaleScale: Float = visionUpscaleScale33
-    /// Peripheral Detail: the share of rays per axis kept at the edge of
-    /// vision, on top of the compositor's own foveation. Full = no extra
-    /// falloff. Applies while Upscaling is on; see FoveatedPeriphery.swift.
-    static let visionPeripheralDetailFull: Float = 1.0
-    static let visionPeripheralDetailReduced: Float = 0.5
-    static let visionPeripheralDetailLow: Float = 0.33
-    static let visionPeripheralDetailOptions: [Float] = [
-        visionPeripheralDetailFull, visionPeripheralDetailReduced, visionPeripheralDetailLow,
-    ]
-    static func nearestVisionPeripheralDetailOption(_ value: Float) -> Float {
-        guard value.isFinite else { return visionPeripheralDetailFull }
-        return visionPeripheralDetailOptions.min { abs($0 - value) < abs($1 - value) } ?? visionPeripheralDetailFull
-    }
-
     /// First-launch Upscaling on Vision Pro.
     static let visionDefaultUpscaleScale: Float = visionUpscaleScale50
 
@@ -403,7 +389,6 @@ struct QualityConfig: Codable, Equatable, Sendable {
         self.resolutionScale = self.resolutionScale.clamped(to: ControlCatalog.resolutionScale)
         self.renderQuality = Self.clampedVisionRenderQuality(self.renderQuality)
         self.visionUpscaleScale = Self.nearestVisionUpscaleScaleOption(self.visionUpscaleScale)
-        self.visionPeripheralDetail = Self.nearestVisionPeripheralDetailOption(self.visionPeripheralDetail)
         self.coneMarchStrength = self.coneMarchStrength.clamped(to: ControlCatalog.coneMarchStrength)
         self.overRelaxationMax = self.overRelaxationMax.clamped(to: ControlCatalog.overRelaxationMax)
         self.distanceLODStrength = self.distanceLODStrength.clamped(
@@ -430,7 +415,6 @@ struct QualityConfig: Codable, Equatable, Sendable {
         try ConfigField.decode(DeviceQualityValues.fields, into: &device, from: decoder)
         self.renderQuality = Self.clampedVisionRenderQuality(self.renderQuality)
         self.visionUpscaleScale = Self.nearestVisionUpscaleScaleOption(self.visionUpscaleScale)
-        self.visionPeripheralDetail = Self.nearestVisionPeripheralDetailOption(self.visionPeripheralDetail)
         if self.tileSize == 2 { self.tileSize = 0 } // Removed Quad Shared mode.
     }
 
@@ -578,10 +562,6 @@ struct DeviceQualityValues: Equatable, Sendable {
     // engages it.
     var visionUpscaleScale: Float = QualityConfig.visionDefaultUpscaleScale
 
-    // Vision Pro: rays kept per axis at the edge of vision while Upscaling is
-    // on. 1.0 = no falloff beyond the compositor's own foveation.
-    var visionPeripheralDetail: Float = QualityConfig.visionPeripheralDetailFull
-
     // Vision Pro: auto-lower Render Quality to hold the frame rate, recovering
     // toward the slider (treated as a ceiling) when FPS has headroom. The slider
     // value is the maximum; the governor only renders at or below it. See
@@ -635,7 +615,6 @@ struct DeviceQualityValues: Equatable, Sendable {
         ConfigField("renderQuality", \.renderQuality),
         ConfigField("tileSize", \.tileSize),
         ConfigField("visionUpscaleScale", \.visionUpscaleScale),
-        ConfigField("visionPeripheralDetail", \.visionPeripheralDetail),
         ConfigField("adaptiveRenderQualityEnabled", \.adaptiveRenderQualityEnabled),
         ConfigField("adaptiveUpscaleEnabled", \.adaptiveUpscaleEnabled),
         ConfigField("bakeStableShaderParameters", \.bakeStableShaderParameters),

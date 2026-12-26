@@ -40,18 +40,13 @@ extension FoveatedUpscale {
     /// texture. A view without a usable map keeps its place in `eyes` (with
     /// the viewport's size standing in for the region) so that `ineligibility`
     /// names the missing map instead of a view count.
-    ///
-    /// `peripheralDetail` below 1 packs the periphery (FoveatedPeriphery.swift).
     static func inputs(textureSize: Size, colorFormat: MTLPixelFormat, depthFormat: MTLPixelFormat,
                        layered: Bool, views: [ViewTarget], rateMaps: [MTLRasterizationRateMap],
-                       scale: Float, qualityPinned: Bool = false, peripheralDetail: Float = 1) -> Inputs {
+                       scale: Float, qualityPinned: Bool = false) -> Inputs {
         let eyes = views.enumerated().map { index, view -> Eye in
             if let selection = rateMapSelection(rateMaps: rateMaps, viewCount: views.count, eye: index) {
-                var eye = Eye(viewport: view.viewport, textureIndex: view.textureIndex, sliceIndex: view.sliceIndex,
-                              rateMap: selection.map, layer: selection.layer)
-                eye.packing = packing(map: selection.map, layer: selection.layer, physicalSize: eye.physicalSize,
-                                      detail: peripheralDetail)
-                return eye
+                return Eye(viewport: view.viewport, textureIndex: view.textureIndex, sliceIndex: view.sliceIndex,
+                           rateMap: selection.map, layer: selection.layer)
             }
             func extent(_ value: Double) -> Int {
                 value.isFinite ? Int(min(max(value.rounded(), 0), 1_000_000)) : 0
@@ -130,7 +125,6 @@ extension FoveatedUpscale {
 
         private(set) var path: Path?
         private(set) var scale: Float?
-        private(set) var peripheralDetail: Float?
         private var fallbackFrames = 0
 
         init() {}
@@ -138,23 +132,19 @@ extension FoveatedUpscale {
         /// - Parameters:
         ///   - drawn: the path the frame was encoded with.
         ///   - scale: the resolved scale in effect (1 when off).
-        ///   - peripheralDetail: the ray density left at the edge of vision;
-        ///     like the scale, it changes what a frame costs.
         ///   - planned: `FramePlan.path` (`.direct` when off).
         ///   - planTransient: `FramePlan.transient`.
         ///   - buildRefused: `StereoSpatialUpscaler.Applied.buildRefused`: the
         ///     plan waits for a build that will not happen, so the frame is
         ///     not a stand-in for anything.
-        mutating func record(drawn: Path, scale: Float, peripheralDetail: Float = 1, planned: Path, planTransient: Bool,
+        mutating func record(drawn: Path, scale: Float, planned: Path, planTransient: Bool,
                              buildRefused: Bool) -> Signal {
             let pathChanged = path != nil && path != drawn
-            let scaleChanged = self.scale != nil
-                && (self.scale != scale || self.peripheralDetail != peripheralDetail)
+            let scaleChanged = self.scale != nil && self.scale != scale
             fallbackFrames = planned != drawn ? fallbackFrames + 1 : 0
             let standIn = fallbackFrames > 0 && fallbackFrames <= Self.fallbackTransientFrames
             path = drawn
             self.scale = scale
-            self.peripheralDetail = peripheralDetail
             let changed = pathChanged || scaleChanged
             return Signal(transient: changed || standIn || (planTransient && !buildRefused),
                           resetCostModel: changed, pathChanged: pathChanged)
@@ -244,11 +234,6 @@ final class FoveatedUpscaleDriver {
         var inputs: FoveatedUpscale.Inputs?
         var buildRefused = false
         var fallbackReason: String?
-
-        /// Edge density of the packing in use, 1 without one.
-        var peripheralDetail: Float {
-            inputs?.eyes.first?.packing.map { Float($0.x.edgeDensity) } ?? 1
-        }
     }
     private var pending = Pending()
     private var lastLoggedFallback: String?
@@ -458,8 +443,7 @@ final class FoveatedUpscaleDriver {
     func finishFrame(drawn: Path) -> Report {
         let previous = tracker.path
         let plan = pending.plan
-        let signal = tracker.record(drawn: drawn, scale: pending.scale,
-                                    peripheralDetail: pending.peripheralDetail, planned: plan?.path ?? .direct,
+        let signal = tracker.record(drawn: drawn, scale: pending.scale, planned: plan?.path ?? .direct,
                                     planTransient: plan?.transient ?? false, buildRefused: pending.buildRefused)
         if signal.pathChanged || (previous == nil && drawn != .direct) {
             Self.log.info("""

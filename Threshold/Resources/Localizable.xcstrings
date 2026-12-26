@@ -37845,52 +37845,22 @@
         }
       }
     },
-    "Full Detail" : {
+    "Foveation View" : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Complet"
+            "value" : "Vue de la fovéation"
           }
         }
       }
     },
-    "Low Detail" : {
+    "Colours the picture by how closely rays are spaced. Red is the sharpest area and blue the coarsest. If the red area moves with your eyes, foveation is following your gaze. Not saved with the scene." : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bas"
-          }
-        }
-      }
-    },
-    "Peripheral Detail" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Détail périphérique"
-          }
-        }
-      }
-    },
-    "Reduced Detail" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réduit"
-          }
-        }
-      }
-    },
-    "Renders fewer rays toward the edge of your vision and keeps the centre as it is. Works while Upscaling is on." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Calcule moins de rayons vers le bord de votre vision et garde le centre tel quel. Fonctionne lorsque la mise à l’échelle est activée."
+            "value" : "Colore l’image selon l’espacement des rayons. Le rouge est la zone la plus nette et le bleu la plus grossière. Si la zone rouge suit vos yeux, la fovéation suit votre regard. Non enregistré avec la scène."
           }
         }
       }

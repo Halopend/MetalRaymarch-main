@@ -108,6 +108,16 @@ fragment FragmentOutput fragmentShader(ColorInOut in [[stage_in]],
         discard_fragment();
         return output;
     }
+    if (uniforms.marchHeatmapEnabled == 2) {
+        // Foveation View (diagnostic): the distance to the next ray in display
+        // pixels, in bands half an octave wide. Red is one pixel per ray, blue
+        // 32 or more; the scene stays visible underneath by its brightness.
+        float octaves = log2(max(footprint / max(uniforms.pixelFootprintPerDist, 1e-9f), 1.0f));
+        float band = floor(octaves * 2.0f) * 0.5f;
+        float3 heat = pow(marchHeatmapColor(1.0f - saturate(band / 5.0f) * 0.9f - 0.05f), float3(2.2f));
+        float luma = saturate(dot(output.color.rgb, float3(0.2126f, 0.7152f, 0.0722f)));
+        output.color = float4(heat * (0.45f + 0.55f * sqrt(luma)), 1.0f);
+    }
     if (upscale.eyes[ampId].enabled != 0) {
         output.color.rgb = foveatedUpscaleEncodeColor(output.color.rgb, upscale.eyes[ampId].colorEncoding);
     }

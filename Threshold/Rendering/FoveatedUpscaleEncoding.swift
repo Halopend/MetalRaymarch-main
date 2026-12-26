@@ -119,8 +119,7 @@ extension FoveatedUpscale {
             var floatCount = 0
             for (eye, eyePlan) in zip(inputs.eyes, plan.eyes) {
                 guard let map = eye.rateMap, eye.layer >= 0, eye.layer < map.layerCount else { return nil }
-                let layout = eyePlan.packing.map { lutLayout(packing: $0, baseOffset: floatCount) }
-                    ?? lutLayout(map: map, physicalSize: eyePlan.physicalSize, baseOffset: floatCount)
+                let layout = lutLayout(map: map, physicalSize: eyePlan.physicalSize, baseOffset: floatCount)
                 layouts.append(layout)
                 floatCount += layout.floatCount
             }
@@ -138,14 +137,8 @@ extension FoveatedUpscale {
                       let params = eyeParams(plan: plan, inputs: inputs, eye: index, lut: layouts[index],
                                              projection: matrices[index].projection,
                                              modelView: matrices[index].modelView) else { return nil }
-                let physicalSize = plan.eyes[index].physicalSize
-                if let packing = plan.eyes[index].packing {
-                    fillLUT(map: map, layer: eye.layer, physicalSize: physicalSize, packing: packing,
-                            layout: layouts[index], into: floats)
-                } else {
-                    fillLUT(map: map, layer: eye.layer, physicalSize: physicalSize, layout: layouts[index],
-                            into: floats)
-                }
+                fillLUT(map: map, layer: eye.layer, physicalSize: plan.eyes[index].physicalSize,
+                        layout: layouts[index], into: floats)
                 eyes.append(params)
                 spacings.append((worstFragmentSpacing(lut: UnsafeBufferPointer(floats), layout: layouts[index],
                                                       factor: plan.factor),
