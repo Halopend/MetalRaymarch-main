@@ -84,7 +84,10 @@ final class FrameLoop {
             shared.report { $0.milliseconds += 0.1 * (ms - $0.milliseconds); $0.rate += 0.1 * (1 / max(since, 1e-3) - $0.rate); $0.drawn = drawn; $0.covers = covers }
         }
         command.commit()
+        // For whoever reads the console: what the window shows, every few seconds.
+        count += 1; if count % 270 == 0 { let r = shared.readout; print(String(format: "%@%@: %.1f ms GPU, %.0f frames/s, %d x %d", wanted.name, wanted.options.castsShadows ? " with shadows" : "", r.milliseconds, r.rate, r.drawn.x, r.drawn.y) + (wanted.options.isLocked ? ", locked" : "")); fflush(stdout) }
     }
+    private var count = 0
     private var last = CACurrentMediaTime()
 
     /// The display's spacing of pixels for one eye, and which of its layers is this eye's.

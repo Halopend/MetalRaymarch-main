@@ -6,7 +6,7 @@ import simd
 
 /// What the window and the frame loop tell each other.
 final class Shared: Sendable {
-    struct Wanted: Sendable { var scene = VerifiedEngine.Scene(nodes: []), eye = SIMD3<Float>(), far: Float = 200, options = Renderer.Options(), place = 0 }
+    struct Wanted: Sendable { var scene = VerifiedEngine.Scene(nodes: []), eye = SIMD3<Float>(), far: Float = 200, options = Renderer.Options(), place = 0, name = "" }
     struct Readout: Sendable { var milliseconds = 0.0, rate = 0.0, drawn = SIMD2<Int>(), covers = SIMD2<Int>(), problem: String? }
     private let state = Mutex((Wanted(), Readout()))
     var wanted: Wanted { get { state.withLock { $0.0 } } set { state.withLock { $0.0 = newValue } } }
@@ -40,6 +40,6 @@ final class VisionModel {
 
     private func send() {
         guard let file = scenes.first(where: { $0.name == name }) else { return }
-        shared.wanted = .init(scene: file.scene, eye: file.camera.eye, far: file.camera.far, options: .init(sharesRays: sharesRays, castsShadows: castsShadows, isLocked: locks), place: place)
+        shared.wanted = .init(scene: file.scene, eye: file.camera.eye, far: file.camera.far, options: .init(sharesRays: sharesRays, castsShadows: castsShadows, isLocked: locks), place: place, name: name)
     }
 }
