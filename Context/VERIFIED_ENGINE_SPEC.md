@@ -846,7 +846,7 @@ Fourteen kinds, which cover all 13 that the bundled scenes use: Sphere Inversion
 - The app also computes fog, glow and colours in that time, as before.
 - **Lost in the woods is twice as slow.** Its honeycomb is followed by a Tiling. Stopping at every wall took 87 ms and looking across takes 44. Ignoring the walls, as the app does, takes 33, and here it would have been nearly right: the app passes 0.2%.
 
-- **Being right changes the look.** *Red Right Hand* and *Crash Course* were made in an engine that steps through their outer surface, and what shows today is partly what lies behind it. Drawn correctly, that surface hides it. Such a scene needs its values adjusted, or its own `.threshfx` formula with the old step, as section 2's rule for shortcuts says. Not decided.
+- **Being right changes the look.** *Red Right Hand* and *Crash Course* were made in an engine that steps through their outer surface, and what shows today is partly what lies behind it. Drawn correctly, that surface hides it. Such a scene needs its values adjusted, or its own `.threshfx` formula with the old step, as section 6's rule for shortcuts says. Not decided.
 
 **Scenes that open whole:** 43 of 68. **Not yet:** the Mandelbox scenes (18), Sphere Projection or the Bounding Shape (6), and one plain solid. Flat and other curved tilings are not here either, and no bundled scene uses them. The Linear Rail, which moves a scene as it plays, is noted but not played.
 
