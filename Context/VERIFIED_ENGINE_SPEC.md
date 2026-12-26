@@ -962,7 +962,7 @@ Geometry in GPU milliseconds on the development Mac, fastest frame, both eyes. T
 | Blackout | 37 | 22 | 46 | 5.4 |
 | Lost in the woods | 353 | 182 | 451 | 46 |
 
-**Sharing rays between the eyes does not pay.** The second eye walked through what the first had cleared, pixel by pixel. On all eight scenes tried it was 5 to 17% slower. The time goes to the last steps, less than about a pixel from the surface, and there no whole pixel is known to be clear. Starting from the answer itself would make an eye 1.6 to 6 times faster without shadows, so the last steps are where to look next.
+**Sharing rays between the eyes does not pay.** The second eye walked through what the first had cleared, pixel by pixel. On all eight scenes tried, both eyes together took 7 to 18% longer without shadows. The time goes to the last steps, less than about a pixel from the surface, and there no whole pixel is known to be clear. Starting from the answer itself would make an eye 1.6 to 6 times faster without shadows, so the last steps are where to look next.
 
 **Checked:** against a list of every ball, through the display's own map and an inverted projection; shared against unshared rays; both eyes together against each alone; colours and depths read back from a display-like target.
 
