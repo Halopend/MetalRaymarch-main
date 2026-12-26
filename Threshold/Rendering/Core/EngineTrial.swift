@@ -137,7 +137,7 @@ final class EngineTrial: @unchecked Sendable {
         p.corners = c.aoStrength
         p.bloom = color(c.bloomColorRGB10); p.bloomStrength = c.bloomEnabled != 0 ? c.bloomStrength : 0
         p.saturation = c.saturation * (1 + 0.35 * u.precomputedAudio.bands.x); p.contrast = c.contrast; p.gamma = c.gamma; p.vibrance = c.vibrance
-        p.shadows = c.shadows; p.highlights = c.highlights; p.curve = c.colorCurve; p.tonemap = c.tonemapStrength
+        p.shadows = c.shadows; p.highlights = c.highlights; p.curve = c.colorCurve; p.tonemap = c.tonemapStrength; p.vignette = c.vignetteStrength
         scene.palette = p
         let tint = u.precomputedFog.color
         scene.atmospheres = [fog.atmosphere([0: u.precomputedFog.fog.x, 1: tint.x, 2: tint.y, 3: tint.z])]
