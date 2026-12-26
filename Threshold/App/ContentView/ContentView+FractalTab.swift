@@ -707,6 +707,7 @@ extension ContentView {
                                     range: ClosedRange<Float>,
                                     display: String,
                                     help: LocalizedStringResource,
+                                    spec: ControlSpec? = nil,
                                     onChange: @escaping (Float) -> Void) -> some View {
         Explained(help: help) {
             CompactValueSlider(
@@ -714,7 +715,8 @@ extension ContentView {
                 value: Binding(get: { value }, set: { newValue in onChange(newValue) }),
                 range: range,
                 display: display,
-                tint: .cyan
+                tint: .cyan,
+                spec: spec
             )
         }
     }
@@ -955,7 +957,8 @@ extension ContentView {
                                 value: cache.quality.boundingShapeRadius,
                                 range: ControlCatalog.boundingShapeRadius.range,
                                 display: String(format: "%.2f", locale: .current, cache.quality.boundingShapeRadius),
-                                help: "Radius of the boundary in model units.") { v in
+                                help: "Radius of the boundary in model units.",
+                                spec: ControlCatalog.boundingShapeRadius) { v in
                         cache.quality.boundingShapeRadius = v; cache.push(\.boundingShapeRadius, value: v)
                     }
                 }
@@ -1288,6 +1291,7 @@ extension ContentView {
                         step: 8,
                         display: "\(cache.quality.baseMaxRaySteps)",
                         tint: .cyan,
+                        spec: ControlCatalog.maxRaySteps,
                         onEditingChanged: { isEditing in
                             guard !isEditing else { return }
                             appModel.preparePipeline(
@@ -1348,6 +1352,7 @@ extension ContentView {
             tint: .cyan,
             valueIsOff: !enabled,
             rangeTitle: "Formula Iterations",
+            spec: ControlCatalog.iterations,
             onEditingChanged: { isEditing in
                 guard !isEditing, cache.usesFormulaIterations else { return }
                 appModel.preparePipeline(

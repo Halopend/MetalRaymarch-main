@@ -887,7 +887,7 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { _fractalIterations } }
         set {
             withLock {
-                _fractalIterations = newValue.clamped(to: ControlCatalog.iterations.integerRange)
+                _fractalIterations = newValue.clamped(to: ControlCatalog.iterations.allowedIntegerRange)
             }
         }
     }
@@ -903,7 +903,7 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { authored.quality.values.baseFractalIterations } }
         set {
             withLock {
-                let clamped = newValue.clamped(to: ControlCatalog.iterations.integerRange)
+                let clamped = newValue.clamped(to: ControlCatalog.iterations.allowedIntegerRange)
                 authored.quality.values.baseFractalIterations = clamped
                 _fractalIterations = clamped  // Also update current
             }
@@ -916,7 +916,7 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { authored.quality.values.baseMaxRaySteps } }
         set {
             withLock {
-                let clamped = newValue.clamped(to: ControlCatalog.maxRaySteps.integerRange)
+                let clamped = newValue.clamped(to: ControlCatalog.maxRaySteps.allowedIntegerRange)
                 authored.quality.values.baseMaxRaySteps = clamped
                 _maxRaySteps = clamped  // Also update current
             }
@@ -3657,13 +3657,13 @@ final class RenderSettings: @unchecked Sendable {
         authored.geometry.scale = batch.scale
 
         if let iterations = batch.baseFractalIterations {
-            let clamped = iterations.clamped(to: ControlCatalog.iterations.integerRange)
+            let clamped = iterations.clamped(to: ControlCatalog.iterations.allowedIntegerRange)
             authored.quality.values.baseFractalIterations = clamped
             _fractalIterations = clamped
         }
         if let raySteps = batch.baseMaxRaySteps {
             let clamped = QualityPreset.sceneRaySteps(raySteps, current: authored.quality.values.baseMaxRaySteps, fractalType: authored.geometry.fractalType)
-                .clamped(to: ControlCatalog.maxRaySteps.integerRange)
+                .clamped(to: ControlCatalog.maxRaySteps.allowedIntegerRange)
             authored.quality.values.baseMaxRaySteps = clamped
             _maxRaySteps = clamped
         }

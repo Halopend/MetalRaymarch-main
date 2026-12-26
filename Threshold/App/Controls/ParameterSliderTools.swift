@@ -129,7 +129,10 @@ final class ParameterSliderTools {
 
     func effectiveRange(for key: String?, default base: ClosedRange<Double>,
                         minimum: Float? = nil) -> ClosedRange<Double> {
-        guard let key, !ParameterRangeOverrides.isHardLimited(key), let override = overrides[key] else { return base }
+        guard let key, let override = overrides[key] else { return base }
+        if ParameterRangeOverrides.isHardLimited(key) {
+            return ParameterRangeOverrides.raisedRange(for: key, default: base, override: override)
+        }
         let range = override.applied(to: base)
         guard let minimum else { return range }
         let lower = max(range.lowerBound, Double(minimum))
@@ -138,13 +141,22 @@ final class ParameterSliderTools {
 
     /// Sets one end of a slider's range. Passing `nil`, or the built-in bound,
     /// removes the override on that side. Returns `false` and changes nothing
-    /// if the result would not be a valid range.
+    /// if the result would not be a valid range. A safety-limited control
+    /// accepts only a raised maximum, held to its ceiling.
     @discardableResult
     func setBound(_ bound: Bound, to value: Double?, for key: String,
                   default base: ClosedRange<Double>) -> Bool {
-        guard !ParameterRangeOverrides.isHardLimited(key) else { return false }
         var override = overrides[key] ?? ParameterRangeOverride()
         var proposed = value
+        if ParameterRangeOverrides.isHardLimited(key) {
+            guard bound == .upper, ParameterRangeOverrides.raisableMaximum(for: key) != nil,
+                  value?.isFinite ?? true else { return false }
+            override.lower = nil
+            proposed = value.map {
+                ParameterRangeOverrides.raisedRange(for: key, default: base,
+                                                    override: .init(lower: nil, upper: $0)).upperBound
+            }
+        }
         if let candidate = proposed {
             guard candidate.isFinite else { return false }
             let builtIn = bound == .lower ? base.lowerBound : base.upperBound
@@ -517,8 +529,11 @@ struct ParameterRangeBoundsRow: View {
     var body: some View {
         let override = tools.overrides[rangeKey]
         HStack(spacing: 6) {
-            ParameterRangeBoundField(rangeKey: rangeKey, bound: .lower, defaultRange: defaultRange,
-                                     entry: entry, isOverridden: override?.lower != nil)
+            // A safety-limited control can only have its maximum raised.
+            if !ParameterRangeOverrides.isHardLimited(rangeKey) {
+                ParameterRangeBoundField(rangeKey: rangeKey, bound: .lower, defaultRange: defaultRange,
+                                         entry: entry, isOverridden: override?.lower != nil)
+            }
             Spacer(minLength: 4)
             if override != nil {
                 Button {
@@ -571,6 +586,15 @@ private struct ParameterRangeBoundField: View {
     }
 
     private var decimals: Int { ParameterValueText.decimals(for: entryRange) }
+
+    private var helpText: Text {
+        if bound == .lower { return Text("Slider minimum") }
+        if let raisable = ParameterRangeOverrides.raisableMaximum(for: rangeKey) {
+            let ceiling = ParameterValueText.entryString(entry.toEntry(raisable.ceiling), decimals: decimals)
+            return Text("Slider maximum, up to \(ceiling)")
+        }
+        return Text("Slider maximum")
+    }
 
     private var currentText: String {
         ParameterValueText.entryString(entry.toEntry(current), decimals: decimals)
@@ -648,7 +672,7 @@ private struct ParameterRangeBoundField: View {
             }
             .onDisappear { tools.boundFieldFocusChanged(fieldID, focused: false) }
             .modifier(MenuHoldWhileActive(isActive: isFocused))
-            .help(bound == .lower ? "Slider minimum" : "Slider maximum")
+            .help(helpText)
             .accessibilityLabel(bound == .lower ? "Slider minimum" : "Slider maximum")
     }
 

@@ -248,7 +248,7 @@ enum ParameterCatalog {
             ui: UIBinding(
                 read: { Float($0.quality.baseFractalIterations) },
                 write: { cache, v in
-                    let rounded = max(2, min(24, Int(round(v))))
+                    let rounded = Int(round(v)).clamped(to: ControlCatalog.iterations.allowedIntegerRange)
                     cache.quality.baseFractalIterations = rounded
                     cache.liveFractalIterations = rounded
                     cache.push(\.baseFractalIterations, value: rounded)

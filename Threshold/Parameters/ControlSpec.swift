@@ -73,7 +73,7 @@ struct ControlSpec: Sendable, Equatable {
     }
 
     /// Clamp a value into what this control allows: its built-in range
-    /// for hard-limited controls, a wide ceiling for
+    /// for hard-limited controls (plus any raised maximum), a wide ceiling for
     /// the rest. See `ParameterRangeOverrides.clampRange(for:default:)`.
     func clamp(_ v: Float) -> Float {
         guard !v.isNaN else { return range.lowerBound }
@@ -85,6 +85,12 @@ struct ControlSpec: Sendable, Equatable {
     /// whose renderer budget is stored as Int.
     var integerRange: ClosedRange<Int> {
         Int(range.lowerBound) ... Int(range.upperBound)
+    }
+
+    /// `integerRange` with any maximum the user raised on this Mac.
+    var allowedIntegerRange: ClosedRange<Int> {
+        let allowed = ParameterRangeOverrides.clampRange(for: id, default: range)
+        return Int(allowed.lowerBound) ... Int(allowed.upperBound)
     }
 }
 
