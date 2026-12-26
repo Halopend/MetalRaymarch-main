@@ -70,7 +70,16 @@ extension AppModel {
     /// values of parameters it still has) and recompiles.
     func installAtmosphereForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {
         var config = renderSettings.surfaceEffect
-        config.setAtmosphere(draft)
+        config.use(draft)
+        // Only the first is compiled into the scene's shader. Another is tried in its place, so its errors show too.
+        if config.atmosphereSlot?.id != draft.id, let prepare = prepareSurfaceEffectHandler {
+            let formula = activeEmbeddedFormula
+            var alone = config
+            alone.atmospheres = [AtmosphereLayer(effect: draft)]
+            let tried = alone
+            do { try await runCancellableCompile(.atmosphere) { try await prepare(formula, tried) } }
+            catch { return .compileFailed(error) }
+        }
         return await selectSurfaceEffect(config, stage: .atmosphere)
     }
 
@@ -99,10 +108,9 @@ extension AppModel {
         if config.effect?.id != draft.id {
             // A new surface keeps the scene's custom atmosphere, and the
             // name of one this device is missing.
-            let (atmosphere, atmosphereValues, fullStepGlow) = (config.atmosphereSlot, config.atmosphereValues, config.fullStepGlow)
+            let (atmospheres, fullStepGlow) = (config.atmospheres, config.fullStepGlow)
             config = SurfaceEffectConfig(effect: draft, useSceneColors: draft.id != BundledSurfaceEffects.simple.id)
-            config.atmosphereSlot = atmosphere
-            config.atmosphereValues = atmosphereValues
+            config.atmospheres = atmospheres
             config.fullStepGlow = fullStepGlow
         } else { config.effect = draft }
         return await selectSurfaceEffect(config)
@@ -238,7 +246,7 @@ extension AppModel {
            active.effectKind != .fractal || renderSettings.fractalType == .custom { note(active) }
         let surface = renderSettings.surfaceEffect
         note(surface.effectSlot)
-        note(surface.atmosphereSlot)
+        surface.atmospheres.forEach { note($0.effect) }
         renderSettings.filterLayers.forEach { note($0.custom?.effect) }
         return found
     }
@@ -305,9 +313,8 @@ extension AppModel {
             if saved.effectKind == .surface, var effect = config.effect, effect.id == oldID {
                 effect.id = saved.id
                 config.effect = effect
-            } else if saved.effectKind == .atmosphere, var atmosphere = config.atmosphere, atmosphere.id == oldID {
-                atmosphere.id = saved.id
-                config.atmosphere = atmosphere
+            } else if saved.effectKind == .atmosphere, config.atmospheres.contains(where: { $0.effect.id == oldID }) {
+                for index in config.atmospheres.indices where config.atmospheres[index].effect.id == oldID { config.atmospheres[index].effect.id = saved.id }
             } else { return }
             Task { @MainActor in
                 guard case .ready = await selectSurfaceEffect(config) else { return }

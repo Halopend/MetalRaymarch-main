@@ -66,8 +66,8 @@ extension EffectKind {
             return Guide(
                 summary: String(localized: "Colours the air along each ray: haze, depth tint, glow."),
                 runs: String(localized: "Once for every pixel, hit or miss, after fog and glow."),
-                location: String(localized: "Style › Effects › Shaders › Custom Atmosphere."),
-                capacity: String(localized: "One at a time. A new one replaces the current custom atmosphere and keeps the surface effect."),
+                location: String(localized: "Style › Effects › Atmosphere."),
+                capacity: String(localized: "Up to 8 in a row. A new one goes after the others and keeps the surface effect."),
                 compile: Self.sceneShaderCompileNote,
                 functions: "Atmosphere_<Name>"
             )
@@ -106,6 +106,8 @@ struct EffectImportContext: Equatable, Sendable {
     var surfaceName: String?
     /// The custom atmosphere in use, if any.
     var atmosphereName: String?
+    /// The one of the scene's atmospheres this is another version of, if any.
+    var replacedAtmosphereName: String?
     /// Post Processing layers in the scene.
     var filterLayerCount = 0
     var libraryMatch: LibraryMatch = .none
@@ -153,10 +155,10 @@ struct EffectImportImpact: Equatable, Sendable {
                 change = String(localized: "Replaces Standard shading.") + " " + kept
             }
         case .atmosphere:
-            if let name = context.atmosphereName {
+            if let name = context.replacedAtmosphereName {
                 change = String(localized: "Replaces the current atmosphere “\(name)”. The surface effect stays.")
             } else {
-                change = String(localized: "Adds a custom atmosphere; the scene has none now. The surface effect stays.")
+                change = String(localized: "Adds an atmosphere after the scene's others. The surface effect stays.")
             }
         case .filter:
             if context.filterLayerCount < maximumFilterLayers {

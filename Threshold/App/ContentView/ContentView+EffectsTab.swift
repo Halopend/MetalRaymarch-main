@@ -72,16 +72,10 @@ extension ContentView {
         cache.display.lightingMode == .simple ? .staticLight : cache.display.lightingMode
     }
 
-    /// The two effects written in Metal that compile into the scene shader:
-    /// the surface effect colours each hit, the custom atmosphere colours the
-    /// air along each ray. They sit together because they are made, imported
-    /// and compiled the same way.
+    /// What colours each surface. What colours the air is on the Atmosphere page.
     private var sceneShadersContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             SurfaceEffectsControls(appModel: appModel)
-            AtmosphereEffectControls(appModel: appModel)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .moduleCard(.blue)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -236,38 +230,64 @@ extension ContentView {
         }
     }
 
+    /// Everything between the eye and the surfaces, in the order it applies: fog, glow, then the scene's own files. Each
+    /// shows the controls its file declares. Bloom works on the finished colours, so it comes last.
     private var atmosphereContent: some View {
-        VStack(spacing: 4) {
-            cycleRow(String(localized: "Fog"),
-                     isActive: cache.lighting.fogEffect.hueRotateEnabled || cache.lighting.modulators.active(for: .fog) != nil) {
-                CatalogSliderRow(spec: ControlCatalog.fog, cache: cache, label: "Fog", icon: "cloud.fog.fill",
-                    enabled: cacheBinding(\.lighting.fogEffect.enabled), showToggle: true,
-                    musicTargetID: ParameterTargetID.Effect.fog, pairedColor: cacheBinding(\.lighting.fogEffect.color))
-            } popover: {
-                Text("Tint Hue").font(.subheadline.weight(.medium))
-                CatalogSpinDialRow(spec: ControlCatalog.fogHueRotationSpeed, cache: cache, label: "Hue Speed", icon: "cloud.fog.fill",
-                    enabled: cacheBinding(\.lighting.fogEffect.hueRotateEnabled), showToggle: true)
-                Text("Turns the Fog tint around the colour wheel, separately from Whole-Image Hue. A vivid tint shows it best.")
-                    .font(.caption2).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Divider()
-                Text("Amount").font(.subheadline.weight(.medium))
-                modulatorControls(.fog)
+        VStack(alignment: .leading, spacing: 12) {
+            AtmosphereCard(name: "Fog", icon: "cloud.fog.fill", enabled: applied(\.lighting.fogEffect.enabled) { $0.commitFogEffect() }) {
+                EffectCycleButton(title: String(localized: "Fog"),
+                                  isActive: cache.lighting.fogEffect.hueRotateEnabled || cache.lighting.modulators.active(for: .fog) != nil) {
+                    Text("Tint Hue").font(.subheadline.weight(.medium))
+                    CatalogSpinDialRow(spec: ControlCatalog.fogHueRotationSpeed, cache: cache, label: "Hue Speed", icon: "cloud.fog.fill",
+                        enabled: cacheBinding(\.lighting.fogEffect.hueRotateEnabled), showToggle: true)
+                    Text("Turns the Fog tint around the colour wheel, separately from Whole-Image Hue. A vivid tint shows it best.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Divider()
+                    Text("Amount").font(.subheadline.weight(.medium))
+                    modulatorControls(.fog)
+                }
+            } controls: {
+                builtInAtmosphere(EngineAtmospheres.fog, spec: ControlCatalog.fog, musicTargetID: ParameterTargetID.Effect.fog,
+                                  icon: "cloud.fog.fill", color: applied(\.lighting.fogEffect.color) { $0.commitFogEffect() })
             }
-            Divider().padding(.leading, 159)
-            cycleRow(String(localized: "Glow"), isActive: cache.lighting.modulators.active(for: .glow) != nil) {
-                CatalogSliderRow(spec: ControlCatalog.glow, cache: cache, label: "Glow", icon: "light.max",
-                    enabled: cacheBinding(\.lighting.glowEffect.enabled), showToggle: true,
-                    musicTargetID: ParameterTargetID.Effect.glow, pairedColor: cacheBinding(\.lighting.glowEffect.color))
-            } popover: { modulatorControls(.glow) }
-            Divider().padding(.leading, 159)
+            AtmosphereCard(name: "Glow", icon: "light.max", enabled: applied(\.lighting.glowEffect.enabled) { $0.commitGlowEffect() }) {
+                EffectCycleButton(title: String(localized: "Glow"), isActive: cache.lighting.modulators.active(for: .glow) != nil) { modulatorControls(.glow) }
+            } controls: {
+                builtInAtmosphere(EngineAtmospheres.glow, spec: ControlCatalog.glow, musicTargetID: ParameterTargetID.Effect.glow,
+                                  icon: "light.max", color: applied(\.lighting.glowEffect.color) { $0.commitGlowEffect() })
+            }
+            AtmosphereEffectControls(appModel: appModel)
             cycleRow(String(localized: "Bloom"), isActive: cache.lighting.modulators.active(for: .bloom) != nil) {
                 CatalogSliderRow(spec: ControlCatalog.bloom, cache: cache, label: "Bloom", icon: "sun.max.fill",
                     enabled: cacheBinding(\.lighting.bloomEffect.enabled), showToggle: true,
                     musicTargetID: ParameterTargetID.Effect.bloom, pairedColor: cacheBinding(\.lighting.bloomEffect.color))
             } popover: { modulatorControls(.bloom) }
+            .moduleCard(.orange)
         }
-        .moduleCard(.orange)
+    }
+
+    /// A control's value that reaches the scene as soon as it changes.
+    private func applied<Value>(_ keyPath: ReferenceWritableKeyPath<ControlStateStore, Value>, commit: @escaping (ControlStateStore) -> Void) -> Binding<Value> {
+        Binding(get: { cache[keyPath: keyPath] }, set: { cache[keyPath: keyPath] = $0; commit(cache) })
+    }
+
+    /// Fog or glow by its file's own designations. Its first parameter is the amount, which keeps the slider that music and
+    /// waves already know, and the next three are its colour.
+    @ViewBuilder
+    private func builtInAtmosphere(_ file: EmbeddedFormula?, spec: ControlSpec, musicTargetID: String, icon: String,
+                                   color: Binding<SIMD3<Float>>) -> some View {
+        if let file {
+            EffectControlLayoutView(effect: file, value: { index in
+                (1...3).contains(index)
+                    ? Binding(get: { color.wrappedValue[index - 1] }, set: { color.wrappedValue[index - 1] = $0 })
+                    : .constant(0)   // the amount has its own row
+            }) { parameter in
+                CatalogSliderRow(spec: spec, cache: cache, label: parameter.name, icon: icon, musicTargetID: musicTargetID)
+            }
+        } else {
+            CatalogSliderRow(spec: spec, cache: cache, label: "Amount", icon: icon, musicTargetID: musicTargetID, pairedColor: color)
+        }
     }
 
     // MARK: - Effect modulators

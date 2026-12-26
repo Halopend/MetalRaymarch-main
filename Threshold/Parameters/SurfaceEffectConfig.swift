@@ -2,6 +2,25 @@ import Foundation
 import simd
 import Synchronization
 
+/// One more atmosphere on top of the scene's first, with its own values.
+struct AtmosphereLayer: Codable, Equatable, Sendable, Identifiable {
+    var id = UUID()
+    /// May be a reference to one this device does not have. It is then kept, and not drawn.
+    var effect: EmbeddedFormula
+    var values: [Float] = []
+
+    func value(at index: Int) -> Float {
+        let standard = effect.params.first { $0.index == index }?.default ?? 0
+        guard values.indices.contains(index), values[index].isFinite else { return standard }
+        return values[index]
+    }
+    mutating func setValue(_ value: Float, at index: Int) {
+        guard (0..<16).contains(index), value.isFinite else { return }
+        while values.count <= index { values.append(self.value(at: values.count)) }
+        values[index] = value
+    }
+}
+
 /// Scene-owned shading written in Metal: the surface shader and the custom
 /// atmosphere, each with its own parameter bank. A nil effect selects the
 /// standard renderer; a nil atmosphere adds none. Both definitions travel
@@ -20,6 +39,21 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
     /// As `effectReference`, for the atmosphere: none is drawn meanwhile.
     private(set) var atmosphereReference: FormulaReference?
     var atmosphereValues: [Float] = []
+    /// Atmospheres after the first, in order. The Verified Engine draws them all; the Standard Engine has room for one.
+    var moreAtmospheres: [AtmosphereLayer] = []
+    static let maximumAtmospheres = 8
+    /// Every atmosphere of the scene's own, in the order they apply. Fog and glow come before them.
+    var atmospheres: [AtmosphereLayer] {
+        get { (atmosphereSlot.map { [AtmosphereLayer(id: Self.firstID, effect: $0, values: atmosphereValues)] } ?? []) + moreAtmospheres }
+        set {
+            let kept = newValue.prefix(Self.maximumAtmospheres)
+            atmosphereSlot = kept.first?.effect
+            atmosphereValues = kept.first?.values ?? []
+            // The place, not the atmosphere, has the first one's id.
+            moreAtmospheres = kept.dropFirst().map { layer in var next = layer; if next.id == Self.firstID { next.id = UUID() }; return next }
+        }
+    }
+    static let firstID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
     /// Count every step for an atmosphere that reads them (Iteration Glow), by
     /// not letting rays skip space the last frame found open. Slower; off, the
     /// glow is missing or patchy in empty space.
@@ -36,7 +70,7 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         self.useSceneColors = useSceneColors
     }
 
-    enum CodingKeys: String, CodingKey { case effect, parameterValues, useSceneColors, atmosphere, atmosphereValues, fullStepGlow }
+    enum CodingKeys: String, CodingKey { case effect, parameterValues, useSceneColors, atmosphere, atmosphereValues, moreAtmospheres, fullStepGlow }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let decodedEffect = try c.decodeIfPresent(EmbeddedFormula.self, forKey: .effect)
@@ -59,6 +93,13 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         }
         atmosphere = decodedAtmosphere?.isReference == true ? nil : decodedAtmosphere
         atmosphereValues = Array((try c.decodeIfPresent([Float].self, forKey: .atmosphereValues) ?? []).prefix(16))
+        moreAtmospheres = Array((try c.decodeIfPresent([AtmosphereLayer].self, forKey: .moreAtmospheres) ?? []).prefix(Self.maximumAtmospheres - 1))
+        for layer in moreAtmospheres {
+            guard layer.effect.effectKind == .atmosphere else {
+                throw DecodingError.dataCorruptedError(forKey: .moreAtmospheres, in: c, debugDescription: "Expected an atmosphere effect")
+            }
+            if !layer.effect.isReference { try layer.effect.validate() }
+        }
         fullStepGlow = try c.decodeIfPresent(Bool.self, forKey: .fullStepGlow) ?? false
     }
 
@@ -70,6 +111,7 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         let writtenAtmosphere = atmosphere ?? atmosphereReference.map(EmbeddedFormula.init(reference:))
         try c.encodeIfPresent(writtenAtmosphere, forKey: .atmosphere)
         if writtenAtmosphere != nil { try c.encode(atmosphereValues, forKey: .atmosphereValues) }
+        if !moreAtmospheres.isEmpty { try c.encode(moreAtmospheres, forKey: .moreAtmospheres) }
         if fullStepGlow { try c.encode(true, forKey: .fullStepGlow) }
     }
 
@@ -118,6 +160,16 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         guard (0..<16).contains(index), value.isFinite else { return }
         while atmosphereValues.count <= index { atmosphereValues.append(atmosphereValue(at: atmosphereValues.count)) }
         atmosphereValues[index] = value
+    }
+    /// Puts a new version of an atmosphere where the scene has it, keeping the values of parameters it still has, or adds it.
+    mutating func use(_ next: EmbeddedFormula) {
+        if let place = atmospheres.firstIndex(where: { $0.effect.id == next.id }) {
+            let old = atmospheres[place]
+            var layer = AtmosphereLayer(id: old.id, effect: next)
+            for param in next.params where old.effect.params.contains(where: { $0.index == param.index }) { layer.setValue(old.value(at: param.index), at: param.index) }
+            atmospheres[place] = layer
+        } else if atmospheres.count < Self.maximumAtmospheres { atmospheres.append(AtmosphereLayer(effect: next)) }
+        else { atmospheres[atmospheres.count - 1] = AtmosphereLayer(effect: next) }
     }
     /// Swaps in an atmosphere, keeping values of parameters the new one still has.
     mutating func setAtmosphere(_ next: EmbeddedFormula?) {

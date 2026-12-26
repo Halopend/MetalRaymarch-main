@@ -157,10 +157,7 @@ struct SurfaceEffectsControls: View {
         // A surface choice replaces the surface only: the custom atmosphere
         // shown beside it belongs to the same config and stays.
         var next = choice
-        // The slot, so the name of an atmosphere this device is missing
-        // stays with the scene too.
-        next.atmosphereSlot = config.atmosphereSlot
-        next.atmosphereValues = config.atmosphereValues
+        next.atmospheres = config.atmospheres
         next.fullStepGlow = config.fullStepGlow
         actionError = nil
         appModel.chooseSurfaceEffect(next, for: .surface)

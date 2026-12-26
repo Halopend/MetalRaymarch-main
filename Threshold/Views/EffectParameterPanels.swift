@@ -100,53 +100,53 @@ struct StudioFilterParameters: View {
     }
 }
 
-/// The sliders of the scene's custom atmosphere. Shared by the Effects page
+/// The controls of one of the scene's atmospheres, as its file lays them out. Shared by the Effects page
 /// and Metal Studio. Parameter edits are uniforms: no recompile.
 struct AtmosphereEffectParameters: View {
     let appModel: AppModel
+    let layerID: UUID
 
     private var config: SurfaceEffectConfig { appModel.renderSettings.surfaceEffect }
-    private var current: EmbeddedFormula? {
-        appModel.controlStateStore.display.surfaceEffect?.atmosphere ?? config.atmosphere
+    private var layer: AtmosphereLayer? {
+        (appModel.controlStateStore.display.surfaceEffect ?? config).atmospheres.first { $0.id == layerID }
+    }
+    /// The first one, which music can move and which the Standard Engine draws.
+    private var isFirst: Bool { layerID == SurfaceEffectConfig.firstID }
+
+    private func update(_ change: (inout SurfaceEffectConfig) -> Void) {
+        var next = config
+        change(&next)
+        appModel.renderSettings.surfaceEffect = next
+        appModel.controlStateStore.display.surfaceEffect = next
+    }
+
+    private func value(_ index: Int) -> Binding<Float> {
+        Binding(get: { config.atmospheres.first { $0.id == layerID }?.value(at: index) ?? 0 }, set: { value in
+            update { next in
+                if isFirst { next.setAtmosphereValue(value, at: index) }
+                else if let place = next.moreAtmospheres.firstIndex(where: { $0.id == layerID }) { next.moreAtmospheres[place].setValue(value, at: index) }
+            }
+        })
     }
 
     var body: some View {
-        if let current {
-            EffectControlLayoutView(effect: current, value: { index in
-                Binding(get: { config.atmosphereValue(at: index) },
-                        set: { value in
-                            var next = config
-                            next.setAtmosphereValue(value, at: index)
-                            appModel.renderSettings.surfaceEffect = next
-                            appModel.controlStateStore.display.surfaceEffect = next
-                        })
-            }) { parameter in
+        if let layer, !layer.effect.isReference {
+            EffectControlLayoutView(effect: layer.effect, value: value) { parameter in
                 if parameter.min < parameter.max { EffectSliderRow(
                     icon: "slider.horizontal.3", label: parameter.name.localizedDisplay,
-                    value: Binding(get: { config.atmosphereValue(at: parameter.index) },
-                                   set: { value in
-                                       var next = config
-                                       next.setAtmosphereValue(value, at: parameter.index)
-                                       appModel.renderSettings.surfaceEffect = next
-                                       appModel.controlStateStore.display.surfaceEffect = next
-                                   }),
+                    value: value(parameter.index),
                     range: parameter.min...parameter.max, enabled: .constant(true),
                     onChanged: {
                         // Re-anchor music on a routed parameter, as other sliders do.
-                        if current.id == BundledAtmosphereEffects.iterationGlowID, parameter.index == 0 {
+                        if isFirst, layer.effect.id == BundledAtmosphereEffects.iterationGlowID, parameter.index == 0 {
                             appModel.controlStateStore.pushEffectParam(ParameterTargetID.Effect.iterationGlowIntensity,
                                                                        value: config.atmosphereValue(at: 0))
                         }
                     }, showToggle: false, allowsRangeOverride: false,
                     step: parameter.step >= 1 && parameter.step.rounded() == parameter.step ? parameter.step : nil) }
             }
-            if config.atmosphereReadsSteps {
-                Toggle("Glow in Empty Space", isOn: Binding(get: { config.fullStepGlow }, set: { value in
-                    var next = config
-                    next.fullStepGlow = value
-                    appModel.renderSettings.surfaceEffect = next
-                    appModel.controlStateStore.display.surfaceEffect = next
-                }))
+            if isFirst, config.atmosphereReadsSteps {
+                Toggle("Glow in Empty Space", isOn: Binding(get: { config.fullStepGlow }, set: { value in update { $0.fullStepGlow = value } }))
                 Text("Fills the open space around shapes with an even glow. Renders slower, most of all in scenes with a lot of empty space.")
                     .font(.caption2).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

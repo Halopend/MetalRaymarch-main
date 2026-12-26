@@ -198,8 +198,8 @@ struct ControlFinderDestination: Identifiable {
         ),
         destination(
             VisualizationsRailSection.surface,
-            description: String(localized: "Choose the shader that colors the surface and the one that colors the air."),
-            keywords: ["effects", "surface", "surface effects", "custom atmosphere", "simple", "visualizer", "threshfx", "shader", "metal"]
+            description: String(localized: "Choose the shader that colors the surface."),
+            keywords: ["effects", "surface", "surface effects", "simple", "visualizer", "threshfx", "shader", "metal"]
         ),
         destination(
             VisualizationsRailSection.lights,
@@ -208,8 +208,8 @@ struct ControlFinderDestination: Identifiable {
         ),
         destination(
             VisualizationsRailSection.atmosphere,
-            description: String(localized: "Add fog, glow and bloom, each with its own tint and wave."),
-            keywords: ["effects", "static effects", "glow", "bloom", "fog", "wave", "dynamic presets"]
+            description: String(localized: "Layer fog, glow and other atmospheres, and add bloom."),
+            keywords: ["effects", "static effects", "glow", "bloom", "fog", "wave", "dynamic presets", "atmospheres", "custom atmosphere", "height fog", "depth tint", "iteration glow", "threshfx"]
         ),
         destination(
             VisualizationsRailSection.colorCycling,

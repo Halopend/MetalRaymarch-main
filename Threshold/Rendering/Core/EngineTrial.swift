@@ -56,14 +56,16 @@ import Metal
 import VerifiedEngine
 import simd
 
-/// The effect files a scene brings: its surface effect, and its own atmosphere besides fog and glow.
+/// The effect files a scene brings: its surface effect, and its own atmospheres besides fog and glow.
 struct EngineEffects: Sendable {
-    var surface: EmbeddedFormula?, atmosphere: EmbeddedFormula?
+    var surface: EmbeddedFormula?, atmospheres: [EmbeddedFormula]
     /// Other files need another engine, which gets ready in the background like the first.
-    var key: String { (surface?.sourceHash ?? "") + "+" + (atmosphere?.sourceHash ?? "") }
-    var isEmpty: Bool { surface == nil && atmosphere == nil }
+    var key: String { ([surface?.sourceHash ?? ""] + atmospheres.map(\.sourceHash)).joined(separator: "+") }
+    var isEmpty: Bool { surface == nil && atmospheres.isEmpty }
 
-    init(_ config: SurfaceEffectConfig) { surface = config.effect; atmosphere = config.atmosphere }
+    init(_ config: SurfaceEffectConfig) { surface = config.effect; atmospheres = Self.drawn(config).map(\.effect) }
+    /// Those this device has.
+    static func drawn(_ config: SurfaceEffectConfig) -> [AtmosphereLayer] { config.atmospheres.filter { !$0.effect.isReference } }
 
     /// An app effect as the file the engine reads.
     static func file(_ effect: EmbeddedFormula, kind: String) throws -> Data {
@@ -78,7 +80,7 @@ struct EngineEffects: Sendable {
 final class EngineTrial: @unchecked Sendable {
     private struct Missing: Error {}
     private let renderer: VerifiedEngine.Renderer, kleinian: FormulaFile, fog: AtmosphereFile, glow: AtmosphereFile
-    private let surface: SurfaceFile?, atmosphere: AtmosphereFile?
+    private let surface: SurfaceFile?, atmospheres: [AtmosphereFile]
     /// Kept, so that the node is the same one from frame to frame.
     private let node: Node
 
@@ -90,19 +92,19 @@ final class EngineTrial: @unchecked Sendable {
         }
         kleinian = try FormulaFile(contentsOf: file("Kleinian")); fog = try AtmosphereFile(contentsOf: file("Fog")); glow = try AtmosphereFile(contentsOf: file("Glow"))
         surface = try effects.surface.map { try SurfaceFile(data: EngineEffects.file($0, kind: "surface")) }
-        atmosphere = try effects.atmosphere.map { try AtmosphereFile(data: EngineEffects.file($0, kind: "atmosphere")) }
+        atmospheres = try effects.atmospheres.map { try AtmosphereFile(data: EngineEffects.file($0, kind: "atmosphere")) }
         node = Node(.formula(kleinian.formula()))
         renderer = try VerifiedEngine.Renderer(device: device)
         var scene = VerifiedEngine.Scene(nodes: [node], clearing: Clearing(radius: 1)); scene.palette = Palette(); scene.palette?.stops = [SIMD4(1, 1, 1, 0)]
-        scene.surface = surface?.surface(); let own = atmosphere.map { [$0.atmosphere()] } ?? []
-        for atmospheres in [[fog.atmosphere()], [fog.atmosphere(), glow.atmosphere()]] {
-            scene.atmospheres = atmospheres + own; try renderer.render(scene, camera: Camera(eye: SIMD3(0, 0, 3)), width: 64, height: 64)
+        scene.surface = surface?.surface(); let own = atmospheres.map { $0.atmosphere() }
+        for usual in [[fog.atmosphere()], [fog.atmosphere(), glow.atmosphere()]] {
+            scene.atmospheres = usual + own; try renderer.render(scene, camera: Camera(eye: SIMD3(0, 0, 3)), width: 64, height: 64)
         }
     }
 
     /// The scene with the values of this frame, as the app's own shader gets them: sliders, music and lights are in them.
     /// None of them makes the engine compile again.
-    private func scene(_ u: Uniforms, viewer: SIMD3<Float>) -> VerifiedEngine.Scene {
+    private func scene(_ u: Uniforms, _ config: SurfaceEffectConfig, viewer: SIMD3<Float>) -> VerifiedEngine.Scene {
         func numbers(_ p: FormulaParams) -> [Int: Float] { Dictionary(uniqueKeysWithValues: (0..<16).map { ($0, FormulaCatalog.getParam(p, index: $0)) }) }
         var node = node; node.content = .formula(kleinian.formula(numbers(u.formulaParams), iterations: max(Int(u.fractalIterations), 2), container: simd_length(viewer) + u.maxViewDistance))
         // The room kept clear. Off is a strength of 0: leaving it out would compile another program.
@@ -133,7 +135,11 @@ final class EngineTrial: @unchecked Sendable {
         let tint = u.precomputedFog.color
         scene.atmospheres = [fog.atmosphere([0: u.precomputedFog.fog.x, 1: tint.x, 2: tint.y, 3: tint.z])]
         if c.glowEnabled != 0, c.glowIntensity > 0 { let halo = color(c.glowColorRGB10); scene.atmospheres.append(glow.atmosphere([0: c.glowIntensity, 1: halo.x, 2: halo.y, 3: halo.z])) }
-        if let atmosphere { scene.atmospheres.append(atmosphere.atmosphere(numbers(u.atmosphereEffect.parameters))) }
+        for (k, (file, layer)) in zip(atmospheres, EngineEffects.drawn(config)).enumerated() {
+            // Music moves a value of the first one, which only the uniforms have.
+            let isFirst = k == 0 && layer.id == SurfaceEffectConfig.firstID
+            scene.atmospheres.append(file.atmosphere(isFirst ? numbers(u.atmosphereEffect.parameters) : Dictionary(uniqueKeysWithValues: (0..<16).map { ($0, layer.value(at: $0)) })))
+        }
         if let surface { scene.surface = surface.surface(numbers(u.surfaceEffect.parameters), usesSceneColors: u.surfaceEffect.useSceneColors != 0) }
         return scene
     }
@@ -144,17 +150,15 @@ final class EngineTrial: @unchecked Sendable {
         let shape = settings.fractalType == .kleinian && (settings.shaderBinding == nil || settings.surfaceEffect.needsCustomLibrary && settings.formulaDefinition == nil) && u.spaceWarpStack.count == 0
             && settings.scenePrimitives.isEmpty && u.boundingSphereRadius == 0 && u.boundToSpaceMode == 0
             && u.sphericalInversionMode == 0 && u.sphereProjectionBlend == 0 && u.safetyBubbleShape <= 1
-        // Fog is an atmosphere like any other in the engine, so one that asks for the fog's color finds none.
-        let asksForFog = settings.surfaceEffect.atmosphere?.metalSource.contains(".fog") == true
-        let look = !asksForFog && (u.surfaceEffect.mode != 0 || u.precomputedLighting.surfaceLighting.x == 0) && !settings.foldSeams.enabled
+        let look = (u.surfaceEffect.mode != 0 || u.precomputedLighting.surfaceLighting.x == 0) && !settings.foldSeams.enabled
             && c.cellShadingEnabled == 0 && c.pulseEnabled == 0 && c.edgeDetectionEnabled == 0 && c.beatFlashEnabled == 0
             && c.neonIntensity == 0
         return shape && look
     }
 
     /// Makes the pictures, for one eye or two.
-    private func encode(_ u: Uniforms, viewer: SIMD3<Float>, views: [EyeView], to command: MTLCommandBuffer) throws {
-        try renderer.encode(scene(u, viewer: viewer), views: views, options: .init(castsShadows: u.shadowsEnabled != 0), to: command)
+    private func encode(_ u: Uniforms, _ config: SurfaceEffectConfig, viewer: SIMD3<Float>, views: [EyeView], to command: MTLCommandBuffer) throws {
+        try renderer.encode(scene(u, config, viewer: viewer), views: views, options: .init(castsShadows: u.shadowsEnabled != 0), to: command)
     }
 
     private func show(eye k: Int, _ view: EyeView, in pass: MTLRenderPassDescriptor, corner: SIMD2<Float> = .zero, to command: MTLCommandBuffer) throws {
@@ -169,11 +173,11 @@ final class EngineTrial: @unchecked Sendable {
 
     /// Adds the whole scene, colour and depth, to a window's frame, in the pass the app's renderer would have used. So
     /// upscaling, antialiasing and filters go on from there as usual. When it throws, that renderer can still draw the frame.
-    func encode(_ u: Uniforms, into pass: MTLRenderPassDescriptor, to command: MTLCommandBuffer) throws {
+    func encode(_ u: Uniforms, _ config: SurfaceEffectConfig, into pass: MTLRenderPassDescriptor, to command: MTLCommandBuffer) throws {
         guard let target = pass.colorAttachments[0].texture else { throw Missing() }
         let eye = u.inverseModelViewMatrix, viewer = SIMD3(eye[3].x, eye[3].y, eye[3].z)
         let view = EyeView(sceneFromEye: eye, projection: u.projectionMatrix, width: target.width, height: target.height, far: u.maxViewDistance)
-        try encode(u, viewer: viewer, views: [view], to: command)
+        try encode(u, config, viewer: viewer, views: [view], to: command)
         try show(eye: 0, view, in: pass, to: command)
     }
 
@@ -181,7 +185,7 @@ final class EngineTrial: @unchecked Sendable {
     /// Adds the whole scene, colour and depth, to a frame. When it throws, the app's renderer can still draw the
     /// frame: that clears what is there.
     /// Returns the pixels drawn for one eye.
-    func encode(_ uniforms: UniformsArray, drawable: LayerRenderer.Drawable, to command: MTLCommandBuffer) throws -> SIMD2<Int> {
+    func encode(_ uniforms: UniformsArray, _ config: SurfaceEffectConfig, drawable: LayerRenderer.Drawable, to command: MTLCommandBuffer) throws -> SIMD2<Int> {
         let u = uniforms.uniforms.0, modelFromEyes = [u.inverseModelViewMatrix, uniforms.uniforms.1.inverseModelViewMatrix]
         let head = modelFromEyes[0] * drawable.views[0].transform.inverse, viewer = SIMD3(head[3].x, head[3].y, head[3].z)
         let maps = drawable.rasterizationRateMaps
@@ -194,7 +198,7 @@ final class EngineTrial: @unchecked Sendable {
                            width: size.width, height: size.height, viewer: viewer, rates: map, layer: layer,
                            far: u.maxViewDistance)
         }
-        try encode(u, viewer: viewer, views: views, to: command)
+        try encode(u, config, viewer: viewer, views: views, to: command)
         for (k, view) in drawable.views.enumerated() {
             let place = view.textureMap, pass = MTLRenderPassDescriptor()
             let color = drawable.colorTextures[place.textureIndex], depth = drawable.depthTextures[place.textureIndex]
@@ -293,7 +297,7 @@ extension Renderer {
         defer { if let said { engineTrial.banner.show(said) } }
         guard let trial = driver.engine(for: settings, uniforms[0].uniforms.0, isPlain: isPlain && !passthroughBackgroundActive && !FoveationViewSwitch.isEnabled, device: device) else { return false }
         do {
-            let drawn = try trial.encode(uniforms[0], drawable: drawable, to: commandBuffer)
+            let drawn = try trial.encode(uniforms[0], settings.surfaceEffect, drawable: drawable, to: commandBuffer)
             driver.drew(width: drawn.x, height: drawn.y)
             return true
         } catch { driver.fail(error); return false }
