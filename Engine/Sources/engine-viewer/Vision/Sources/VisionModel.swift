@@ -20,7 +20,10 @@ final class Shared: Sendable {
 final class VisionModel {
     @ObservationIgnored let shared = Shared()
     let scenes: [SceneFile]
-    var name = "" { didSet { if name != oldValue { place += 1 }; send() } }
+    var name = "" { didSet { if name != oldValue { place += 1; changes = .init() }; send() } }
+    var file: SceneFile? { scenes.first { $0.name == name } }
+    /// Changes to the scene's own formula.
+    var changes = FormulaChanges() { didSet { send() } }
     var castsShadows = true { didSet { send() } }
     var sharesRays = true { didSet { send() } }
     var locks = false { didSet { send() } }
@@ -48,8 +51,8 @@ final class VisionModel {
     }
 
     private func send() {
-        guard let file = scenes.first(where: { $0.name == name }) else { return }
-        var scene = file.scene; if !paints { scene.palette = nil }
+        guard let file else { return }
+        var scene = file.scene(with: changes.values, iterations: changes.iterations); if !paints { scene.palette = nil }
         shared.wanted = .init(scene: scene, eye: file.camera.eye, far: file.camera.far, options: .init(sharesRays: sharesRays, castsShadows: castsShadows, isLocked: locks, smoothsFrames: smoothsFrames), place: place, name: name, foveation: Float(foveation))
     }
 }

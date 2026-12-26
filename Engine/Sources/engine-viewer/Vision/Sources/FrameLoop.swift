@@ -61,7 +61,9 @@ final class FrameLoop {
                            viewer: viewer, rates: map?.0, layer: map?.1 ?? 0, far: wanted.far * max(standing.scale, 1)).foveated(growth: wanted.foveation)
         }
         // The room kept clear is as large in the room whatever the scene's size.
-        var scene = wanted.scene; scene.time = at - began; scene.clearing?.radius *= standing.scale; scene.clearing?.fade *= standing.scale
+        // Changed values glide, as in the Mac window. Locked ones are compiled in, so they cannot.
+        var scene = wanted.scene; if !wanted.options.isLocked, let (last, then) = glided { scene = last.moved(toward: scene, share: Scene.share(of: min(at - then, 0.1), duration: 0.35)) }
+        glided = (scene, at); scene.time = at - began; scene.clearing?.radius *= standing.scale; scene.clearing?.fade *= standing.scale
         do {
             try renderer.encode(scene, views: views, options: wanted.options, to: command)
             shared.report { $0.problem = nil }
@@ -88,6 +90,8 @@ final class FrameLoop {
         count += 1; if count % 270 == 0 { let r = shared.readout; print(String(format: "%@%@: %.1f ms GPU, %.1f ms a frame, slowest %.1f, %.0f fps, %d x %d", wanted.name, wanted.options.castsShadows ? " with shadows" : "", r.meter.gpu * 1000, r.meter.frame * 1000, r.meter.slowest * 1000, r.meter.framesPerSecond, r.drawn.x, r.drawn.y) + (wanted.options.isLocked ? ", locked" : "")); fflush(stdout) }
     }
     private var count = 0
+    /// The scene as last drawn, on its way to the one asked for, and when.
+    private var glided: (VerifiedEngine.Scene, Double)?
     private let began = CACurrentMediaTime()
 
     /// The display's spacing of pixels for one eye, and which of its layers is this eye's.

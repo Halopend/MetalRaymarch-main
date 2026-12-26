@@ -151,12 +151,7 @@ struct FormulaControls: View {
         }
         if let file = model.file {
             Section(file.name) {
-                ForEach(file.parameters) { p in
-                    let value = Binding { model.formulaValues[p.index] ?? p.initial } set: { model.formulaValues[p.index] = $0 }
-                    if p.isSwitch { Toggle(p.name, isOn: Binding { value.wrappedValue >= 0.5 } set: { value.wrappedValue = $0 ? 1 : 0 }) }
-                    else if !p.choices.isEmpty { Picker(p.name, selection: value) { ForEach(p.choices, id: \.value) { Text($0.name).tag($0.value) } } }
-                    else { Dial(p.name, Binding { Double(value.wrappedValue) } set: { value.wrappedValue = Float($0) }, Double(p.range.lowerBound)...Double(p.range.upperBound)) }
-                }
+                ForEach(file.parameters) { p in FormulaRow(parameter: p, value: Binding { model.formulaValues[p.index] ?? p.initial } set: { model.formulaValues[p.index] = $0 }) }
                 Button("Use the File's Values") { model.useDefaults() }
             }
         }
@@ -183,6 +178,7 @@ struct SceneControls: View {
         if let file = model.sceneFile, file.scene.palette == nil || !model.paints {
             Section("Colours") { LevelColors(looks: $model.sceneLooks, base: ViewerModel.sceneColor, levels: model.sceneLevels, model: model, isOpen: true) }
         }
+        if let file = model.sceneFile { SceneFormula(file: file, changes: $model.sceneChanges) }
         if let transforms = model.sceneFile?.scene.nodes.first?.transforms, !transforms.isEmpty {
             Section("Space transforms") {
                 ForEach(transforms.indices, id: \.self) { k in
@@ -257,19 +253,6 @@ struct LevelColors: View {
                 if looks.values.contains(where: { $0.pulse != nil }) { Button("Stop") { for k in looks.keys { looks[k]?.pulse = nil } } }
             }
             ForEach(0...levels, id: \.self) { k in LevelRow(k == 0 ? "Middle" : "Level \(k)", $looks, k, base, model) }
-        }
-    }
-}
-
-struct Dial: View {
-    let title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double?
-    init(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, step: Double? = nil) { self.title = title; self.value = value; self.range = range; self.step = step }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack { Text(title); Spacer(); Text(String(format: step == nil ? "%.2f" : "%.0f", value.wrappedValue)).monospacedDigit().foregroundStyle(.secondary) }
-            Group {
-                if let step { Slider(value: value, in: range, step: step) } else { Slider(value: value, in: range) }
-            }.labelsHidden().accessibilityLabel(title)
         }
     }
 }

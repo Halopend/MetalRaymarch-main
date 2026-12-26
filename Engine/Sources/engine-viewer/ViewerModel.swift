@@ -22,13 +22,15 @@ final class ViewerModel {
     var stage = CommandLine.arguments.contains("--polytopes") ? Stage.polytopes : CommandLine.arguments.contains("--formulas") ? .formulas : CommandLine.arguments.contains("--scenes") ? .scenes : .overview
     // A scene of the app
     var sceneFiles: [SceneFile] = []
-    var sceneName = "" { didSet { if sceneName != oldValue { resetCamera(); transformAmounts = [:]; offTransforms = []; sceneLooks = [:]; if CommandLine.arguments.contains("--pulse") { pulseEvery(&sceneLooks, sceneLevels) } } } }
+    var sceneName = "" { didSet { if sceneName != oldValue { resetCamera(); transformAmounts = [:]; offTransforms = []; sceneChanges = .init(); sceneLooks = [:]; if CommandLine.arguments.contains("--pulse") { pulseEvery(&sceneLooks, sceneLevels) } } } }
     var clears = true
     /// The scene's own colours and lights, or the viewer's.
     var paints = true
     /// Changes to the scene's own transforms, by place in its list.
     var transformAmounts: [Int: Float] = [:]
     var offTransforms: Set<Int> = []
+    /// Changes to the scene's own formula.
+    var sceneChanges = FormulaChanges()
     var sceneProblem: String?
     var sceneFile: SceneFile? { sceneFiles.first { $0.name == sceneName } }
     /// In a scene the viewer stands inside: drag to look around, scroll to move.
@@ -198,7 +200,7 @@ final class ViewerModel {
             node.placement = Placement(position: SIMD3(0, 0, -1.5), scale: 0.3); node.color = linear(boxColor); nodes.append(node)
         }
         if stage == .scenes, let file = sceneFile {
-            nodes = file.scene.nodes
+            nodes = file.scene(with: sceneChanges.values, iterations: sceneChanges.iterations).nodes
             for i in nodes.indices { dress(&nodes[i], sceneLooks); nodes[i].transforms = nodes[i].transforms.enumerated().compactMap { k, t in
                 guard !offTransforms.contains(k) else { return nil }
                 return Transform(t.map, amount: transformAmounts[k] ?? t.amount)

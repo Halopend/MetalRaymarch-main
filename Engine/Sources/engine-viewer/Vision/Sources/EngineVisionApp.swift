@@ -41,6 +41,7 @@ struct ControlView: View {
                 Button("Back to the start") { model.goBack() }
                 Text("Pinch and drag to move the scene. Pinch with both hands and pull apart to make it larger.").font(.callout).foregroundStyle(.secondary)
             }
+            if let file = model.file { SceneFormula(file: file, changes: $model.changes) }
             Section("How it is drawn") {
                 Toggle("Scene colours", isOn: $model.paints)
                 Toggle("Shadows", isOn: $model.castsShadows)

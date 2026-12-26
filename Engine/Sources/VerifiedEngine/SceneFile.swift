@@ -16,8 +16,22 @@ public struct SceneFile: Sendable {
     public var name: String, scene: Scene, camera: Camera
     /// What shapes this scene and is not drawn. Empty means the shape is all there.
     public var missing: [String]
+    /// The formula its shape comes from, with the controls it declares. nil for a plain solid or a repeat of one.
+    public var formula: FormulaFile?
     /// Whether the app moves it along a rail as it plays. It opens here where it starts.
     public var moves: Bool
+
+    /// What the formula was saved with: `v[0]` is its iterations, and parameter `i` is `v[i + 1]`.
+    private var saved: [Float]? { if formula != nil, case .formula(let f) = scene.nodes[0].content { f.values } else { nil } }
+    public var iterations: Int { saved.map { Int($0[0]) } ?? 0 }
+    public func value(_ parameter: FormulaFile.Parameter) -> Float { saved?[parameter.index + 1] ?? parameter.initial }
+    /// The scene with other values for its formula, by parameter index. Those left out stay as saved. Never compiles.
+    public func scene(with values: [Int: Float], iterations: Int? = nil) -> Scene {
+        guard formula != nil, case .formula(var f) = scene.nodes[0].content else { return scene }
+        for (i, value) in values where (0..<16).contains(i) { f.values[i + 1] = value }
+        if let iterations { f.values[0] = Float(iterations) }
+        var changed = scene; changed.nodes[0].content = .formula(f); return changed
+    }
 
     /// The names the app gives its own fractals. Those a scene brings along go by their file's name.
     public static func formulas(_ files: [FormulaFile]) -> [String: FormulaFile] {
@@ -77,6 +91,7 @@ public struct SceneFile: Sendable {
             clearing = Clearing(radius: radius, squareness: body.safetyBubbleShape ?? 0, fade: fades ? (body.safetyBubbleFadeWidth ?? 0.1) * min(radius / 0.5, 1) : 0, strength: body.safetyBubbleBlend ?? 0.5)
             if clearing!.radius <= 0 { clearing = nil }
         }
+        if case .formula = content { formula = formulas[kind] }
         name = body.name; moves = body.linearRailEffect?.enabled == true
         scene = Scene(nodes: [Node(content, placement: Placement(position: position, scale: size, rotation: simd_normalize(turn)), color: SIMD3(0.9, 0.7, 0.45), reach: around)], clearing: clearing)
         camera = Camera(eye: eye, target: eye - SIMD3(0, 0, 1), fieldOfView: .pi / 3, far: far * size)
