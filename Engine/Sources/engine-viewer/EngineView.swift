@@ -22,6 +22,7 @@ struct EngineView: NSViewRepresentable {
         let model: ViewerModel, renderer: Renderer?
         private(set) var frames = 0
         private var recent: [Double] = []
+        private let started = CACurrentMediaTime()
 
         init(_ model: ViewerModel) {
             self.model = model
@@ -37,6 +38,7 @@ struct EngineView: NSViewRepresentable {
             if view.drawableSize != wanted { view.drawableSize = wanted }
             guard let drawable = view.currentDrawable else { return }
             if model.turns { if model.stage == .scenes { model.look.x += 0.002 } else { model.orbit.x += 0.004 } }
+            model.time = CACurrentMediaTime() - started
             let w = drawable.texture.width, h = drawable.texture.height
             do {
                 let time = try renderer.render(model.scene, camera: model.camera, width: w, height: h,

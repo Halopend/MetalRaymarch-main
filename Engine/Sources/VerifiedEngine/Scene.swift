@@ -167,6 +167,21 @@ public enum Content: Sendable {
     case formula(Formula)
 }
 
+/// A colour that comes and goes smoothly.
+public struct Pulse: Sendable {
+    public var color: SIMD3<Float>
+    /// Pulses a second.
+    public var speed: Float
+    /// How far into a pulse it starts, 0 to 1. Steps between levels make a wave.
+    public var offset: Float
+    public init(to color: SIMD3<Float>, speed: Float = 0.5, offset: Float = 0) { self.color = color; self.speed = speed; self.offset = offset }
+    /// 0 at the start of a pulse, 1 halfway.
+    func strength(at time: Double) -> Float {
+        let turn = time * Double(speed) + Double(offset)
+        return Float(0.5 - 0.5 * cos(2 * .pi * (turn - turn.rounded(.down))))
+    }
+}
+
 public struct Node: Sendable, Identifiable {
     public let id: NodeID
     public var placement: Placement
@@ -180,6 +195,13 @@ public struct Node: Sendable, Identifiable {
     /// A colour of its own for any level of a repeat: 0 is the shape it starts from, 1 its first copies.
     /// The levels left out take `color`. Look only.
     public var levelColors: [Int: SIMD3<Float>] = [:]
+    /// A second colour any level swells to and back, over and over. Look only, so a still frame is kept.
+    public var levelPulses: [Int: Pulse] = [:]
+    /// The colour of a level at a time in seconds.
+    public func color(ofLevel k: Int, at time: Double) -> SIMD3<Float> {
+        let own = levelColors[k] ?? color; guard let pulse = levelPulses[k] else { return own }
+        return own + (pulse.color - own) * pulse.strength(at: time)
+    }
     /// The last level of its repeat. 0 for a shape without levels.
     public var levels: Int { switch content { case .cubeRepeat(let r): r.levels; case .polytopeRepeat(let r): r.levels.count; case .solid, .formula: 0 } }
     public init(_ content: Content, placement: Placement = Placement(), color: SIMD3<Float> = SIMD3(0.8, 0.8, 0.8), transforms: [Transform] = [], reach: Float = 10) {
@@ -221,6 +243,8 @@ public struct Scene: Sendable {
     public var sky: SIMD3<Float>
     public var ambient: Float
     public var clearing: Clearing?
+    /// In seconds. Only colours that pulse read it.
+    public var time = 0.0
     public init(nodes: [Node], light: SIMD3<Float> = SIMD3(0.5, 0.8, 0.45), sky: SIMD3<Float> = SIMD3(0.55, 0.68, 0.85), ambient: Float = 0.25, clearing: Clearing? = nil) {
         self.clearing = clearing; self.nodes = nodes; self.light = simd_normalize(light); self.sky = sky; self.ambient = ambient
     }

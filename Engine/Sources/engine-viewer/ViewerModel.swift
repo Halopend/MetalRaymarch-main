@@ -3,14 +3,26 @@ import SwiftUI
 import VerifiedEngine
 import simd
 
+/// How one level looks. What is not set follows the shape.
+struct LevelLook: Equatable {
+    var color: Color?, pulse: Color?
+    var speed = 0.5, offset = 0.0
+    /// Keeps a pulse where it is while its speed is being changed.
+    var shift = 0.0
+}
+
 @Observable @MainActor
 final class ViewerModel {
+    /// Seconds since the start, for pulses. Not observed: only the picture follows it.
+    @ObservationIgnored var time = 0.0
+    var sceneLooks: [Int: LevelLook] = [:]
+    static let sceneColor = Color(red: 0.95, green: 0.86, blue: 0.7)
     enum Stage: String, CaseIterable { case overview = "Overview", polytopes = "Polytopes", formulas = "Formulas", scenes = "Scenes" }
     /// `engine-viewer --polytopes`, `--formulas` or `--scenes [name]` starts there.
     var stage = CommandLine.arguments.contains("--polytopes") ? Stage.polytopes : CommandLine.arguments.contains("--formulas") ? .formulas : CommandLine.arguments.contains("--scenes") ? .scenes : .overview
     // A scene of the app
     var sceneFiles: [SceneFile] = []
-    var sceneName = "" { didSet { if sceneName != oldValue { resetCamera(); transformAmounts = [:]; offTransforms = [] } } }
+    var sceneName = "" { didSet { if sceneName != oldValue { resetCamera(); transformAmounts = [:]; offTransforms = []; sceneLooks = [:]; if CommandLine.arguments.contains("--pulse") { pulseEvery(&sceneLooks, sceneLevels) } } } }
     var clears = true
     /// Changes to the scene's own transforms, by place in its list.
     var transformAmounts: [Int: Float] = [:]
@@ -40,7 +52,7 @@ final class ViewerModel {
     var polyOffset = 0.12
     var polyTurn = 0.5
     var polyColor = Color(red: 0.75, green: 0.6, blue: 0.95)
-    var polyLevelColors: [Int: Color] = [:]
+    var polyLooks: [Int: LevelLook] = [:]
     // Left repeat
     var showsCube = true
     var cubeShape = RepeatShape.ball
@@ -48,7 +60,7 @@ final class ViewerModel {
     var cubeRatio = 0.42
     var cubeSite = 1.3
     var cubeColor = Color(red: 0.95, green: 0.55, blue: 0.25)
-    var cubeLevelColors: [Int: Color] = [:]
+    var cubeLooks: [Int: LevelLook] = [:]
     // Right repeat, cut from more dimensions
     var showsSlice = true
     var sliceShape = RepeatShape.ball
@@ -58,7 +70,7 @@ final class ViewerModel {
     var sliceOffset = 0.12
     var sliceTurn = 0.5
     var sliceColor = Color(red: 0.3, green: 0.65, blue: 0.95)
-    var sliceLevelColors: [Int: Color] = [:]
+    var sliceLooks: [Int: LevelLook] = [:]
     // One solid, instead of the Mandelbox
     var solid: RegularSolid?
     var solidOffset = 0.0
@@ -115,6 +127,7 @@ final class ViewerModel {
         sceneName = (sceneFiles.first { $0.name == asked } ?? sceneFiles.first { $0.name == "Crystal Palace" } ?? sceneFiles.first)?.name ?? ""
         fileID = (files.first { $0.name == "Kleinian" } ?? files.first)?.id ?? ""
         useDefaults()
+        if CommandLine.arguments.contains("--pulse") { pulseEvery(&sceneLooks, sceneLevels) }
     }
     private func read(_ url: URL) throws -> SceneFile { try SceneFile(data: Data(contentsOf: url), formulas: SceneFile.formulas(files)) }
     func openScene(_ url: URL) {
@@ -146,7 +159,7 @@ final class ViewerModel {
         if stage == .polytopes {
             var node = polyID
             node.content = .polytopeRepeat(PolytopeRepeat(shape: polyShape, levels: levels, sliceTurns: [(0, 3, Float(polyTurn)), (1, 3, 0.7 * Float(polyTurn))], sliceOffset: [Float(polyOffset)]))
-            node.placement = Placement(scale: 1.9, rotation: Self.tilt); node.color = linear(polyColor); node.levelColors = polyLevelColors.mapValues(linear); nodes.append(node)
+            node.placement = Placement(scale: 1.9, rotation: Self.tilt); node.color = linear(polyColor); dress(&node, polyLooks); nodes.append(node)
         }
         if stage == .formulas, let file {
             var node = formulaID
@@ -157,13 +170,13 @@ final class ViewerModel {
         if showsCube {
             var node = cubeID
             node.content = .cubeRepeat(CubeRepeat(shape: cubeShape, levels: Int(cubeLevels), ratio: Float(cubeRatio), site: Float(cubeSite)))
-            node.placement = Placement(position: SIMD3(-3.6, -0.2, 1.2), scale: 1.05, rotation: Self.tilt); node.color = linear(cubeColor); node.levelColors = cubeLevelColors.mapValues(linear); nodes.append(node)
+            node.placement = Placement(position: SIMD3(-3.6, -0.2, 1.2), scale: 1.05, rotation: Self.tilt); node.color = linear(cubeColor); dress(&node, cubeLooks); nodes.append(node)
         }
         if showsSlice {
             var node = sliceID
             node.content = .cubeRepeat(CubeRepeat(shape: sliceShape, dimension: sliceDimension, levels: Int(sliceLevels), ratio: Float(sliceRatio),
                                                   sliceTurns: [(0, 3, Float(sliceTurn)), (1, 3, 0.7 * Float(sliceTurn)), (2, 4, Float(sliceTurn))], sliceOffset: [Float(sliceOffset), Float(sliceOffset)]))
-            node.placement = Placement(position: SIMD3(3.7, -0.3, 1.0), scale: 1.05, rotation: Self.tilt); node.color = linear(sliceColor); node.levelColors = sliceLevelColors.mapValues(linear); nodes.append(node)
+            node.placement = Placement(position: SIMD3(3.7, -0.3, 1.0), scale: 1.05, rotation: Self.tilt); node.color = linear(sliceColor); dress(&node, sliceLooks); nodes.append(node)
         }
         if let solid {
             var node = solidID
@@ -177,13 +190,15 @@ final class ViewerModel {
         }
         if stage == .scenes, let file = sceneFile {
             nodes = file.scene.nodes
-            for i in nodes.indices { nodes[i].transforms = nodes[i].transforms.enumerated().compactMap { k, t in
+            for i in nodes.indices { dress(&nodes[i], sceneLooks); nodes[i].transforms = nodes[i].transforms.enumerated().compactMap { k, t in
                 guard !offTransforms.contains(k) else { return nil }
                 return Transform(t.map, amount: transformAmounts[k] ?? t.amount)
             } }
         }
         let a = lightAngle * .pi / 180, h = lightHeight * .pi / 180
-        return VerifiedEngine.Scene(nodes: nodes, light: SIMD3(Float(cos(h) * sin(a)), Float(sin(h)), Float(cos(h) * cos(a))), ambient: Float(ambient), clearing: stage == .scenes && clears ? sceneFile?.scene.clearing : nil)
+        var scene = VerifiedEngine.Scene(nodes: nodes, light: SIMD3(Float(cos(h) * sin(a)), Float(sin(h)), Float(cos(h) * cos(a))), ambient: Float(ambient), clearing: stage == .scenes && clears ? sceneFile?.scene.clearing : nil)
+        scene.time = time
+        return scene
     }
 
     var camera: Camera {
@@ -205,6 +220,19 @@ final class ViewerModel {
     }
     func resetCamera() { orbit = SIMD2(0.14, 0.3); distance = 9; look = .zero; walked = .zero }
 
+    var sceneLevels: Int { sceneFile?.scene.nodes.first?.levels ?? 0 }
+    /// A colour for every level and another to pulse to, each level starting a little after the one before.
+    func pulseEvery(_ looks: inout [Int: LevelLook], _ levels: Int) {
+        for k in 0...levels {
+            let hue = (0.08 + 0.61803 * Double(k)).truncatingRemainder(dividingBy: 1); var look = looks[k] ?? LevelLook()
+            look.color = look.color ?? Color(hue: hue, saturation: 0.75, brightness: 0.95); look.pulse = Color(hue: (hue + 0.45).truncatingRemainder(dividingBy: 1), saturation: 0.85, brightness: 0.9)
+            look.offset = (0.8 * Double(k) / Double(levels + 1)); looks[k] = look
+        }
+    }
+    private func dress(_ node: inout Node, _ looks: [Int: LevelLook]) {
+        node.levelColors = looks.compactMapValues { $0.color.map(linear) }
+        node.levelPulses = looks.compactMapValues { look in look.pulse.map { Pulse(to: linear($0), speed: Float(look.speed), offset: Float((look.offset + look.shift).truncatingRemainder(dividingBy: 1))) } }
+    }
     private func linear(_ color: Color) -> SIMD3<Float> {
         let c = color.resolve(in: EnvironmentValues())
         return SIMD3(c.linearRed, c.linearGreen, c.linearBlue)

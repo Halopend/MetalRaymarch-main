@@ -871,6 +871,8 @@ Fourteen kinds, which cover all 13 that the bundled scenes use: Sphere Inversion
 
 The hit record says which level of a repeat was hit, in spare bits of the node's number, so it stays 16 bytes. Any level can take its own colour, and the rest follow the shape's. Colours are look only: nothing compiles, and a still frame is kept. Checked against a list of every ball, solved and marched, and pixel by pixel for each level alone.
 
+A level can also pulse: its colour swells to a second one and back, at its own speed and from its own start. The CPU works out each level's colour for the moment, so the shader knows nothing of time and the kept frame stays kept. A pulsing scene seen from a still camera costs the look step, about 0.3 ms in a full window.
+
 ### Syncope: solids through folds (2026-12-25)
 
 A scene of the author's own, and the kind the engine is meant for: one cube, repeated on a cube's corners over 4 levels with two of them hidden, then a Menger Fold, a Plane Fold and a similarity, run three times over. It needed levels that are placed but not drawn, groups of transforms that repeat, the Plane Fold, and the Möbius step without its inversion, which is a similarity. All are in the engine now, and plain balls, cubes and octahedra open from scenes with their copies.

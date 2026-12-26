@@ -170,9 +170,9 @@ public final class Renderer {
         var look = Look(sky: SIMD4(scene.sky, 0), ambient: scene.ambient, count: UInt32(scene.nodes.count))
         // Each node's colour, and in `w` where its levels' own colours start. 0 is none.
         var colors = scene.nodes.map { SIMD4($0.color, 0) } + [SIMD4<Float>()]
-        for (i, node) in scene.nodes.enumerated() where !node.levelColors.isEmpty {
+        for (i, node) in scene.nodes.enumerated() where !node.levelColors.isEmpty || !node.levelPulses.isEmpty {
             colors[i].w = Float(colors.count)
-            colors += (0...node.levels).map { SIMD4(node.levelColors[$0] ?? node.color, 0) }
+            colors += (0...node.levels).map { SIMD4(node.color(ofLevel: $0, at: scene.time), 0) }
         }
         timing.look = run { encoder in
             encoder.setComputePipelineState(lookPipeline)

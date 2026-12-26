@@ -666,6 +666,28 @@ struct EngineTests {
         _ = try draw(scene, .init(isLocked: true)); #expect(renderer.geometryCompiles == compiles + 1)
     }
 
+    @Test("A pulse goes to its colour and back, on its own level, over a kept frame")
+    func pulses() throws {
+        var node = Node(.cubeRepeat(CubeRepeat(levels: 2)), color: SIMD3(1, 0, 0)); node.levelColors = [2: SIMD3(0, 1, 0)]
+        node.levelPulses = [1: Pulse(to: SIMD3(0, 0, 1), speed: 0.5), 2: Pulse(to: SIMD3(1, 1, 1), speed: 0.25, offset: 0.5)]
+        func near(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Bool { simd_distance(a, b) < 1e-4 }
+        #expect(near(node.color(ofLevel: 0, at: 7.3), SIMD3(1, 0, 0)))
+        #expect(near(node.color(ofLevel: 1, at: 0), SIMD3(1, 0, 0)) && near(node.color(ofLevel: 1, at: 0.5), SIMD3(0.5, 0, 0.5)) && near(node.color(ofLevel: 1, at: 1), SIMD3(0, 0, 1)) && near(node.color(ofLevel: 1, at: 2), SIMD3(1, 0, 0)))
+        #expect(near(node.color(ofLevel: 2, at: 0), SIMD3(1, 1, 1)) && near(node.color(ofLevel: 2, at: 2), SIMD3(0, 1, 0)))
+        #expect(near(node.color(ofLevel: 1, at: 1e6 + 1), SIMD3(0, 0, 1)))   // days later it still keeps time
+        var scene = Scene(nodes: [node]); let records = try draw(scene), frames = renderer.frames, compiles = renderer.geometryCompiles
+        func picture() -> [SIMD4<UInt8>] { Array(UnsafeBufferPointer(start: renderer.picture.contents().bindMemory(to: SIMD4<UInt8>.self, capacity: size.0 * size.1), count: size.0 * size.1)) }
+        let start = picture(); scene.time = 1; _ = try draw(scene); let middle = picture(); scene.time = 4; _ = try draw(scene); let end = picture()
+        var moved = [0, 0, 0], wrong = 0
+        for i in records.indices {
+            if start[i] != end[i] { wrong += 1 }                                        // both are back where they began
+            guard records[i].owner == 0 else { if start[i] != middle[i] { wrong += 1 }; continue }   // the sky stands still
+            if start[i] != middle[i] { moved[records[i].level] += 1 }
+        }
+        #expect(wrong == 0 && moved[0] == 0 && moved[1] > 100 && moved[2] > 50, "\(wrong) \(moved)")
+        #expect(renderer.frames == frames && renderer.geometryCompiles == compiles)
+    }
+
     @Test("A still scene keeps its frame, any change makes a new one, and the kept one is right")
     func keptFrames() throws {
         var scene = Scene(nodes: [Node(.formula(Self.formulas["Menger Sponge"]!.formula(iterations: 3)), transforms: [Transform(.mengerFold, amount: 0.5)]), Node(.cubeRepeat(CubeRepeat(levels: 1)), placement: Placement(position: SIMD3(1, 0, 0), scale: 0.3))], clearing: Clearing(radius: 1))

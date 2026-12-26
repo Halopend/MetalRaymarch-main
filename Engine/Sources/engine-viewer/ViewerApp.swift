@@ -92,7 +92,7 @@ struct Controls: View {
                 Dial("Size of copies", $model.cubeRatio, 0.2...0.55)
                 Dial("Distance", $model.cubeSite, 0.6...1.8)
                 ColorPicker("Colour", selection: $model.cubeColor, supportsOpacity: false)
-                LevelColors(colors: $model.cubeLevelColors, base: model.cubeColor, levels: Int(model.cubeLevels))
+                LevelColors(looks: $model.cubeLooks, base: model.cubeColor, levels: Int(model.cubeLevels), model: model)
             }
             Section("Slice of a higher dimension") {
                 Toggle("Show", isOn: $model.showsSlice)
@@ -103,7 +103,7 @@ struct Controls: View {
                 Dial("Slice position", $model.sliceOffset, -1...1)
                 Dial("Slice turn", $model.sliceTurn, 0...1.57)
                 ColorPicker("Colour", selection: $model.sliceColor, supportsOpacity: false)
-                LevelColors(colors: $model.sliceLevelColors, base: model.sliceColor, levels: Int(model.sliceLevels))
+                LevelColors(looks: $model.sliceLooks, base: model.sliceColor, levels: Int(model.sliceLevels), model: model)
             }
             Section("Solid") {
                 Picker("Shape", selection: $model.solid) {
@@ -141,13 +141,13 @@ struct PolytopeControls: View {
                 Dial("Slice turn", $model.polyTurn, 0...1.57)
             }
             ColorPicker("Colour", selection: $model.polyColor, supportsOpacity: false)
-            LevelColors(colors: $model.polyLevelColors, base: model.polyColor, levels: model.levels.count)
+            LevelColors(looks: $model.polyLooks, base: model.polyColor, levels: model.levels.count, model: model)
         }
         ForEach(model.levels.indices, id: \.self) { k in
             Section("Level \(k + 1)") {
                 Picker("Arranged as", selection: $model.levels[k].group) { ForEach(MirrorGroup.all(in: model.polyDimension), id: \.self) { Text($0.title).tag($0) } }
                 Picker("Copies", selection: $model.levels[k].corner) { ForEach(0..<model.polyDimension, id: \.self) { Text(verbatim: "\(model.levels[k].group.count(corner: $0))").tag($0) } }
-                LevelColor("Colour", $model.polyLevelColors, k + 1, model.polyColor)
+                LevelRow("Colour", $model.polyLooks, k + 1, model.polyColor, model)
                 // The copies' own faces come from the level that sits on them, or this one when it is the last.
                 LevelShapePicker(shape: $model.levels[k].shape, group: model.levels[min(k + 1, model.levels.count - 1)].group)
                 Dial("Size", value($model.levels[k].ratio), 0.15...0.6)
@@ -205,6 +205,9 @@ struct SceneControls: View {
             if model.sceneFile?.scene.clearing != nil { Toggle("Safety bubble", isOn: $model.clears) }
             Text("Drag to look around, scroll to move. Colours, lights and music are not read.").font(.callout).foregroundStyle(.secondary)
         }
+        if model.sceneFile != nil {
+            Section("Colours") { LevelColors(looks: $model.sceneLooks, base: ViewerModel.sceneColor, levels: model.sceneLevels, model: model, isOpen: true) }
+        }
         if let transforms = model.sceneFile?.scene.nodes.first?.transforms, !transforms.isEmpty {
             Section("Space transforms") {
                 ForEach(transforms.indices, id: \.self) { k in
@@ -242,29 +245,43 @@ private extension SpaceMap {
     var hasAmount: Bool { switch self { case .scale, .similarity, .spiralRepeat, .mandelboxStep: false; default: true } }
 }
 
-struct LevelColor: View {
-    let title: String, level: Int, base: Color
-    @Binding var colors: [Int: Color]
-    init(_ title: String, _ colors: Binding<[Int: Color]>, _ level: Int, _ base: Color) { self.title = title; self.level = level; self.base = base; _colors = colors }
+/// One level's colour, and the colour it pulses to.
+struct LevelRow: View {
+    let title: String, level: Int, base: Color, model: ViewerModel
+    @Binding var looks: [Int: LevelLook]
+    init(_ title: String, _ looks: Binding<[Int: LevelLook]>, _ level: Int, _ base: Color, _ model: ViewerModel) { self.title = title; self.level = level; self.base = base; self.model = model; _looks = looks }
+    private var look: Binding<LevelLook> { Binding { looks[level] ?? LevelLook() } set: { looks[level] = $0 == LevelLook() ? nil : $0 } }
+
     var body: some View {
         HStack {
             Text(title); Spacer()
-            if colors[level] != nil { Button("Reset", systemImage: "arrow.uturn.backward") { colors[level] = nil }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Use the shape's colour") }
-            ColorPicker(title, selection: Binding { colors[level] ?? base } set: { colors[level] = $0 }, supportsOpacity: false).labelsHidden()
+            if look.wrappedValue.color != nil { Button("Reset", systemImage: "arrow.uturn.backward") { look.wrappedValue.color = nil }.labelStyle(.iconOnly).buttonStyle(.borderless).help("Use the shape's colour") }
+            ColorPicker(title, selection: Binding { look.wrappedValue.color ?? base } set: { look.wrappedValue.color = $0 }, supportsOpacity: false).labelsHidden()
+            Toggle("Pulse", isOn: Binding { look.wrappedValue.pulse != nil } set: { look.wrappedValue.pulse = $0 ? .white : nil }).toggleStyle(.button).accessibilityLabel("Pulse \(title)")
+        }
+        if let pulse = look.wrappedValue.pulse {
+            ColorPicker("Pulses to", selection: Binding { pulse } set: { look.wrappedValue.pulse = $0 }, supportsOpacity: false)
+            // Slow enough never to flash.
+            Dial("Pulses a second", Binding { look.wrappedValue.speed } set: { new in
+                look.wrappedValue.shift += model.time * (look.wrappedValue.speed - new); look.wrappedValue.speed = new
+            }, 0.05...2)
+            Dial("Start", look.offset, 0...1)
         }
     }
 }
 
-/// A colour for each level. One left alone follows the shape's own colour.
+/// Every level's colour in one list. One left alone follows the shape's own colour.
 struct LevelColors: View {
-    @Binding var colors: [Int: Color]
-    let base: Color, levels: Int
+    @Binding var looks: [Int: LevelLook]
+    let base: Color, levels: Int, model: ViewerModel
+    @State var isOpen = false
     var body: some View {
-        DisclosureGroup("Colour each level") {
-            ForEach(0...levels, id: \.self) { k in
-                LevelColor(k == 0 ? "Middle" : "Level \(k)", $colors, k, base)
+        DisclosureGroup("Colour each level", isExpanded: $isOpen) {
+            HStack {
+                Button("Pulse Every Level") { model.pulseEvery(&looks, levels) }
+                if looks.values.contains(where: { $0.pulse != nil }) { Button("Stop") { for k in looks.keys { looks[k]?.pulse = nil } } }
             }
-            Button("Spread Colours") { for k in 0...levels { colors[k] = Color(hue: (0.08 + 0.61803 * Double(k)).truncatingRemainder(dividingBy: 1), saturation: 0.65, brightness: 0.95) } }
+            ForEach(0...levels, id: \.self) { k in LevelRow(k == 0 ? "Middle" : "Level \(k)", $looks, k, base, model) }
         }
     }
 }

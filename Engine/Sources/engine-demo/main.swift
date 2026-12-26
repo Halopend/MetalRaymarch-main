@@ -108,6 +108,20 @@ if CommandLine.arguments.dropFirst().first == "scenes", let folder = CommandLine
             print("\(file.name.padding(toLength: 22, withPad: " ", startingAt: 0)) goes past: the app \(share(theirs)), here \(share(past)); stops short here \(share(short))"); continue
         }
         let near = ProcessInfo.processInfo.environment["NEAR"].flatMap(Float.init) ?? 0.5
+        // `PULSE=1`: the scene with every level pulsing, as a moving picture, and what a frame of it costs.
+        if ProcessInfo.processInfo.environment["PULSE"] != nil {
+            let side = 540, frames = 48, out = URL(fileURLWithPath: "\(folder)/\(file.name).gif"); var scene = spread(file.scene), looks: [Double] = []
+            for k in 0...scene.nodes[0].levels { scene.nodes[0].levelPulses[k] = Pulse(to: [SIMD3(0.1, 0.5, 0.9), SIMD3(0.95, 0.2, 0.45), SIMD3(0.1, 0.8, 0.75), SIMD3(1, 0.6, 0.1), SIMD3(0.75, 0.2, 0.95)][k % 5], speed: 0.5, offset: 0.2 * Float(k)) }
+            renderer.keepsFrames = true; let made = renderer.frames, gif = CGImageDestinationCreateWithURL(out as CFURL, UTType.gif.identifier as CFString, frames, nil)!
+            CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+            for i in 0..<frames {
+                scene.time = 2 * Double(i) / Double(frames); let t = try renderer.render(scene, camera: file.camera, width: side, height: side); if i > 0 { looks.append(t.total) }
+                let data = Data(bytes: renderer.picture.contents(), count: side * side * 4) as CFData
+                let image = CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: CGDataProvider(data: data)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+                CGImageDestinationAddImage(gif, image, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 2.0 / Double(frames)]] as CFDictionary)
+            }
+            CGImageDestinationFinalize(gif); print("\(file.name): \(frames) frames, shape drawn \(renderer.frames - made) time, a later frame \(String(format: "%.2f", looks.sorted()[looks.count / 2])) ms"); renderer.keepsFrames = false; continue
+        }
         func fastest(_ o: Renderer.Options) throws -> Double {
             if ProcessInfo.processInfo.environment["NEAR"] != nil { return 0 }
             _ = try renderer.render(file.scene, camera: file.camera, width: side, height: side, options: o)
