@@ -22,3 +22,4 @@ import ThresholdProofs.Iterations
 import ThresholdProofs.Folded
 import ThresholdProofs.Views
 import ThresholdProofs.Routes
+import ThresholdProofs.Curved

@@ -75,6 +75,24 @@ public enum SpaceMap: Sendable {
             let sp = sin(Double.pi / Double(p)), cp = cos(Double.pi / Double(p)), a = -cos(Double.pi / Double(q)) / sp
             return [-cp, sp, a, max(1 - a * a, 0).squareRoot()].map(Float.init)
         }
+        /// The same mirrors for the shader's short way of folding: turned so that two of them stand on axes, where dropping
+        /// signs is folding, and one is left. How many rounds of that one reach the chamber from any other, by trying
+        /// them all, and whether the third axis has a mirror too. (any_route)
+        func upright(_ w: [Float], _ p: Int, _ q: Int) -> (kind: Int, wall: SIMD3<Double>) {
+            let c = -Double(w[0]), s = Double(w[1]), a = Double(w[2]), b = Double(w[3]), n = SIMD3(-c, a * s, b * s)
+            func inside(_ v: SIMD3<Double>) -> Bool { v.x > -1e-9 && v.y > -1e-9 && simd_dot(v, n) > -1e-9 }
+            func key(_ v: SIMD3<Double>) -> SIMD3<Int> { SIMD3<Int>((v * 1e5).rounded(.toNearestOrAwayFromZero)) }
+            // One point of each chamber.
+            let start = simd_normalize(SIMD3(1, 1.3, 1.7 + (c + 1.3 * abs(a) * s) / max(b * s, 1e-3)))
+            var seen: Set<SIMD3<Int>> = [key(start)], all = [start], next = 0
+            while next < all.count { let v = all[next]; next += 1
+                for image in [SIMD3(-v.x, v.y, v.z), SIMD3(v.x, -v.y, v.z), v - 2 * simd_dot(v, n) * n] where seen.insert(key(image)).inserted { all.append(image) }
+            }
+            let third = seen.contains(key(SIMD3(start.x, start.y, -start.z)))
+            func signless(_ v: SIMD3<Double>) -> SIMD3<Double> { SIMD3(abs(v.x), abs(v.y), third ? abs(v.z) : v.z) }
+            let rounds = all.map { v in var v = signless(v), k = 0; while !inside(v) && k < 64 { v = signless(v - 2 * min(simd_dot(v, n), 0) * n); k += 1 }; return k }.max()!
+            return (4 * rounds + (third ? 2 : 0), n)
+        }
         switch self {
         case .inversion(let c, let r): return ("mapInversion", list(c) + [r * r, t])
         case .sphereFold(let a, let b): return ("mapSphereFold", [a * a, b * b, t])
@@ -92,11 +110,13 @@ public enum SpaceMap: Sendable {
             // As many passes as the group has mirrors always reach the chamber (foldAll_iterate_chamber), and
             // it has no more than the solid has edges, and one. The shader stops as soon as it is there.
             let mirrors = 1 + 2 * p * q / max(4 - (p - 2) * (q - 2), 1)
-            return ("mapMirrors<false>", [cos(turn), sin(turn)] + walls(p, q) + [0, 0, Float(mirrors), t])
+            let w = walls(p, q), short = upright(w, p, q)
+            return ("mapMirrors<\(short.kind)>", [cos(turn), sin(turn)] + w + [0, 0, Float(mirrors), t] + list(SIMD3<Float>(short.wall)))
         case .honeycomb(let p, let q, let r, let size, let turn):
             // The sphere meets the ball's edge squarely, and the third wall at the angle of `r`.
             let w = walls(p, q), z = Double(w[3]), c = cos(Double.pi / Double(r)), radius = Double(size) * z / max(c * c - z * z, 1e-9).squareRoot()
-            return ("mapMirrors<true>", [cos(turn), sin(turn)] + w + [Float(radius * c / z), Float(radius), 64, t])
+            let short = upright(w, p, q)
+            return ("mapMirrors<\(short.kind + 1)>", [cos(turn), sin(turn)] + w + [Float(radius * c / z), Float(radius), 64, t] + list(SIMD3<Float>(short.wall)))
         case .tiling(let cell, let mirrored): return ("mapTiling<\(mirrored)>", list(simd_max(cell, .zero)) + [t])
         case .scale(let s): return ("mapScale", [s])
         case .similarity(let s, let turn, let move):

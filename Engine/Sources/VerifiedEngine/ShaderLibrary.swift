@@ -557,27 +557,24 @@ enum ShaderLibrary {
         const float r = length(m.p); if (r < 1e-10f) return m;
         const float o = ring(m, r, v[0], v[1]), k = exp(-o * v[0]); m.p = k * turned(m.p, float3(v[2], v[3], v[4]), o * v[5]); m.s *= max(k, 1e-6f); return m;
     }
-    // Words: cos and sin of the turn, two walls, the sphere's height and radius, passes, amount.
-    template<bool SPHERE> static Warp mapMirrors(Warp m, constant float* v) {
+    // Words: cos and sin of the turn, two walls, the sphere's height and radius, passes, amount, the first wall upright.
+    // The flat mirrors are folded by in few rounds, in axes where two or three of them are signs. (any_route)
+    template<int KIND> static Warp mapMirrors(Warp m, constant float* v) {   // one number: macros split at commas
+        const bool SPHERE = KIND & 1, THIRD = KIND & 2; const int ROUNDS = KIND / 4;
         const float3 from = m.p; const float stretch = m.s, t = v[9]; if (t <= 0) return m;
-        float3 q = float3(v[0] * from.x - v[1] * from.z, from.y, v[1] * from.x + v[0] * from.z);
-        const float3 n1 = float3(v[2], v[3], 0), n2 = float3(0, v[4], v[5]), centre = float3(0, 0, v[6]);
-        int left = int(v[8]);
-        while (left > 0) {
-            // First the flat mirrors, until none has anything to do.
-            for (; left > 0; --left) {
-                bool moved = q.x < 0; q.x = abs(q.x);
-                const float d1 = min(dot(q, n1), 0.0f); q -= 2.0f * d1 * n1; const float d2 = min(dot(q, n2), 0.0f); q -= 2.0f * d2 * n2;
-                if (!moved && d1 == 0 && d2 == 0) break;
-            }
+        const float a = v[4], b = v[5]; const float3 n = float3(v[10], v[11], v[12]), centre = float3(0, b * v[6], -a * v[6]);
+        float3 q = float3(v[0] * from.x - v[1] * from.z, from.y, v[1] * from.x + v[0] * from.z); q = float3(q.x, a * q.y + b * q.z, b * q.y - a * q.z);
+        for (int left = SPHERE ? int(v[8]) : 1; left > 0; --left) {
+            q = float3(abs(q.xy), THIRD ? abs(q.z) : q.z);
+            for (int round = 0; round < ROUNDS; ++round) { q -= 2.0f * min(dot(q, n), 0.0f) * n; q = float3(abs(q.xy), THIRD ? abs(q.z) : q.z); }
             if (!SPHERE) break;
             // Then inside out through the sphere, when inside it (sphereFold_isRadial). Each visit adds a
             // bend, so it is asked only once the flat ones are done.
             const float3 rel = q - centre; const float r2 = max(length_squared(rel), 1e-12f), r = sqrt(r2), k = max(1.0f, v[7] * v[7] / r2);
-            m.p = q; radial(m, centre, rel, r, k, true, r - v[7]); q = m.p; --left;
+            m.p = q; radial(m, centre, rel, r, k, true, r - v[7]); q = m.p;
             if (k <= 1.0f) break;
         }
-        q = float3(v[0] * q.x + v[1] * q.z, q.y, -v[1] * q.x + v[0] * q.z);
+        q = float3(q.x, a * q.y + b * q.z, b * q.y - a * q.z); q = float3(v[0] * q.x + v[1] * q.z, q.y, -v[1] * q.x + v[0] * q.z);
         m.p = mix(from, q, t); m.s = mix(stretch, m.s, t); return m;   // (amount_slider)
     }
     // Words: direction, distance, amount. What lies behind the plane is mirrored in front of it. (planeFold_dist_le)
@@ -672,7 +669,7 @@ enum ShaderLibrary {
         if (tilted) { m.p = toUpright(m.p, n, true); m.d = toUpright(m.d, n, true); }
         bendBack(m, p, d, v[5]); return m;
     }
-    template<bool SPHERE> static Bent bendMirrors(Bent m, constant float* v) {
+    template<int KIND> static Bent bendMirrors(Bent m, constant float* v) {
         const float3 p = m.p, d = m.d; const float c = v[0], s = v[1];
         m.p = float3(c * p.x - s * p.z, p.y, s * p.x + c * p.z); m.d = float3(c * d.x - s * d.z, d.y, s * d.x + c * d.z);
         const float3 walls[3] = { float3(1, 0, 0), float3(v[2], v[3], 0), float3(0, v[4], v[5]) };

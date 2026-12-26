@@ -658,8 +658,10 @@ struct EngineTests {
         }
         let before = renderer.geometryCompiles; var node = Node(.solid(Solid(.cube)), transforms: maps, reach: 2)
         _ = try draw(Scene(nodes: [node])); #expect(renderer.geometryCompiles == before + 1)
-        node.transforms = [Transform(.mirrors(p: 5, q: 3, turn: 1), amount: 0.5), Transform(.tiling(cell: SIMD3(1, 2, 0), mirrored: false), amount: 0.3)]; node.reach = 1
+        node.transforms = [Transform(.mirrors(p: 3, q: 4, turn: 1), amount: 0.5), Transform(.tiling(cell: SIMD3(1, 2, 0), mirrored: false), amount: 0.3)]; node.reach = 1
         _ = try draw(Scene(nodes: [node])); #expect(renderer.geometryCompiles == before + 1)
+        // Mirrors that take another number of rounds are another program.
+        node.transforms[0].map = .mirrors(p: 5, q: 3, turn: 1); _ = try draw(Scene(nodes: [node])); #expect(renderer.geometryCompiles == before + 2)
     }
 
     @Test("Only structure compiles: values, colours, light and camera do not")

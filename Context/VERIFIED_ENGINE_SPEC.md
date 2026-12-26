@@ -419,6 +419,18 @@ A headset's pixels grow away from where the wearer looks, and its two eyes see o
 | One march for both eyes | From between them, a clear ball `δ` clears `δ − e − t·w` for an eye at distance `e`. Not used | `both_eyes_step` |
 | What the other eye saw through is empty | A point inside one of its clear blocks, nearer than the block is clear to, is not in the shape. Proven, slower, left out | `Clear.from_other_eye` |
 
+### Steps through a curved honeycomb
+
+Proven, and not used: see section 8.
+
+| Law | Statement | Lean |
+|---|---|---|
+| Its mirrors | Flat mirrors through the centre, and spheres that meet the ball's edge squarely, bring no two points further apart in curved space | `mirrorFold_keepsCurved`, `sphereMirror_keepsCurved` |
+| Any number of them | One after another is one such map | `KeepsCurved.comp` |
+| **One step for all** | With the start `P` and its image `Q` from the centre: stretch `(1 − Q²) / (1 − P²)`, bend `(P + Q) / (1 − P²)`, up to the ball's edge | `KeepsCurved.step` |
+| In a chain | Stretches multiply and bends add, scaled by the stretch before | `carried_chain` |
+| Partial strength | The stretch is mixed, the bend stays | `carried_partial` |
+
 ### How many folds a polytope needs
 
 Fold by the walls of a chamber, over and over. Count the mirrors of the group that the point is behind: each fold that moves it lowers the count. So as many passes as there are mirrors always end in the chamber, from any point.
@@ -1003,6 +1015,27 @@ Milliseconds per 1920 × 1080 frame with shading and hard shadows, fastest of 8,
 **The cost:** choosing another polytope for a level compiles, 0.1 to 0.3 s. Turning, resizing and reshaping still do not.
 
 **Checked:** one point in every chamber of every group, 14,400 for the 120-cell, lands where folding by the walls brings it. Against the solver, for every group, turned and not: nothing missed and nothing gone past. Up to 5% of pixels, at outlines, stop early.
+
+### The honeycomb and the mirrors of a solid (2026-12-26)
+
+The honeycomb took most of *Lost in the woods*: 46 ms with it, 7 without. Its flat mirrors now fold the short way too: turned so that two of them stand on axes, where dropping signs is folding, then a fixed number of rounds of the one that is left. The CPU finds that number for any {p, q} by trying one point of every chamber. Stopping early when nothing moves was slower.
+
+Geometry and look in GPU milliseconds at 1024 × 1024, fastest frame.
+
+| Scene | No shadows, before | Now | With shadows, before | Now | Locked, no shadows |
+|---|---|---|---|---|---|
+| Lost in the woods | 47.7 | **31.4** | 104 | **70** | 29.4 |
+| tesr | 29.4 | **22.4** | 58 | **47** | 21.4 |
+| Crash Course | 7.2 | **5.9** | 18.8 | **14.5** | 4.9 |
+| Red Right Hand | 11.1 | **6.9** | 42 | **28** | 6.8 |
+
+**Same picture:** at least 99.98% of depths within 0.3%, and one pixel of four million hit in one and not the other.
+
+**Lost in the woods is still about 1.5 times the app's 21.3 ms.** Its Tiling costs more than half of what is left. The app steps over the tiles' walls without looking.
+
+**The cost:** mirrors of another solid can compile, when they take another number of rounds.
+
+**Proven, no clear gain, left out:** one step rule for the whole honeycomb. Its mirrors are those of curved space inside the ball, so one stretch and one bend serve however many mirrors a point crosses (`KeepsCurved.step`). Against a bend for each mirror it won 0 to 12%, about the noise.
 
 ## 9. Order of work
 
