@@ -1293,7 +1293,7 @@ struct FoldStepSafetyTests {
 
     /// For every pair of samples (ray position a, nearest surface b), the step
     /// the march takes from a for that distance must not pass b. The laws are
-    /// proven in Proofs/ThresholdProofs/StepForm.lean.
+    /// proven in Engine/Proofs/ThresholdProofs/StepForm.lean.
     @Test("The march never steps past a surface through a Sphere Fold or Tube Fold")
     func safety() async throws {
         let sphere = warpOp(.sphereFold, strength: 1, p1: 0.5, p2: 1)

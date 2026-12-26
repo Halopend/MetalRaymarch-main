@@ -1126,7 +1126,7 @@ FORCE_INLINE float warpOpDEUpdate(float3 p, float currentDE, float originDE, Spa
 // there the plain step stands up to `freeReach`, the distance to the fold
 // divided by the stretch S before it. Beyond that the larger of the two safe
 // steps applies: freeReach itself, or the one with the curve term.
-// Machine-checked in Proofs/ThresholdProofs: grows_radial (the growth),
+// Machine-checked in Engine/Proofs/ThresholdProofs: grows_radial (the growth),
 // carried_radial (S′ = S·B, C′ = C + S/r) and radial_free (freeReach).
 // Mandelbox feedback groups do not use this: their distance is the formula's
 // own running-derivative estimate, and they keep its step.

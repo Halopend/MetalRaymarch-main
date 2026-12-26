@@ -222,6 +222,8 @@ This file is the fast orientation for a fresh clone. Deeper docs:
 
 ## Build & run
 
+The new rendering engine lives in [its own repository](https://github.com/Halopend/Threshold-engine), here as the submodule `Engine/`. The app does not use it yet and builds without it. To get it: `git submodule update --init`.
+
 ```sh
 Scripts/build.sh mac       # ThresholdMac (fastest iteration; fragment render path)
 Scripts/build.sh vision    # Threshold (visionOS; compute render path)
