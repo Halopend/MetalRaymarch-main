@@ -257,7 +257,7 @@ enum ControlCatalog {
         id: ParameterTargetID.Effect.godRaysLength,
         name: "God Rays Length",
         icon: "line.diagonal.arrow",
-        range: 0.1...1.0,
+        range: 0.1...15.0,
         defaultValue: 0.85)
 
     /// The Iteration Glow atmosphere's Intensity (no-op with another atmosphere).

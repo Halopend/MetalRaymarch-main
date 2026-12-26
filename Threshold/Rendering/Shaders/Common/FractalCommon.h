@@ -711,14 +711,25 @@ FORCE_INLINE float warpVortexDEScale(float3 p, SpaceWarpOp op) {
     return warpVortex(p, op, 1.0f).deScale;
 }
 
+// The packed axis is the unit axis times the initial radius R. Returns log(R)
+// and leaves the unit axis. At R = 1 the packed axis is used untouched.
+FORCE_INLINE float warpSpiralAxis(SpaceWarpOp op, thread float3& axis) {
+    axis = warpAxisNorm(op);
+    float size2 = dot(axis, axis);
+    if (abs(size2 - 1.0f) < 1e-4f) return 0.0f;
+    axis *= rsqrt(size2);
+    return 0.5f * log(size2);
+}
 FORCE_INLINE SpaceTransform warpSpiralRepeat(float3 p, SpaceWarpOp op, float deScale) { // 23
     float radius = length(p);
     if (radius < kRepeatMinRadius) return {p, deScale};
     // Fold into the base octave as in Scale Repeat. Each octave has its
     // own constant rotation, so only the uniform scale stretches distances.
-    float octave = floor(log(radius) / op.p1 - op.p2) + op.p2;
+    // The initial radius moves the octave edges only.
+    float3 axis;
+    float edge = warpSpiralAxis(op, axis);
+    float octave = floor((log(radius) - edge) / op.p1 - op.p2) + op.p2;
     float scale = exp(-octave * op.p1);
-    float3 axis = warpAxisNorm(op);
     float angle = octave * (op.strength * (M_PI_F / 180.0f));
     float c; float s = sincos(angle, c);
     float3 rotated = p * c + cross(axis, p) * s + axis * (dot(axis, p) * (1.0f - c));

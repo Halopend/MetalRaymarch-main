@@ -877,6 +877,14 @@ struct FractalPresetPersistenceTests {
         #expect(packed(droste).axisX == logf(0.5))
         #expect(try roundTrip(droste).axis.x == 0.5)
 
+        // Spiral Repeat aims its axis, so the radius is that axis's length.
+        var spiral = try legacy(.spiralRepeat)
+        #expect(spiral.p3 == 1)
+        #expect(abs(simd_length(axis(packed(spiral))) - 1) < 1e-6)
+        spiral.p3 = 0.5
+        #expect(abs(simd_length(axis(packed(spiral))) - 0.5) < 1e-6)
+        #expect(try roundTrip(spiral).p3 == 0.5)
+
         // Shells: no offset; the offset is a fraction of the spacing and wraps.
         var shells = try legacy(.shells)
         #expect(packed(shells).p2 == 0)
@@ -1378,7 +1386,7 @@ struct SpaceWarpMusicFieldTests {
         #expect(SpaceWarpKind.coxeter.range(for: .axisZ) == (-Float.pi...Float.pi))
         #expect(SpaceWarpKind.vortex.musicFields == [.strength, .param1, .axisX, .axisY, .axisZ])
         #expect(SpaceWarpKind.pinchBulge.musicFieldLabel(.axisZ) == "Centre Z")
-        #expect(SpaceWarpKind.spiralRepeat.musicFields == [.strength, .param1, .param2, .axisX, .axisY, .axisZ])
+        #expect(SpaceWarpKind.spiralRepeat.musicFields == [.strength, .param1, .param2, .param3, .axisX, .axisY, .axisZ])
         #expect(SpaceWarpKind.juliaStep.musicFields == [.strength, .param1, .param2])
         #expect(SpaceWarpKind.helicalRepeat.musicFieldLabel(.param2) == "Orbit Radius")
 

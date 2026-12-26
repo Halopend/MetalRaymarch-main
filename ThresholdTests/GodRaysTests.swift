@@ -52,10 +52,11 @@ struct GodRaysTests {
         let depth = try #require(device.makeTexture(descriptor: depthDescriptor))
         try await Self.fillDepth(depth, device: device, queue: queue, size: size, sky: reversed ? 1e-7 : 1 - 1e-6)
 
-        func render(visibility: Float) async throws -> [SIMD4<Float>] {
+        func render(visibility: Float, length: Float? = nil) async throws -> [SIMD4<Float>] {
             let output = try #require(device.makeTexture(descriptor: colorDescriptor))
             var settings = CustomFilterSettings(effect: BundledFilterEffects.godRays)
             settings.setValue(2, at: 0)
+            if let length { settings.setValue(length, at: 2) }
             var frame = CustomFilterPipelines.Frame()
             frame.light = SIMD4(0.25, 0.5, visibility, 0)   // in the sky, left of centre
             frame.depth = depth
@@ -87,6 +88,10 @@ struct GodRaysTests {
         #expect(beside.x > open.x, "Brightest beside the light")
         #expect(open.x > 0.01, "Open sky should glow")
         #expect(shadowed.x < open.x * 0.8, "The bar between pixel and light casts a shadow in the rays")
+        // Length past 1 carries the shafts further from the light.
+        let full = try await render(visibility: 1, length: 1)
+        let extended = try await render(visibility: 1, length: 3)
+        #expect(extended[60 * size + 16].x > full[60 * size + 16].x * 1.2, "Longer rays reach further")
         let dark = try await render(visibility: 0)
         #expect(dark.allSatisfy { $0.x == 0 && $0.y == 0 && $0.z == 0 }, "No visible light, no rays")
     }

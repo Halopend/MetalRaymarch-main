@@ -577,7 +577,7 @@ struct SpaceWarpStackIntegrityTests {
         func unit() -> Float { Float(next(10_001)) / 10_000 }
         let kinds = SpaceWarpKind.allCases
         let known = kinds.reduce(Int32(1) << kSpaceWarpTypeMaskGroupBit) { $0 | 1 << $1.rawValue }
-        let fields: [SpaceWarpField] = [.strength, .param1, .param2, .axisX, .axisY, .axisZ]
+        let fields: [SpaceWarpField] = [.strength, .param1, .param2, .param3, .axisX, .axisY, .axisZ]
         for _ in 0..<400 {
             var authored: [SpaceWarpOpValue] = []
             while authored.count < 1 + next(10) {

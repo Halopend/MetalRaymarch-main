@@ -1105,7 +1105,7 @@ enum TransformGuideArt {
             return pair(.bounds, op.kind == .scaleRepeat
                         ? String(localized: "Zoom Phase grows every copy toward the next. At 1, each copy has taken the next one's place.")
                         : String(localized: "Zoom Phase moves the rings through one cycle"))
-        case (.scaleRepeat, .axisX):
+        case (.scaleRepeat, .axisX), (.spiralRepeat, .param3):
             return pair(.bounds, String(localized: "Initial Radius moves every ring edge, and changes which part of the shape is kept"))
         case (.boxFold, .param1), (.tiling, .param1):
             if op.kind == .tiling && tilingEdges(op) == .zero { return nil }
@@ -1214,7 +1214,7 @@ enum TransformGuideArt {
             // Hold the camera through a complete zoom so the copies grow
             // relative to the grid rather than zooming the camera with them.
             let factor = max(Double(op.p1), 1.1)
-            camera.extent = 1.1 * factor * factor
+            camera.extent = 1.1 * initialRadius(op) * factor * factor
         } else if let live = handle(op, time: 2.2, turn: turn, size: size, point: base.point) {
             camera.extent = max(camera.extent, live.projection.extent)
         }
@@ -1577,9 +1577,10 @@ enum TransformGuideArt {
             example = (basis.u * cos(2.3) + basis.v * sin(2.3)) * (r * 1.1)
         case .spiralRepeat:
             let factor = max(Double(op.p1), 1.1)
-            let outer = factor * pow(factor, fraction(Double(op.p2)))
+            let inner = initialRadius(op)
+            let outer = inner * factor * pow(factor, fraction(Double(op.p2)))
             camera = GuideProjection(size: size, extent: outer * 1.1, yaw: turn, tilt: 0)
-            example = V(0.8, 0.6, 0) / sqrt(factor)
+            example = V(0.8, 0.6, 0) * inner / sqrt(factor)
         case .juliaStep:
             // Every preimage of the unit circle lies inside R² − |c| = R.
             let bound = 0.5 + sqrt(0.25 + hypot(Double(op.p1), Double(op.p2)))
@@ -1952,7 +1953,7 @@ enum TransformGuideArt {
         guard r >= 1e-10 else { return p }
         let phase = fraction(Double(op.p2))
         let logScale = log(max(1.1, Double(op.p1)))
-        let k = floor(log(r) / logScale - phase) + phase
+        let k = floor(log(r / initialRadius(op)) / logScale - phase) + phase
         let axis = V(spaceWarpUnitAxis(op.axis, for: .spiralRepeat))
         return rotated(p, about: axis, angle: k * guideAngle(op)) * exp(-k * logScale)
     }
@@ -2140,7 +2141,8 @@ enum TransformGuideArt {
         let n = V(spaceWarpUnitAxis(op.axis, for: .spiralRepeat))
         // Keep even the corners inside one band. Narrow bands need a
         // rounder outline, while wide ones can hold a full superellipse.
-        let innerRadius = max(1 + 0.06 * (factor - 1), 0.74 * factor)
+        let start = initialRadius(op)
+        let innerRadius = start * max(1 + 0.06 * (factor - 1), 0.74 * factor)
         let squareness = min(1.0, (factor - 1) * 3.2)
         let outline: [V] = (0..<64).map { index in
             let theta = Double(index) * .pi / 32
@@ -2157,7 +2159,7 @@ enum TransformGuideArt {
         for i in first...32 {
             let k = Double(i) - phase
             let scale = pow(factor, -k)
-            if scale * factor * pen.scale < 3 { break }
+            if start * scale * factor * pen.scale < 3 { break }
             let a = k * guideAngle(op) * warp
             let copy = outline.map { rotated($0, about: n, angle: a) * scale }
             let color = i < 0 ? GuidePen.tint.opacity(1 - phase) : GuidePen.tint
@@ -2619,9 +2621,13 @@ enum TransformGuideArt {
         }
     }
 
-    /// Where the band Scale Repeat keeps begins. Every other step starts at 1.
+    /// Where the band a radial repeat keeps begins. Every other step starts at 1.
     static func initialRadius(_ op: SpaceWarpOpValue) -> Double {
-        op.kind == .scaleRepeat ? max(Double(op.axis.x), 0.05) : 1
+        switch op.kind {
+        case .scaleRepeat: max(Double(op.axis.x), 0.05)
+        case .spiralRepeat: max(Double(op.p3), 0.05)
+        default: 1
+        }
     }
 
     /// The two radial repeats preserve direction. At full strength Shells

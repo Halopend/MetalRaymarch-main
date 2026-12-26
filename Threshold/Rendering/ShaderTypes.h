@@ -338,7 +338,7 @@ typedef struct
     // per-step Metal warp fns never redo normalize / log / π÷N / squares / clamps).
     // Additional packed operands by type (strength, p1, p2, axis):
     // 22 Vortex          turn in degrees, radius, unused, unit axis
-    // 23 Spiral Repeat   degrees per octave, log(scale), zoom phase, unit axis
+    // 23 Spiral Repeat   degrees per octave, log(scale), zoom phase, unit axis × initial radius
     // 24 Julia Step      iteration count, real offset, imaginary offset, unused
     // 25 Pinch & Bulge   signed amount, radius, unused, raw centre
     // 26 Helical Repeat  degrees per layer, rise, orbit radius, unused

@@ -220,15 +220,15 @@ FORCE_INLINE bool warpOpDerivative(float3 p, SpaceWarpOp op, SpaceWarpOp tail, t
         case 10: case 23: {   // one scale (and one turn) per octave
             float r = length(p);
             if (!(WARP_HAS(10) || WARP_HAS(23)) || r < kRepeatMinRadius) return true;
-            // Only Scale Repeat has an initial radius; axisX holds its log.
-            float edge = kind == 10 ? op.axisX : 0.0f;
+            float3 turnAxis;
+            float edge = kind == 10 ? op.axisX : warpSpiralAxis(op, turnAxis);   // log of the initial radius
             float octave = floor((log(r) - edge) / op.p1 - op.p2) + op.p2;
             float scale = exp(-octave * op.p1);
             if (kind == 10) {
                 m = warpDiagonal(float3(mix(1.0f, scale, t)));
             } else {
                 float c; float s = sincos(octave * (op.strength * (M_PI_F / 180.0f)), c);
-                m = scale * warpRotationMatrix(axis, c, s);
+                m = scale * warpRotationMatrix(turnAxis, c, s);
             }
             return true;
         }

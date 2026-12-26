@@ -30,7 +30,7 @@ public struct SceneFile: Sendable {
         struct Bubble { var on = false, radius: Float = 1.8, shape: Float = 0, fades = true, fade: Float = 0.1, strength: Float = 0.5 }
         struct Body: Decodable {
             struct Warp: Decodable {
-                var type: Int, isEnabled: Bool?, strength: Float, p1: Float, p2: Float, axis: [Float]?, controlAxis: [Float]?, control2: Float?
+                var type: Int, isEnabled: Bool?, strength: Float, p1: Float, p2: Float, axis: [Float]?, controlAxis: [Float]?, control2: Float?, initialRadius: Float?
                 var kaleidoscopeRotationDegrees: Float?, shellOffset: Float?
                 var groupID: String?, groupEnabled: Bool?, groupIterations: Int?, groupMode: String?, mobius: Mobius?
             }
@@ -77,6 +77,12 @@ public struct SceneFile: Sendable {
             // For some kinds `axis` was saved long before it meant anything, and what counts is `controlAxis`.
             let axis = v(o.axis, SIMD3(0, 1, 0)), p = Int(o.p1.rounded()), q = Int(o.p2.rounded())
             func made(_ map: SpaceMap) -> [Transform] { [Transform(map, amount: o.strength)] }
+            // Rings that begin at R are rings that begin at 1, seen through a scale by R.
+            // The scale passes through the blend and the turn, so this holds at every amount.
+            func begun(at radius: Float, _ rings: [Transform]) -> [Transform] {
+                let start = max(radius, 0.05)
+                return start == 1 ? rings : [Transform(.scale(1 / start))] + rings + [Transform(.scale(start))]
+            }
             switch o.type {
             case 3: return made(.boxFold(limit: max(o.p1, 0.01) * v(o.controlAxis, SIMD3(1, 1, 1)), repeats: o.p2 > 0.5))
             case 4: let inner = max(o.p1, 0.01); return made(.sphereFold(inner: inner, outer: max(o.p2, inner + 0.01)))
@@ -84,10 +90,7 @@ public struct SceneFile: Sendable {
             case 6: return made(.kaleidoscope(segments: o.p1, rotation: (o.kaleidoscopeRotationDegrees ?? 0) * .pi / 180, axis: v(o.controlAxis, SIMD3(0, 1, 0))))
             case 9: return (o.shellOffset ?? 0) == 0 ? made(.shells(spacing: o.p1)) : nil
             case 10:
-                // Rings that begin at R are rings that begin at 1, seen through a scale by R.
-                // The scale passes through the blend, so this holds at every amount.
-                let start = max(v(o.controlAxis, SIMD3(1, 1, 0)).x, 0.05), rings = made(.scaleRepeat(ratio: o.p1, phase: o.control2 ?? 0))
-                return start == 1 ? rings : [Transform(.scale(1 / start))] + rings + [Transform(.scale(start))]
+                return begun(at: v(o.controlAxis, SIMD3(1, 1, 0)).x, made(.scaleRepeat(ratio: o.p1, phase: o.control2 ?? 0)))
             case 11:
                 // Curved honeycombs and round solids. Flat ones and other curved tilings are not here yet.
                 guard p >= 2, q >= 2, Float(p) == o.p1, Float(q) == o.p2, 2 * (p + q) > p * q else { return nil }
@@ -107,7 +110,7 @@ public struct SceneFile: Sendable {
             case 17:
                 let outer = max(v(o.controlAxis, SIMD3(1, 1, 1)).x, 0.05)
                 return made(.mandelboxStep(limit: max(o.p1, 0.01), inner: min(max(o.p2, 0.01), 0.99 * outer), outer: outer, scale: o.strength))
-            case 23: return made(.spiralRepeat(ratio: o.p1, phase: o.p2, axis: axis, turn: o.strength * .pi / 180))
+            case 23: return begun(at: o.initialRadius ?? 1, made(.spiralRepeat(ratio: o.p1, phase: o.p2, axis: axis, turn: o.strength * .pi / 180)))
             case 30:
                 // The general Möbius step: an inversion, if it has one, and a similarity. The app's own limits.
                 guard let g = o.mobius, let s = g.scale, s != 0, s.isFinite else { return nil }

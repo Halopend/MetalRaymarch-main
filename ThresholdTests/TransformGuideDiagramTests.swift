@@ -768,6 +768,9 @@ struct TransformGuideDiagramTests {
             let phased = warpOp(.spiralRepeat, strength: turn, p1: 1.6, p2: 0.25, axis: SIMD3(-1, 1, 0))
             let ray = V(-0.35, 0.7, 0.9)
             sample(phased, ray, TransformGuideArt.spiralRepeat(ray, op: phased))
+            var smaller = phased
+            smaller.p3 = 0.4
+            sample(smaller, ray, TransformGuideArt.spiralRepeat(ray, op: smaller))
             let helix = warpOp(.helicalRepeat, strength: turn, p1: 2, p2: 0.75)
             for y in [-4.5, -1, -0.75, 1, 2.5] {
                 let p = V(0.03, y, -0.65)

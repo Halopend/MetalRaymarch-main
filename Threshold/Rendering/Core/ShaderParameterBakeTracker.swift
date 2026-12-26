@@ -523,6 +523,9 @@ private extension ShaderParameterDrivers {
                 } else {
                     operand(\.p2)
                 }
+            case .param3:
+                // Spiral Repeat packs Initial Radius as the length of its axis.
+                operand(\.axisX); operand(\.axisY); operand(\.axisZ)
             case .axisX, .axisY, .axisZ:
                 switch packed.kind {
                 case .coxeter, .icosahedralCut:

@@ -18,11 +18,13 @@ struct RaymarchVisibilityTests {
         let saved = simd_quatf(ix: -0.031746306, iy: -0.7296741, iz: -0.033954833, r: 0.6822133).normalized
         let yAxis = SIMD3<Float>(0, 1, 0)
         // A band that holds the whole frame shows the same picture wherever it
-        // begins, so the last two rays must land where the one before them does.
+        // begins, so the rays with another start must land where that start is 1.
         let probes: [(yaw: Float, x: Float, y: Float, octave: Float, kind: SpaceWarpKind, start: Float)] = [
             (0, 163, 83, -2, .spiralRepeat, 1),
             (7, 150, 59, -1, .spiralRepeat, 1),
             (7, 226, 174, 1, .spiralRepeat, 1), // exits into the larger frame on the far side
+            (7, 150, 59, -1, .spiralRepeat, 0.7),
+            (7, 226, 174, 1, .spiralRepeat, 1.3),
             (7, 163, 62, -1, .scaleRepeat, 1),
             (7, 163, 62, -1, .scaleRepeat, 0.7),
             (7, 163, 62, -1, .scaleRepeat, 1.3),
@@ -39,9 +41,10 @@ struct RaymarchVisibilityTests {
             let faceZ = (p.octave < 0 ? -size : size - 2 * edge) * powf(factor, p.octave + phase)
             expected.append((faceZ - origin.z) / direction.z)
             rays += [origin, direction]
-            stacks.append(cSpaceWarpStack(from: [warpOp(p.kind, strength: p.kind == .spiralRepeat ? 25 : 1,
-                p1: factor, p2: phase,
-                axis: p.kind == .spiralRepeat ? SIMD3(0, 0, 0.015464669) : SIMD3(p.start, 1, 0))]))
+            var op = warpOp(p.kind, strength: p.kind == .spiralRepeat ? 25 : 1, p1: factor, p2: phase,
+                            axis: p.kind == .spiralRepeat ? SIMD3(0, 0, 0.015464669) : SIMD3(p.start, 1, 0))
+            if p.kind == .spiralRepeat { op.p3 = p.start }
+            stacks.append(cSpaceWarpStack(from: [op]))
         }
 
         // Partially folded Box Frame, sampled on a 640 × 360 grid. Both

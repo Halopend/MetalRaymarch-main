@@ -428,7 +428,8 @@ final class ViewportRenderer {
             let scale = exp(-cycles * Double(now.p1))
             let size = simd_double4x4(diagonal: SIMD4(scale, scale, scale, 1))
             guard now.type == SpaceWarpKind.spiralRepeat.rawValue else { return size }
-            let axis = SIMD3<Double>(Double(now.axisX), Double(now.axisY), Double(now.axisZ))
+            // The packed length is the initial radius.
+            let axis = simd_normalize(SIMD3<Double>(Double(now.axisX), Double(now.axisY), Double(now.axisZ)))
             let turn = cycles * Double(now.strength) * .pi / 180
             return simd_double4x4(simd_quatd(angle: turn, axis: axis)) * size
         }

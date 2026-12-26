@@ -1,0 +1,35 @@
+{
+ "threshfx": 2,
+ "effect": {
+  "kind": "surface",
+  "id": "local.surface.stained-facets",
+  "name": "Stained Facets",
+  "entry": "Surface_StainedFacets",
+  "category": "Surface Effects",
+  "description": "Each flat face is a pane of coloured glass, chosen by the plane it lies in.",
+  "presets": [
+   {
+    "name": "Cathedral",
+    "sceneColors": false,
+    "values": {}
+   },
+   {
+    "name": "Sunset",
+    "sceneColors": false,
+    "values": {
+     "Glass": 1,
+     "Steps": 2,
+     "Turn": 0.5
+    }
+   },
+   {
+    "name": "Lagoon",
+    "sceneColors": false,
+    "values": {
+     "Glass": 2
+    }
+   }
+  ],
+  "source": "// Every flat face is one pane of coloured glass. A pane's colour comes from\n// the plane it lies in: which way it faces, and how far that plane is from the\n// centre. Faces in one plane match, and each step up or down is another colour.\n// @section \"Panes\"\n// @param 0 \"Steps\" default=3 min=0 max=60 step=0.05\n// @param 1 \"Turn\" default=0.35 min=0 max=3 step=0.01\n// @param 2 \"Travel Speed\" default=0.03 min=-1 max=1 step=0.005\n// @param 3 \"Glow\" default=0.5 min=0 max=2 step=0.01\n// @param 4 \"Glint\" default=0.5 min=0 max=2 step=0.01\n// @param 5 \"Shading\" default=0.6 min=0 max=1 step=0.01\n// @param 6 \"Glass\" default=0 min=0 max=2 step=1\n// @choice 6 \"Cathedral\" value=0\n// @choice 6 \"Sunset\" value=1\n// @choice 6 \"Lagoon\" value=2\nFORCE_INLINE float3 Surface_StainedFacets(SurfaceInput input, FormulaParams fp) {\n    float3 normal = input.normal * rsqrt(max(dot(input.normal, input.normal), 1e-30f));\n    float plane = dot(normal, input.position);\n    float t = fract(plane * fp.params[0] + dot(normal, float3(0.73f, 0.41f, 0.19f)) * fp.params[1]\n                    + input.time * fp.params[2]) * 6.0f;\n    float3 c0 = float3(0.05f, 0.12f, 0.55f), c1 = float3(0.03f, 0.50f, 0.52f), c2 = float3(0.10f, 0.42f, 0.13f);\n    float3 c3 = float3(0.98f, 0.70f, 0.10f), c4 = float3(0.78f, 0.06f, 0.10f), c5 = float3(0.38f, 0.05f, 0.45f);\n    int glass = int(round(fp.params[6]));\n    if (glass == 1) {\n        c0 = float3(0.13f, 0.06f, 0.28f); c1 = float3(0.42f, 0.08f, 0.42f); c2 = float3(0.82f, 0.16f, 0.36f);\n        c3 = float3(1.0f, 0.42f, 0.22f); c4 = float3(1.0f, 0.78f, 0.38f); c5 = float3(0.55f, 0.16f, 0.30f);\n    } else if (glass == 2) {\n        c0 = float3(0.02f, 0.10f, 0.22f); c1 = float3(0.02f, 0.30f, 0.42f); c2 = float3(0.05f, 0.60f, 0.58f);\n        c3 = float3(0.62f, 0.90f, 0.70f); c4 = float3(1.0f, 0.55f, 0.42f); c5 = float3(0.10f, 0.22f, 0.45f);\n    }\n    int pane = int(t);\n    float3 from = pane == 0 ? c0 : pane == 1 ? c1 : pane == 2 ? c2 : pane == 3 ? c3 : pane == 4 ? c4 : c5;\n    float3 to = pane == 0 ? c1 : pane == 1 ? c2 : pane == 2 ? c3 : pane == 3 ? c4 : pane == 4 ? c5 : c0;\n    float3 color = mix(from, to, smoothstep(0.25f, 0.75f, fract(t)));\n    if (input.useSceneColors) color = mix(color, input.baseColor, 0.35f);\n    float3 key = normalize(input.cameraUp + 0.7f * input.cameraBack + 0.5f * input.cameraRight);\n    float light = mix(1.0f, 0.5f + 0.5f * dot(normal, key), saturate(fp.params[5]));\n    float3 glassLight = color * (light + max(fp.params[3], 0.0f) * 0.7f);\n    float glint = pow(saturate(dot(normal, normalize(key + input.viewDirection))), 60.0f);\n    // Colours above are as seen on screen; the renderer wants linear light.\n    float3 shown = max(glassLight + glint * max(fp.params[4], 0.0f) * 0.5f, float3(0.0f));\n    return shown * shown;\n}\n"
+ }
+}
