@@ -157,7 +157,7 @@ let cameras: [(String, Camera)] = formulas ? [("whole", Camera(eye: SIMD3(1.0, 1
 let size = (1920, 1080), folder = CommandLine.arguments.dropFirst(shapes || polytopes || formulas || leveled ? 2 : 1).first
 typealias Options = Renderer.Options
 let ways: [(String, Options)] = [("march everything", Options(strategy: .marched, sharesRays: false, sharesShadows: false))]
-    + (formulas ? [("share rays", Options(sharesShadows: false)), ("and share shadows", Options())] : polytopes ? [("march, share all", Options(strategy: .marched)), ("solve", Options())] : [("solve, share rays", Options(sharesShadows: false)), ("and share shadows", Options())])
+    + (formulas ? [("share rays", Options(sharesShadows: false)), ("and share shadows", Options())] : polytopes ? [("march, share all", Options(strategy: .marched)), ("solve", Options(isExact: true))] : [("solve, share rays", Options(sharesShadows: false)), ("and share shadows", Options())])
 
 @MainActor func save(_ name: String) { if let folder { save(name, width: size.0, height: size.1, in: folder) } }
 @MainActor func records() -> [Record] { Array(UnsafeBufferPointer(start: renderer.records.contents().bindMemory(to: Record.self, capacity: size.0 * size.1), count: size.0 * size.1)) }

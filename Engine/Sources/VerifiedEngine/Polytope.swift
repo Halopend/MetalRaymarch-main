@@ -25,6 +25,27 @@ public enum MirrorGroup: String, CaseIterable, Sendable {
         return lists.map { v in let l = v.reduce(0) { $0 + $1 * $1 }.squareRoot(); return v.map { $0 / l } }
     }
 
+    /// Its place in the shaders' lists, from 1. 0 there means that it is read from the level's numbers.
+    var number: Int { 1 + Self.allCases.firstIndex(of: self)! }
+
+    /// Another chamber of the group, two of whose walls are at right angles to an axis. Dropping signs is folding there,
+    /// so few folds are left. (any_route)
+    var uprightWalls: [[Double]]? {
+        let phi = (1 + 5.0.squareRoot()) / 2
+        switch self {
+        case .icosahedron: return [[0, 1, 0], [-phi / 2, -0.5, (phi - 1) / 2], [1, 0, 0]]
+        case .cell120: return [[-0.5, -phi / 2, 0, (phi - 1) / 2], [1, 0, 0, 0], [0, 1, 0, 0], [-0.5, 0, (phi - 1) / 2, -phi / 2]]
+        default: return nil
+        }
+    }
+    /// The group's own motion, by rows, that brings that chamber to the one of `walls`: it takes wall to wall.
+    var fromUpright: [[Double]]? {
+        guard let upright = uprightWalls else { return nil }
+        func matrix(_ w: [[Double]]) -> simd_double4x4 { simd_double4x4(columns: { let c = (0..<4).map { k in k < w.count ? SIMD4(w[k][0], w[k][1], w[k][2], dimension == 4 ? w[k][3] : 0) : SIMD4<Double>(0, 0, 0, 1) }; return (c[0], c[1], c[2], c[3]) }()) }
+        let m = matrix(walls) * matrix(upright).inverse
+        return (0..<dimension).map { i in (0..<dimension).map { j in m[j][i] } }
+    }
+
     /// The corners of the chamber, as unit directions: corner `i` is on every wall but `i`. Copies sit
     /// on them, and solids have their faces towards them. In 3D they are what one calls the
     /// corners, edges and faces of the polytope.

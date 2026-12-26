@@ -18,15 +18,16 @@ public enum Strategy: Sendable { case solved, marched }
 
 public enum SceneCompiler {
     /// - Parameter isLocked: compile the values in as well. Faster to draw, but any change of a value compiles.
-    /// - Parameter solvesFolds: solve solid repeats behind mirrors and similarities too, for exact edges. Marching them is faster.
-    public static func compile(_ scene: Scene, strategy: Strategy = .solved, solvesFolds: Bool = false, isLocked: Bool = false) -> CompiledScene {
+    /// - Parameter isExact: solve every repeat that can be, for exact edges. Marching is two to four times faster for repeats on
+    ///   polytopes, but for cubes on the corners of cubes, and for solid repeats behind mirrors and similarities.
+    public static func compile(_ scene: Scene, strategy: Strategy = .solved, isExact: Bool = false, isLocked: Bool = false) -> CompiledScene {
         let numbers = isLocked ? "kLocked" : "a.v"
         var layout: [NodeID: Range<Int>] = [:], next = 0
         var functions: [String: String] = [:], preludes: [String] = [], solve = "", occlude = "", march = "", blocks = "", rest = "", bent = "", bentHits = "", hasMarched = false, tears = false
         for (index, node) in scene.nodes.enumerated() {
             let words = pack(node).count
             layout[node.id] = next..<(next + words)
-            let v = "\(numbers) + \(next)", isSolved = solvesFolds && strategy == .solved && node.canBeSolvedThroughFolds, strategy = node.transforms.isEmpty ? strategy : .marched
+            let v = "\(numbers) + \(next)", isSolved = isExact && strategy == .solved && node.canBeSolvedThroughFolds, strategy = node.transforms.isEmpty ? best(strategy, for: node.content, isExact: isExact) : .marched
             let before = march
             if !node.transforms.isEmpty {
                 // Words: a placement as for a formula, each transform's own, then the shape's, unplaced.
@@ -131,12 +132,18 @@ public enum SceneCompiler {
         return CompiledScene(geometrySource: source, layout: layout, wordCount: count, hasMarchedNodes: hasMarched, marchesNearby: scene.clearing != nil && !bent.isEmpty)
     }
 
+    /// Solved, where that is wanted and either faster or asked for.
+    private static func best(_ wanted: Strategy, for content: Content, isExact: Bool) -> Strategy {
+        if case .polytopeRepeat(let r) = content, !isExact, !r.levels.isEmpty, !r.isCornerCubes { return .marched }
+        return wanted
+    }
+
     /// The functions that draw a repeat.
     private static func walk(_ r: PolytopeRepeat, normal: String = "true") -> String {
         r.isCornerCubes ? "cornerWalk<\(r.dimension), \(r.levels.count), \(normal)>" : "chamberWalk\(chamberShape(r).dropLast()), \(normal)>"
     }
     private static func distance(_ r: PolytopeRepeat) -> String {
-        r.isCornerCubes ? "cornerDistance<\(r.dimension), \(r.levels.count)>" : "chamberDistance\(chamberShape(r))"
+        r.isCornerCubes ? "cornerDistance<\(r.dimension), \(r.levels.count)>" : "chamberDistance<\(r.dimension), \(r.levels.count), \(groupsShape(r))>"
     }
     /// How far `q` is from its container, at least. Only for a repeat without a placement of its own.
     private static func outside(_ r: PolytopeRepeat) -> String {
@@ -149,13 +156,17 @@ public enum SceneCompiler {
     /// or 1. Otherwise they are read as values.
     private static func chamberShape(_ r: PolytopeRepeat) -> String {
         let groups = Set((0...r.levels.count).map(r.group(ofFrame:)))
-        return "<\(r.dimension), \(r.levels.count), \(groups.count == 1 ? 1 + MirrorGroup.allCases.firstIndex(of: groups.first!)! : 0)>"
+        return "<\(r.dimension), \(r.levels.count), \(groups.count == 1 ? groups.first!.number : 0)>"
     }
 
+    /// The polytope of every level, three bits each.
+    private static func groupsShape(_ r: PolytopeRepeat) -> String { "\((0...r.levels.count).reduce(UInt64(0)) { $0 | UInt64(r.group(ofFrame: $1).number) << (3 * UInt64($1)) })ul" }
+
     /// A ball that holds every marched node: centre, then radius. Nothing outside it can cast a marched shadow.
-    static func marchedBounds(_ scene: Scene, strategy: Strategy) -> SIMD4<Float> {
+    static func marchedBounds(_ scene: Scene, strategy wanted: Strategy, isExact: Bool = false) -> SIMD4<Float> {
         let balls = scene.nodes.compactMap { node -> SIMD4<Float>? in
             if !node.transforms.isEmpty { return SIMD4(node.placement.position, node.ball * node.placement.scale) }
+            let strategy = best(wanted, for: node.content, isExact: isExact)
             switch node.content {
             case .formula(let f): return SIMD4(node.placement.position, f.container * node.placement.scale)
             case .cubeRepeat(let c) where strategy == .marched: return SIMD4(node.placement.position, Float(containers(c)[0]) * node.placement.scale)

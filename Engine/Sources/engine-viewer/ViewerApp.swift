@@ -62,6 +62,7 @@ struct Controls: View {
             Section { Picker("Scene", selection: $model.stage) { ForEach(ViewerModel.Stage.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden() }
             Section("Engine") {
                 Toggle("Solve repeats", isOn: $model.solves)
+                Toggle("Exact edges", isOn: $model.isExact).help("Solves every repeat that can be. Sharper outlines, slower.")
                 Toggle("Share rays", isOn: $model.sharesRays)
                 Toggle("Share shadow rays", isOn: $model.sharesShadows)
                 Picker("Resolution", selection: $model.resolution) { Text("Full").tag(1.0); Text("Half").tag(0.5) }

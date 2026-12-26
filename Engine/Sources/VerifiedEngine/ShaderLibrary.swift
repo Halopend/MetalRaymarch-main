@@ -1,5 +1,7 @@
 /// Metal source the compiler assembles. The laws in the comments are theorems in Proofs/ThresholdProofs.
 enum ShaderLibrary {
+    static func numbers(_ v: [Double]) -> String { v.map { "\(Float($0))f" }.joined(separator: ", ") }
+
     static let common = """
     #include <metal_stdlib>
     using namespace metal;
@@ -323,29 +325,57 @@ enum ShaderLibrary {
         }
         return nothing;
     }
+    // Largest first and all positive, but for a sign the last may keep: every way of doing it with the group's own
+    // mirrors ends at the same distance. (any_route)
+    template<int D> static void sortSizes(thread Vec<D>& q, bool keepsSign) {
+        if (D == 3) {
+            const float3 a = abs(float3(q.v[0], q.v[1], q.v[2])); const float low = min(a.x, a.y), high = max(a.x, a.y), least = min(low, a.z);
+            const bool odd = keepsSign && ((q.v[0] < 0) != (q.v[1] < 0)) != (q.v[2] < 0);
+            q.v[0] = max(high, a.z); q.v[1] = max(low, min(high, a.z)); q.v[2] = odd ? -least : least; return;
+        }
+        const float4 a = abs(float4(q.v[0], q.v[1], q.v[2], q.v[D - 1]));
+        const float2 high = max(a.xz, a.yw), low = min(a.xz, a.yw); const float x = min(high.x, high.y), y = max(low.x, low.y), least = min(low.x, low.y);
+        const bool odd = keepsSign && ((q.v[0] < 0) != (q.v[1] < 0)) != ((q.v[2] < 0) != (q.v[D - 1] < 0));
+        q.v[0] = max(high.x, high.y); q.v[1] = max(x, y); q.v[2] = min(x, y); q.v[D - 1] = odd ? -least : least;
+    }
+    // Folds a point into its group's chamber by the shortest way known for it. The rounds are enough for every
+    // chamber: one point of each was tried (shortFolds).
+    template<int D> static void foldPoint(thread Vec<D>& q, int group) {
+        if (group == \(MirrorGroup.cube.number) || group == \(MirrorGroup.tesseract.number)) { sortSizes(q, false); return; }
+        if (group == \(MirrorGroup.tetrahedron.number) || group == \(MirrorGroup.demitesseract.number)) { sortSizes(q, true); return; }
+        if (group == \(MirrorGroup.icosahedron.number)) {
+            const float3 n = float3(\(numbers(MirrorGroup.icosahedron.uprightWalls![1]))); float3 a = abs(float3(q.v[0], q.v[1], q.v[2]));
+            for (int round = 0; round < 3; ++round) a = abs(a - 2.0f * min(dot(a, n), 0.0f) * n);
+            \(MirrorGroup.icosahedron.fromUpright!.enumerated().map { "q.v[\($0.offset)] = dot(a, float3(\(numbers($0.element))));" }.joined(separator: " ")) return;
+        }
+        if (group == \(MirrorGroup.cell24.number)) {   // its other wall is (1, -1, -1, -1) / 2
+            sortSizes(q, false); const float k = 0.5f * min(q.v[0] - q.v[1] - q.v[2] - q.v[D - 1], 0.0f);
+            q.v[0] -= k; for (int i = 1; i < D; ++i) q.v[i] += k;
+            sortSizes(q, false); return;
+        }
+        if (group == \(MirrorGroup.cell120.number)) {
+            const float4 n = float4(\(numbers(MirrorGroup.cell120.uprightWalls![0]))), m = float4(\(numbers(MirrorGroup.cell120.uprightWalls![3])));
+            float4 a = abs(float4(q.v[0], q.v[1], q.v[2], q.v[D - 1]));
+            for (int round = 0; round < 7; ++round) { a -= 2.0f * min(dot(a, n), 0.0f) * n; a = abs(a - 2.0f * min(dot(a, m), 0.0f) * m); }
+            \(MirrorGroup.cell120.fromUpright!.enumerated().map { "q.v[\($0.offset == 3 ? "D - 1" : "\($0.offset)")] = dot(a, float4(\(numbers($0.element))));" }.joined(separator: " "))
+        }
+    }
     // The same shape as a distance, for comparison.
-    template<int D, int L, int G> static float chamberDistance(float3 world, constant float* v, thread int& level) {
-        level = 0;
+    template<int D, int L, ulong GROUPS> static float chamberDistance(float3 world, constant float* v, thread int& level) {
+        level = 0;   // every level is measured: looking for a reason to stop costs more
         Vec<D> q = lift<D>(world, 1, 1, v + 1); float s = 1, best = 1e9f;
+        #pragma unroll
         for (int k = 0; k <= L; ++k) {
-            const Chamber<D> c = frameAt<D, G>(v, k); const float size = sqrt(dotv(q, q));
-            if (size - c.around * s >= best) break;
-            // The chamber of the cube family is largest coordinate first, all of them positive.
-            const bool square = \(MirrorGroup.allCases.enumerated().filter { $0.element == .cube || $0.element == .tesseract }.map { "G == \($0.offset + 1)" }.joined(separator: " || "));
-            if (square) {
-                for (int i = 0; i < D; ++i) q.v[i] = abs(q.v[i]);
-                for (int i = 1; i < D; ++i) for (int j = D - 1; j >= i; --j) { const float a = max(q.v[j - 1], q.v[j]), b = min(q.v[j - 1], q.v[j]); q.v[j - 1] = a; q.v[j] = b; }
-            } else for (int pass = 0; pass < 60; ++pass) {
-                bool moved = false;
-                for (int j = 0; j < D; ++j) { constant float* n = c.walls + j * D; const float a = dotc(q, n); if (a < 0) { reflect(q, n, a); moved = true; } }
-                if (!moved) break;
-            }
+            // Which polytope a level has is compiled in, so only its own folds are left.
+            const Chamber<D> c = frameAt<D, 0>(v, k); const int group = int(GROUPS >> (3 * k)) & 7;
+            foldPoint(q, group);
+            const bool square = group == \(MirrorGroup.cube.number) || group == \(MirrorGroup.tesseract.number);
             float x;
             if (square && c.height > 0 && c.plane[0] > 0.9999f) {
                 // A cube, edges and corners included, not only its nearest face: longer steps.
                 float out = 0; for (int i = 0; i < D; ++i) { const float a = max(q.v[i] - c.height * s, 0.0f); out += a * a; }
                 x = sqrt(out) + min(q.v[0] - c.height * s, 0.0f);
-            } else x = c.height > 0 ? dotc(q, c.plane) - c.height * s : c.height == 0 ? size - s : 1e9f; if (x < best) { best = x; level = k; }
+            } else x = c.height > 0 ? dotc(q, c.plane) - c.height * s : c.height == 0 ? sqrt(dotv(q, q)) - s : 1e9f; if (x < best) { best = x; level = k; }
             if (k == L) break;
             constant float* link = linkAt<D, L>(v, k);
             for (int j = 0; j < D; ++j) q.v[j] -= s * link[j];

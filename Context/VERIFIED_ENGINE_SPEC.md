@@ -432,6 +432,7 @@ Fold by the walls of a chamber, over and over. Count the mirrors of the group th
 | A list can be checked | Reflecting any mirror of the list in a wall gives a mirror of the list. Exact arithmetic with the golden ratio | `MirrorList.Closed.isWall` |
 | A checked list has the limit | For every point of space | `MirrorList.Closed.chamber` |
 | **The groups** | All nine lists below check | `groups_closed` |
+| **Any route will do** | Reflect a point in the shape's own mirrors, in any order: its distance stays the same. So a shorter way into the chamber is as good as folding by the walls | `any_route` |
 
 | Group | Shape | Walls | Mirrors, the proven limit | Chambers | Fewest passes, by trying every chamber |
 |---|---|---|---|---|---|
@@ -930,7 +931,7 @@ Two things made for it helped marching more:
 | No shadows | 7.0 | **2.9** | 5.8 | **1.7** | 5.0 |
 | With shadows | 11.6 | **4.2** | 8.3 | **2.5** | 8.0 |
 
-**Decision:** marching stays the default, and solving through folds is an option (`solvesFolds`) for exact edges. Shadows are marched in both.
+**Decision:** marching stays the default, and solving through folds is an option (`isExact`) for exact edges. Shadows are marched in both.
 
 **How exact.** Against a march to within a hundredth of a pixel, of 816,574 hits:
 
@@ -967,6 +968,41 @@ Geometry in GPU milliseconds on the development Mac, fastest frame, both eyes. T
 **Checked:** against a list of every ball, through the display's own map and an inverted projection; shared against unshared rays; both eyes together against each alone; colours and depths read back from a display-like target.
 
 **`Engine/Vision/`** is a small app for the headset, for development. It runs in the simulator, which has one eye and even pixels. It has not run on a headset yet, so there are no headset timings.
+
+### Shorter ways to fold (2026-12-26)
+
+The app found shorter ways into a chamber for its own repeats. The engine now uses the same idea for every group (`any_route`):
+
+| Group | Way |
+|---|---|
+| Cube, tesseract | Drop the signs and sort |
+| Tetrahedron, demitesseract | The same, and the smallest keeps the sign of the product |
+| 24-cell | Drop the signs and sort, one more mirror, and again |
+| Icosahedron | In a chamber whose walls stand along the axes: drop the signs, then three rounds of one mirror. One of the group's own motions brings it back |
+| 120-cell | The same with two mirrors, seven rounds |
+
+Three more things helped:
+
+- **Each level's polytope is compiled in,** also when they differ.
+- **Every level is measured.** Looking for a reason to stop cost more than it saved.
+- **Four numbers are sorted without a loop.** That alone took the 4D mix from about 26 to 5 ms. A loop that picks numbers by place is slow on this GPU.
+
+Milliseconds per 1920 × 1080 frame with shading and hard shadows, fastest of 8, same Mac, same hour.
+
+| Shape | March, before | Solve, the default before | March, now the default |
+|---|---|---|---|
+| Tetrahedra, 4 levels | 3.0 | 3.1 | **1.6** |
+| Dodecahedra, 3 levels | 6.7 | 6.7 | **2.4** |
+| Icosahedra turned 20°, 3 levels | 7.7 | 9.2 | **2.6** |
+| Cubes turned 30°, 4 levels | 3.3 | 4.0 | **1.7** |
+| Icosahedron, cube and tetrahedron, 3 levels | 7.8 | 6.8 | **2.2** |
+| 24-cell, tesseract and 120-cell, 3 levels | 26 | 20 | **4.9** |
+
+**Decision:** repeats on polytopes are marched, and solved when exact edges are asked for (`isExact`). Unturned cubes on the corners of cubes are still solved, and so are single solids and the cube family, where solving wins.
+
+**The cost:** choosing another polytope for a level compiles, 0.1 to 0.3 s. Turning, resizing and reshaping still do not.
+
+**Checked:** one point in every chamber of every group, 14,400 for the 120-cell, lands where folding by the walls brings it. Against the solver, for every group, turned and not: nothing missed and nothing gone past. Up to 5% of pixels, at outlines, stop early.
 
 ## 9. Order of work
 

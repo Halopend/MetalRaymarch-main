@@ -88,6 +88,7 @@ final class ViewerModel {
     var ambient = 0.25
     // Engine
     var solves = true
+    var isExact = false
     var sharesRays = true
     var sharesShadows = true
     var resolution = 1.0

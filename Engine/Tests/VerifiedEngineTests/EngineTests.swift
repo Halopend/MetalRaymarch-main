@@ -167,7 +167,7 @@ struct EngineTests {
     func everyChamber(group: MirrorGroup, corner: Int, turn: Float) throws {
         let faces = group.corners.count - 1
         let shape = PolytopeRepeat(shape: .solid(corner: faces), levels: [.init(group: group, corner: corner, distance: 1.15, ratio: 0.45, turn: turn, shape: .solid(corner: 0))])
-        let drawn = try draw(Scene(nodes: [Node(.polytopeRepeat(shape))])), all = chambers(group)
+        let drawn = try draw(Scene(nodes: [Node(.polytopeRepeat(shape))]), .init(isExact: true)), all = chambers(group)
         #expect(all.count == [MirrorGroup.tetrahedron: 24, .cube: 48, .icosahedron: 120][group]!)
         // The child is a solid of the same group: a plane for each of its chambers. The parent likewise.
         func planes(_ k: Int) -> [([Double], Double)] {
@@ -209,7 +209,7 @@ struct EngineTests {
         let g = n == 3 ? [MirrorGroup.icosahedron, .cube, .tetrahedron] : [.cell24, .tesseract, .demitesseract]
         let levels = (0..<3).map { PolytopeRepeat.Level(group: g[$0], corner: $0, distance: 1.2, ratio: 0.4, turn: 0.35 * Float($0 + 1), shape: balls ? .ball : .solid(corner: ($0 + 1) % n)) }
         let shape = PolytopeRepeat(shape: balls ? .ball : .solid(corner: 0), levels: levels, sliceTurns: [(0, 3, 0.5)], sliceOffset: [0.1])
-        let scene = Scene(nodes: [Node(.polytopeRepeat(shape))]), solved = try draw(scene)
+        let scene = Scene(nodes: [Node(.polytopeRepeat(shape))]), solved = try draw(scene, .init(isExact: true))
         let walls = (0...3).map { shape.group(ofFrame: $0).walls }, planes = (0...3).map { shape.plane(ofFrame: $0) }
         let sites = levels.map { l in l.group.corners[l.corner].map { $0 * Double(l.distance) } }, back = (0..<3).map { shape.turnBack($0) }
         /// Below zero inside.
@@ -250,12 +250,49 @@ struct EngineTests {
         #expect(Set((0..<4).map(MirrorGroup.tesseract.count)) == [8, 16, 24, 32]); #expect(Set((0..<4).map(MirrorGroup.cell24.count)) == [24, 96]); #expect(Set((0..<4).map(MirrorGroup.cell120.count)) == [120, 600, 720, 1200])
     }
 
-    @Test("Turning, resizing and rearranging a level of mixed polytopes does not compile")
+    @Test("Every polytope folds by its short way: one point of each chamber lands where folding by the walls brings it", arguments: MirrorGroup.allCases)
+    func shortFolds(group: MirrorGroup) throws {
+        let n = group.dimension, corners = group.corners
+        // Off centre, so that no mirror goes through it, and carried to every chamber.
+        let inside = (0..<n).map { i in corners.enumerated().reduce(0) { $0 + $1.element[i] * [1.0, 1.3, 0.8, 1.1][$1.offset] } }, all = chambers(group)
+        #expect(all.count == [.tetrahedron: 24, .cube: 48, .icosahedron: 120, .tesseract: 384, .demitesseract: 192, .cell24: 1152, .cell120: 14400][group]!)
+        let points = all.flatMap { m in m.map { Float(dot($0, inside)) } }
+        let library = try renderer.device.makeLibrary(source: [ShaderLibrary.common, ShaderLibrary.cubeRepeat, ShaderLibrary.polytopeRepeat].joined(separator: "\n") + """
+
+        kernel void folded(device float* v [[buffer(0)]], uint id [[thread_position_in_grid]]) {
+            Vec<\(n)> q; for (int i = 0; i < \(n); ++i) q.v[i] = v[id * \(n) + i];
+            foldPoint(q, \(group.number)); for (int i = 0; i < \(n); ++i) v[id * \(n) + i] = q.v[i];
+        }
+        """, options: nil)
+        let pipeline = try renderer.device.makeComputePipelineState(function: library.makeFunction(name: "folded")!), buffer = renderer.device.makeBuffer(bytes: points, length: points.count * 4, options: .storageModeShared)!
+        let command = renderer.device.makeCommandQueue()!.makeCommandBuffer()!, encoder = command.makeComputeCommandEncoder()!
+        encoder.setComputePipelineState(pipeline); encoder.setBuffer(buffer, offset: 0, index: 0)
+        encoder.dispatchThreads(MTLSize(width: all.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1)); encoder.endEncoding(); command.commit(); command.waitUntilCompleted()
+        let folded = buffer.contents().bindMemory(to: Float.self, capacity: points.count)
+        #expect(all.indices.allSatisfy { k in (0..<n).allSatisfy { abs(Double(folded[k * n + $0]) - inside[$0]) < 1e-5 } })
+    }
+
+    @Test("Repeats are marched unless exact edges are asked for, and the two agree", arguments: MirrorGroup.allCases, [0, 0.5] as [Float])
+    func marchedRepeats(group: MirrorGroup, turn: Float) throws {
+        let n = group.dimension, scene = Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(shape: .solid(corner: 0), levels: (0..<2).map { .init(group: group, corner: $0, distance: 1.2, ratio: 0.4, turn: turn, shape: .solid(corner: n - 1)) }, sliceTurns: [(0, 3, 0.5)], sliceOffset: [0.1])))])
+        let exact = try draw(scene, .init(isExact: true)), marched = try draw(scene, .init(hitSize: 0.05)), hits = exact.count { $0.owner == 0 }
+        #expect(!SceneCompiler.compile(scene, isExact: true).hasMarchedNodes && SceneCompiler.compile(scene).hasMarchedNodes)
+        let missed = zip(exact, marched).count { $0.owner == 0 && $1.owner != 0 }, late = zip(exact, marched).count { $0.owner == 0 && $1.owner == 0 && $1.t > 1.0005 * $0.t }
+        let early = zip(exact, marched).count { $1.owner == 0 && ($0.owner != 0 || $1.t < 0.998 * $0.t) }
+        // Marching stops within a twentieth of a pixel, so it may be early at an outline. It may not miss or go past.
+        #expect(hits > 2500 && missed == 0 && late == 0 && Double(early) < 0.06 * Double(hits), "\(missed) missed, \(late) late, \(early) early, of \(hits)")
+    }
+
+    @Test("Turning, resizing and reshaping a level of mixed polytopes does not compile. Another polytope does, unless drawn exactly")
     func polytopeValues() throws {
         var levels = [PolytopeRepeat.Level(group: .cube, corner: 0), .init(group: .icosahedron, corner: 1)]
         _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(levels: levels)))])); #expect(renderer.geometryCompiles == 1)
-        levels[0].group = .tetrahedron; levels[0].turn = 1; levels[1].ratio = 0.3; levels[1].shape = .solid(corner: 2)
-        _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(shape: .solid(corner: 1), levels: levels)))])); #expect(renderer.geometryCompiles == 1)
+        levels[0].turn = 1; levels[1].ratio = 0.3; levels[1].shape = .solid(corner: 2)
+        let exact = Renderer.Options(isExact: true)
+        levels[0].group = .cube; _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(shape: .solid(corner: 1), levels: levels)))])); #expect(renderer.geometryCompiles == 1)
+        levels[0].group = .tetrahedron; _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(levels: levels)))])); #expect(renderer.geometryCompiles == 2)
+        _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(levels: levels)))]), exact); #expect(renderer.geometryCompiles == 3)
+        levels[0].group = .cube; _ = try draw(Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(levels: levels)))]), exact); #expect(renderer.geometryCompiles == 3)
     }
 
     static let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -518,7 +555,7 @@ struct EngineTests {
         for content in [cubes, solids] { for clearing in [nil, Clearing(radius: 3.9, fade: 0.2, strength: 0.8)] {
             let scene = Scene(nodes: [Node(.polytopeRepeat(content), placement: Placement(position: SIMD3(0.1, 0, 0), scale: 0.9, rotation: simd_quatf(angle: 0.4, axis: SIMD3(1, 0, 0))), transforms: chain, reach: 3)], clearing: clearing)
             let truth = try draw(scene, .init(strategy: .marched, sharesRays: false, hitSize: 0.02, steps: 8000)), hits = truth.count { $0.owner == 0 }
-            for options in [Renderer.Options(solvesFolds: true, hitSize: 0.02, steps: 8000), .init(solvesFolds: true, sharesRays: false, hitSize: 0.02, steps: 8000, isLocked: true)] {
+            for options in [Renderer.Options(isExact: true, hitSize: 0.02, steps: 8000), .init(isExact: true, sharesRays: false, hitSize: 0.02, steps: 8000, isLocked: true)] {
                 let mine = try draw(scene, options); var apart = 0, tilted = 0, level = 0, flat = 0
                 for i in mine.indices where truth[i].owner == 0 || mine[i].owner == 0 {
                     let a = truth[i], b = mine[i]
@@ -550,7 +587,7 @@ struct EngineTests {
         }
         #expect(shape(0).isCornerCubes && !shape(1e-7).isCornerCubes)
         for strategy in [Strategy.solved, .marched] {
-            let short = try draw(Scene(nodes: [Node(.polytopeRepeat(shape(0)))]), .init(strategy: strategy, hitSize: 0.05)), long = try draw(Scene(nodes: [Node(.polytopeRepeat(shape(1e-7)))]), .init(strategy: strategy, hitSize: 0.05))
+            let short = try draw(Scene(nodes: [Node(.polytopeRepeat(shape(0)))]), .init(strategy: strategy, isExact: true, hitSize: 0.05)), long = try draw(Scene(nodes: [Node(.polytopeRepeat(shape(1e-7)))]), .init(strategy: strategy, isExact: true, hitSize: 0.05))
             let hits = long.count { $0.owner == 0 }; var apart = 0
             for (a, b) in zip(short, long) where a.owner != b.owner || (a.owner == 0 && abs(a.t - b.t) > 1e-3 * a.t) { apart += 1 }   // levels can share a face, so either may answer
             #expect(hits > 3000 && Double(apart) < 0.001 * Double(hits), "\(apart) of \(hits)")
@@ -587,7 +624,7 @@ struct EngineTests {
         // To be solved, the ball is a unit ball behind one more similarity.
         let toUnit = Transform(.similarity(scale: 1 / Float(size), rotation: simd_quatf(angle: 0, axis: SIMD3(0, 1, 0)), move: SIMD3<Float>(-centre / size)))
         let node = solved ? Node(.polytopeRepeat(PolytopeRepeat(shape: .ball, levels: [])), transforms: maps + [toUnit], reach: 2.2) : Node(.formula(ball), transforms: maps)
-        let drawn = try draw(Scene(nodes: [node]), .init(solvesFolds: solved, hitSize: 0.1)), marked = drawn.count { $0.owner == 0 }
+        let drawn = try draw(Scene(nodes: [node]), .init(isExact: solved, hitSize: 0.1)), marked = drawn.count { $0.owner == 0 }
         // How far outside, in the ball's own space.
         func outside(_ p: SIMD3<Double>) -> Double { max(simd_length(moved(p, maps) - centre) - size, simd_length(p) - 2.2) }
         let eye = SIMD3<Double>(camera.eye); var passed = 0, invented = 0, checked = 0
@@ -903,7 +940,7 @@ struct EngineTests {
     func clearedForBoth(solves: Bool) throws {
         var h = headset(); let head = h.views[0].eye + 0.5 * (h.views[1].eye - h.views[0].eye); for k in 0...1 { h.views[k].viewer = head }
         let scene = Scene(nodes: [Node(.polytopeRepeat(PolytopeRepeat(shape: .solid(corner: 0), levels: [])), placement: Placement(scale: 2), transforms: [Transform(.mengerFold, amount: 0.3)])], clearing: Clearing(radius: 3.2, fade: 0))
-        try renderer.render(scene, views: h.views, options: .init(solvesFolds: solves))
+        try renderer.render(scene, views: h.views, options: .init(isExact: solves))
         for (k, view) in h.views.enumerated() {
             var edge = 0, inside = 0
             for (i, r) in records(k, view).enumerated() where r.owner != Record.nothing {

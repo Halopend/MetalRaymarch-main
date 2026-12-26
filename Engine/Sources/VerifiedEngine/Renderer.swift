@@ -35,10 +35,10 @@ public final class Renderer {
         public var steps: Int
         /// Compiles the scene's values into the program: for one that is finished.
         public var isLocked: Bool
-        /// Solves solid repeats behind folds instead of marching them: exact edges, for about twice the time.
-        public var solvesFolds: Bool
-        public init(strategy: Strategy = .solved, solvesFolds: Bool = false, sharesRays: Bool = true, sharesShadows: Bool = true, castsShadows: Bool = true, hitSize: Float = 0.5, steps: Int = 1000, isLocked: Bool = false) {
-            self.isLocked = isLocked; self.solvesFolds = solvesFolds
+        /// Solves every repeat that can be, for exact edges. Marching the others is two to four times faster.
+        public var isExact: Bool
+        public init(strategy: Strategy = .solved, isExact: Bool = false, sharesRays: Bool = true, sharesShadows: Bool = true, castsShadows: Bool = true, hitSize: Float = 0.5, steps: Int = 1000, isLocked: Bool = false) {
+            self.isLocked = isLocked; self.isExact = isExact
             self.hitSize = hitSize; self.steps = steps; self.castsShadows = castsShadows; self.strategy = strategy; self.sharesRays = sharesRays; self.sharesShadows = sharesShadows
         }
     }
@@ -143,13 +143,13 @@ public final class Renderer {
     private func encode(_ scene: Scene, views: [EyeView], options: Options, pass: (WritableKeyPath<Timing, Double>, (MTLComputeCommandEncoder) -> Void) -> Void) throws {
         while eyes.count < views.count { eyes.append(Eye()) }
         for (i, view) in views.enumerated() { fit(i, to: view) }
-        let compiled = SceneCompiler.compile(scene, strategy: options.strategy, solvesFolds: options.solvesFolds, isLocked: options.isLocked), program = try program(compiled)
+        let compiled = SceneCompiler.compile(scene, strategy: options.strategy, isExact: options.isExact, isLocked: options.isLocked), program = try program(compiled)
         let arena = SceneCompiler.pack(scene)
         precondition(arena.count == compiled.wordCount, "program and arena layout must match")
         var shared = Frame(light: SIMD4(scene.light, 0))
         let sideways = abs(scene.light.y) < 0.9 ? SIMD3<Float>(0, 1, 0) : SIMD3(1, 0, 0), lightRight = simd_normalize(simd_cross(sideways, scene.light))
         shared.lightRight = SIMD4(lightRight, 0); shared.lightUp = SIMD4(simd_cross(scene.light, lightRight), 0)
-        shared.marched = SceneCompiler.marchedBounds(scene, strategy: options.strategy)
+        shared.marched = SceneCompiler.marchedBounds(scene, strategy: options.strategy, isExact: options.isExact)
         shared.shadows = options.castsShadows ? 1 : 0; shared.hitSize = options.hitSize; shared.steps = UInt32(options.steps)
         if let c = scene.clearing { shared.clearing = SIMD4(c.radius, min(max(c.squareness, 0), 1), max(c.fade, 1e-4), min(max(c.strength, 0), 1)) }
         for case .formula(let f) in scene.nodes.map(\.content) { shared.step = min(shared.step, f.step) }
