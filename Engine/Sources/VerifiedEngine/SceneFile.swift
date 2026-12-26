@@ -35,7 +35,7 @@ public struct SceneFile: Sendable {
 
     /// The names the app gives its own fractals. Those a scene brings along go by their file's name.
     public static func formulas(_ files: [FormulaFile]) -> [String: FormulaFile] {
-        let own = ["Kleinian": "kleinian", "Theli Pseudo Kleinian": "theliPseudoKleinian", "Mandelbulb": "mandelbulb", "Menger Sponge": "menger", "Quaternion Julia": "quaternionJulia", "Octahedron": "octahedron", "Menger Sphere": "mengerSphere"]
+        let own = ["Kleinian": "kleinian", "Mandelbox": "mandelbox", "Theli Pseudo Kleinian": "theliPseudoKleinian", "Mandelbulb": "mandelbulb", "Menger Sponge": "menger", "Quaternion Julia": "quaternionJulia", "Octahedron": "octahedron", "Menger Sphere": "mengerSphere"]
         return Dictionary(files.map { (own[$0.name] ?? $0.name, $0) }) { a, _ in a }
     }
 
@@ -53,7 +53,7 @@ public struct SceneFile: Sendable {
             struct Reference: Decodable { var name: String? }
             struct State: Decodable { var geometry: Geometry? }
             struct Geometry: Decodable { var primitiveRepeats: [SceneCopies]?, scenePrimitives: [Anything]? }
-            var name: String, fractalType: String, fractalIterations: Float, formulaParamValues: [Float]?, embeddedFormula: Reference?
+            var name: String, fractalType: String, fractalIterations: Float, fractalScale: Float?, formulaParamValues: [Float]?, embeddedFormula: Reference?
             var position: [Float], scale: Float, detailScale: Float?
             var worldRotationX: Float?, worldRotationY: Float?, worldRotationZ: Float?, worldRotationW: Float?
             var safetyBubbleEnabled: Bool?, safetyBubbleRadius: Float?, safetyBubbleShape: Float?, safetyBubbleBlend: Float?, safetyBubbleFadeEnabled: Bool?, safetyBubbleFadeWidth: Float?
@@ -77,7 +77,9 @@ public struct SceneFile: Sendable {
         var far = min(isEndless ? 420 : 80, near / max(min(size, body.scale), floor))
         if size < floor { far = max(far, min(880, (simd_length(eye - position) + near) / max(size, 1e-4))) }
         far = max(far, 4)
-        let around = simd_length(eye - position) / size + far, given = body.formulaParamValues ?? []
+        let around = simd_length(eye - position) / size + far; var given = body.formulaParamValues ?? []
+        // The app keeps a Mandelbox's scale beside its other numbers.
+        if kind == "mandelbox" { given = given.prefix(3) + [body.fractalScale ?? 2.8] }
         var content: Content, last: [Transform] = [], lost: [String] = []
         if let file = formulas[kind] {
             content = .formula(file.formula(Dictionary(uniqueKeysWithValues: given.prefix(16).enumerated().map { ($0.offset, $0.element) }), iterations: max(Int(body.fractalIterations), 2), container: around))
@@ -198,34 +200,59 @@ public struct SceneFile: Sendable {
     /// One of the app's plain solids, alone or repeated, at the engine's size: it fits a ball of radius 1, and
     /// a scale at the end of the transforms brings it to its own.
     private static func solid(_ values: [Float], copies: SceneCopies?) throws -> (Content, [Transform], [String]) {
-        let group = MirrorGroup.cube, size = max(values[1], 0.001), kind = Int(values[0].rounded())
-        func corner(_ count: Int) -> Int { (0..<3).first { group.count(corner: $0) == count }! }
-        let shape: PolytopeRepeat.Shape, radius: Float, extent: ([Float]) -> Float   // extent: how far out it reaches
-        switch kind {
-        case 0, 4: (shape, radius, extent) = (.ball, size, { _ in size })
-        case 1 where values[2] <= 0: (shape, radius, extent) = (.solid(corner: corner(6)), size * Float(3).squareRoot(), { size / $0.map(abs).max()! })
-        case 3: (shape, radius, extent) = (.solid(corner: corner(8)), size, { size / $0.map(abs).reduce(0, +) })
-        default: throw Problem.noFormula("plain solid \(kind)")
+        /// A shape by the mirrors and the corner its faces look at, and the ball around it for a size of 1. nil mirrors fit all.
+        typealias Shape = (group: MirrorGroup?, shape: PolytopeRepeat.Shape, radius: Float)
+        func shape(_ kind: String, _ a: Float, _ b: Float) -> Shape? {
+            let size = max(a, 0.001), reach = Float(0.85065080835204 * (15 - 6 * 5.0.squareRoot()).squareRoot())   // its faces are this much nearer than its size
+            return switch kind {
+            case "sphere", "mandelboxSeed": (nil, .ball, size)
+            case "box" where b <= 0: (.cube, .solid(corner: 2), size * Float(3).squareRoot())
+            case "octahedron": (.cube, .solid(corner: 0), size)
+            case "rhombicDodecahedron": (.cube, .solid(corner: 1), size)
+            case "tetrahedron": (.tetrahedron, .solid(corner: 2), size * Float(3).squareRoot())
+            case "dodecahedron": (.icosahedron, .solid(corner: 0), size * reach)
+            case "icosahedron": (.icosahedron, .solid(corner: 2), size * reach)
+            default: nil
+            }
         }
-        let own = [Transform(.scale(1 / radius))]; var lost = values[3] > 0.5 ? ["Hollow"] : []
-        guard let c = copies else { return (.polytopeRepeat(PolytopeRepeat(shape: shape, levels: [])), own, lost) }
-        let rules = c.rules ?? [], last = Int(c.levels.rounded(.up)), first = c.showFrom ?? 0
-        func rule(_ k: Int) -> SceneCopies.Rule { k < rules.count ? rules[k] : .init() }
-        func isDrawn(_ k: Int) -> Bool { k >= first && (rule(k).mode ?? "draw") == "draw" }
-        var levels: [PolytopeRepeat.Level] = []
-        if c.isKepler == true { lost.append("Kepler's solids") }
-        if c.levels != Float(last) { lost.append("a part-grown level") }
-        for k in stride(from: 1, through: last, by: 1) where rule(k).mode != "skip" {
-            let r = rule(k), places = ["cube corners": 8, "cube faces": 6, "cube edges": 12, "octahedron corners": 6, "octahedron faces": 8, "octahedron edges": 12]
-            guard let count = places["\(r.polytope ?? c.polytope) \(r.position ?? c.position)"] else { lost.append("copies on a \(r.polytope ?? c.polytope)"); break }
-            for (name, value) in [("turned copies", r.turn ?? c.turn), ("tilted copies", r.tilt ?? c.tilt), ("blended copies", r.blend ?? c.blend)] where (value ?? 0) != 0 && !lost.contains(name) { lost.append(name) }
-            if r.shape != nil { lost.append("a level's own shape") }
-            if let how = r.combine, how != "add" { lost.append("a level that \(how)s") }
-            // Two touching shapes, then the gap.
-            let site = corner(count), ratio = r.size ?? c.size, away = extent(group.corners[site].map(Float.init)) * (1 + ratio) * (1 + (r.gap ?? c.gap ?? 0))
-            levels.append(.init(group: group, corner: site, distance: away / radius, ratio: ratio, shape: isDrawn(k) ? shape : .none))
+        let kinds = [0: "sphere", 1: "box", 3: "octahedron", 4: "mandelboxSeed", 10: "tetrahedron", 11: "icosahedron", 12: "dodecahedron", 23: "rhombicDodecahedron"], number = Int(values[0].rounded())
+        guard let kind = kinds[number], let scene = shape(kind, values[1], values[2]) else { throw Problem.noFormula("plain solid \(number)") }
+        var lost = values[3] > 0.5 ? ["Hollow"] : [], shapes = [scene], levels: [PolytopeRepeat.Level] = [], gaps: [Float] = [], drawn = [true]
+        func lose(_ what: String) { if !lost.contains(what) { lost.append(what) } }
+        if let c = copies {
+            let rules = c.rules ?? [], last = Int(c.levels.rounded(.up)), first = min(c.showFrom ?? 0, last)
+            func rule(_ k: Int) -> SceneCopies.Rule { k < rules.count ? rules[k] : .init() }
+            func isDrawn(_ k: Int) -> Bool { k >= first && (rule(k).mode ?? "draw") == "draw" }
+            drawn = [isDrawn(0)]
+            if c.isKepler == true { lose("Kepler's solids") }
+            if c.levels != Float(last) { lose("a part-grown level") }
+            for k in stride(from: 1, through: last, by: 1) where rule(k).mode != "skip" {
+                let r = rule(k), on = r.polytope ?? c.polytope
+                // Corners, edges and faces, by the mirrors' corners.
+                let polytopes: [String: (MirrorGroup, [Int])] = ["tetrahedron": (.tetrahedron, [0, 1, 2]), "cube": (.cube, [0, 1, 2]), "octahedron": (.cube, [2, 1, 0]), "icosahedron": (.icosahedron, [0, 1, 2]), "dodecahedron": (.icosahedron, [2, 1, 0])]
+                guard let (group, places) = polytopes[on], let place = ["corners", "edges", "faces"].firstIndex(of: r.position ?? c.position) else { lose("copies on a \(on)"); break }
+                if (r.turn ?? c.turn ?? 0) != 0 { lose("turned copies") }
+                if (r.tilt ?? c.tilt ?? 0) != 0 { lose("tilted copies") }
+                // How a level joins the others only shows if it and one before it are drawn.
+                if isDrawn(k), drawn.contains(true) {
+                    if (r.blend ?? c.blend ?? 0) != 0 { lose("blended copies") }
+                    if let how = r.combine, how != "add" { lose("a level that \(how)s") }
+                }
+                var own = scene; if let s = r.shape { if let made = shape(s.kind, s.a ?? 1, s.b ?? 0) { own = made } else { lose("a level made of a \(s.kind)") } }
+                levels.append(.init(group: group, corner: places[place], ratio: (r.size ?? c.size) * own.radius / shapes.last!.radius, shape: own.shape)); shapes.append(own); gaps.append(r.gap ?? c.gap ?? 0); drawn.append(isDrawn(k))
+            }
         }
-        return (.polytopeRepeat(PolytopeRepeat(shape: isDrawn(0) ? shape : .none, levels: levels)), own, lost)
+        // Alone, a solid still takes its faces from a polytope: that of copies which are not drawn.
+        if levels.isEmpty { levels = [.init(group: scene.group ?? .cube, corner: 0, distance: 0, shape: .none)] }
+        var made = PolytopeRepeat(shape: scene.shape, levels: levels)
+        for k in shapes.indices { if let group = shapes[k].group, group != made.group(ofFrame: k) { lose("a solid on a polytope with other mirrors") } }
+        for k in gaps.indices { made.levels[k].distance = made.touching(k) * (1 + gaps[k]) }
+        if !drawn[0] { made.shape = .none }
+        for k in gaps.indices where !drawn[k + 1] { made.levels[k].shape = .none }
+        // The app's icosahedron is a quarter turn from the engine's. A cube's mirrors stay as they are, but a tetrahedron's do not.
+        let groups = Set(made.levels.map(\.group)), turns = groups.contains(.icosahedron)
+        if turns, groups.contains(.tetrahedron) { lose("an icosahedron with a tetrahedron") }
+        return (.polytopeRepeat(made), [turns ? Transform(.similarity(scale: 1 / scene.radius, rotation: simd_quatf(angle: .pi / 2, axis: SIMD3(0, 0, 1)), move: .zero)) : Transform(.scale(1 / scene.radius))], lost)
     }
 
     /// Scenes are gzipped, or plain JSON. Foundation unpacks what is between gzip's header and its 8-byte end.
@@ -245,6 +272,7 @@ public struct SceneFile: Sendable {
 private struct Anything: Decodable {}
 /// The app's repeat of a plain solid.
 private struct SceneCopies: Decodable {
-    struct Rule: Decodable { var mode: String?, combine: String?, polytope: String?, sides: Int?, position: String?, size: Float?, gap: Float?, turn: Float?, tilt: Float?, blend: Float?, shape: Anything? }
+    struct Shape: Decodable { var kind: String, a: Float?, b: Float? }
+    struct Rule: Decodable { var mode: String?, combine: String?, polytope: String?, sides: Int?, position: String?, size: Float?, gap: Float?, turn: Float?, tilt: Float?, blend: Float?, shape: Shape? }
     var isEnabled: Bool?, isKepler: Bool?, polytope: String, position: String, size: Float, gap: Float?, turn: Float?, tilt: Float?, blend: Float?, levels: Float, showFrom: Int?, rules: [Rule]?
 }

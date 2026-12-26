@@ -1,5 +1,6 @@
 // A development window onto the verified engine: swift run -c release engine-viewer
 import AppKit
+import Metal
 import SwiftUI
 import UniformTypeIdentifiers
 import VerifiedEngine
@@ -11,6 +12,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
         // `--snapshot file.png`: save the window once it has settled, then quit. For checks.
         let arguments = CommandLine.arguments
+        // `--speed-test`: time the scenes that must work, print the numbers and quit.
+        if arguments.contains("--speed-test") {
+            let files = ViewerModel().sceneFiles, device = MTLCreateSystemDefaultDevice()!
+            Task.detached { SpeedTest.run(files, device: device) { print(SpeedTest.line($0)); fflush(stdout) }; exit(0) }
+        }
         if let i = arguments.firstIndex(of: "--snapshot"), i + 1 < arguments.count {
             Task {
                 try? await Task.sleep(for: .seconds(3))

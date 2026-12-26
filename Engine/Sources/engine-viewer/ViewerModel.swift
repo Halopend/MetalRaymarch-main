@@ -129,7 +129,7 @@ final class ViewerModel {
             for url in urls.filter({ $0.pathExtension == "threshfx" }).sorted(by: { ($0.lastPathComponent != "Kleinian.threshfx" ? 1 : 0, $0.path) < ($1.lastPathComponent != "Kleinian.threshfx" ? 1 : 0, $1.path) }) { open(url) }
         }
         fileProblem = files.isEmpty ? "No formulas were found next to the engine's source. Open one instead." : fileProblem
-        let scenes = ["Threshold/Examples/Scenes", "Threshold/Examples/Mixed", "Threshold/Examples/Music Presets", "SampleScenes/PORT"].flatMap { (try? FileManager.default.contentsOfDirectory(at: root.appending(path: $0), includingPropertiesForKeys: nil)) ?? [] }
+        let scenes = ["Threshold/Examples/Scenes", "Threshold/Examples/Mixed", "Threshold/Examples/Music Presets", "SampleScenes/PORT", "Engine/Scenes"].flatMap { (try? FileManager.default.contentsOfDirectory(at: root.appending(path: $0), includingPropertiesForKeys: nil)) ?? [] }
         for url in scenes {
             if let file = try? read(url), file.missing.isEmpty { sceneFiles.append(file) }
         }

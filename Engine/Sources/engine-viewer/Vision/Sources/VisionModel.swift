@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import Observation
 import Synchronization
 import VerifiedEngine
@@ -35,6 +36,17 @@ final class VisionModel {
     var foveation = 4.0 { didSet { send() } }
     func goBack() { place += 1; send() }
     var isInside = false
+    /// The speed test's results so far, and whether it is running.
+    var timings: [SpeedTest.Row] = []
+    var isTiming = false
+    func time() {
+        guard !isTiming, let device = MTLCreateSystemDefaultDevice() else { return }
+        isTiming = true; timings = []; let scenes = scenes
+        Task.detached(priority: .userInitiated) {
+            SpeedTest.run(scenes, device: device) { row in print(SpeedTest.line(row)); fflush(stdout); Task { @MainActor in self.timings.append(row) } }
+            await MainActor.run { self.isTiming = false }
+        }
+    }
     private var place = 0
 
     init() {
@@ -42,7 +54,7 @@ final class VisionModel {
         func files(_ folder: String, _ kind: String) -> [URL] { ((try? FileManager.default.contentsOfDirectory(at: root.appending(path: folder), includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension.hasPrefix(kind) } }
         let kleinian = try? FormulaFile(contentsOf: root.appending(path: "Formulas/Kleinian.threshfx"))
         let formulas = SceneFile.formulas((files("Formulas", "threshfx") + files("Examples/Formulas/DE", "threshfx")).compactMap { try? FormulaFile(contentsOf: $0, helpers: kleinian.map { [$0] } ?? []) })
-        scenes = ["Scenes", "Mixed", "Music Presets"].flatMap { files("Examples/\($0)", "thresh") }.compactMap { try? SceneFile(data: Data(contentsOf: $0), formulas: formulas) }
+        scenes = ["Examples/Scenes", "Examples/Mixed", "Examples/Music Presets", "Scenes"].flatMap { files($0, "thresh") }.compactMap { try? SceneFile(data: Data(contentsOf: $0), formulas: formulas) }
             .filter { $0.missing.isEmpty }.sorted { $0.name < $1.name }
         // `--scene name` starts there.
         let asked = CommandLine.arguments.firstIndex(of: "--scene").flatMap { CommandLine.arguments.dropFirst($0 + 1).first }

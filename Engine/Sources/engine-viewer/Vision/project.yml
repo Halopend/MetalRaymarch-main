@@ -13,6 +13,7 @@ targets:
       - Sources
       - ../Shared
       # The app's scenes and formulas, as they are in the repository.
+      - { path: ../../../Scenes, type: folder, buildPhase: resources }
       - { path: ../../../Formulas, type: folder, buildPhase: resources }
       - { path: ../../../../Threshold/Examples, type: folder, buildPhase: resources }
     dependencies: [{ package: VerifiedEngine }]

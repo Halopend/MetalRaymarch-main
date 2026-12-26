@@ -50,6 +50,11 @@ struct ControlView: View {
                 Toggle("Smooth frames", isOn: $model.smoothsFrames)
                 LabeledContent("Foveation") { Slider(value: $model.foveation, in: 0...10) }
             }
+            Section("Speed test") {
+                Button(model.isTiming ? "Timing…" : "Time the Must-Have Scenes") { model.time() }.disabled(model.isTiming || model.isInside)
+                ForEach(model.timings) { row in LabeledContent(row.id, value: row.whole.map { String(format: "%.1f ms", $0) } ?? row.problem ?? "") }
+                Text(String(format: "Both eyes, from fixed views. The goal is %.1f ms. Leave the scene first.", SpeedTest.goal)).font(.callout).foregroundStyle(.secondary)
+            }
             Section("Last frames") {
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                     let r = model.shared.readout
@@ -59,7 +64,7 @@ struct ControlView: View {
                 }.monospacedDigit()
             }
         }
-        .task { if CommandLine.arguments.contains("--enter") { await toggle() } }
+        .task { if CommandLine.arguments.contains("--speed-test") { model.time() }; if CommandLine.arguments.contains("--enter") { await toggle() } }
     }
 
     private func toggle() async {
