@@ -1347,7 +1347,8 @@ actor Renderer {
     /// While that work runs, reuse the last complete frame of the same scene.
     private func prepareFrame(_ latest: EvaluatedSceneFrame, drawable: LayerRenderer.Drawable) -> PreparedFrame? {
         // Nothing to wait for once the Verified Engine is ready: it has no use for this renderer's pipeline.
-        skipsPipelineWait = generationEngineDeclined != latest.sceneGeneration && isEngineReady(for: latest.settings)
+        skipsPipelineWait = scenePreparation.needsStartupPipeline(for: latest)
+            && generationEngineDeclined != latest.sceneGeneration && isEngineReady(for: latest.settings)
         let frame = skipsPipelineWait ? latest : scenePreparation.frameToPrepare(latest)
         if let prepared = prepareFrameResources(frame, drawable: drawable) { return prepared }
         guard let previous = scenePreparation.frameIfReady(frame, ready: false) else { return nil }
@@ -1368,7 +1369,8 @@ actor Renderer {
         // so it is measured in display pixels instead of being enlarged with
         // the rendered image. The upscale's landing draws it for free (see
         // the frame's `landingEdge`); this pass takes it only when it runs a
-        // kernel the outline has to follow. At 100% the scene draws it.
+        // kernel the outline has to follow. At 100% the scene draws it, but
+        // for the Verified Engine, which has no outline of its own.
         let scheme = frame.settings.colorSchemeParams
         let usesTaps = convolutionEffect.isActive && convolutionEffect.usesTapList
         let edgeInPass = scheme.edgeDetectionEnabled != 0 && !usesTaps

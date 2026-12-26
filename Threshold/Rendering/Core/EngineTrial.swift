@@ -84,6 +84,8 @@ final class EngineTrial: @unchecked Sendable {
     private struct Missing: Error {}
     let renderer: VerifiedEngine.Renderer
     private let formulas: [FractalModelType: FormulaFile], fog: AtmosphereFile, glow: AtmosphereFile, cel: SurfaceFile
+    /// The scene's plain solid, kept because only its size moves from frame to frame.
+    private var solid: (values: [Float], copies: PrimitiveRepeat?, shape: Result<SolidShape, any Error>)?
     /// Files read so far, or why one could not be.
     private var files: [String: Result<File, any Error>] = [:]
     /// Kept, so that the node is the same one from frame to frame.
@@ -150,16 +152,24 @@ final class EngineTrial: @unchecked Sendable {
     /// What it compiles to does not depend on the uniforms, so without them it is good enough to get ready for.
     private func scene(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>) throws -> VerifiedEngine.Scene {
         func numbers(_ p: FormulaParams) -> [Int: Float] { Dictionary(uniqueKeysWithValues: (0..<16).map { ($0, FormulaCatalog.getParam(p, index: $0)) }) }
-        var formula = formulas[settings.fractalType], values = numbers(settings.formulaParams)
-        if settings.fractalType == .custom, let own = settings.formulaDefinition, case .formula(let file) = try file(own, "fractal") { formula = file }
-        guard let formula else { throw Missing() }
-        // The app keeps a Mandelbox's numbers apart from other fractals'.
-        if settings.fractalType == .mandelbox { values = [0: settings.minDistance, 1: settings.foldingLimit, 2: settings.sphereRadius, 3: settings.fractalScale] }
+        var node = node; let far = simd_length(viewer) + (u?.maxViewDistance ?? 100), toBall = settings.sphereProjectionEnabled ? settings.sphereProjectionBlend : 0
+        var chain = TransformStep.chain(Self.steps(settings)).transforms
+        // A Mandelbox is drawn towards the ball in every pass. Other shapes are once, before their transforms.
+        if settings.sphereProjectionEnabled, settings.fractalType != .mandelbox { chain.insert(Transform(.projection(radius: settings.sphereProjectionRadius), amount: toBall), at: 0) }
         let turn = settings.formulaParams.rotationFlags & UInt32(FormulaRotationFlagRot1NonIdentity) != 0 ? simd_quatf(settings.formulaParams.rotMatrix1) : nil
-        var node = node
-        node.content = .formula(formula.formula(values, iterations: max(settings.fractalIterations, 2), turn: turn, container: simd_length(viewer) + (u?.maxViewDistance ?? 100)))
-        node.transforms = TransformStep.chain(Self.steps(settings)).transforms
+        if settings.fractalType == .constructionPrimitive {
+            let solid = try solid(settings); node.content = solid.content; node.reach = far
+            node.set(chain, then: (turn.map { [Transform(.similarity(scale: 1, rotation: $0, move: .zero))] } ?? []) + solid.transforms)
+        } else {
+            var formula = formulas[settings.fractalType], values = numbers(settings.formulaParams)
+            if settings.fractalType == .custom, let own = settings.formulaDefinition, case .formula(let file) = try file(own, "fractal") { formula = file }
+            guard let formula else { throw Missing() }
+            // The app keeps a Mandelbox's numbers apart from other fractals'.
+            if settings.fractalType == .mandelbox { values = [0: settings.minDistance, 1: settings.foldingLimit, 2: settings.sphereRadius, 3: settings.fractalScale, 4: toBall, 5: settings.sphereProjectionRadius] }
+            node.content = .formula(formula.formula(values, iterations: max(settings.fractalIterations, 2), turn: turn, container: far)); node.transforms = chain
+        }
         var scene = VerifiedEngine.Scene(nodes: [node], clearing: Clearing(radius: 1))
+        if settings.estimatedBoundingSphereRadius > 0 { scene.bounds = Bounds(radius: settings.estimatedBoundingSphereRadius) }
         let c = u?.colorScheme ?? settings.colorSchemeParams, config = settings.surfaceEffect
         func color(_ packed: UInt32) -> SIMD3<Float> { SIMD3(Float(packed & 1023), Float(packed >> 10 & 1023), Float(packed >> 20 & 1023)) / 1023 }
         var p = Palette()
@@ -184,6 +194,12 @@ final class EngineTrial: @unchecked Sendable {
         let clears = u.safetyBubbleEnabled != 0 && u.safetyBubbleRadius > 0
         scene.clearing = Clearing(radius: max(u.safetyBubbleRadius, 1e-4), squareness: u.safetyBubbleShape, fade: u.safetyBubbleFadeEnabled != 0 ? u.safetyBubbleFadeWidth : 0,
                                   strength: clears ? u.safetyBubbleStrength : 0)
+        if scene.bounds != nil {
+            // 0 is a clean cut, 1 fades out over a third of the shape, 2 darkens as far in as the scene says.
+            let mode = u.boundingFogEnabled, depth = mode == 2 ? min(max(u.boundingShadowDepth, 0.02), 0.95) : mode == 1 ? 0.35 : 0
+            scene.bounds = Bounds(centre: u.boundingShapeCenter, radius: u.boundingSphereRadius, shape: u.boundingShapeType, fade: depth * u.boundingSphereRadius, fadesOut: mode == 1)
+        }
+        scene.showsRoom = u.passthroughBackground != 0
         let light = u.precomputedLighting
         p.mapping = Palette.Mapping(rawValue: Int(c.colorMappingMode)) ?? .blended
         p.repeats = c.gradientRepeat; p.smoothing = c.gradientSmoothing; p.loops = c.gradientLoopSmooth != 0
@@ -206,6 +222,18 @@ final class EngineTrial: @unchecked Sendable {
         return scene
     }
 
+    private struct Lacking: LocalizedError { let what: [String]; var errorDescription: String? { "The engine has no \(what.joined(separator: ", "))." } }
+    private func solid(_ settings: RenderSettingsSnapshot) throws -> SolidShape {
+        let values = (0..<4).map { FormulaCatalog.getParam(settings.formulaParams, index: $0) }, copies = settings.primitiveRepeats.first
+        if let solid, solid.values == values, solid.copies == copies { return try solid.shape.get() }
+        let made = Result {
+            let shape = try SolidShape(values: values, copies: copies.map { try SolidCopies(json: JSONEncoder().encode($0)) })
+            if !shape.missing.isEmpty { throw Lacking(what: shape.missing) }
+            return shape
+        }
+        solid = (values, copies, made); return try made.get()
+    }
+
     /// The scene's transforms with this frame's music in them. All that are switched on, also those that do nothing at the
     /// moment: leaving one out would compile another program.
     private static func steps(_ settings: RenderSettingsSnapshot) -> [TransformStep] {
@@ -223,18 +251,19 @@ final class EngineTrial: @unchecked Sendable {
     /// Whether the engine probably draws this scene, known before the frame's uniforms are.
     static func mayDraw(_ settings: RenderSettingsSnapshot) -> Bool {
         let isOwn = settings.fractalType == .custom ? settings.formulaDefinition?.effectKind == .fractal
-            : names[settings.fractalType] != nil && (settings.shaderBinding == nil || settings.surfaceEffect.needsCustomLibrary && settings.formulaDefinition == nil)
+            : (names[settings.fractalType] != nil || settings.fractalType == .constructionPrimitive) && (settings.shaderBinding == nil || settings.surfaceEffect.needsCustomLibrary && settings.formulaDefinition == nil)
         return isOwn && settings.scenePrimitives.isEmpty && TransformStep.chain(steps(settings)).missing == 0
     }
 
     /// Whether the frame uses nothing the engine lacks. The glass floor and hand attraction do not count: they are left out.
     static func canDraw(_ settings: RenderSettingsSnapshot, _ u: Uniforms) -> Bool {
         let c = u.colorScheme
-        let shape = u.boundingSphereRadius == 0 && u.boundToSpaceMode == 0
-            && u.sphericalInversionMode == 0 && u.sphereProjectionBlend == 0 && u.safetyBubbleShape <= 1
+        // The one solid with hollow faces, 3, has no distance that a ray could trust.
+        func isKnown(_ solid: Float) -> Bool { solid <= 1 || Int(min(max(solid + 0.5, 2), 6)) != 3 }
+        let shape = (u.boundingSphereRadius == 0 || isKnown(u.boundingShapeType)) && u.boundToSpaceMode == 0
+            && u.sphericalInversionMode == 0 && isKnown(u.safetyBubbleShape)
         let look = (u.surfaceEffect.mode != 0 || u.precomputedLighting.surfaceLighting.x == 0) && !settings.foldSeams.enabled
-            // The banded shading is a surface file, and those are not told how open a place is.
-            && (c.cellShadingEnabled == 0 || u.surfaceEffect.mode != 0 || c.aoStrength <= 0.001) && c.edgeDetectionEnabled == 0 && c.beatFlashEnabled == 0
+            && c.edgeDetectionEnabled == 0 && c.beatFlashEnabled == 0
             && c.neonIntensity == 0
         return shape && look && mayDraw(settings)
     }
@@ -291,6 +320,7 @@ final class EngineTrial: @unchecked Sendable {
             pass.colorAttachments[0].loadAction = isShared && colorOverride == nil ? .load : .clear; pass.colorAttachments[0].storeAction = .store
             pass.depthAttachment.texture = depth; pass.depthAttachment.slice = place.sliceIndex
             pass.depthAttachment.loadAction = isShared ? .load : .clear; pass.depthAttachment.clearDepth = 0; pass.depthAttachment.storeAction = .store
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: u.passthroughBackground != 0 ? 0 : 1)
             let corner = maps.isEmpty ? SIMD2(Float(place.viewport.originX), Float(place.viewport.originY)) : .zero
             try show(eye: k, views[k], in: pass, corner: corner, to: command)
         }
