@@ -569,6 +569,11 @@ struct TransformGuideDiagramTests {
                 #expect((1..<2).contains(scaled))
                 #expect(abs(distance - TransformGuideArt.repeatRadius(r + 2, op: shells)) < 1e-6)
                 #expect(abs(scaled - TransformGuideArt.repeatRadius(r * 2, op: scales)) < 1e-6)
+                // The kept band begins at the initial radius.
+                var smaller = scales
+                smaller.axis.x = 0.7
+                let kept = TransformGuideArt.repeatRadius(r, op: smaller) / Double(smaller.axis.x)
+                #expect(kept > 1 - 1e-9 && kept < 2 + 1e-9)
             }
         }
     }
@@ -677,7 +682,8 @@ struct TransformGuideDiagramTests {
             sample(move, p, p + TransformGuideArt.components(move))
         }
         for op in [warpOp(.shells), warpOp(.shells, strength: 0.25, p1: 1.5, p2: 0.9),
-                   warpOp(.scaleRepeat), warpOp(.scaleRepeat, strength: 0.5, p1: 1.3, p2: 0.35)] {
+                   warpOp(.scaleRepeat), warpOp(.scaleRepeat, strength: 0.5, p1: 1.3, p2: 0.35),
+                   warpOp(.scaleRepeat, p1: 1.7, p2: 0.35, axis: SIMD3(0.4, 1, 0))] {
             for radius in [0.6, 2.35, 3.525] {
                 let ray = V(0.8, 0.6, 0)
                 sample(op, ray * radius, ray * TransformGuideArt.repeatRadius(radius, op: op))

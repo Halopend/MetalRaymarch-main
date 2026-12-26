@@ -83,7 +83,11 @@ public struct SceneFile: Sendable {
             case 5: return made(.inversion(centre: v(o.controlAxis, .zero), radius: max(o.p1, 0.05)))
             case 6: return made(.kaleidoscope(segments: o.p1, rotation: (o.kaleidoscopeRotationDegrees ?? 0) * .pi / 180, axis: v(o.controlAxis, SIMD3(0, 1, 0))))
             case 9: return (o.shellOffset ?? 0) == 0 ? made(.shells(spacing: o.p1)) : nil
-            case 10: return made(.scaleRepeat(ratio: o.p1, phase: o.control2 ?? 0))
+            case 10:
+                // Rings that begin at R are rings that begin at 1, seen through a scale by R.
+                // The scale passes through the blend, so this holds at every amount.
+                let start = max(v(o.controlAxis, SIMD3(1, 1, 0)).x, 0.05), rings = made(.scaleRepeat(ratio: o.p1, phase: o.control2 ?? 0))
+                return start == 1 ? rings : [Transform(.scale(1 / start))] + rings + [Transform(.scale(start))]
             case 11:
                 // Curved honeycombs and round solids. Flat ones and other curved tilings are not here yet.
                 guard p >= 2, q >= 2, Float(p) == o.p1, Float(q) == o.p2, 2 * (p + q) > p * q else { return nil }

@@ -276,7 +276,7 @@ enum SpaceWarpKind: Int32, CaseIterable, Identifiable, Codable, Sendable {
         case .ripple:       return "p ↦ p + axis · strength · sin((p·axis) · frequency + phase)"
         case .circle:       return "sphere fold confined to the plane across the axis (inner/outer radius)"
         case .shells:       return "r = |p| − o,  o = offset · d. At full strength the new radius is |r − d·round(r/d)|"
-        case .scaleRepeat:  return "k = ⌊log_s|p| − φ⌋,  p ↦ p ÷ s^(k + φ)   — shrink p into the kept band 1 ≤ |p| < s; the band reappears ×s in every ring, and φ grows the copies through one ring and loops"
+        case .scaleRepeat:  return "k = ⌊log_s(|p| / R) − φ⌋,  p ↦ p ÷ s^(k + φ)   — shrink p into the kept band R ≤ |p| < R·s; the band reappears ×s in every ring, and φ grows the copies through one ring and loops"
         case .coxeter:      return "rotate by −α, fold into the {p,q} or {p,q,r} chamber, rotate back by α, then blend by Mirror"
         case .planeFold:    return "if p·n < d:  p −= 2 (p·n − d) · n · strength   — reflect when behind the plane"
         case .mengerFold:   return "p ↦ abs(p), then sort so |x|≥|y|≥|z|   — fold + permute into one octant (Menger prep)"
@@ -599,9 +599,10 @@ enum WarpCatalog {
         WarpDescriptor(.scaleRepeat, "Scale Repeat", icon: "infinity",
                        family: .selfSimilar, tagline: "Nested copies, each one bigger by the Scale Factor",
                        params: [WarpParamSpec(slot: 1, label: "Scale Factor", icon: "infinity", range: 1.1...4.0, defaultValue: 2.0),
-                                WarpParamSpec(slot: 2, label: "Zoom Phase", icon: "arrow.up.left.and.arrow.down.right", range: 0.0...1.0, defaultValue: 0)],
+                                WarpParamSpec(slot: 2, label: "Zoom Phase", icon: "arrow.up.left.and.arrow.down.right", range: 0.0...1.0, defaultValue: 0),
+                                WarpParamSpec(slot: 3, label: "Initial Radius", icon: "circle.dashed", range: 0.1...2.0, defaultValue: 1)],
                        gpuApplyFn: "warpScaleRepeat", gpuDEScaleFn: "warpScaleRepeatDEScale",
-                       blurb: "Keeps only the part of the shape between radius 1 and the Scale Factor, and repeats it in every ring inward and outward, each ring Scale Factor times bigger than the one inside it, like nested dolls. Anything outside that band never appears. Zoom Phase grows every copy until it takes the place of the next one, so sweeping it from 0 to 1 is an endless zoom that loops. Contrast: Shells repeat at an even spacing; here each ring is bigger than the last."),
+                       blurb: "Keeps only the part of the shape between the Initial Radius and Scale Factor times that radius, and repeats it in every ring inward and outward, each ring Scale Factor times bigger than the one inside it, like nested dolls. Anything outside that band never appears. If the copies look cut off, set Initial Radius to where the shape begins, then raise Scale Factor until the band reaches past its outer edge. Zoom Phase grows every copy until it takes the place of the next one, so sweeping it from 0 to 1 is an endless zoom that loops. Contrast: Shells repeat at an even spacing; here each ring is bigger than the last."),
         WarpDescriptor(.spiralRepeat, "Spiral Repeat", icon: "arrow.triangle.2.circlepath",
                        family: .selfSimilar, tagline: "Turn each nested copy as its size changes",
                        amountLabel: "Turn per Copy", usesAxis: true, defaultAxis: SIMD3<Float>(0, 0, 1),
@@ -717,6 +718,8 @@ enum WarpCatalog {
             let sr = kind.strengthRange
             op.strength = Float.random(in: Swift.max(sr.lowerBound, 0.4)...sr.upperBound)
             for spec in kind.params {
+                // A band far from the shape would leave the scene empty.
+                if kind == .scaleRepeat && spec.field == .axisX { continue }
                 op[spec.field] = Float.random(in: spec.range)
             }
             if kind.usesAxis {
@@ -940,7 +943,7 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
     private static func axisIsLateControl(_ type: Int32) -> Bool {
         switch SpaceWarpKind(rawValue: type) {
         case .kaleidoscope, .circle, .inversion, .tiling, .icosahedralCut,
-             .mirror, .boxFold, .mandelboxStep, .compressionShells: return true
+             .mirror, .boxFold, .mandelboxStep, .compressionShells, .scaleRepeat: return true
         default: return false
         }
     }
@@ -985,7 +988,7 @@ struct SpaceWarpOpValue: Codable, Identifiable, Hashable {
     func parameterMinimum(_ slot: Int) -> Float? {
         switch (kind, slot) {
         case (.vortex, 1), (.pinchBulge, 1), (.helicalRepeat, 1), (.tiling, 1), (.rotate4D, 1), (.mobius, 1),
-             (.mandelboxStep, 3), (.circle, 1), (.inversion, 1): return 0.05
+             (.mandelboxStep, 3), (.circle, 1), (.inversion, 1), (.scaleRepeat, 3): return 0.05
         case (.helicalRepeat, 2): return 0
         case (.mandelbulbStep, 1): return 1.5
         case (.mandelboxStep, 1), (.mandelboxStep, 2), (.ripple, 1),
@@ -1220,6 +1223,7 @@ func spaceWarpUnitAxis(_ axis: SIMD3<Float>, for kind: SpaceWarpKind) -> SIMD3<F
 ///          raw vector (offset fold offset · move offset · inversion centre),
 ///          tiling per-axis cell edge · box fold per-axis limit · mirror per-axis share
 ///   • Mandelbox Step axisX = fixed radius² · Compression Shells axisX/Y = flat core, slope divisor
+///   • Scale Repeat axisX = log(initial radius)
 ///   • Rotate p1/p2 = cos/sin of its angle
 ///   • Coxeter / Icosahedral Space Cut axisZ = user-authored vertical source angle (radians)
 ///   • p1 = boxFold L · sphereFold/circle minR² · inversion R² · kaleido seg(π/N)
@@ -1328,6 +1332,11 @@ private func precomputedGPUOp(from v: WarpBakeInputs) -> SpaceWarpOp {
     case .scaleRepeat, .spiralRepeat:
         p1 = logf(max(v.p1, 1.1))                                // log(scale), float-precision (matches GPU log)
         p2 = v.p2 - v.p2.rounded(.down)                          // zoom phase: fraction of one octave
+        if v.kind == .scaleRepeat {
+            // The initial radius moves the ring edges. At 1 its log is exactly 0.
+            return SpaceWarpOp(type: v.type, strength: 0, p1: p1, p2: p2,
+                               axisX: logf(max(v.axis.x, 0.05)), axisY: 0, axisZ: 0, groupControl: 0)
+        }
     case .coxeter, .icosahedralCut:
         // The Icosahedral Space Cut bakes axis = 0; it is spherical, so size is unused.
         let size = v.axis.y > 0 ? v.axis.y : 1

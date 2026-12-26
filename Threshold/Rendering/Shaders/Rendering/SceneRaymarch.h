@@ -39,8 +39,11 @@ FORCE_INLINE float2 marchRadialRepeat(FractalParams params, int type)
         && !(FC_SPHERE_PROJECTION_ON && params.sphereProjBlend > 0.0f && !formulaUsesContext(type))) {
         SpaceWarpOp op = bakedWarpOp(params.spaceWarpOps, 0);
         int kind = warpOpType(op);
-        if (kind == 23 || (kind == 10 && op.strength > 0.0f))
+        if (kind == 23)
             return float2(op.p1, op.p2); // log(scale), phase
+        // The initial radius moves the edges like a shift of the phase.
+        if (kind == 10 && op.strength > 0.0f)
+            return float2(op.p1, op.p2 + op.axisX / op.p1);
     }
 #endif
     return float2(0.0f);

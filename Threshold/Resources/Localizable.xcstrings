@@ -10340,17 +10340,6 @@
         }
       }
     },
-    "Dashed: the part of the shape that is kept, between radius 1 and %@. Coloured: where it appears, ×%@ bigger in each ring." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pointillé : la partie de la forme conservée, entre les rayons 1 et %1$@. En couleur : là où elle apparaît, ×%2$@ plus grande à chaque anneau."
-          }
-        }
-      }
-    },
     "DE contract" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -37768,6 +37757,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Les parois gardent cette épaisseur après les transformations et les répétitions. À 0, la surface est aussi mince que l’affichage le permet."
+          }
+        }
+      }
+    },
+    "Dashed: the part of the shape that is kept, between radius %@ and %@. Coloured: where it appears, ×%@ bigger in each ring." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pointillé : la partie de la forme conservée, entre les rayons %1$@ et %2$@. En couleur : là où elle apparaît, ×%3$@ plus grande à chaque anneau."
+          }
+        }
+      }
+    },
+    "Initial Radius" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rayon initial"
+          }
+        }
+      }
+    },
+    "Initial Radius moves every ring edge, and changes which part of the shape is kept" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le rayon initial déplace le bord de chaque anneau et change la partie de la forme qui est conservée"
           }
         }
       }

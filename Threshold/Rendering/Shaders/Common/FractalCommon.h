@@ -362,8 +362,9 @@ FORCE_INLINE float3 warpScaleRepeat(float3 p, SpaceWarpOp op) { // 10 — log-ra
     if (r < kRepeatMinRadius) return p;
     // op.p2 = zoom phase, a fraction of one octave: the octave boundaries and the
     // output shrink together, so the result is periodic in the phase.
-    float octave = floor(log(r) / logS - op.p2);
-    float scale = exp(-(octave + op.p2) * logS);   // map r into the base octave [1, s) (uniform scale within an octave)
+    // op.axisX = log(R), the initial radius. It moves the boundaries only.
+    float octave = floor((log(r) - op.axisX) / logS - op.p2);
+    float scale = exp(-(octave + op.p2) * logS);   // map r into the base octave [R, R·s) (uniform scale within an octave)
     return mix(p, p * scale, t);
 }
 FORCE_INLINE float warpScaleRepeatDEScale(float3 p, SpaceWarpOp op) {
@@ -371,7 +372,7 @@ FORCE_INLINE float warpScaleRepeatDEScale(float3 p, SpaceWarpOp op) {
     float t = clamp(op.strength, 0.0f, 1.0f);
     float logS = op.p1;   // precomputed log(max(scale, 1.1))
     float r = max(length(p), kRepeatMinRadius);
-    float octave = floor(log(r) / logS - op.p2);
+    float octave = floor((log(r) - op.axisX) / logS - op.p2);
     float scale = exp(-(octave + op.p2) * logS);   // within an octave the map is a uniform scale → Lipschitz = scale
     return max(mix(1.0f, scale, t), 1e-3f);
 }
@@ -1227,7 +1228,7 @@ FORCE_INLINE SpaceTransform transformWarpOpCore(SpaceTransform input,
             // the point-only and derivative-only paths' behavior at the origin.
             float radius = length(p);
             float t = clamp(op.strength, 0.0f, 1.0f);
-            float octave = floor(log(max(radius, kRepeatMinRadius)) / op.p1 - op.p2);
+            float octave = floor((log(max(radius, kRepeatMinRadius)) - op.axisX) / op.p1 - op.p2);
             float scale = exp(-(octave + op.p2) * op.p1);
             if (op.strength > 0.0f)
                 r.deScale *= max(mix(1.0f, scale, t), 1e-3f);
@@ -1286,7 +1287,7 @@ FORCE_INLINE SpaceTransform transformWarpOpCore(SpaceTransform input,
 }
 
 // ── Steps that cut space ────────────────────────────────────────────────────
-// Scale Repeat maps each ring s^k <= |p| < s^(k+1) onto the kept band with a
+// Scale Repeat maps each ring R s^k <= |p| < R s^(k+1) onto the kept band with a
 // uniform scale of its own. The scene is cut at every ring edge: content that
 // crosses the band's edge stops there and the next ring shows another part of
 // it. A distance measured through one ring's scale says nothing about what
@@ -1321,8 +1322,8 @@ FORCE_INLINE SpaceTransform transformWarpCut(SpaceTransform input, SpaceTransfor
     r.probe = input.probe;
     if (warpOpType(op) != 10 || op.strength <= 0.0f || input.cutSide != 0 || input.curve != 0.0f) return r;
     const float radius = max(length(input.point), kRepeatMinRadius);
-    const float octave = floor(log(radius) / op.p1 - op.p2);
-    const float inner = exp((octave + op.p2) * op.p1);
+    const float octave = floor((log(radius) - op.axisX) / op.p1 - op.p2);
+    const float inner = exp((octave + op.p2) * op.p1 + op.axisX);
     const float outer = inner * exp(op.p1);
     if (input.probe != 0) {
         // The edge point, a hair into the neighbouring ring, through that ring's scale.

@@ -541,6 +541,8 @@ private extension ShaderParameterDrivers {
                     // Fixed Radius also caps the packed Min Radius.
                     operand(\.axisX)
                     operand(\.p2)
+                case .scaleRepeat:
+                    operand(\.axisX)   // log of Initial Radius
                 case .compressionShells:
                     // Flat Core packs the core and its slope divisor.
                     operand(\.axisX)

@@ -871,6 +871,11 @@ struct FractalPresetPersistenceTests {
         #expect(try roundTrip(droste).p2 == 0.25)
         droste.p2 = 1
         #expect(packed(droste).p2 == 0)
+        // Its rings begin at radius 1, whatever `axis` an older file carries.
+        #expect(axis(packed(droste)) == .zero)
+        droste.axis.x = 0.5
+        #expect(packed(droste).axisX == logf(0.5))
+        #expect(try roundTrip(droste).axis.x == 0.5)
 
         // Shells: no offset; the offset is a fraction of the spacing and wraps.
         var shells = try legacy(.shells)
