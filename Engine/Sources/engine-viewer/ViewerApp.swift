@@ -47,6 +47,7 @@ struct Readout: View {
         VStack(alignment: .leading, spacing: 2) {
             if let message = model.message { Text(message).foregroundStyle(.red) }
             FrameReadout(meter: model.meter, width: model.size.x, height: model.size.y)
+            if let report = model.stageReport { Text(report) }
             Text(String(format: "Compiled %d times, last %.2f s", model.compiles, model.compileSeconds))
         }
         .font(.caption.monospacedDigit()).padding(8).background(.regularMaterial, in: .rect(cornerRadius: 8)).padding(10).allowsHitTesting(false)
@@ -64,8 +65,12 @@ struct Controls: View {
                 Toggle("Exact edges", isOn: $model.isExact).help("Solves every repeat that can be. Sharper outlines, slower.")
                 Toggle("Share rays", isOn: $model.sharesRays)
                 Toggle("Share shadow rays", isOn: $model.sharesShadows)
-                Picker("Resolution", selection: $model.resolution) { Text("Full").tag(1.0); Text("Half").tag(0.5) }
-                Toggle("Smooth frames", isOn: $model.smoothsFrames).help("Each frame builds on the ones before it, for smoother, steadier edges.")
+                Picker("Resolution", selection: $model.resolution) { Text("Full").tag(1.0); Text("Two thirds").tag(2.0 / 3); Text("Half").tag(0.5) }
+                if #available(macOS 26.0, *) {
+                    Toggle("MetalFX upscaling", isOn: $model.scalesUp).help("Draws at the resolution above and brings it to full size with earlier frames. Takes the place of Smooth frames.")
+                    Toggle("MetalFX frame interpolation", isOn: $model.interpolates).disabled(!model.scalesUp).help("Shows a made-up frame between each two. Needs upscaling, and pays off only where a frame takes long to draw.")
+                }
+                Toggle("Smooth frames", isOn: $model.smoothsFrames).disabled(model.scalesUp).help("Each frame builds on the ones before it, for smoother, steadier edges.")
                 Dial("Glide to new values (seconds)", $model.glide, 0...2).disabled(model.locks).help("Changed values move to their new setting over this time. Off while the shape is locked, where every value compiles.")
                 Toggle("Turn slowly", isOn: $model.turns)
                 Toggle("Lock the shape", isOn: $model.locks).help("Compiles its values in, so it draws faster. While locked, every change of the shape compiles.")

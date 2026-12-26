@@ -94,6 +94,11 @@ final class ViewerModel {
     var turns = false
     /// Each frame builds on the ones before it.
     var smoothsFrames = true
+    /// MetalFX: draws at `resolution` and scales up to the full size, and shows a made-up frame between each two.
+    var scalesUp = false
+    var interpolates = false
+    /// What MetalFX did in the last frames.
+    var stageReport: String?
     /// Seconds a changed value takes to arrive. The app's gestures take as long.
     var glide = 0.35
     /// The scene with its values compiled in. While it is, every change of the shape compiles.

@@ -81,7 +81,7 @@ struct FrameSmoothing {
     """
 }
 
-extension EyeView {
+public extension EyeView {
     /// The same view through another part of each pixel, by a share of that pixel.
     func shifted(by part: SIMD2<Float>) -> EyeView {
         func moved(_ edges: [Float], _ part: Float) -> [Float] {
