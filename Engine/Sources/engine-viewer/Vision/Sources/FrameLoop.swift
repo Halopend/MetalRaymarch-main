@@ -81,16 +81,11 @@ final class FrameLoop {
         let slots = slots, shared = shared, drawn = SIMD2(views[0].width, views[0].height), viewport = drawable.views[0].textureMap.viewport, covers = SIMD2(Int(viewport.width), Int(viewport.height))
         command.addCompletedHandler { done in
             let start = done.gpuStartTime, end = done.gpuEndTime; slots.signal()
-            shared.report {
-                // Two frames can be on their way at once. A frame's own time starts when the one before it is done.
-                let ms = (end - max(start, $0.end)) * 1000, since = end - $0.end; $0.end = end
-                $0.milliseconds += 0.1 * (ms - $0.milliseconds); $0.drawn = drawn; $0.covers = covers
-                if since < 1 { $0.gap += 0.1 * (since - $0.gap); $0.rate = 1 / max($0.gap, 1e-3) }
-            }
+            shared.report { $0.meter.add(start: start, end: end); $0.drawn = drawn; $0.covers = covers }
         }
         command.commit()
         // For whoever reads the console: what the window shows, every few seconds.
-        count += 1; if count % 270 == 0 { let r = shared.readout; print(String(format: "%@%@: %.1f ms GPU, %.0f frames/s, %d x %d", wanted.name, wanted.options.castsShadows ? " with shadows" : "", r.milliseconds, r.rate, r.drawn.x, r.drawn.y) + (wanted.options.isLocked ? ", locked" : "")); fflush(stdout) }
+        count += 1; if count % 270 == 0 { let r = shared.readout; print(String(format: "%@%@: %.1f ms GPU, %.1f ms a frame, slowest %.1f, %.0f fps, %d x %d", wanted.name, wanted.options.castsShadows ? " with shadows" : "", r.meter.gpu * 1000, r.meter.frame * 1000, r.meter.slowest * 1000, r.meter.framesPerSecond, r.drawn.x, r.drawn.y) + (wanted.options.isLocked ? ", locked" : "")); fflush(stdout) }
     }
     private var count = 0
     private let began = CACurrentMediaTime()

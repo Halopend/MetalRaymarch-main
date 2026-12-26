@@ -979,6 +979,17 @@ struct EngineTests {
         #expect(Double(apart) < 0.06 * Double(a.count), "\(apart) of \(a.count)"); #expect(a != b)
     }
 
+    @Test("Frames a second and frame time come out right at any rate, with frames overlapping, and after a pause", arguments: [30.0, 60, 90, 120])
+    func meter(rate: Double) {
+        var m = FrameMeter(); #expect(m.framesPerSecond == 0)
+        for i in 0..<Int(rate) { let end = 100 + Double(i) / rate; m.add(start: end - 1.5 / rate, end: end) }   // each begins before the last one ends
+        #expect(abs(m.framesPerSecond - rate) < 0.01 && abs(m.gpu - m.frame) < 1e-9 && m.windows >= 1)
+        var paused = FrameMeter(); for i in 0..<200 { let end = Double(i) / rate + (i > 100 ? 30 : 0); paused.add(start: end - 0.004, end: end) }
+        #expect(abs(paused.framesPerSecond - rate) < 0.01 && abs(paused.gpu - 0.004) < 1e-9 && paused.slowest < 1.01 / rate)
+        var late = FrameMeter(window: 10 / rate); var end = 0.0; for i in 0..<12 { end += i == 5 ? 3 / rate : 1 / rate; late.add(start: end - 0.001, end: end) }
+        #expect(abs(late.slowest - 3 / rate) < 1e-9 && late.frame > 1 / rate)
+    }
+
     @Test("The scene stays under the hands that hold it, and grows between them")
     func holding() {
         var s = Standing(scale: 2, offset: SIMD3(1, -1, 0.5)); let hand = SIMD3<Float>(0.2, 1.1, -0.4), other = SIMD3<Float>(-0.3, 1.0, -0.5)

@@ -102,7 +102,7 @@ final class ViewerModel {
     var distance = 9.0
 
     // What the last frames measured
-    var milliseconds = 0.0
+    var meter = FrameMeter()
     var compiles = 0
     var compileSeconds = 0.0
     var size = SIMD2<Int>()

@@ -11,6 +11,7 @@ targets:
     platform: visionOS
     sources:
       - Sources
+      - ../Shared
       # The app's scenes and formulas, as they are in the repository.
       - { path: ../../../Formulas, type: folder, buildPhase: resources }
       - { path: ../../../../Threshold/Examples, type: folder, buildPhase: resources }

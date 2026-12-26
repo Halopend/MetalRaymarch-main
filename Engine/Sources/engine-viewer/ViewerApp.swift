@@ -46,8 +46,7 @@ struct Readout: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             if let message = model.message { Text(message).foregroundStyle(.red) }
-            Text(String(format: "%.1f ms on the GPU", model.milliseconds)).font(.title3.monospacedDigit().bold())
-            Text(verbatim: "\(model.size.x) × \(model.size.y)")
+            FrameReadout(meter: model.meter, width: model.size.x, height: model.size.y)
             Text(String(format: "Compiled %d times, last %.2f s", model.compiles, model.compileSeconds))
         }
         .font(.caption.monospacedDigit()).padding(8).background(.regularMaterial, in: .rect(cornerRadius: 8)).padding(10).allowsHitTesting(false)

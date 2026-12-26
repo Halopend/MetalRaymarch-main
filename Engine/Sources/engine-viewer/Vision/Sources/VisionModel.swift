@@ -7,7 +7,7 @@ import simd
 /// What the window and the frame loop tell each other.
 final class Shared: Sendable {
     struct Wanted: Sendable { var scene = VerifiedEngine.Scene(nodes: []), eye = SIMD3<Float>(), far: Float = 200, options = Renderer.Options(), place = 0, name = "", foveation: Float = 0 }
-    struct Readout: Sendable { var milliseconds = 0.0, rate = 0.0, end = 0.0, gap = 1.0 / 90, drawn = SIMD2<Int>(), covers = SIMD2<Int>(), problem: String? }
+    struct Readout: Sendable { var meter = FrameMeter(), drawn = SIMD2<Int>(), covers = SIMD2<Int>(), problem: String? }
     private let state = Mutex((Wanted(), Readout(), Standing()))
     /// How the room stands in the scene. Hands change it, and so does choosing a scene.
     func hold<T: Sendable>(_ body: @Sendable (inout Standing) -> T) -> T { state.withLock { body(&$0.2) } }

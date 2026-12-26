@@ -14,6 +14,7 @@
 		9F191205F1198502B50429F5 /* EngineVisionApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9543B1DF5E2798891F30F4C5 /* EngineVisionApp.swift */; };
 		C557583818C7CF773600C312 /* Examples in Resources */ = {isa = PBXBuildFile; fileRef = 3C7DA2E2AF170CA0688D6160 /* Examples */; };
 		C722DC96D21592775D8E6AF3 /* FrameLoop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8113E9C825CEA5084E24EA69 /* FrameLoop.swift */; };
+		D11FD5FE5909736E69578335 /* FrameReadout.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6DFF0DE4303DB8AA13E9197 /* FrameReadout.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -22,6 +23,7 @@
 		7B2543C427D7D59ACA72900F /* VisionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionModel.swift; sourceTree = "<group>"; };
 		8113E9C825CEA5084E24EA69 /* FrameLoop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameLoop.swift; sourceTree = "<group>"; };
 		9543B1DF5E2798891F30F4C5 /* EngineVisionApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineVisionApp.swift; sourceTree = "<group>"; };
+		B6DFF0DE4303DB8AA13E9197 /* FrameReadout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameReadout.swift; sourceTree = "<group>"; };
 		DB19587BDB6F80B446B71970 /* Formulas */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Formulas; path = ../../../Formulas; sourceTree = SOURCE_ROOT; };
 		FB22FDC57EDB0258F6A095E5 /* Engine */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Engine; path = ../../..; sourceTree = SOURCE_ROOT; };
 		FD6507277E67DDDD775C1C6A /* Hands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hands.swift; sourceTree = "<group>"; };
@@ -45,6 +47,7 @@
 				3C7DA2E2AF170CA0688D6160 /* Examples */,
 				DB19587BDB6F80B446B71970 /* Formulas */,
 				6728091A85D8D07C58C5EB7F /* Packages */,
+				A07D98C29FF204D483737962 /* Shared */,
 				AF952924C38092F212E00222 /* Sources */,
 				6CF0B2642AE0ECE585FE4F81 /* Products */,
 			);
@@ -64,6 +67,15 @@
 				51F7AFCA216BE72A3A5E426D /* EngineVision.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		A07D98C29FF204D483737962 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				B6DFF0DE4303DB8AA13E9197 /* FrameReadout.swift */,
+			);
+			name = Shared;
+			path = ../Shared;
 			sourceTree = "<group>";
 		};
 		AF952924C38092F212E00222 /* Sources */ = {
@@ -156,6 +168,7 @@
 			files = (
 				9F191205F1198502B50429F5 /* EngineVisionApp.swift in Sources */,
 				C722DC96D21592775D8E6AF3 /* FrameLoop.swift in Sources */,
+				D11FD5FE5909736E69578335 /* FrameReadout.swift in Sources */,
 				5F04BAF0D4FBA7C7E199F7E2 /* Hands.swift in Sources */,
 				03E643775BF3D774D8EAC9D9 /* VisionModel.swift in Sources */,
 			);

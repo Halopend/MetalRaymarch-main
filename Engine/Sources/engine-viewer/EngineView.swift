@@ -21,7 +21,7 @@ struct EngineView: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, MTKViewDelegate {
         let model: ViewerModel, renderer: Renderer?
         private(set) var frames = 0
-        private var recent: [Double] = []
+        private var meter = FrameMeter()
         private let started = CACurrentMediaTime()
 
         init(_ model: ViewerModel) {
@@ -45,9 +45,9 @@ struct EngineView: NSViewRepresentable {
                                                options: .init(strategy: model.solves ? .solved : .marched, isExact: model.isExact, sharesRays: model.sharesRays, sharesShadows: model.sharesShadows, isLocked: model.locks))
                 renderer.show(on: drawable, texture: drawable.texture)
                 frames += 1
-                recent.append(time.total)
-                if recent.count >= 20 {   // a steady readout, and no view update per frame
-                    model.milliseconds = recent.sorted()[recent.count / 2]; recent = []
+                let end = CACurrentMediaTime(), before = meter.windows; meter.add(start: end - time.total / 1000, end: end)
+                if meter.windows > before {   // a steady readout, and no view update per frame
+                    model.meter = meter
                     model.size = SIMD2(w, h); model.compiles = renderer.geometryCompiles; model.compileSeconds = renderer.lastCompileSeconds
                     if model.message != nil { model.message = nil }
                 }

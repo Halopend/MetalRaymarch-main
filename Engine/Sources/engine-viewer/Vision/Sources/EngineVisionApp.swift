@@ -52,10 +52,8 @@ struct ControlView: View {
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                     let r = model.shared.readout
                     if let problem = r.problem { Text(problem).foregroundStyle(.red) }
-                    LabeledContent("GPU, both eyes", value: String(format: "%.1f ms", r.milliseconds))
-                    LabeledContent("Frames a second", value: String(format: "%.0f", r.rate))
-                    LabeledContent("Drawn for each eye", value: "\(r.drawn.x) × \(r.drawn.y)")
-                    LabeledContent("Covers", value: "\(r.covers.x) × \(r.covers.y)")
+                    FrameReadout(meter: r.meter, width: r.drawn.x, height: r.drawn.y)
+                    LabeledContent("Each eye covers", value: "\(r.covers.x) × \(r.covers.y)")
                 }.monospacedDigit()
             }
         }
