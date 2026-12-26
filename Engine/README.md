@@ -13,7 +13,7 @@ swift run -c release engine-demo levels pictures     # repeats with a colour for
 swift run -c release engine-demo scenes pictures     # the app's Kleinian scenes
 ```
 
-On Vision Pro or in its simulator: open `Vision/EngineVision.xcodeproj` and run it.
+On Vision Pro or in its simulator: open `Sources/engine-viewer/Vision/EngineVision.xcodeproj` and run it.
 
 | File | Holds |
 |---|---|
@@ -29,8 +29,8 @@ On Vision Pro or in its simulator: open `Vision/EngineVision.xcodeproj` and run 
 | `Standing.swift` | How a room stands in a scene, and hands that move it |
 | `Renderer.swift` | Pipelines by source, buffers, one frame |
 | `Formulas/` | The app's built-in fractals as files. Generated: run `Scripts/export_builtin_formulas.py` after changing one |
-| `engine-viewer/` | A Mac window for development. Not shipped, so its text is not translated |
-| `Vision/` | The same for Vision Pro. The project is made from `project.yml` by `xcodegen` |
+| `engine-viewer/` | A Mac window for development. Temporary and not shipped, so its text is not translated |
+| `engine-viewer/Vision/` | The same for Vision Pro, and as temporary. The project is made from `project.yml` by `xcodegen` |
 
 **What it does:** the union of solved repeats with cube symmetry (balls, cubes, octahedra, rhombic solids, in 3D or a slice of 4D or 5D), repeats on any regular polytope of 3D or 4D, with a different one, a turn and a shape for every level, solved convex solids from their faces in any dimension, and custom distance formulas, from `.threshfx` files or from code, with one light, hard shadows, a colour per node or for each level of a repeat, which can pulse, and room kept clear around the viewer. Any shape can go through a list of space transforms. Those made of mirrors and similarities can be solved too, for exact edges (`isExact`); marching them is faster. A finished scene can be locked: its values are compiled in. It opens the app's `.thresh` scenes with their colours and lights, and says what of the shape it leaves out.
 

@@ -8,7 +8,7 @@ let package = Package(
     targets: [
         .target(name: "VerifiedEngine"),
         .executableTarget(name: "engine-demo", dependencies: ["VerifiedEngine"]),
-        .executableTarget(name: "engine-viewer", dependencies: ["VerifiedEngine"]),
+        .executableTarget(name: "engine-viewer", dependencies: ["VerifiedEngine"], exclude: ["Vision"]),
         .testTarget(name: "VerifiedEngineTests", dependencies: ["VerifiedEngine"]),
     ]
 )

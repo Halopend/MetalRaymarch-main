@@ -979,7 +979,7 @@ Geometry in GPU milliseconds on the development Mac, fastest frame, both eyes. T
 
 **Checked:** against a list of every ball, through the display's own map and an inverted projection; shared against unshared rays; both eyes together against each alone; colours and depths read back from a display-like target.
 
-**`Engine/Vision/`** is a small app for the headset, for development. It runs in the simulator, which has one eye and even pixels. It has not run on a headset yet, so there are no headset timings.
+**`Engine/Sources/engine-viewer/Vision/`** is a small app for the headset, for development. It runs in the simulator, which has one eye and even pixels. It is as temporary as the viewer it sits beside. First run on a headset, before colours and foveation: *Syncope* with shadows at about 43 frames a second, 2048 × 1984 for each eye. Those rates are rough.
 
 ### Shorter ways to fold (2026-12-26)
 

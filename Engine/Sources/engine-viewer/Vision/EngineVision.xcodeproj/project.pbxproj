@@ -17,13 +17,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		3C7DA2E2AF170CA0688D6160 /* Examples */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Examples; path = ../../Threshold/Examples; sourceTree = SOURCE_ROOT; };
+		3C7DA2E2AF170CA0688D6160 /* Examples */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Examples; path = ../../../../Threshold/Examples; sourceTree = SOURCE_ROOT; };
 		51F7AFCA216BE72A3A5E426D /* EngineVision.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = EngineVision.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7B2543C427D7D59ACA72900F /* VisionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionModel.swift; sourceTree = "<group>"; };
 		8113E9C825CEA5084E24EA69 /* FrameLoop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameLoop.swift; sourceTree = "<group>"; };
 		9543B1DF5E2798891F30F4C5 /* EngineVisionApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineVisionApp.swift; sourceTree = "<group>"; };
-		DB19587BDB6F80B446B71970 /* Formulas */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Formulas; path = ../Formulas; sourceTree = SOURCE_ROOT; };
-		FB22FDC57EDB0258F6A095E5 /* Engine */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Engine; path = ..; sourceTree = SOURCE_ROOT; };
+		DB19587BDB6F80B446B71970 /* Formulas */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Formulas; path = ../../../Formulas; sourceTree = SOURCE_ROOT; };
+		FB22FDC57EDB0258F6A095E5 /* Engine */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Engine; path = ../../..; sourceTree = SOURCE_ROOT; };
 		FD6507277E67DDDD775C1C6A /* Hands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hands.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -125,7 +125,7 @@
 			mainGroup = 5DD72EB804912ACBBE6A791E;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				2B056B1B0BFA4C22C2E9F30E /* XCLocalSwiftPackageReference ".." */,
+				1604BBF148B320ABAAA50091 /* XCLocalSwiftPackageReference "../../.." */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 6CF0B2642AE0ECE585FE4F81 /* Products */;
@@ -347,9 +347,9 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		2B056B1B0BFA4C22C2E9F30E /* XCLocalSwiftPackageReference ".." */ = {
+		1604BBF148B320ABAAA50091 /* XCLocalSwiftPackageReference "../../.." */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = ..;
+			relativePath = ../../..;
 		};
 /* End XCLocalSwiftPackageReference section */
 

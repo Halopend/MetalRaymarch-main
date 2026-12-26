@@ -4,7 +4,7 @@ options:
   bundleIdPrefix: com.puppypower
   deploymentTarget: { visionOS: "26.0" }
 packages:
-  VerifiedEngine: { path: .. }
+  VerifiedEngine: { path: ../../.. }
 targets:
   EngineVision:
     type: application
@@ -12,8 +12,8 @@ targets:
     sources:
       - Sources
       # The app's scenes and formulas, as they are in the repository.
-      - { path: ../Formulas, type: folder, buildPhase: resources }
-      - { path: ../../Threshold/Examples, type: folder, buildPhase: resources }
+      - { path: ../../../Formulas, type: folder, buildPhase: resources }
+      - { path: ../../../../Threshold/Examples, type: folder, buildPhase: resources }
     dependencies: [{ package: VerifiedEngine }]
     settings:
       base:
