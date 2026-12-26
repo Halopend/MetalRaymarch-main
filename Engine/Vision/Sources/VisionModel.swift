@@ -1,0 +1,45 @@
+import Foundation
+import Observation
+import Synchronization
+import VerifiedEngine
+import simd
+
+/// What the window and the frame loop tell each other.
+final class Shared: Sendable {
+    struct Wanted: Sendable { var scene = VerifiedEngine.Scene(nodes: []), eye = SIMD3<Float>(), far: Float = 200, options = Renderer.Options(), place = 0 }
+    struct Readout: Sendable { var milliseconds = 0.0, rate = 0.0, drawn = SIMD2<Int>(), covers = SIMD2<Int>(), problem: String? }
+    private let state = Mutex((Wanted(), Readout()))
+    var wanted: Wanted { get { state.withLock { $0.0 } } set { state.withLock { $0.0 = newValue } } }
+    var readout: Readout { state.withLock { $0.1 } }
+    func report(_ body: @Sendable (inout Readout) -> Void) { state.withLock { body(&$0.1) } }
+}
+
+@Observable @MainActor
+final class VisionModel {
+    @ObservationIgnored let shared = Shared()
+    let scenes: [SceneFile]
+    var name = "" { didSet { if name != oldValue { place += 1 }; send() } }
+    var castsShadows = true { didSet { send() } }
+    var sharesRays = true { didSet { send() } }
+    var locks = false { didSet { send() } }
+    var isInside = false
+    private var place = 0
+
+    init() {
+        let root = Bundle.main.bundleURL
+        func files(_ folder: String, _ kind: String) -> [URL] { ((try? FileManager.default.contentsOfDirectory(at: root.appending(path: folder), includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension.hasPrefix(kind) } }
+        let kleinian = try? FormulaFile(contentsOf: root.appending(path: "Formulas/Kleinian.threshfx"))
+        let formulas = SceneFile.formulas((files("Formulas", "threshfx") + files("Examples/Formulas/DE", "threshfx")).compactMap { try? FormulaFile(contentsOf: $0, helpers: kleinian.map { [$0] } ?? []) })
+        scenes = ["Scenes", "Mixed", "Music Presets"].flatMap { files("Examples/\($0)", "thresh") }.compactMap { try? SceneFile(data: Data(contentsOf: $0), formulas: formulas) }
+            .filter { $0.missing.isEmpty }.sorted { $0.name < $1.name }
+        // `--scene name` starts there.
+        let asked = CommandLine.arguments.firstIndex(of: "--scene").flatMap { CommandLine.arguments.dropFirst($0 + 1).first }
+        name = (scenes.first { $0.name == asked } ?? scenes.first { $0.name == "Syncope" } ?? scenes.first)?.name ?? ""
+        send()
+    }
+
+    private func send() {
+        guard let file = scenes.first(where: { $0.name == name }) else { return }
+        shared.wanted = .init(scene: file.scene, eye: file.camera.eye, far: file.camera.far, options: .init(sharesRays: sharesRays, castsShadows: castsShadows, isLocked: locks), place: place)
+    }
+}

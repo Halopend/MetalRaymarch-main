@@ -409,6 +409,16 @@ A solid behind a chain of mirrors, moves and scales needs no marching. Between t
 | How far folds spread a shape | What a mirror at height `c` folds into a ball of radius `R` lies within `R + 2·abs(c)` | `fold_container` |
 | | What a similarity brings there lies within `(R + abs(b)) / s` | `similarity_container` |
 
+### Two eyes and uneven pixels
+
+A headset's pixels grow away from where the wearer looks, and its two eyes see one shape from a little apart.
+
+| Law | Statement | Lean |
+|---|---|---|
+| **Blocks of uneven pixels** | A block `2a` wide and `2b` high has a middle ray within `√(a² + b²)` of all its rays, wherever it lies in the view | `uneven_block` |
+| One march for both eyes | From between them, a clear ball `δ` clears `δ − e − t·w` for an eye at distance `e`. Not used | `both_eyes_step` |
+| What the other eye saw through is empty | A point inside one of its clear blocks, nearer than the block is clear to, is not in the shape. Proven, slower, left out | `Clear.from_other_eye` |
+
 ### How many folds a polytope needs
 
 Fold by the walls of a chamber, over and over. Count the mirrors of the group that the point is behind: each fold that moves it lowers the count. So as many passes as there are mirrors always end in the chamber, from any point.
@@ -936,6 +946,28 @@ Of those last 0.26%, nine in ten go when the reference is made ten times finer a
 
 **A trap.** The march loop of the geometry pass has to stay written out there. Moved into a function shared with another pass, it made marched shapes a third to a half slower.
 
+### Two eyes and a headset's pixels (2026-12-26)
+
+**Built:** a view is now an eye and the directions of the edges of its columns and rows of pixels (`EyeView`). A flat camera spaces them evenly. For a headset they come from the display's own rate map and projection, so the engine draws exactly the pixels the display stores. Blocks take their width from the edges (`uneven_block`). The final pass stays a compute pass: it does not need a fragment pass for foveation, as expected earlier.
+
+- **Shared by both eyes:** the light's map, the compiled scene, and the room kept clear, which is centred on the head so that both eyes see the same edge.
+- **Not waiting:** a frame can be added to a command buffer, and shown with the depth a headset's display asks for.
+
+Geometry in GPU milliseconds on the development Mac, fastest frame, both eyes. The view is made up: each eye covers 1920 × 1920, and a rate map stores that as 1393 × 1393, about half the pixels. The last column is one ordinary 1024 × 1024 view.
+
+| Scene | Even pixels | Uneven pixels | Uneven, with shadows | One flat view |
+|---|---|---|---|---|
+| Syncope | 5.7 | 4.8 | 6.8 | 2.9 |
+| Kettle | 9.0 | 5.2 | 7.5 | 2.0 |
+| Blackout | 37 | 22 | 46 | 5.4 |
+| Lost in the woods | 353 | 182 | 451 | 46 |
+
+**Sharing rays between the eyes does not pay.** The second eye walked through what the first had cleared, pixel by pixel. On all eight scenes tried it was 5 to 17% slower. The time goes to the last steps, less than about a pixel from the surface, and there no whole pixel is known to be clear. Starting from the answer itself would make an eye 1.6 to 6 times faster without shadows, so the last steps are where to look next.
+
+**Checked:** against a list of every ball, through the display's own map and an inverted projection; shared against unshared rays; both eyes together against each alone; colours and depths read back from a display-like target.
+
+**`Engine/Vision/`** is a small app for the headset, for development. It runs in the simulator, which has one eye and even pixels. It has not run on a headset yet, so there are no headset timings.
+
 ## 9. Order of work
 
 1. **Check** section 7. Done, and repeated on every change.
@@ -943,7 +975,7 @@ Of those last 0.26%, nine in ten go when the reference is made ten times finer a
 3. **Re-read this spec** against the proofs, and drop what does not remove work.
 4. **Time each lever alone,** in the smallest program that shows it. Done: solving and shared rays won, long steps did not.
 5. **Build** the engine from the levers that won. Started: `Engine/`.
-6. **Next in the engine:** reusing rays while turning, intersect and subtract; locking. Done: shared shadow rays, the far stop, flat faces, turned levels and other polytopes, `.threshfx` files, opening the app's scenes, the space transforms they use, keeping still frames, a colour for each level, locking, solving through mirrors and similarities, tight bounds for folded shapes.
+6. **Next in the engine:** timings on a headset, fewer last steps near a surface, reusing rays while turning, intersect and subtract. Done: two eyes and uneven pixels, shared shadow rays, the far stop, flat faces, turned levels and other polytopes, `.threshfx` files, opening the app's scenes, the space transforms they use, keeping still frames, a colour for each level, locking, solving through mirrors and similarities, tight bounds for folded shapes.
 
 Step 4 is the gate. A lever that is proven but not faster is left out.
 

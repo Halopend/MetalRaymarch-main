@@ -1,0 +1,61 @@
+import CompositorServices
+import SwiftUI
+import VerifiedEngine
+
+/// The verified engine on Vision Pro, for development: pick one of the app's scenes, stand in it, and read what a
+/// frame costs. Not shipped, so its text is not translated.
+@main
+struct EngineVisionApp: App {
+    @State private var model = VisionModel()
+
+    var body: some SwiftUI.Scene {
+        WindowGroup { ControlView(model: model) }.defaultSize(width: 480, height: 700)
+        ImmersiveSpace(id: "engine") {
+            CompositorLayer(configuration: Layer()) { layer in FrameLoop.start(layer, model.shared) }
+        }.immersionStyle(selection: .constant(.full), in: .full)
+    }
+}
+
+struct Layer: CompositorLayerConfiguration {
+    func makeConfiguration(capabilities: LayerRenderer.Capabilities, configuration: inout LayerRenderer.Configuration) {
+        configuration.depthFormat = .depth32Float
+        configuration.colorFormat = .bgra8Unorm_srgb
+        configuration.isFoveationEnabled = capabilities.supportsFoveation
+        configuration.layout = capabilities.supportedLayouts(options: []).contains(.layered) ? .layered : .dedicated
+    }
+}
+
+struct ControlView: View {
+    @Bindable var model: VisionModel
+    @Environment(\.openImmersiveSpace) private var open
+    @Environment(\.dismissImmersiveSpace) private var dismiss
+
+    var body: some View {
+        Form {
+            Section("Scene") {
+                Picker("Scene", selection: $model.name) { ForEach(model.scenes, id: \.name) { Text($0.name).tag($0.name) } }
+                Button(model.isInside ? "Leave" : "Enter") { Task { await toggle() } }
+            }
+            Section("How it is drawn") {
+                Toggle("Shadows", isOn: $model.castsShadows)
+                Toggle("Share rays", isOn: $model.sharesRays)
+                Toggle("Lock the shape", isOn: $model.locks)
+            }
+            Section("Last frames") {
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    let r = model.shared.readout
+                    if let problem = r.problem { Text(problem).foregroundStyle(.red) }
+                    LabeledContent("GPU, both eyes", value: String(format: "%.1f ms", r.milliseconds))
+                    LabeledContent("Frames a second", value: String(format: "%.0f", r.rate))
+                    LabeledContent("Drawn for each eye", value: "\(r.drawn.x) × \(r.drawn.y)")
+                    LabeledContent("Covers", value: "\(r.covers.x) × \(r.covers.y)")
+                }.monospacedDigit()
+            }
+        }
+        .task { if CommandLine.arguments.contains("--enter") { await toggle() } }
+    }
+
+    private func toggle() async {
+        if model.isInside { await dismiss(); model.isInside = false } else if case .opened = await open(id: "engine") { model.isInside = true }
+    }
+}

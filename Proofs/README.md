@@ -25,6 +25,7 @@ Lean 4 proofs of the laws the verified engine relies on. The laws, and what each
 | `Cut.lean` | Copies too large to fit are cut without a seam, and the walk is right for them |
 | `Turn.lean` | Turned levels: free turns, turns that respect the site, and any turn of any child |
 | `Folded.lean` | Solving through folds, and how far folds spread a shape |
+| `Views.lean` | Two eyes, and blocks of uneven pixels |
 | `FoldLists.lean` | How many folds a polytope needs, and the mirror lists of nine groups, checked exactly |
 | `Iterations.lean` | When a Mandelbox-style loop can stop early, near the shape and far from it |
 | `Quotient.lean` | When a fold gives the exact distance, and when only a safe one |
