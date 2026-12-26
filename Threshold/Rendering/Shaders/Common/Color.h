@@ -211,6 +211,14 @@ struct OrbitCache {
     // Avoids 3 extra Map() calls for finite-difference normals.
     float3x3 jacobian;     // dF/dp0 accumulated through iteration chain rule
     bool hasJacobian;      // Whether jacobian was computed
+
+    // === PRIMITIVE REPEAT, for surface effects ===
+    // The walked level that owns the hit (0 = parent, -1 = the polytope
+    // outline) and how many levels were walked, parent included. Zero levels:
+    // the hit is not on a repeated primitive. Both sit in the padding after
+    // `hasJacobian`, so the footprint below is unchanged.
+    int repeatLevel = 0;
+    int repeatLevels = 0;
 };
 static_assert(sizeof(OrbitCache) <= 128,
               "OrbitCache grew beyond its existing aligned footprint");
@@ -226,6 +234,8 @@ FORCE_INLINE OrbitCache makeEmptyOrbitCache() {
     cache.trapPosition = float3(0.0f);
     cache.jacobian = float3x3(1.0f);
     cache.hasJacobian = false;
+    cache.repeatLevel = 0;
+    cache.repeatLevels = 0;
     return cache;
 }
 
@@ -288,6 +298,7 @@ FORCE_INLINE float MapWithOrbitCache(float3 pos, FractalParams params,
     cache.trap = orbit.trap; cache.trapIteration = orbit.trapIteration;
     cache.trapPosition = orbit.trapPosition; cache.iterationsUsed = orbit.iterationsUsed;
     cache.jacobian = orbit.jacobian; cache.hasJacobian = orbit.hasJacobian;
+    cache.repeatLevel = 0; cache.repeatLevels = 0;
     cache.distance = d; cache.valid = true;
     cache.transformDEScale = 0.0f;
     return d;
@@ -570,6 +581,8 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
         colorIterations, orbit, formulaContext(params));
     const float shellHalf = primitiveShellHalf(type, fp, w.deScale);
     const bool repeated = primitiveRepeatActive(type, params);
+    cache.repeatLevel = 0;
+    cache.repeatLevels = 0;
     if (!repeated) {
         raw = applyPrimitiveShell(raw, shellHalf);
     } else {
@@ -579,6 +592,12 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
         PrimitiveRepeatSample copy = primitiveRepeatDistance(w.point,
             params.sceneFields->primitiveRepeats, fp, iterations, shellHalf);
         raw = copy.distance;
+        // For surface effects: which level was hit, and where on its own copy.
+        // The copy's frame has the copy's centre at its origin, so this point
+        // is also the hit's direction from that centre.
+        cache.repeatLevel = copy.level;
+        cache.repeatLevels = copy.levels;
+        orbit.finalP = copy.point;
         orbit.trapIteration = copy.level == kPrimitiveRepeatOutlineLevel ? copy.level : 2 * copy.level + 1;
         orbit.iterationsUsed = 2 * copy.levels;
         if (copy.level != kPrimitiveRepeatOutlineLevel && copy.colour >= 0.0f) {
