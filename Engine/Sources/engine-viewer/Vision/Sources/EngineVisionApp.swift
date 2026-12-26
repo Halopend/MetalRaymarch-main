@@ -47,7 +47,6 @@ struct ControlView: View {
                 Toggle("Shadows", isOn: $model.castsShadows)
                 Toggle("Share rays", isOn: $model.sharesRays)
                 Toggle("Lock the shape", isOn: $model.locks)
-                Toggle("Smooth frames", isOn: $model.smoothsFrames)
                 LabeledContent("Foveation") { Slider(value: $model.foveation, in: 0...10) }
             }
             Section("Speed test") {

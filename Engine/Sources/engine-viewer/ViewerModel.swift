@@ -94,8 +94,6 @@ final class ViewerModel {
     var sharesShadows = true
     var resolution = 1.0
     var turns = false
-    /// Each frame builds on the ones before it.
-    var smoothsFrames = true
     /// MetalFX: draws at `resolution` and scales up to the full size.
     var scalesUp = false
     /// What MetalFX did in the last frames.

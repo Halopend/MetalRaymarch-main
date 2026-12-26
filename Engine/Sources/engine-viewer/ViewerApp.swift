@@ -73,9 +73,8 @@ struct Controls: View {
                 Toggle("Share shadow rays", isOn: $model.sharesShadows)
                 Picker("Resolution", selection: $model.resolution) { Text("Full").tag(1.0); Text("Two thirds").tag(2.0 / 3); Text("Half").tag(0.5) }
                 if #available(macOS 26.0, *) {
-                    Toggle("MetalFX upscaling", isOn: $model.scalesUp).help("Draws at the resolution above and brings it to full size with earlier frames. Takes the place of Smooth frames.")
+                    Toggle("MetalFX upscaling", isOn: $model.scalesUp).help("Draws at the resolution above and brings it to full size with earlier frames.")
                 }
-                Toggle("Smooth frames", isOn: $model.smoothsFrames).disabled(model.scalesUp).help("Each frame builds on the ones before it, for smoother, steadier edges.")
                 Dial("Glide to new values (seconds)", $model.glide, 0...2).disabled(model.locks).help("Changed values move to their new setting over this time. Off while the shape is locked, where every value compiles.")
                 Toggle("Turn slowly", isOn: $model.turns)
                 Toggle("Lock the shape", isOn: $model.locks).help("Compiles its values in, so it draws faster. While locked, every change of the shape compiles.")

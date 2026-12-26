@@ -53,7 +53,6 @@ final class MetalFXStage {
         let parts = max(Int((8 / (share * share)).rounded(.up)), 8); turn = turn % parts + 1
         func part(_ base: Int) -> Float { var i = turn, f: Float = 1, r: Float = 0; while i > 0 { f /= Float(base); r += f * Float(i % base); i /= base }; return r - 0.5 }
         let jitter = SIMD2(part(2), part(3)), view = EyeView(camera, width: shape.width, height: shape.height).shifted(by: jitter)
-        var options = options; options.smoothsFrames = false
         var times = Times(); times.scene = try renderer.render(scene, views: [view], options: options).total
 
         let now = Seen(eye: SIMD4(view.eye, 0), right: SIMD4(view.right, 0), up: SIMD4(view.up, 0), forward: SIMD4(view.forward, 0)), isFirst = last == nil
@@ -103,4 +102,14 @@ final class MetalFXStage {
         motion.write(float4(moved, 0, 0), id);
     }
     """
+}
+
+private extension EyeView {
+    /// The same view through another part of each pixel, by a share of that pixel.
+    func shifted(by part: SIMD2<Float>) -> EyeView {
+        func moved(_ edges: [Float], _ part: Float) -> [Float] {
+            edges.indices.map { i in let j = min(i, edges.count - 2); return edges[i] + part * (edges[j + 1] - edges[j]) }
+        }
+        var view = self; view.columns = moved(columns, part.x); view.rows = moved(rows, part.y); return view
+    }
 }
