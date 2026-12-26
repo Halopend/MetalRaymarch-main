@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E7A100000000000000000003 /* VerifiedEngine in Frameworks */ = {isa = PBXBuildFile; productRef = E7A100000000000000000002 /* VerifiedEngine */; };
+		E7A100000000000000000005 /* Kleinian.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000004 /* Kleinian.threshfx */; };
 		0413E6919957D1EE1296846A /* HeadlessRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A612D1E79204F9301A256B4F /* HeadlessRenderer.swift */; };
 		099D69EE64114830CE6B54E2 /* QuickLookThumbnailing.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C2C60FE2AC612DBC45321348 /* QuickLookThumbnailing.framework */; };
 		0C78E8AD4745827B432CF743 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0CD407A50A4FE37188F833F4 /* Cocoa.framework */; };
@@ -190,6 +192,17 @@
 			name = "Copy Formula Catalog";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E7A100000000000000000006 /* Copy Engine Formula */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = VerifiedEngine;
+			dstSubfolderSpec = 7;
+			files = (
+				E7A100000000000000000005 /* Kleinian.threshfx in Copy Engine Formula */,
+			);
+			name = "Copy Engine Formula";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -314,6 +327,7 @@
 		FD5243FEDAC8E703AEED4600 /* GeometryConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GeometryConfig.swift; path = Threshold/Parameters/Config/GeometryConfig.swift; sourceTree = SOURCE_ROOT; };
 		FEA56106848E5205ACD6B14B /* MusicReactiveTypes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MusicReactiveTypes.swift; path = Threshold/Audio/MusicReactiveTypes.swift; sourceTree = SOURCE_ROOT; };
 		FFC37C6C799A9BE891B796DB /* BundledFormulaLibrary.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = BundledFormulaLibrary.swift; path = Threshold/Formulas/BundledFormulaLibrary.swift; sourceTree = SOURCE_ROOT; };
+		E7A100000000000000000004 /* Kleinian.threshfx */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = Kleinian.threshfx; path = Engine/Formulas/Kleinian.threshfx; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -419,6 +433,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E7A100000000000000000003 /* VerifiedEngine in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -661,6 +676,7 @@
 				D7D7168D2CEAC4B100CEEA51 /* Sources */,
 				D7D7168E2CEAC4B100CEEA51 /* Frameworks */,
 				D7D7168F2CEAC4B100CEEA51 /* Resources */,
+				E7A100000000000000000006 /* Copy Engine Formula */,
 				D7B3C4000000000000000001 /* Stamp Git SHA */,
 			);
 			buildRules = (
@@ -671,6 +687,9 @@
 				D7D716932CEAC4B100CEEA51 /* Threshold */,
 			);
 			name = Threshold;
+			packageProductDependencies = (
+				E7A100000000000000000002 /* VerifiedEngine */,
+			);
 			productName = MetalProject;
 			productReference = D7D716912CEAC4B100CEEA51 /* Threshold.app */;
 			productType = "com.apple.product-type.application";
@@ -797,6 +816,9 @@
 			);
 			mainGroup = D7D716882CEAC4B100CEEA51;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				E7A100000000000000000001 /* XCLocalSwiftPackageReference "Engine" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = D7D716922CEAC4B100CEEA51 /* Products */;
 			projectDirPath = "";
@@ -2111,6 +2133,20 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		E7A100000000000000000001 /* XCLocalSwiftPackageReference "Engine" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Engine;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		E7A100000000000000000002 /* VerifiedEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VerifiedEngine;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = D7D716892CEAC4B100CEEA51 /* Project object */;
 }
