@@ -1090,8 +1090,12 @@ actor Renderer {
         // What the scene draw binds whichever target it renders into: the
         // direct pass below and the upscale's low-resolution pass share the
         // pipeline, uniforms, bench counters and proxy mesh.
-        let selection = selectScenePipeline(settings: settingsSnapshot, sceneGeneration: evaluatedFrame.sceneGeneration,
-                                            eyeCount: drawable.views.count)
+        // Not asked for while the verified engine draws: choosing one also
+        // builds a new shader whenever a value has settled.
+        let selection = drawnByEngine ? nil
+            : selectScenePipeline(settings: settingsSnapshot, sceneGeneration: evaluatedFrame.sceneGeneration,
+                                  eyeCount: drawable.views.count)
+        if drawnByEngine { appModel.shaderBakeState = .off }
         frameBreakdown.warpStackTrial = selection?.trial
         var scenePipeline = selection?.pipeline ?? prepared.pipeline
         // Fallback-pipeline frames are not steady-state cost for the governor.
