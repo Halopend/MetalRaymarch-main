@@ -13,6 +13,17 @@ struct ZoomFogDefaultsTests {
         }
     }
 
+    @Test("Fog thins with a shrunken scene only while compensation is on")
+    func compensation() {
+        let fog = PrecomputedFog(fog: SIMD4(0.8, 1.25, 0, 0), color: SIMD4(0.1, 0.2, 0.3, 0))
+        func amount(_ enabled: Bool, _ scale: Float) -> Float {
+            RenderPrecompute.applyZoomFogCompensation(fog, enabled: enabled, effectiveScale: scale).fog.x
+        }
+        #expect(amount(true, 0.25) == 0.2)
+        #expect(amount(false, 0.25) == 0.8)
+        #expect(amount(true, 2) == 0.8)
+    }
+
     @Test("Older quality settings and scenes without a fog choice keep model-space fog")
     func legacyDefaults() throws {
         let decoder = JSONDecoder()
