@@ -15,7 +15,7 @@
 #define M_PI_F 3.14159265358979323846f
 using std::min; using std::max; using std::sqrt; using std::floor; using std::ceil;
 using std::round; using std::fabs; using std::fmod; using std::atan2; using std::log;
-inline float abs(float a) { return std::fabs(a); }
+using std::abs;
 inline float clamp(float x, float a, float b) { return std::min(std::max(x, a), b); }
 inline int clamp(int x, int a, int b) { return std::min(std::max(x, a), b); }
 inline float mix(float a, float b, float t) { return a + (b - a) * t; }
