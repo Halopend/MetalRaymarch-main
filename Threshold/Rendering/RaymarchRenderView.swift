@@ -1332,6 +1332,7 @@ final class ViewportRenderer {
 
     private var benchJitterPixels: SIMD2<Float> = .zero
 
+    #if canImport(MetalFX)
     /// For the interpolation quality test: generates the frame between two
     /// images renderUpscaleBenchmarkFrame just captured on Temporal, from the
     /// motion and depth of the second.
@@ -1352,6 +1353,7 @@ final class ViewportRenderer {
         buffer.waitUntilCompleted()
         return buffer.status == .completed
     }
+    #endif
 
     /// Visual check of the shipping upscale chain: the image
     /// renderUpscaleBenchmarkFrame produces for `mode`@`scale` after `frames`
