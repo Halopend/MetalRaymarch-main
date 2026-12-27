@@ -16765,6 +16765,16 @@
         }
       }
     },
+    "How near a surface a ray counts as landed in the Verified Engine, in pixels. Wider is faster, and smooths away finer detail. Saved with the scene." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distance d’une surface, en pixels, à laquelle un rayon est considéré comme arrivé dans le moteur vérifié. Une valeur plus grande est plus rapide et adoucit les détails plus fins. Enregistré avec la scène."
+          }
+        }
+      }
+    },
     "How should it fit?" : {
       "comment" : "A label describing the user's choice of how the fractal should fit.",
       "extractionState" : "stale",
@@ -38632,6 +38642,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "État du shader"
+          }
+        }
+      }
+    },
+    "Hit Distance" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distance de contact"
           }
         }
       }

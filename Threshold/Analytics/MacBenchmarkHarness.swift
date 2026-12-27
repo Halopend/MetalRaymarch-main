@@ -442,6 +442,7 @@ enum MacBenchmarkHarness {
             case "coneCoverageAAEnabled":        qc.coneCoverageAAEnabled = v != 0
             case "bakeStableShaderParameters":   qc.bakeStableShaderParameters = v != 0
             case "boundingSphereSkipEnabled":    qc.boundingSphereSkipEnabled = v != 0
+            case "hitDistance":                  qc.hitDistance = v
             case "zoomFogCompensationEnabled":   qc.zoomFogCompensationEnabled = v != 0
             case "baseFractalIterations":        qc.baseFractalIterations = Int(v)
             case "baseMaxRaySteps":              qc.baseMaxRaySteps = Int(v)
