@@ -89,25 +89,34 @@ struct PrimitiveRepeatTests {
         }
     }
 
-    @Test("The fold passes reach the first chamber from everywhere")
-    func foldPasses() {
-        for (polytope, sides) in Self.everyFrame {
-            let mirrors = PolytopeFrame(polytope, sides: sides).mirrors
-            for start in Self.directions(4_000) {
-                var p = start
-                for _ in 0..<polytope.foldPasses(sides: sides) {
-                    for n in mirrors { p -= 2 * min(simd_dot(p, n), 0) * n }
-                }
-                #expect(mirrors.allSatisfy { simd_dot(p, $0) > -1e-4 }, "\(polytope) \(sides) from \(start)")
-            }
+    private static func xyz(_ v: SIMD4<Float>) -> SIMD3<Float> { SIMD3(v.x, v.y, v.z) }
+
+    /// Rounds over the three walls that bring any point into the chamber: the
+    /// long way there, which the shader took first (derivations, section 2).
+    private static func wallPasses(_ polytope: RepeatPolytope, sides: Int) -> Int {
+        switch polytope {
+        case .tetrahedron, .cube, .octahedron: return 3
+        case .dodecahedron, .icosahedron: return 5
+        case .polygon: return (sides + 1) / 2
         }
     }
 
-    /// Derivations, Corollary 3: a point inside a chamber takes the same
+    private static func foldByWalls(_ start: SIMD3<Float>, _ polytope: RepeatPolytope, sides: Int) -> SIMD3<Float> {
+        let mirrors = PolytopeFrame(polytope, sides: sides).mirrors
+        var p = start
+        for _ in 0..<wallPasses(polytope, sides: sides) {
+            for n in mirrors { p -= 2 * min(simd_dot(p, n), 0) * n }
+        }
+        return p
+    }
+
+    /// Derivations, section 2.1: a point inside a chamber takes the same
     /// reflections as every other point of that chamber, so one point per
-    /// group element settles the pass count for all of space.
-    @Test("The fold passes bring every chamber onto the first, for every polytope and polygon")
-    func foldPassesAreComplete() {
+    /// group element settles the shader's fold for all of space.
+    @Test("The shader's fold brings every chamber onto the first, for every polytope and polygon")
+    func foldReachesTheChamber() async throws {
+        let probe = try await Probe()
+        let formula = FractalPrimitiveKind.sphere.bundledFormulaParams
         let orders: [RepeatPolytope: Int] = [.tetrahedron: 24, .cube: 48, .octahedron: 48, .dodecahedron: 120, .icosahedron: 120]
         for (polytope, sides) in Self.everyFrame {
             let frame = PolytopeFrame(polytope, sides: sides)
@@ -116,16 +125,53 @@ struct PrimitiveRepeatTests {
             // Inside the first chamber and off every mirror: a mix of its three rays.
             let home = simd_normalize(frame.points[0] * 0.5 + frame.points[1] * 0.3 + frame.points[2] * 0.2)
             #expect(frame.mirrors.allSatisfy { simd_dot(home, $0) > 0.02 }, "\(polytope) \(sides)")
-            let passes = polytope.foldPasses(sides: sides)
-            let strays = elements.filter { g in
-                var p = g * home
-                for _ in 0..<passes {
-                    for n in frame.mirrors { p -= 2 * min(simd_dot(p, n), 0) * n }
-                }
-                return simd_distance(p, home) > 1e-4
+            let recipe = PrimitiveRepeat(polytope: polytope, sides: sides)
+            let uniforms = Probe.uniforms(formula, try #require(recipe.gpuRecord(for: formula)))
+            // z of the pair: the fold read from the level, then the one all levels share.
+            let folded = try probe.dispatch(probe.folds, elements.map { $0 * home }, uniforms: uniforms, as: simd_float2x4.self)
+            for column in [\simd_float2x4.columns.0, \.columns.1] {
+                let strays = folded.count { simd_distance(Self.xyz($0[keyPath: column]), home) > 1e-4 }
+                #expect(strays == 0, "\(polytope) \(sides): \(strays) chambers are not folded home")
             }
-            #expect(strays.isEmpty, "\(polytope) \(sides): \(strays.count) chambers are not folded home")
+            // Anywhere at all, chamber walls included, it is the point the walls alone lead to.
+            let anywhere = Self.directions(2_000) + [SIMD3(1, 0, 0), SIMD3(0, -1, 0), SIMD3(0, 0, -1), SIMD3(-1, -1, 0), SIMD3(-1, 1, -1)]
+            let there = try probe.dispatch(probe.folds, anywhere, uniforms: uniforms, as: simd_float2x4.self)
+            #expect(zip(anywhere, there).allSatisfy {
+                simd_distance(Self.xyz($1.columns.0), Self.foldByWalls($0, polytope, sides: sides)) < 2e-5
+            }, "\(polytope) \(sides)")
         }
+    }
+
+    /// The scene fields say twice what the recipe holds: once in its records and
+    /// once as switches a first compile can bake. Both draw the same.
+    @Test("What a repeat promises about all its levels changes nothing")
+    func traitsChangeNothing() async throws {
+        let probe = try await Probe()
+        let points = Self.points(3_000, within: 4, seed: 29)
+        for preset in PrimitiveRepeatPreset.all {
+            let formula = Self.formula(preset.primitive)
+            let told = Probe.uniforms(formula, try #require(preset.recipe.gpuRecord(for: formula)))
+            #expect(told.sceneFields.primitiveRepeatTraits != 0, "\(preset.id)")
+            var untold = told
+            untold.sceneFields.primitiveRepeatShape = 0
+            untold.sceneFields.primitiveRepeatTraits = 0
+            let a = try probe.dispatch(probe.repeated, points, uniforms: told, as: SIMD2<Float>.self)
+            let b = try probe.dispatch(probe.repeated, points, uniforms: untold, as: SIMD2<Float>.self)
+            #expect(zip(a, b).allSatisfy { abs($0.x - $1.x) < 1e-5 }, "\(preset.id)")
+        }
+        func traits(_ recipe: PrimitiveRepeat, _ kind: FractalPrimitiveKind) throws -> SceneFieldParams {
+            let formula = Self.formula(kind)
+            return packedSceneFields(primitives: [], repeatRecord: try #require(recipe.gpuRecord(for: formula)))
+        }
+        let plain = try traits(PrimitiveRepeat(), .torus)
+        #expect(plain.primitiveRepeatShape == Int32(FractalPrimitiveKind.torus.selector) + 1)
+        #expect(plain.primitiveRepeatTraits & 7 == kRepeatNoNested | kRepeatOnlyAdds | kRepeatNoBlend)
+        // Each exception withdraws its own promise.
+        let mixed = try traits(PrimitiveRepeat(levels: 3, rules: [
+            RepeatLevelRule(), RepeatLevelRule(combine: .subtract, polytope: .tetrahedron, blend: 0.2, shape: RepeatLevelShape(.box)),
+        ]), .sphere)
+        #expect(mixed.primitiveRepeatShape == 0 && mixed.primitiveRepeatTraits == kRepeatNoNested)
+        #expect(try traits(PrimitiveRepeat(isKepler: true), .sphere).primitiveRepeatTraits & kRepeatNoNested == 0)
     }
 
     // MARK: - Shader
@@ -135,6 +181,7 @@ struct PrimitiveRepeatTests {
         let device: MTLDevice, queue: MTLCommandQueue, library: MTLLibrary
         let repeated: MTLComputePipelineState, single: MTLComputePipelineState
         let sample: MTLComputePipelineState, legacy: MTLComputePipelineState, normals: MTLComputePipelineState
+        let folds: MTLComputePipelineState
 
         init() async throws {
             let device = try #require(MTLCreateSystemDefaultDevice())
@@ -162,6 +209,14 @@ struct PrimitiveRepeatTests {
                 OrbitCache cache;
                 MapWithOrbitCacheUnified(points[id], params, 8, FractalTypeConstructionPrimitive, u.formulaParams, 8, cache);
                 result[id] = float4(GetNormal(points[id], 4.0f, params, 8, FractalTypeConstructionPrimitive, u.formulaParams, cache), 0.0f);
+            }
+            // The first level's fold, read from its record and from the code all levels share.
+            kernel void probeFold(constant Uniforms& u [[buffer(0)]], constant float3* points [[buffer(1)]],
+                                  device float2x4* result [[buffer(2)]], uint id [[thread_position_in_grid]]) {
+                PrimitiveRepeatLevelGPU level = u.sceneFields.primitiveRepeats[0].levels[0];
+                result[id][0] = float4(primitiveRepeatFold(points[id], level), 0.0f);
+                level.mirror1.w = 0.0f;
+                result[id][1] = float4(primitiveRepeatFold(points[id], level, u.sceneFields.primitiveRepeatTraits), 0.0f);
             }
             // The level that owns each point and its color, straight from the walk and as shading reads them.
             kernel void probeSample(constant Uniforms& u [[buffer(0)]], constant float3* points [[buffer(1)]],
@@ -236,6 +291,7 @@ struct PrimitiveRepeatTests {
             sample = try await pipeline("probeSample")
             legacy = try await pipeline("probeBeforeLevels")
             normals = try await pipeline("probeNormal")
+            folds = try await pipeline("probeFold")
         }
 
         static func uniforms(_ formula: FormulaParams, _ record: PrimitiveRepeatGPU?) -> Uniforms {
@@ -411,7 +467,11 @@ struct PrimitiveRepeatTests {
     @Test("Skipping levels that are out of reach changes nothing")
     func earlyOutIsExact() async throws {
         let probe = try await Probe()
-        let formula = FractalPrimitiveKind.sphere.bundledFormulaParams
+        // The walk only looks for a stop before shapes that are costly to measure.
+        let formula = FractalPrimitiveKind.torus.bundledFormulaParams
+        let ball = FractalPrimitiveKind.sphere.bundledFormulaParams
+        #expect(try #require(PrimitiveRepeat().gpuRecord(for: formula))[level: 0].extra.w > 0)
+        #expect(try #require(PrimitiveRepeat().gpuRecord(for: ball))[level: 0].extra.w == 0)
         let points = zip(Self.directions(1_000), 0...).map { $0 * (0.2 + Float($1 % 60) * 0.1) }
         for r in [PrimitiveRepeat(), PrimitiveRepeat(size: 0.6, gap: 0.3, turn: 50, tilt: 30, levels: 6.4, blend: 0.3),
                   PrimitiveRepeat(polytope: .icosahedron, position: .corners, size: 0.3, levels: 4)] {
@@ -1212,11 +1272,11 @@ struct PrimitiveRepeatTests {
             SIMD4(frame.mirrors[0], r.size), SIMD4(frame.mirrors[1], r.levels),
             SIMD4(frame.mirrors[2], Float(min(r.showFrom, Int(r.levels.rounded(.up))))), SIMD4(centre, r.blend),
             SIMD4(step.columns.0, reach ?? max(kind.boundingRadius(a, b), distance / (1 - r.size))),
-            SIMD4(step.columns.1, Float(r.polytope.foldPasses(sides: r.sides))), SIMD4(step.columns.2, 0),
+            SIMD4(step.columns.1, Float(wallPasses(r.polytope, sides: r.sides))), SIMD4(step.columns.2, 0),
         ]
     }
 
-    @Test("A recipe without rules draws what it drew before levels had rules, bit for bit where its shape is a true distance")
+    @Test("A recipe without rules draws what it drew before levels had rules")
     func withoutRulesNothingChanges() async throws {
         let probe = try await Probe()
         let presets: [(FractalPrimitiveKind, PrimitiveRepeat)] = PrimitiveRepeatPreset.all
@@ -1249,9 +1309,22 @@ struct PrimitiveRepeatTests {
             // With a reach nothing is beyond, the earlier walk measured every level.
             let everyLevel = try compare(reach: 1e6)
             if kind.isExactOutside {
-                // A true distance: the same bits, whichever levels either walk leaves out.
-                #expect(then.allSatisfy { $0.x.bitPattern == $0.z.bitPattern && $0.y == $0.w }, "\(kind) \(recipe)")
-                #expect(everyLevel.allSatisfy { $0.x.bitPattern == $0.z.bitPattern && $0.y == $0.w }, "\(kind) \(recipe)")
+                // A true distance: the same whichever levels either walk leaves
+                // out, to the rounding of two routes into the chamber. Where two
+                // levels are equally near, that rounding picks the owner.
+                for sample in [then, everyLevel] {
+                    #expect(sample.allSatisfy { abs($0.x - $0.z) <= 2e-5 * (1 + abs($0.x)) }, "\(kind) \(recipe)")
+                    // So the levels up to the lower of the two owners already
+                    // measure what all of them do.
+                    for owner in Set(sample.filter { $0.y != $0.w }.map { min($0.y, $0.w) }) {
+                        var upToOwner = recipe
+                        upToOwner.levels = owner
+                        let distances = try probe.distances(upToOwner, formula, points)
+                        #expect(zip(sample, distances).allSatisfy {
+                            $0.y == $0.w || min($0.y, $0.w) != owner || abs($0.x - $1) <= 2e-5 * (1 + abs($1))
+                        }, "\(kind) \(recipe)")
+                    }
+                }
             } else {
                 // A shape that is only a bound measures less than the way to its
                 // bounding ball, so the earlier walk could leave out a level

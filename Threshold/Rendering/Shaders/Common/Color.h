@@ -590,7 +590,9 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
         // the middle of that level's share of the gradient. Level / count would
         // put the parent on the gradient's very first color, often black.
         PrimitiveRepeatSample copy = primitiveRepeatDistance(w.point,
-            params.sceneFields->primitiveRepeats, fp, iterations, shellHalf);
+            params.sceneFields->primitiveRepeats, fp, iterations, shellHalf,
+            bakedPrimitiveRepeatShape(params.sceneFields->primitiveRepeatShape),
+            bakedPrimitiveRepeatTraits(params.sceneFields->primitiveRepeatTraits));
         raw = copy.distance;
         // For surface effects: which level was hit, and where on its own copy.
         // The copy's frame has the copy's centre at its origin, so this point

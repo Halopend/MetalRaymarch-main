@@ -36,13 +36,18 @@ enum RepeatPolytope: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Passes over the three mirrors that bring any point into the first
-    /// chamber. `PrimitiveRepeatTests` folds points from every chamber.
-    func foldPasses(sides: Int) -> Int {
+    /// How the shader brings any point into the first chamber, as a
+    /// kRepeatFold* code (derivations, section 2.1). `PrimitiveRepeatTests`
+    /// folds a point from every chamber.
+    func foldCode(sides: Int) -> Int32 {
         switch self {
-        case .tetrahedron, .cube, .octahedron: return 3
-        case .dodecahedron, .icosahedron: return 5
-        case .polygon: return (sides + 1) / 2
+        case .cube, .octahedron: return kRepeatFoldSort
+        case .tetrahedron: return kRepeatFoldSortSigned
+        case .dodecahedron, .icosahedron: return kRepeatFoldDropsX + 3 * kRepeatFoldRound
+        case .polygon:
+            return sides % 2 == 0
+                ? kRepeatFoldDropsX + kRepeatFoldByFirst + Int32(sides / 4) * kRepeatFoldRound
+                : kRepeatFoldByFirst + Int32(sides / 2) * kRepeatFoldRound
         }
     }
 }
@@ -629,6 +634,14 @@ extension FractalPrimitiveKind {
         }
     }
 
+    /// Whether the shader measures the shape in a few operations.
+    var isCheapToMeasure: Bool {
+        switch self {
+        case .sphere, .mandelboxSeed, .box, .octahedron: return true
+        default: return false
+        }
+    }
+
     /// A share of the way to the bounding ball that the shader value always
     /// reaches: value(p) >= share * (|p| - boundingRadius) for p outside that
     /// ball. The level walk uses it to leave out levels that are too far away
@@ -736,7 +749,8 @@ struct ResolvedRepeatLevel: Sendable {
     let sides: Int
     let position: RepeatPosition
     let frame: PolytopeFrame
-    let foldPasses: Int
+    /// A kRepeatFold* code.
+    let fold: Int32
     let turn: Float
     let tilt: Float
     /// Turn and tilt together: a direction of the level this one grows on, as
@@ -765,6 +779,10 @@ struct ResolvedRepeatLevel: Sendable {
     /// The least `farFieldFactor` of this and later drawn levels, or 0 when
     /// one of them intersects and so matters at any distance.
     fileprivate(set) var farField: Float = 0
+    /// Whether the walk looks for a chance to stop before this level. Finding
+    /// one takes a length and a branch, which cost more than they save when
+    /// every shape still to come is as cheap to measure as that.
+    fileprivate(set) var mayStopHere = false
 
     /// The mirror that does not pass through this level's site.
     var farWall: SIMD3<Float> { frame.mirrors[position.index] }
@@ -834,7 +852,7 @@ extension PrimitiveRepeat {
                 : contact * (1 + gap)
             return ResolvedRepeatLevel(
                 number: number, polytope: polytope, sides: sides, position: position, frame: frame,
-                foldPasses: polytope.foldPasses(sides: sides), turn: turn, tilt: tilt, rotation: rotation,
+                fold: polytope.foldCode(sides: sides), turn: turn, tilt: tilt, rotation: rotation,
                 ratio: size, centre: u * distance, distance: distance, shape: shape,
                 usesSceneShape: rule.shape == nil, isDrawn: rule.mode == .draw && number >= first,
                 combine: rule.combine ?? .add, blend: rule.blend ?? r.blend, colour: rule.colour,
@@ -850,9 +868,11 @@ extension PrimitiveRepeat {
 
         // From the last level back: the ball that holds a copy and everything
         // grown on it, then what the walk may leave out before each level.
-        var reach: Float = 0, band: Float = 0, farField: Float = 1, mayStop = true
+        var reach: Float = 0, band: Float = 0, farField: Float = 1, mayStop = true, isCostly = false
         for index in levels.indices.reversed() {
             let current = levels[index]
+            if current.isDrawn && !current.shape.kind.isCheapToMeasure { isCostly = true }
+            levels[index].mayStopHere = isCostly
             let own = current.shape.kind.boundingRadius(current.shape.a, current.shape.b)
             if current.isNested {
                 // Nothing grows on a nested solid, so the levels after it stay
@@ -1016,15 +1036,16 @@ extension PrimitiveRepeat {
             if level.combine == .subtract { flags |= kRepeatLevelSubtract }
             if level.combine == .intersect { flags |= kRepeatLevelIntersect }
             if level.isNested { flags |= kRepeatLevelNested }
+            let selector = Float(level.shape.kind.selector)
             var gpu = PrimitiveRepeatLevelGPU()
             gpu.mirror0 = SIMD4(level.frame.mirrors[0], level.ratio)
-            gpu.mirror1 = SIMD4(level.frame.mirrors[1], Float(level.foldPasses))
+            gpu.mirror1 = SIMD4(level.frame.mirrors[1], Float(level.fold))
             gpu.mirror2 = SIMD4(level.frame.mirrors[2], Float(flags))
             gpu.centre = SIMD4(level.centre, level.blend)
             gpu.step0 = SIMD4(step.columns.0, level.tailReach)
-            gpu.step1 = SIMD4(step.columns.1, level.usesSceneShape ? -1 : Float(level.shape.kind.selector))
+            gpu.step1 = SIMD4(step.columns.1, level.usesSceneShape ? -1 - selector : selector)
             gpu.step2 = SIMD4(step.columns.2, level.colour ?? -1)
-            gpu.extra = SIMD4(level.shape.a, level.shape.b, level.tailBand, level.farField)
+            gpu.extra = SIMD4(level.shape.a, level.shape.b, level.tailBand, level.mayStopHere ? level.farField : 0)
             return gpu
         }
 

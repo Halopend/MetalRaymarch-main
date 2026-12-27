@@ -396,21 +396,39 @@ typedef struct
 // The level's copies sit on a solid around the same centre as the level before
 // it, and the solid's edges are drawn: Kepler's nested solids.
 #define kRepeatLevelNested 8
+// PrimitiveRepeatLevelGPU.mirror1.w, as a whole number: how a point is brought
+// into the first chamber (derivations, section 2.1). Sorting the coordinates'
+// sizes does it for the cube, octahedron and tetrahedron. The others drop signs
+// and reflect in the one slanted mirror, as many rounds as the code holds.
+#define kRepeatFoldSort 1
+// Tetrahedron: the last coordinate takes the sign of the three multiplied.
+#define kRepeatFoldSortSigned 2
+// The sign of x is dropped too, not only those of y and z.
+#define kRepeatFoldDropsX 4
+// The slanted mirror is mirror0, as for a polygon, and not mirror1.
+#define kRepeatFoldByFirst 8
+#define kRepeatFoldRound 16
+// SceneFieldParams.primitiveRepeatTraits: what holds for every walked level.
+#define kRepeatNoNested 1
+#define kRepeatOnlyAdds 2
+#define kRepeatNoBlend 4
+// Times the fold code that all levels share; 0 when they differ.
+#define kRepeatSharedFold 256
 // Radius of a nested solid's edges, as a share of its corner radius.
 #define kRepeatEdgeThickness 0.006f
 // Levels 1 to 8 in the order they are walked; a skipped level has no record.
 typedef struct
 {
     vector_float4 mirror0;  // xyz = mirror normal, w = copy size / size of the level it grows on
-    vector_float4 mirror1;  // xyz = mirror normal, w = fold passes
+    vector_float4 mirror1;  // xyz = mirror normal, w = kRepeatFold* code
     vector_float4 mirror2;  // xyz = mirror normal, w = kRepeatLevel* flags
     vector_float4 centre;   // xyz = copy centre, w = blend width per unit of this level's scale
     vector_float4 step0;    // xyz = column 0 of turn / size, w = reach of this level and all after it
-    vector_float4 step1;    // xyz = column 1, w = shape selector (negative = the scene's primitive)
+    vector_float4 step1;    // xyz = column 1, w = shape selector (negative = the scene's primitive, as -1 - its selector)
     vector_float4 step2;    // xyz = column 2, w = place on the gradient (negative = by level)
     // x, y = the shape's params[1], params[2]; z = widest blend still to come,
-    // per unit of the scale before this level; w = 0 when a later level may
-    // change the result from any distance, else the least share of the way to
+    // per unit of the scale before this level; w = 0 when the walk goes on
+    // from any distance, else the least share of the way to
     // the reach ball that a shape still to come measures.
     vector_float4 extra;
 } PrimitiveRepeatLevelGPU;
@@ -430,7 +448,11 @@ typedef struct
     ScenePrimitiveGPU scenePrimitives[kMaxScenePrimitives];
     int scenePrimitiveCount;
     int primitiveRepeatCount;
-    int _pad0; int _pad1;
+    // Whole numbers worked out from the recipe (packedSceneFields), so that a
+    // scene's first compile bakes them and leaves out what the recipe does not
+    // use, before the recipe itself has settled. 0 promises nothing.
+    int primitiveRepeatShape;   // 1 + the selector every shape is drawn with
+    int primitiveRepeatTraits;  // kRepeatNoNested..., and the shared fold
     PrimitiveRepeatGPU primitiveRepeats[kMaxPrimitiveRepeats];
 } SceneFieldParams;
 

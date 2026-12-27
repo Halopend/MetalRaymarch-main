@@ -92,6 +92,19 @@ func packedSceneFields(primitives: [ScenePrimitive], repeatRecord: PrimitiveRepe
     if let repeatRecord {
         result.primitiveRepeats = repeatRecord
         result.primitiveRepeatCount = 1
+        // At least the first record, which is filled in for a repeat of no levels too.
+        let walked = min(max(Int(repeatRecord.header.x.rounded(.up)), 1), Int(kMaxRepeatLevels))
+        let levels = (0..<walked).map { repeatRecord[level: $0] }
+        let flags = levels.map { Int32($0.mirror2.w) }
+        if levels.allSatisfy({ $0.step1.w < 0 }) { result.primitiveRepeatShape = Int32(-levels[0].step1.w) }
+        if flags.allSatisfy({ $0 & kRepeatLevelNested == 0 }) { result.primitiveRepeatTraits |= kRepeatNoNested }
+        if flags.allSatisfy({ $0 & (kRepeatLevelSubtract | kRepeatLevelIntersect) == 0 }) {
+            result.primitiveRepeatTraits |= kRepeatOnlyAdds
+        }
+        if levels.allSatisfy({ $0.centre.w == 0 }) { result.primitiveRepeatTraits |= kRepeatNoBlend }
+        if levels.allSatisfy({ $0.mirror1.w == levels[0].mirror1.w }) {
+            result.primitiveRepeatTraits |= Int32(levels[0].mirror1.w) * kRepeatSharedFold
+        }
     }
 
     let active = Array(primitives.prefix(Int(kMaxScenePrimitives)))

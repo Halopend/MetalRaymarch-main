@@ -2019,12 +2019,26 @@ FORCE_INLINE bool primitiveRepeatActive(int type, FractalParams params) {
 #endif
 }
 
-FORCE_INLINE float3 primitiveRepeatFold(float3 p, PrimitiveRepeatLevelGPU r) {
-    const int passes = int(r.mirror1.w);
-    for (int i = 0; i < passes; ++i) {
-        p -= 2.0f * min(dot(p, r.mirror0.xyz), 0.0f) * r.mirror0.xyz;
-        p -= 2.0f * min(dot(p, r.mirror1.xyz), 0.0f) * r.mirror1.xyz;
-        p -= 2.0f * min(dot(p, r.mirror2.xyz), 0.0f) * r.mirror2.xyz;
+// The one point of the first chamber that mirrors bring `p` to. Each branch is
+// a chain of the level's own mirrors that ends in the chamber, and only one
+// point of it can be reached (derivations, section 2.1).
+FORCE_INLINE float3 primitiveRepeatFold(float3 p, PrimitiveRepeatLevelGPU r, int traits = 0) {
+    const int shared = traits / kRepeatSharedFold;
+    const int fold = shared != 0 ? shared : int(r.mirror1.w);
+    if ((fold & (kRepeatFoldSort | kRepeatFoldSortSigned)) != 0) {
+        const float3 a = abs(p);
+        const float low = min(a.x, a.y), high = max(a.x, a.y);
+        const float least = min(low, a.z);
+        const bool isTurned = (fold & kRepeatFoldSortSigned) != 0
+            && ((p.x < 0.0f) != (p.y < 0.0f)) != (p.z < 0.0f);
+        return float3(max(high, a.z), max(low, min(high, a.z)), isTurned ? -least : least);
+    }
+    const float3 slanted = (fold & kRepeatFoldByFirst) != 0 ? r.mirror0.xyz : r.mirror1.xyz;
+    const bool dropsX = (fold & kRepeatFoldDropsX) != 0;
+    p = float3(dropsX ? abs(p.x) : p.x, abs(p.yz));
+    for (int i = fold / kRepeatFoldRound; i > 0; --i) {
+        p -= 2.0f * min(dot(p, slanted), 0.0f) * slanted;
+        p = float3(dropsX ? abs(p.x) : p.x, abs(p.yz));
     }
     return p;
 }
@@ -2061,21 +2075,22 @@ FORCE_INLINE float primitiveRepeatOutlineDistance(float3 p, PrimitiveRepeatLevel
 // false when no level from this one on can change the result.
 FORCE_INLINE bool primitiveRepeatLevel(thread PrimitiveRepeatSample& best, thread float3& q, thread float& scale,
                                        PrimitiveRepeatLevelGPU r, int level, float levels,
-                                       FormulaParams fp, int iterations) {
+                                       FormulaParams fp, int iterations, int shape, int traits) {
     // Everything still to come lies inside a ball of radius `reach` about
     // this frame's origin, and a shape measures at least `farField` of the
     // way to that ball. Past the value held and the widest blend, adding or
     // subtracting those levels returns the value held, so the walk can stop.
     // An intersection changes the result from any distance: `farField` is 0.
+    // It is 0 as well where looking for the stop costs more than it saves.
     const float farField = r.extra.w;
     if (farField > 0.0f
         && (length(q) - r.step0.w) * scale * farField >= abs(best.distance) + r.extra.z * scale) {
         return false;
     }
     const int flags = int(r.mirror2.w);
-    const bool nested = (flags & kRepeatLevelNested) != 0;
+    const bool nested = (traits & kRepeatNoNested) == 0 && (flags & kRepeatLevelNested) != 0;
     const float outerScale = scale;
-    const float3 folded = primitiveRepeatFold(q, r);
+    const float3 folded = primitiveRepeatFold(q, r, traits);
     const float3 copyPoint = float3x3(r.step0.xyz, r.step1.xyz, r.step2.xyz) * (folded - r.centre.xyz);
     const float copyScale = scale * r.mirror0.w;
     // Later levels grow on this one, except on nested solids: those all stay
@@ -2091,7 +2106,7 @@ FORCE_INLINE bool primitiveRepeatLevel(thread PrimitiveRepeatSample& best, threa
     if ((flags & kRepeatLevelDrawn) == 0 || grown <= 0.0f) return true;
 
     // A level with a shape of its own names it; the rest draw the scene's.
-    const bool own = r.step1.w >= 0.0f;
+    const bool own = shape == 0 && r.step1.w >= 0.0f;
     float3 local = copyPoint / grown;
     if (hasRot1Precomputed(fp)) local = fp.rotMatrix1 * local;
     float d = DE_ConstructionPrimitive_Shape(local, own ? r.step1.w : fp.params[0],
@@ -2110,10 +2125,11 @@ FORCE_INLINE bool primitiveRepeatLevel(thread PrimitiveRepeatSample& best, threa
     // Subtracting is uniting with the complement of what is held, and
     // intersecting is uniting two complements, so one blended union serves
     // all three: max(a, -d) = -min(-a, d) and max(a, d) = -min(-a, -d).
-    const bool add = (flags & (kRepeatLevelSubtract | kRepeatLevelIntersect)) == 0;
+    const bool onlyAdds = (traits & kRepeatOnlyAdds) != 0;
+    const bool add = onlyAdds || (flags & (kRepeatLevelSubtract | kRepeatLevelIntersect)) == 0;
     const float held = add ? best.distance : -best.distance;
-    const float term = (flags & kRepeatLevelIntersect) != 0 ? -d : d;
-    const float width = r.centre.w * copyScale;
+    const float term = !onlyAdds && (flags & kRepeatLevelIntersect) != 0 ? -d : d;
+    const float width = (traits & kRepeatNoBlend) != 0 ? 0.0f : r.centre.w * copyScale;
     float blended = min(held, term);
     if (width > 0.0f) {
         float h = max(width - abs(held - term), 0.0f) / width;
@@ -2131,10 +2147,14 @@ FORCE_INLINE bool primitiveRepeatLevel(thread PrimitiveRepeatSample& best, threa
 static_assert(kMaxRepeatLevels == 8, "primitiveRepeatDistance lists one step per level");
 #define PRIMITIVE_REPEAT_STEP(k)                                                                    \
     if ((k) > last || !primitiveRepeatLevel(best, q, scale,                                         \
-            bakedPrimitiveRepeatLevel(r->levels, (k) - 1), (k), levels, fp, iterations)) break;
+            bakedPrimitiveRepeatLevel(r->levels, (k) - 1), (k), levels, fp, iterations, shape, traits)) break;
 FORCE_INLINE PrimitiveRepeatSample primitiveRepeatDistance(float3 p, constant PrimitiveRepeatGPU* r,
                                                            FormulaParams fp, int iterations,
-                                                           float shellHalf = -1.0f) {
+                                                           float shellHalf = -1.0f, int shape = 0, int traits = 0) {
+    // `shape` and `traits` repeat what the recipe says, as literals from a
+    // scene's first compile on. With them the looped walk below leaves out the
+    // other shapes and operators, which draws it about three times faster.
+    if (shape > 0) fp.params[0] = float(shape - 1);
     const float4 header = bakedPrimitiveRepeatHeader(r->header);
     const float levels = header.x;
     const int last = min(int(ceil(levels)), kMaxRepeatLevels);
@@ -2157,7 +2177,7 @@ FORCE_INLINE PrimitiveRepeatSample primitiveRepeatDistance(float3 p, constant Pr
         // one copy of the step in a loop. Eight copies made every scene with
         // a primitive two to ten times slower to draw until it was baked.
         for (int k = 1; k <= last; ++k) {
-            if (!primitiveRepeatLevel(best, q, scale, r->levels[k - 1], k, levels, fp, iterations)) break;
+            if (!primitiveRepeatLevel(best, q, scale, r->levels[k - 1], k, levels, fp, iterations, shape, traits)) break;
         }
     }
 
@@ -2586,7 +2606,9 @@ FORCE_INLINE float baseFormulaDistance(SpaceTransform w, FractalParams params, i
                                        FormulaParams fp, int iterations) {
     const float shellHalf = primitiveShellHalf(type, fp, w.deScale);
     if (primitiveRepeatActive(type, params)) {
-        return primitiveRepeatDistance(w.point, params.sceneFields->primitiveRepeats, fp, iterations, shellHalf).distance;
+        return primitiveRepeatDistance(w.point, params.sceneFields->primitiveRepeats, fp, iterations, shellHalf,
+            bakedPrimitiveRepeatShape(params.sceneFields->primitiveRepeatShape),
+            bakedPrimitiveRepeatTraits(params.sceneFields->primitiveRepeatTraits)).distance;
     }
     return applyPrimitiveShell(FractalDE_Dispatch(w.point, type, fp, iterations, formulaContext(params)), shellHalf);
 }
