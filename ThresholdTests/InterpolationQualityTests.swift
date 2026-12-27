@@ -12,7 +12,8 @@ import simd
 /// `TEST_RUNNER_THRESHOLD_FI_EVAL=1 xcodebuild test -only-testing:ThresholdTests/InterpolationQualityTests …`
 /// The report is printed; the images (true, generated, difference) are attached
 /// to the test result.
-/// THRESHOLD_FI_EVAL_SCENES takes names separated by "|", _DEG the turn per rendered frame.
+/// THRESHOLD_FI_EVAL_SCENES takes names separated by "|", _DEG the turn per rendered frame,
+/// _SHAPE how much the fractal's scale grows per rendered frame (0.01 is 1%), as music moves it.
 @Suite("Generated frames against real ones", .serialized,
        .enabled(if: ProcessInfo.processInfo.environment["THRESHOLD_FI_EVAL"] != nil))
 @MainActor
@@ -44,7 +45,8 @@ struct InterpolationQualityTests {
             return device.makeTexture(descriptor: descriptor)!
         }
 
-        func render(turn degrees: Float, from base: simd_quatf, into target: MTLTexture) async throws {
+        func render(turn degrees: Float, from base: simd_quatf, shape: Float, into target: MTLTexture) async throws {
+            app.renderSettings.fractalScale = shape
             let rotation = simd_normalize(simd_quatf(angle: degrees * .pi / 180, axis: [0, 1, 0]) * base)
             app.renderSettings.worldRotation = rotation
             app.renderSettings.targetWorldRotation = rotation
@@ -100,6 +102,7 @@ struct InterpolationQualityTests {
     func report() async throws {
         let env = ProcessInfo.processInfo.environment
         let step = env["THRESHOLD_FI_EVAL_DEG"].flatMap(Float.init) ?? 1.5
+        let growth = env["THRESHOLD_FI_EVAL_SHAPE"].flatMap(Float.init) ?? 0
         let wanted = env["THRESHOLD_FI_EVAL_SCENES"].map { Set($0.split(separator: "|").map(String.init)) }
         let rig = try Rig()
         let settings = rig.app.renderSettings
@@ -111,17 +114,20 @@ struct InterpolationQualityTests {
             for _ in 0..<600 { settings.interpolateToTargets(deltaTime: 1.0 / 60.0) }
             let base = settings.worldRotation
             let last = 8
+            let shape = settings.fractalScale
             // As shown: a rendered frame every step.
             let previous = rig.texture(), current = rig.texture(), generated = rig.texture()
             for n in 0...last {
-                try await rig.render(turn: Float(n) * step, from: base, into: n == last ? current : previous)
+                try await rig.render(turn: Float(n) * step, from: base, shape: shape * (1 + growth * Float(n)),
+                                     into: n == last ? current : previous)
             }
             guard rig.renderer.interpolateBenchmarkFrame(previous: previous, current: current, output: generated)
             else { Issue.record("no generated frame"); continue }
             // The truth: the same turn rendered at twice the rate.
             let middle = rig.texture(), end = rig.texture()
             for n in 0...(2 * last) {
-                try await rig.render(turn: Float(n) * step / 2, from: base, into: n == 2 * last ? end : middle)
+                try await rig.render(turn: Float(n) * step / 2, from: base, shape: shape * (1 + growth * Float(n) / 2),
+                                     into: n == 2 * last ? end : middle)
             }
             let truth = rig.pixels(middle), made = rig.pixels(generated), now = rig.pixels(current)
             let g = Self.error(made, truth), r = Self.error(now, truth), f = Self.error(now, rig.pixels(end))

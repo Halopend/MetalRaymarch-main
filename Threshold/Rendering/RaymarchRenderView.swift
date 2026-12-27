@@ -233,67 +233,44 @@ private final class NonBlockingDrawableProvider: @unchecked Sendable {
         autoreleaseFrequency: .workItem
     )
     private let lock = NSLock()
-    private var readyDrawables: [CAMetalDrawable] = []
-    private var wantedCount = 1
+    private var readyDrawable: CAMetalDrawable?
+    private var wantsDrawable = true
     private var requestInFlight = false
 
     init(layer: CAMetalLayer) {
         self.layer = layer
     }
 
-    /// Drop the prefetched drawables, returning them to the layer's pool.
+    /// Drop the prefetched drawable, returning it to the layer's pool.
     func discardReady() {
         lock.lock()
-        readyDrawables = []
-        // Stop a request loop still fetching: the caller is about to ask the
-        // layer itself, and must not wait behind drawables nobody will take.
-        wantedCount = 0
+        readyDrawable = nil
+        // The caller is about to ask the layer itself: a drawable still being
+        // fetched goes back to the pool too.
+        wantsDrawable = false
         lock.unlock()
     }
 
     /// A prefetched drawable of another size (the layer was resized after it
     /// was acquired) is dropped, and its replacement requested at once.
     func takeOrRequest(width: Int, height: Int) -> CAMetalDrawable? {
-        take(count: 1, width: width, height: height)?.first
-    }
-
-    /// `count` drawables at once, or nil (and a request for the missing ones)
-    /// until that many are ready. Frame interpolation presents two per
-    /// rendered frame.
-    func take(count: Int, width: Int, height: Int) -> [CAMetalDrawable]? {
         lock.lock()
-        readyDrawables.removeAll { $0.texture.width != width || $0.texture.height != height }
-        // Extras from a larger request go back to the layer's pool.
-        if readyDrawables.count > count { readyDrawables.removeLast(readyDrawables.count - count) }
-        wantedCount = count
-        var taken: [CAMetalDrawable]?
-        if readyDrawables.count == count {
-            taken = readyDrawables
-            readyDrawables = []
+        if let ready = readyDrawable, ready.texture.width != width || ready.texture.height != height {
+            readyDrawable = nil
         }
+        wantsDrawable = true
+        let taken = readyDrawable
+        readyDrawable = nil
         let shouldRequest = !requestInFlight
-        if shouldRequest {
-            requestInFlight = true
-        }
+        requestInFlight = true
         lock.unlock()
 
         if shouldRequest {
             requestQueue.async { [weak self] in
                 guard let self else { return }
-                while true {
-                    self.lock.lock()
-                    let missing = self.wantedCount - self.readyDrawables.count
-                    // Cleared with the check, so a take() that raises the
-                    // count right after starts a new loop.
-                    if missing <= 0 { self.requestInFlight = false }
-                    self.lock.unlock()
-                    guard missing > 0 else { return }
-                    guard let drawable = self.layer?.nextDrawable() else { break }
-                    self.lock.lock()
-                    if self.readyDrawables.count < self.wantedCount { self.readyDrawables.append(drawable) }
-                    self.lock.unlock()
-                }
+                let drawable = self.layer?.nextDrawable()
                 self.lock.lock()
+                if self.wantsDrawable { self.readyDrawable = drawable }
                 self.requestInFlight = false
                 self.lock.unlock()
             }
@@ -643,12 +620,19 @@ final class ViewportRenderer {
     /// Harness switch for frame interpolation: `THRESHOLD_FI_LOG=1` prints a
     /// line of counts each second.
     private static let fiLog = ProcessInfo.processInfo.environment["THRESHOLD_FI_LOG"] == "1"
-    /// The governor's stand-down is off for now: with the toggle on,
-    /// interpolation runs on every frame that can take it, so it can be
-    /// judged on any scene. `THRESHOLD_FI_GOVERNOR=1` lets the governor pause
-    /// it again where it would show too few more frames. Its pacing (how many
-    /// refreshes a pair spans) is used either way.
-    private static let fiGovernorStandsDown = ProcessInfo.processInfo.environment["THRESHOLD_FI_GOVERNOR"] == "1"
+    /// On iPhone and iPad the governor pauses interpolation where it would
+    /// show too few more frames; on a 60 Hz screen it would halve the real
+    /// ones. On the Mac that is off for now, so it can be judged on any
+    /// scene. `THRESHOLD_FI_GOVERNOR=1` or `=0` picks either. Its pacing (how
+    /// many refreshes a pair spans) is used both ways.
+    private static let fiGovernorStandsDown: Bool = {
+        if let choice = ProcessInfo.processInfo.environment["THRESHOLD_FI_GOVERNOR"] { return choice == "1" }
+        #if os(iOS)
+        return true
+        #else
+        return false
+        #endif
+    }()
     // The viewport camera's projection; frame interpolation is told the same.
     private static let projectionFovY: Float = .pi / 3
     private static let projectionNearZ: Float = 0.01
@@ -744,16 +728,28 @@ final class ViewportRenderer {
     private let spatialUpscaler: ViewportSpatialUpscaler
     private let temporalUpscaler: ViewportTemporalUpscaler
     private let frameInterpolator: ViewportFrameInterpolator
-    /// A rendered frame waiting for its drawables; see `flushPendingPresent`.
+    /// A finished image waiting for a drawable; see `flushPendingPresent`.
     private struct PendingPresent {
-        let frame: ViewportFrameInterpolator.Frame
-        /// How long the frame before each frame of the pair stays up first:
-        /// the last rendered frame before the generated one, and the
-        /// generated one before this rendered one.
-        let renderedHold: CFTimeInterval
-        let generatedHold: CFTimeInterval
+        let image: MTLTexture
+        let generated: Bool
+        /// Shown beside a generated one: an unpaired frame is not held back.
+        let isPaired: Bool
+        /// How long the image before this one stays up first.
+        let hold: CFTimeInterval
+        /// Set once the GPU has finished the image.
+        let isReady: OSAllocatedUnfairLock<Bool>
     }
-    private var pendingPresent: PendingPresent?
+    private var pendingPresents: [PendingPresent] = []
+    /// Rendered frames with an image still waiting.
+    private var pendingFrames: Int { pendingPresents.count { !$0.generated } }
+    /// Motion vectors on the paths without the temporal upscaler, which owns its own.
+    private var interpolationMotionTexture: MTLTexture?
+    /// The next frame shows something else than the last one (another formula,
+    /// a view reset): nothing lies between them.
+    private var interpolationCut = false
+    /// The system asked for memory back while interpolating. Stays off until
+    /// the person turns the feature off and on again.
+    private var interpolationMemoryDenied = false
     /// GPU time per command buffer, without the time it queued behind the one
     /// before it. `gpuEndTime - gpuStartTime` includes that wait whenever two
     /// buffers are in flight, and read 55 ms for 24 ms of work.
@@ -800,6 +796,14 @@ final class ViewportRenderer {
     }
     private let gpuBusy = OSAllocatedUnfairLock(initialState: GPUBusyTimes())
     private var interpolationGovernor = FrameInterpolationGovernor()
+    private var interpolationRendersAhead = false
+    /// The shortest time between frames without interpolation. iPhone is held
+    /// to 60 a second then, and iPad gets little more (three drawables).
+    #if os(iOS)
+    private static let plainFrameFloorMs = 1000.0 / 60
+    #else
+    private static let plainFrameFloorMs = 0.0
+    #endif
     /// Recent share of rendered frames that got a generated one. Cuts (the
     /// temporal history resetting, as on music-driven shapes) show theirs alone.
     private var interpolatedPairShare = 1.0
@@ -816,7 +820,7 @@ final class ViewportRenderer {
     // Harness counts (THRESHOLD_FI_LOG): per-second totals.
     private var fiStats = (start: CACurrentMediaTime(), pairs: 0, singles: 0, blockedTicks: 0, ticks: 0, noSlot: 0)
     private let fiPresented = OSAllocatedUnfairLock<[(time: CFTimeInterval, generated: Bool)]>(initialState: [])
-    /// Frame interpolation needs this Mac's GPU to support it.
+    /// Frame interpolation needs this device's GPU to support it.
     let supportsFrameInterpolation: Bool
     /// Frame-to-frame march warm start; see MarchGuide.swift.
     private let marchGuide: MarchGuide
@@ -1017,13 +1021,7 @@ final class ViewportRenderer {
         frameInterpolator = ViewportFrameInterpolator(device: device,
                                                       colorFormat: colorPixelFormat,
                                                       depthFormat: depthPixelFormat)
-        // Mac only. It was tried on iPhone and iPad and did not work there.
-        #if os(iOS)
-        supportsFrameInterpolation = false
-        #else
-        supportsFrameInterpolation = Self.temporalUpscalingEnabled
-            && ViewportFrameInterpolator.isSupported(device)
-        #endif
+        supportsFrameInterpolation = ViewportFrameInterpolator.isSupported(device)
 
         marchGuide = MarchGuide(device: device)
 
@@ -1519,10 +1517,13 @@ final class ViewportRenderer {
         }
         #endif
 
-        // An interpolated frame still waits for its drawables. The next frame
-        // would overwrite the images it presents, so it goes out first.
+        // Images of interpolated frames still wait for a drawable. The
+        // interpolator keeps two frames' images, so one may wait while the
+        // next is rendered: that keeps the GPU busy on a scene slower than a
+        // refresh. A faster one waits its turn, for less delay.
         fiStats.ticks += 1
-        guard flushPendingPresent() else { fiStats.blockedTicks += 1; return }
+        flushPendingPresent()
+        if pendingFrames > (interpolationRendersAhead ? 1 : 0) { fiStats.blockedTicks += 1; return }
 
         // Skip rendering while recovering from a GPU command buffer error to
         // prevent `kIOGPUCommandBufferCallbackErrorSubmissionsIgnored` cascades.
@@ -1628,10 +1629,10 @@ final class ViewportRenderer {
             }
         }
 
-        // Frame interpolation rides the temporal path, which has the depth and
-        // motion vectors it reads. The frame then lands in the interpolator's
-        // target and reaches the display from flushPendingPresent, so it
-        // takes no drawable here.
+        // Frame interpolation works on every path: it reads the scene's depth
+        // and the motion vectors made from it. The frame then lands in the
+        // interpolator's target and reaches the display from
+        // flushPendingPresent, so it takes no drawable here.
         var interpolationTarget: MTLTexture?
         var interpolationStatus = FrameInterpolationStatus.off
         if supportsFrameInterpolation, MetalFXModeSetting.renderFrameInterpolation,
@@ -1645,50 +1646,54 @@ final class ViewportRenderer {
                 // vectors would slide it wrongly.
                 interpolationStatus = .filterLayers
                 interpolationGovernor.reset()
-            } else if !passesReady {
+            } else if interpolationMemoryDenied {
+                interpolationStatus = .lowMemory
+                interpolationGovernor.reset()
+            } else if !passesReady || motionPipelineState == nil || isLiveResizing {
                 interpolationStatus = .standby
-            } else if let temporalPass, !isLiveResizing {
+            } else {
                 // It runs only where it shows more frames than rendering
                 // without it; see FrameInterpolationGovernor.
+                let scenePass = temporalPass?.depth ?? spatialPass?.depth
                 let pixels = drawableWidth * drawableHeight
                 let times = gpuBusy.withLock { $0 }
                 interpolationStatus = interpolationGovernor.update(
                     sceneMs: times.sceneMs,
                     interpolationMs: times.interpolationCostMs(pixels: pixels,
                                                                fallbackNsPerPixel: storedInterpolationNsPerPixel),
-                    refreshMs: displayRefreshInterval * 1000, pairShare: interpolatedPairShare,
-                    now: drawStartTime)
+                    refreshMs: displayRefreshInterval * 1000, plainFrameFloorMs: Self.plainFrameFloorMs,
+                    pairShare: interpolatedPairShare, now: drawStartTime)
+                interpolationRendersAhead = times.sceneMs + times.interpolateMs > displayRefreshInterval * 800
                 if interpolationStatus == .active || !Self.fiGovernorStandsDown {
                     interpolationTarget = frameInterpolator.prepare(
-                        inputWidth: temporalPass.color.width, inputHeight: temporalPass.color.height,
+                        inputWidth: scenePass?.width ?? drawableWidth, inputHeight: scenePass?.height ?? drawableHeight,
                         outputWidth: drawableWidth, outputHeight: drawableHeight)
                     // The status says what this frame does, not what was decided.
                     interpolationStatus = interpolationTarget != nil ? .active
                         : (frameInterpolator.buildFailed ? .unavailable : .standby)
                 }
-            } else if MetalFXModeSetting.renderMode != .temporal || resolutionScale >= 0.985 {
-                interpolationStatus = .needsTemporal
-                interpolationGovernor.reset()
-            } else if metalFXMode != .temporal {
-                interpolationStatus = .convolution
-                interpolationGovernor.reset()
-            } else {
-                // A window drag, or the temporal scaler for a new size still
-                // building: Temporal returns in a moment, the decision stands.
-                interpolationStatus = .standby
             }
         } else {
             interpolationGovernor.reset()
+            interpolationMemoryDenied = false
         }
         if interpolationTarget == nil { frameInterpolator.invalidate() }
-        if interpolationStatus == .off, pendingPresent == nil { frameInterpolator.release() }
+        if interpolationStatus == .off || interpolationStatus == .lowMemory, pendingPresents.isEmpty {
+            frameInterpolator.release()
+            interpolationMotionTexture = nil
+        }
         // Decided afresh where it cannot run at all; a stand-down keeps what
         // it learned about cuts, or it would re-engage only to relearn it.
-        if interpolationStatus == .off || interpolationStatus == .needsTemporal
-            || interpolationStatus == .convolution || interpolationStatus == .filterLayers {
+        if interpolationStatus == .off || interpolationStatus == .filterLayers {
             interpolatedPairShare = 1
         }
         let learnsCuts = interpolationStatus != .off
+        if interpolationTarget == nil {
+            interpolationRendersAhead = false
+            // This frame goes straight to a drawable: the images still
+            // waiting for one come first.
+            guard pendingPresents.isEmpty else { return }
+        }
         publishInterpolationStatus(interpolationStatus, appModel: appModel)
 
         let inFlightWaitTraceState = RenderTrace.begin("InFlight Wait")
@@ -1757,15 +1762,21 @@ final class ViewportRenderer {
                                 format: blitDestination.pixelFormat)
             : nil
 
+        // A native-resolution frame needs its depth afterwards for a layer
+        // that reads it, or for the motion vectors of a generated frame.
+        let keepsNativeDepth = stackReadsDepth || interpolationTarget != nil
+
         // The direct (native-resolution) path renders straight into the drawable
         // and needs the drawable-sized depth target.
         let directPassDescriptor: MTLRenderPassDescriptor?
         if temporalPass == nil, spatialPass == nil, !needsOutputFilter, nativeAntialias == nil {
-            guard let drawable, let descriptor = makeRenderPassDescriptor(drawable: drawable) else {
+            guard let depth = depthTexture(width: drawableWidth, height: drawableHeight,
+                                           readable: keepsNativeDepth) else {
                 inFlightSemaphore.signal()
                 return
             }
-            directPassDescriptor = descriptor
+            directPassDescriptor = makeOffscreenRenderPassDescriptor(color: blitDestination, depth: depth,
+                                                                     storeDepth: keepsNativeDepth)
         } else {
             directPassDescriptor = nil
         }
@@ -1821,7 +1832,7 @@ final class ViewportRenderer {
         // scaler reads it.
         let preUpscale = spatialPass.flatMap { planPreUpscale(scalerInput: $0.color) }
         publishUpscalerPath(
-            interpolationTarget != nil ? "Temporal ×2" : temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct")),
+            temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct")),
             smoothsEdges: preUpscale != nil || nativeAntialias != nil,
             appModel: appModel
         )
@@ -1947,7 +1958,6 @@ final class ViewportRenderer {
             return
         }
         attachWarpStackJudgeSample(commandBuffer)
-        var interpolationBuffer: MTLCommandBuffer?
         if let temporalPass, let selectedBlit, let motionPipelineState {
             // 1. Raymarch into the low-resolution offscreen target. Depth is
             //    stored (not discarded) so the motion pass + scaler can read it.
@@ -1990,17 +2000,12 @@ final class ViewportRenderer {
                 return
             }
 
-            // 5. Generate the frame between the last one and this one.
-            interpolationBuffer = encodeInterpolation(
-                target: interpolationTarget, depth: temporalPass.depth, motion: temporalPass.motion,
-                jitterPixels: jitterPixels, frameMs: sweepFrameMs, learnsCuts: learnsCuts)
-
             wasTemporalActive = true
         } else if let spatialPass, let selectedBlit {
             // 1. Raymarch into the low-resolution offscreen target.
             let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: preUpscale?.sceneColor ?? spatialPass.color,
                                                                         depth: spatialPass.depth,
-                                                                        storeDepth: stackReadsDepth)
+                                                                        storeDepth: keepsNativeDepth)
             guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
                                      uniformBuffer: uniformBuffer, benchBuffer: benchBuffer),
                   encodePreUpscale(preUpscale, commandBuffer: commandBuffer,
@@ -2024,13 +2029,13 @@ final class ViewportRenderer {
             }
 
             wasTemporalActive = false
-        } else if needsOutputFilter, let selectedBlit, let drawable,
-                  let sourceTexture = ensureNativePostProcessTexture(for: drawable),
-                  let depth = depthTexture(width: drawable.texture.width, height: drawable.texture.height,
-                                           readable: stackReadsDepth) {
+        } else if needsOutputFilter, let selectedBlit,
+                  let sourceTexture = ensureNativePostProcessTexture(for: blitDestination),
+                  let depth = depthTexture(width: drawableWidth, height: drawableHeight,
+                                           readable: keepsNativeDepth) {
             let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: nativeAntialias?.sceneColor ?? sourceTexture,
                                                                         depth: depth,
-                                                                        storeDepth: stackReadsDepth)
+                                                                        storeDepth: keepsNativeDepth)
             guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
                                      uniformBuffer: uniformBuffer, benchBuffer: benchBuffer),
                   encodePreUpscale(nativeAntialias, commandBuffer: commandBuffer, scalerInput: sourceTexture) else {
@@ -2050,9 +2055,10 @@ final class ViewportRenderer {
             wasTemporalActive = false
         } else if let nativeAntialias,
                   let depth = depthTexture(width: drawableWidth, height: drawableHeight,
-                                           readable: false) {
+                                           readable: keepsNativeDepth) {
             // Native resolution, antialiased straight into the drawable.
-            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: nativeAntialias.sceneColor, depth: depth)
+            let offscreenDescriptor = makeOffscreenRenderPassDescriptor(color: nativeAntialias.sceneColor, depth: depth,
+                                                                        storeDepth: keepsNativeDepth)
             guard encodeRaymarchPass(commandBuffer: commandBuffer, descriptor: offscreenDescriptor, pipeline: activePipeline,
                                      uniformBuffer: uniformBuffer, benchBuffer: benchBuffer),
                   encodePreUpscale(nativeAntialias, commandBuffer: commandBuffer, scalerInput: blitDestination) else {
@@ -2071,6 +2077,12 @@ final class ViewportRenderer {
             wasTemporalActive = false
         }
 
+        // Generate the frame between the last one and this one.
+        let interpolationBuffer = encodeInterpolation(
+            sceneBuffer: commandBuffer, target: interpolationTarget,
+            depth: temporalPass?.depth ?? spatialPass?.depth ?? depthTexture, temporalMotion: temporalPass?.motion,
+            jitterPixels: jitterPixels, frameMs: sweepFrameMs, learnsCuts: learnsCuts)
+
         presentFrame()
         if Self.fiLog, drawable != nil {
             fiStats.singles += 1
@@ -2078,8 +2090,6 @@ final class ViewportRenderer {
         }
         commandBuffer.commit()
         interpolationBuffer?.commit()
-        // Usually the drawables are free already; otherwise a later tick's.
-        _ = flushPendingPresent()
     }
 
     /// Screen-space motion from depth: each pixel's position, reprojected
@@ -2099,17 +2109,23 @@ final class ViewportRenderer {
     /// of its own, which the caller commits after the scene's, so its GPU
     /// time is measured apart from the scene's: the governor compares the
     /// two. Without a `target` it only learns how often frames are cut.
-    private func encodeInterpolation(target: MTLTexture?, depth: MTLTexture, motion: MTLTexture,
+    /// Motion vectors the temporal upscaler has not already made go into
+    /// `sceneBuffer`.
+    private func encodeInterpolation(sceneBuffer: MTLCommandBuffer, target: MTLTexture?,
+                                     depth: MTLTexture?, temporalMotion: MTLTexture?,
                                      jitterPixels: SIMD2<Float>, frameMs: Double,
                                      learnsCuts: Bool) -> MTLCommandBuffer? {
         let interval = min(max(frameMs / 1000.0, 1.0 / 240.0), 1.0)
         // A pause is not motion to fill in.
-        let cut = temporalUpscaler.lastEncodeDidReset || interval > 0.25
+        let cut = interpolationCut || interval > 0.25
+        interpolationCut = false
         guard let target else {
             if learnsCuts { interpolatedPairShare += ((cut ? 0 : 1) - interpolatedPairShare) * 0.05 }
             return nil
         }
-        guard let buffer = commandQueue.makeCommandBuffer(),
+        guard let depth,
+              let motion = temporalMotion ?? encodeInterpolationMotion(commandBuffer: sceneBuffer, depth: depth),
+              let buffer = commandQueue.makeCommandBuffer(),
               let frame = frameInterpolator.encode(
                 commandBuffer: buffer, depth: depth, motion: motion,
                 jitterPixels: jitterPixels,
@@ -2137,15 +2153,41 @@ final class ViewportRenderer {
         // for seconds and leave the GPU idle. A millisecond short, so a
         // refresh is not missed by a hair.
         let holds = FrameInterpolationGovernor.holds(pairRefreshes: interpolationGovernor.pairRefreshes)
-        pendingPresent = PendingPresent(
-            frame: frame,
-            renderedHold: Double(holds.rendered) * displayRefreshInterval - 0.001,
-            generatedHold: Double(holds.generated) * displayRefreshInterval - 0.001)
+        let isReady = OSAllocatedUnfairLock(initialState: false)
+        buffer.addCompletedHandler { _ in isReady.withLock { $0 = true } }
+        if let image = frame.interpolated {
+            // It waits out the last rendered frame's share of the pair, and
+            // the rendered one waits out its share.
+            pendingPresents.append(PendingPresent(
+                image: image, generated: true, isPaired: true,
+                hold: Double(holds.rendered) * displayRefreshInterval - 0.001, isReady: isReady))
+        }
+        pendingPresents.append(PendingPresent(
+            image: frame.color, generated: false, isPaired: generated,
+            hold: Double(holds.generated) * displayRefreshInterval - 0.001, isReady: isReady))
         return buffer
+    }
+
+    private func encodeInterpolationMotion(commandBuffer: MTLCommandBuffer, depth: MTLTexture) -> MTLTexture? {
+        if interpolationMotionTexture?.width != depth.width || interpolationMotionTexture?.height != depth.height {
+            interpolationMotionTexture = MetalFXTextureSupport.makeTexture(
+                device: device, width: depth.width, height: depth.height, format: ViewportTemporalUpscaler.motionFormat,
+                usage: [.renderTarget, .shaderRead], depthFormat: depthPixelFormat, label: "frame-interpolation-motion")
+        }
+        guard let motion = interpolationMotionTexture, let motionPipelineState,
+              encodeMotionPass(commandBuffer: commandBuffer, pipeline: motionPipelineState,
+                               depth: depth, motion: motion) else { return nil }
+        return motion
     }
 
     /// For tests: whether interpolation's display-size textures exist.
     var interpolationHoldsTextures: Bool { frameInterpolator.holdsTextures }
+
+    /// The system asked for memory back: stop interpolating. The next frame
+    /// frees its textures.
+    func handleMemoryWarning() {
+        if frameInterpolator.holdsTextures { interpolationMemoryDenied = true }
+    }
 
     /// THRESHOLD_FI_LOG: one line a second of what was rendered and shown.
     private func logInterpolationCounts(hold: CFTimeInterval) {
@@ -2161,6 +2203,7 @@ final class ViewportRenderer {
                                              fallbackNsPerPixel: storedInterpolationNsPerPixel)
         let gain = FrameInterpolationGovernor.gain(sceneMs: times.sceneMs, interpolationMs: cost,
                                                    refreshMs: displayRefreshInterval * 1000,
+                                                   plainFrameFloorMs: Self.plainFrameFloorMs,
                                                    pairShare: interpolatedPairShare)
         print("🧪 FI \(publishedInterpolationStatus?.rawValue ?? "-") path=\(publishedUpscalerPath ?? "-")"
               + " pairs=\(fiStats.pairs) singles=\(fiStats.singles) shown=\(shown.count)"
@@ -2190,74 +2233,64 @@ final class ViewportRenderer {
         }
     }
 
-    /// Shows a frame-interpolated frame: the generated in-between image, then
-    /// the rendered one, sharing the pair's refreshes between them. The frame was
-    /// rendered into textures; this copies them into drawables in a command
-    /// buffer of its own, so the drawables are held only for the copy and the
-    /// next frame's raymarch need not wait for them. (A layer has three
-    /// drawables. Holding two for a whole render would leave the GPU idle
-    /// until the last pair left the screen.)
-    ///
-    /// False while the drawables are not ready: the caller must not render,
-    /// because the next frame overwrites the textures this one presents.
-    private func flushPendingPresent() -> Bool {
-        guard let pending = pendingPresent else { return true }
-        let color = pending.frame.color
-        guard color.width == Int(drawableSize.width), color.height == Int(drawableSize.height),
+    /// Shows the next image of a frame-interpolated pair: the generated
+    /// in-between one, then the rendered one, sharing the pair's refreshes.
+    /// Each is copied into a drawable in a command buffer of its own, and
+    /// takes that drawable only once the GPU has finished the image, one a
+    /// tick. A layer has three drawables. Taking a pair's two at once, or
+    /// holding one through a raymarch, left none free: on an iPhone 18 Pro Max
+    /// a pair due every 2 refreshes then took 4, one image up for 8 ms and
+    /// the next for 25 (Dec 2026).
+    private func flushPendingPresent() {
+        guard let pending = pendingPresents.first else { return }
+        guard pending.image.width == Int(drawableSize.width), pending.image.height == Int(drawableSize.height),
               let copyPipeline = blitPipelineState else {
             // The view was resized since: nothing of that size can be shown.
-            pendingPresent = nil
+            pendingPresents = []
             frameInterpolator.invalidate()
-            return true
+            return
         }
-        let images = [pending.frame.interpolated, color].compactMap { $0 }
-        guard let drawables = drawableProvider.take(count: images.count,
-                                                    width: color.width, height: color.height) else {
-            return false
-        }
-        pendingPresent = nil
-        guard let commandBuffer = commandQueue.makeCommandBuffer() else { return true }
+        guard pending.isReady.withLock({ $0 }),
+              let drawable = drawableProvider.takeOrRequest(width: pending.image.width,
+                                                            height: pending.image.height) else { return }
+        pendingPresents.removeFirst()
         var copyParams = ViewportBlitParams()
-        let isPair = images.count > 1
-        for (index, (image, drawable)) in zip(images, drawables).enumerated() {
-            // A drawable nothing was drawn into is not shown.
-            guard encodePostPass(commandBuffer: commandBuffer, destination: drawable.texture, bind: { encoder in
-                encoder.setRenderPipelineState(copyPipeline)
-                encoder.setFragmentTexture(image, index: 0)
-                encoder.setFragmentBytes(&copyParams, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
-            }) else { continue }
-            #if !targetEnvironment(simulator)
-            let generated = isPair && index == 0
-            let logs = Self.fiLog
-            drawable.addPresentedHandler { [framePacingTracker, fiPresented] drawable in
-                _ = framePacingTracker.withLock { $0.recordPresentation(at: drawable.presentedTime) }
-                if logs { fiPresented.withLock { $0.append((drawable.presentedTime, generated)) } }
+        guard let commandBuffer = commandQueue.makeCommandBuffer(),
+              // A drawable nothing was drawn into is not shown.
+              encodePostPass(commandBuffer: commandBuffer, destination: drawable.texture, bind: { encoder in
+                  encoder.setRenderPipelineState(copyPipeline)
+                  encoder.setFragmentTexture(pending.image, index: 0)
+                  encoder.setFragmentBytes(&copyParams, length: MemoryLayout<ViewportBlitParams>.stride, index: 0)
+              }) else { return }
+        let generated = pending.generated
+        let isPaired = pending.isPaired
+        #if targetEnvironment(simulator)
+        commandBuffer.present(drawable)
+        #else
+        let logs = Self.fiLog
+        drawable.addPresentedHandler { [framePacingTracker, fiPresented] drawable in
+            _ = framePacingTracker.withLock {
+                $0.recordPresentation(at: drawable.presentedTime, generated: generated)
             }
-            #endif
-            if isPair {
-                // The generated frame waits out the last rendered one's
-                // share, the rendered frame the generated one's.
-                #if targetEnvironment(simulator)
-                commandBuffer.present(drawable)
-                #else
-                commandBuffer.present(drawable, afterMinimumDuration: index == 0 ? pending.renderedHold
-                                                                                 : pending.generatedHold)
-                #endif
-            } else {
-                commandBuffer.present(drawable)
-            }
+            if logs { fiPresented.withLock { $0.append((drawable.presentedTime, generated)) } }
         }
+        if isPaired {
+            commandBuffer.present(drawable, afterMinimumDuration: pending.hold)
+        } else {
+            commandBuffer.present(drawable)
+        }
+        #endif
         commandBuffer.addCompletedHandler { [gpuBusy] buffer in
             gpuBusy.withLock { times in
-                if let ms = times.busyMs(buffer), isPair { GPUBusyTimes.smooth(&times.presentMs, ms) }
+                // Two copies to a pair.
+                if let ms = times.busyMs(buffer), isPaired { GPUBusyTimes.smooth(&times.presentMs, ms * 2) }
             }
         }
-        if Self.fiLog {
-            if isPair { fiStats.pairs += 1 } else { fiStats.singles += 1 }
-            logInterpolationCounts(hold: pending.generatedHold)
+        if Self.fiLog, !generated {
+            if isPaired { fiStats.pairs += 1 } else { fiStats.singles += 1 }
+            logInterpolationCounts(hold: pending.hold)
         }
         commandBuffer.commit()
-        return true
     }
 
     private func publishUpscalerPath(_ path: String, smoothsEdges: Bool, appModel: AppModel) {
@@ -2584,23 +2617,6 @@ final class ViewportRenderer {
         }
     }
 
-    private func makeRenderPassDescriptor(drawable: CAMetalDrawable) -> MTLRenderPassDescriptor? {
-        guard let depthTexture = depthTexture(width: drawable.texture.width, height: drawable.texture.height) else {
-            return nil
-        }
-
-        let descriptor = MTLRenderPassDescriptor()
-        descriptor.colorAttachments[0].texture = drawable.texture
-        descriptor.colorAttachments[0].loadAction = .clear
-        descriptor.colorAttachments[0].storeAction = .store
-        descriptor.colorAttachments[0].clearColor = clearColor
-        descriptor.depthAttachment.texture = depthTexture
-        descriptor.depthAttachment.loadAction = .clear
-        descriptor.depthAttachment.storeAction = .dontCare
-        descriptor.depthAttachment.clearDepth = 1.0
-        return descriptor
-    }
-
     private func depthTexture(width: Int, height: Int, readable: Bool = false) -> MTLTexture? {
         if let depthTexture, depthTexture.width == width, depthTexture.height == height,
            depthTexture.usage.contains(.shaderRead) == readable {
@@ -2623,18 +2639,18 @@ final class ViewportRenderer {
         return depthTexture
     }
 
-    private func ensureNativePostProcessTexture(for drawable: CAMetalDrawable) -> MTLTexture? {
-        let width = max(1, drawable.texture.width)
-        let height = max(1, drawable.texture.height)
+    private func ensureNativePostProcessTexture(for destination: MTLTexture) -> MTLTexture? {
+        let width = max(1, destination.width)
+        let height = max(1, destination.height)
         if let nativePostProcessTexture,
            nativePostProcessTexture.width == width,
            nativePostProcessTexture.height == height,
-           nativePostProcessTexture.pixelFormat == drawable.texture.pixelFormat {
+           nativePostProcessTexture.pixelFormat == destination.pixelFormat {
             return nativePostProcessTexture
         }
 
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: drawable.texture.pixelFormat,
+            pixelFormat: destination.pixelFormat,
             width: width,
             height: height,
             mipmapped: false
@@ -2952,12 +2968,21 @@ final class ViewportRenderer {
     static let temporalHistoryDriftLimit: Float =
         ProcessInfo.processInfo.environment["THRESHOLD_TEMPORAL_DRIFT"].flatMap(Float.init) ?? 0.02
 
+    /// A change this large in one frame is another shape, not one in motion.
+    /// Music moves values far less from frame to frame.
+    static let interpolationCutDrift: Float = 0.25
+
     private func updateTemporalInvalidationState(settings: RenderSettingsSnapshot) {
         let newKey = TemporalInvalidationKey(settings: settings)
         if let anchor = temporalInvalidationKey {
-            if !newKey.sameStructure(as: anchor) || newKey.drift(from: anchor) > Self.temporalHistoryDriftLimit {
-                temporalUpscaler.requestReset()
+            let isAnotherShape = !newKey.sameStructure(as: anchor)
+                || newKey.drift(from: anchor) > Self.interpolationCutDrift
+            if isAnotherShape {
+                interpolationCut = true
                 motionProjection.reset()
+            }
+            if isAnotherShape || newKey.drift(from: anchor) > Self.temporalHistoryDriftLimit {
+                temporalUpscaler.requestReset()
                 temporalInvalidationKey = newKey
             }
         } else {
@@ -3146,6 +3171,7 @@ final class ViewportRenderer {
         settings.resetDetailTransform()
         // Discard temporal history so the camera jump doesn't smear.
         temporalUpscaler.requestReset()
+        interpolationCut = true
     }
 
     private func makeUniforms(settings: RenderSettingsSnapshot,
@@ -3214,6 +3240,7 @@ final class ViewportRenderer {
         if motionProjection.update(projection: projection, jitteredProjection: jitteredProjection,
                                    modelView: modelView, repeatMotion: RepeatMotion(settings)) {
             temporalUpscaler.requestReset()
+            interpolationCut = true
         }
 
         let precomputedFractal = RenderPrecompute.makePrecomputedFractal(from: settings)
@@ -3494,7 +3521,6 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
         view.depthStencilPixelFormat = renderConfiguration.depthStencilPixelFormat
         view.clearColor = renderConfiguration.clearColor
         view.clearDepth = renderConfiguration.clearDepth
-        updatePreferredFrameRate(of: view)
         view.enableSetNeedsDisplay = false
         view.isPaused = false
         view.framebufferOnly = renderConfiguration.framebufferOnly
@@ -3508,6 +3534,7 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
         view.delegate = context.coordinator
         context.coordinator.isViewportCovered = isViewportCovered
         context.coordinator.isLoadingScreenVisible = isLoadingScreenVisible
+        context.coordinator.prioritizesControlUpdates = prioritizesControlUpdates
         context.coordinator.attachGestures(to: view)
         context.coordinator.configure(view)
         return view
@@ -3517,8 +3544,8 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
         context.coordinator.appModel = appModel
         context.coordinator.isViewportCovered = isViewportCovered
         context.coordinator.isLoadingScreenVisible = isLoadingScreenVisible
+        context.coordinator.prioritizesControlUpdates = prioritizesControlUpdates
         guard let view = uiView as? TouchVisualizingMTKView else { return }
-        updatePreferredFrameRate(of: view)
         view.inputSink = context.coordinator.inputController
         view.shouldAcceptViewportInput = { [weak appModel] in
             appModel?.inputOwnershipStore.canConsume(.viewport) ?? false
@@ -3536,20 +3563,12 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
         coordinator.tearDown()
     }
 
-    private func updatePreferredFrameRate(of view: MTKView) {
-        let isIPad = UIDevice.current.userInterfaceIdiom == .pad
-        guard !isViewportCovered else {
-            view.preferredFramesPerSecond = 10
-            return
-        }
-        view.preferredFramesPerSecond = isIPad && prioritizesControlUpdates ? 60 : 120
-    }
-
     final class Coordinator: NSObject, MTKViewDelegate, UIGestureRecognizerDelegate {
         var appModel: AppModel
         let inputController = ViewportInputAccumulator()
         var isViewportCovered = false
         var isLoadingScreenVisible = false
+        var prioritizesControlUpdates = false
         private var renderer: ViewportRenderer?
 
         // Incremental gesture tracking. UIPanGestureRecognizer reports cumulative
@@ -3579,6 +3598,28 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
         func configure(_ view: MTKView) {
             configureViewport(view, appModel: appModel, inputController: inputController,
                               ownerID: ObjectIdentifier(self), renderer: &renderer)
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(handleMemoryWarning),
+                name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        }
+
+        @objc private func handleMemoryWarning() {
+            renderer?.handleMemoryWarning()
+        }
+
+        /// Read each frame: the toggle, Low Power Mode and heat all change it.
+        private func updateFrameRate(of view: MTKView) {
+            let preferred = ViewportFrameRate.preferred(
+                isPhone: UIDevice.current.userInterfaceIdiom == .phone, isCovered: isViewportCovered,
+                prioritizesControls: prioritizesControlUpdates,
+                interpolates: MetalFXModeSetting.renderFrameInterpolation)
+            if view.preferredFramesPerSecond != preferred { view.preferredFramesPerSecond = preferred }
+            let process = ProcessInfo.processInfo
+            let rate = ViewportFrameRate.reachable(
+                panelMaximum: view.window?.screen.maximumFramesPerSecond ?? 60, preferred: preferred,
+                lowPower: process.isLowPowerModeEnabled,
+                hot: process.thermalState == .serious || process.thermalState == .critical)
+            renderer?.displayRefreshInterval = 1.0 / Double(rate)
         }
 
         func attachGestures(to view: UIView) {
@@ -3699,6 +3740,7 @@ struct ThresholdiOSRenderView: UIViewRepresentable {
             // brightness) — sample it every frame so the shader's display
             // mapping tracks what the panel can currently show.
             renderer?.displayEDRHeadroom = Float(view.window?.screen.currentEDRHeadroom ?? 1.0)
+            updateFrameRate(of: view)
             renderer?.isViewportCovered = isViewportCovered
             renderer?.isLoadingScreenVisible = isLoadingScreenVisible
             renderer?.draw(appModel: appModel)

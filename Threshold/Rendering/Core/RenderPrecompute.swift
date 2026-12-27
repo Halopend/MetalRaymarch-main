@@ -543,16 +543,15 @@ final class MetalFXModeSetting {
 
     static let frameInterpolationKey = "frameInterpolationEnabled"
 
-    /// Frame interpolation is Mac only, on the Temporal path. It was tried on
-    /// iPhone and iPad and did not work there.
+    /// The iOS Simulator has no MetalFX.
     static let frameInterpolationAvailable: Bool = {
-        #if os(macOS) && canImport(MetalFX)
+        #if (os(macOS) || os(iOS)) && canImport(MetalFX)
         true
         #else
         false
         #endif
     }()
-    static let frameInterpolationHelp = String(localized: "Shows a generated frame between rendered frames for smoother motion. Works with Temporal below 100% Render Scale. Delays the picture by a frame or more, and pauses itself where it would not show more frames. Shapes that change between frames are cross-faded.")
+    static let frameInterpolationHelp = String(localized: "Shows a generated frame between rendered frames for smoother motion. Delays the picture by a frame or more, uses more memory and battery, and pauses itself where it would not show more frames. Shapes that change between frames are cross-faded.")
 
     /// Render-thread mirror; written only from the main thread.
     nonisolated(unsafe) static var renderFrameInterpolation =

@@ -33,7 +33,6 @@ TRANSLATIONS = ["fr-CA"]
 FIXED = [
     "Blackout", "Experimental", "Pure Math", "Traditional",  # built-in scene tags
     "Direct", "Spatial", "Temporal", "Basic",                # render path names
-    "Temporal ×2",
     "Value",
 ]
 

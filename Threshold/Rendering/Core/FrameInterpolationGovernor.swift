@@ -9,10 +9,6 @@ enum FrameInterpolationStatus: String, Sendable {
     /// On and undecided: no GPU time measured yet, the effect is still
     /// building, or the window is being resized.
     case standby
-    /// On, but the settings exclude the Temporal path it rides on.
-    case needsTemporal
-    /// On, but this scene's Convolution effect moved it off the Temporal path.
-    case convolution
     /// On, but it would show fewer frames, or too few more to be worth its delay.
     case gainsTooLittle
     /// On, but rendered frames are too far apart to fill in.
@@ -22,17 +18,18 @@ enum FrameInterpolationStatus: String, Sendable {
     case filterLayers
     /// On, but its textures could not be made at this size.
     case unavailable
+    /// On, but the device asked for its memory back.
+    case lowMemory
 
     /// Why it is on but not running; nil when off, running or undecided.
     var note: String? {
         switch self {
         case .off, .active, .standby: nil
-        case .needsTemporal: String(localized: "Paused: needs Temporal and a Render Scale below 100%.")
-        case .convolution: String(localized: "Paused: scenes with a Convolution effect use Edge AA.")
         case .gainsTooLittle: String(localized: "Paused: this scene would gain too little from it.")
         case .tooSlow: String(localized: "Paused: this scene renders too slowly to fill in.")
         case .filterLayers: String(localized: "Paused: this scene's filter layers reshape the picture.")
         case .unavailable: String(localized: "Paused: not available at this window size.")
+        case .lowMemory: String(localized: "Paused: this device is short of memory. Turn it off and on to try again.")
         }
     }
 }
@@ -132,18 +129,19 @@ struct FrameInterpolationGovernor {
 
     /// Frames shown with interpolation over frames shown without.
     static func gain(sceneMs: Double, interpolationMs: Double, refreshMs: Double,
-                     pairShare: Double = 1) -> Double {
+                     plainFrameFloorMs: Double = 0, pairShare: Double = 1) -> Double {
         gain(plainMs: sceneMs, engagedMs: sceneMs, interpolationMs: interpolationMs,
-                    refreshMs: refreshMs, pairShare: pairShare)
+                    refreshMs: refreshMs, plainFrameFloorMs: plainFrameFloorMs, pairShare: pairShare)
     }
 
     /// The same, for a scene that costs `engagedMs` while interpolating and
-    /// `plainMs` without.
+    /// `plainMs` without. `plainFrameFloorMs` is the shortest time between
+    /// frames without interpolation, where that is longer than a refresh.
     static func gain(plainMs: Double, engagedMs: Double, interpolationMs: Double, refreshMs: Double,
-                     pairShare: Double = 1) -> Double {
+                     plainFrameFloorMs: Double = 0, pairShare: Double = 1) -> Double {
         let refresh = max(refreshMs, 0.1)
         let pair = Double(pairRefreshes(sceneMs: engagedMs, interpolationMs: interpolationMs, refreshMs: refresh)) * refresh
-        return (1 + generatedFrameWorth * min(max(pairShare, 0), 1)) * max(plainMs, refresh) / pair
+        return (1 + generatedFrameWorth * min(max(pairShare, 0), 1)) * max(plainMs, refresh, plainFrameFloorMs) / pair
     }
 
     /// Call once per frame that could interpolate. `sceneMs` is the measured
@@ -151,7 +149,7 @@ struct FrameInterpolationGovernor {
     /// while it is 0 (unmeasured) nothing is decided and the answer is
     /// `.standby`.
     mutating func update(sceneMs measuredMs: Double, interpolationMs: Double, refreshMs: Double,
-                         pairShare: Double = 1, now: TimeInterval) -> FrameInterpolationStatus {
+                         plainFrameFloorMs: Double = 0, pairShare: Double = 1, now: TimeInterval) -> FrameInterpolationStatus {
         guard measuredMs > 0 else { return engaged ? .active : .standby }
         if engaged {
             if let since = engagedAt, now - since >= Self.ratioSettle, plainSceneMs > 0 {
@@ -166,9 +164,10 @@ struct FrameInterpolationGovernor {
         let sceneMs = plainMs * engagedRatio
         let tooSlow = sceneMs + interpolationMs > Self.tooSlowMs
         let gain = Self.gain(plainMs: plainMs, engagedMs: sceneMs, interpolationMs: interpolationMs,
-                             refreshMs: refreshMs, pairShare: pairShare)
+                             refreshMs: refreshMs, plainFrameFloorMs: plainFrameFloorMs, pairShare: pairShare)
         let marginGain = Self.gain(plainMs: plainMs * Self.engageMargin, engagedMs: sceneMs * Self.engageMargin,
-                                   interpolationMs: interpolationMs, refreshMs: refreshMs, pairShare: pairShare)
+                                   interpolationMs: interpolationMs, refreshMs: refreshMs,
+                                   plainFrameFloorMs: plainFrameFloorMs, pairShare: pairShare)
         let wasEngaged = engaged
         let wanted = engaged ? (gain >= Self.standDownGain && !tooSlow)
             : (gain > Self.engageGain && marginGain >= Self.standDownGain && !tooSlow)

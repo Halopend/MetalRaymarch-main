@@ -60,7 +60,8 @@ final class RenderMetrics {
     /// Path and edge pass together. Off and Edge AA share the Spatial scaler,
     /// so the path alone reads the same for both.
     var upscalerReadout: String {
-        let path = upscalerPath.localizedDisplay
+        // ×2: a generated frame follows each rendered one.
+        let path = upscalerPath.localizedDisplay + (frameInterpolationStatus == .active ? " ×2" : "")
         return smoothsEdges ? "\(path) + \(String(localized: "Edge AA"))" : path
     }
 

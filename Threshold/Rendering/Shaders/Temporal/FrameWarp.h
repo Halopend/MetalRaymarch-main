@@ -1,7 +1,6 @@
-// === Frame interpolation by reprojection (Mac viewport) ===
+// === Frame interpolation by reprojection (Mac, iPhone, iPad) ===
 // Generates the frame halfway between the previous finished image and the
-// current one, from the motion vectors the temporal upscaler's motion pass
-// already wrote (MotionVectors.h): for the surface at current pixel q,
+// current one, from the motion vectors the viewport's motion pass wrote (MotionVectors.h): for the surface at current pixel q,
 // m(q) is the UV step to where it was in the previous image.
 //
 // Halfway there the surface sits at q + m(q)/2. So the output pixel p shows

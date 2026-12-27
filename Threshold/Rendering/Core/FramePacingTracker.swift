@@ -57,6 +57,8 @@ struct FramePacingTracker: Sendable {
     private static let absoluteHitchThresholdMs = 33.3
 
     private var presentations = RecentFrameRate()
+    /// The rendered ones among them. The FPS readout counts only these.
+    private var renderedPresentations = RecentFrameRate()
     private var completions = RecentFrameRate()
     /// Rolling window in arrival order (a ring once full) plus the same samples
     /// kept sorted, so the per-frame median and the percentile snapshot are
@@ -70,10 +72,13 @@ struct FramePacingTracker: Sendable {
         completions.record(at: time)
     }
 
-    mutating func recordPresentation(at presentedTime: TimeInterval) -> FramePacingSnapshot {
+    /// `generated` marks a frame made by interpolation: it closes a gap on
+    /// screen, but is not a rendered frame.
+    mutating func recordPresentation(at presentedTime: TimeInterval, generated: Bool = false) -> FramePacingSnapshot {
         let lastPresentedTime = presentations.last
         guard presentedTime.isFinite, presentedTime > lastPresentedTime else { return snapshot() }
         presentations.record(at: presentedTime)
+        if !generated { renderedPresentations.record(at: presentedTime) }
         guard lastPresentedTime > 0 else { return snapshot() }
         let gapMs = (presentedTime - lastPresentedTime) * 1_000.0
         guard gapMs.isFinite, gapMs > 0 else { return snapshot() }
@@ -141,7 +146,7 @@ struct FramePacingTracker: Sendable {
         }
 
         return FramePacingSnapshot(
-            fps: presentations.fps,
+            fps: renderedPresentations.fps,
             frameGapP95Ms: percentile(sortedGapsMs, 0.95),
             frameGapP99Ms: percentile(sortedGapsMs, 0.99),
             maximumFrameGapMs: max(maximumOverride ?? 0, sortedGapsMs.last ?? 0),
