@@ -1075,7 +1075,7 @@ actor Renderer {
         // The Verified Engine trial draws the whole scene, into the same
         // low-resolution entry when there is one, so the scene passes below
         // are left out. The menu and the portal still follow.
-        let drawnByEngine = encodeEngineTrial(settings: settingsSnapshot, drawable: drawable, upscale: upscaleFrame,
+        let drawnByEngine = encodeEngineTrial(settings: settingsSnapshot, sceneGeneration: evaluatedFrame.sceneGeneration, drawable: drawable, upscale: upscaleFrame,
                                               colorOverride: convolutionSource, commandBuffer: commandBuffer)
         // The landing draws the edge outline on the display's pixels unless
         // the physical-pixel pass has it. The scene then leaves it out, which

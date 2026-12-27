@@ -32,6 +32,19 @@ struct HeadMirrorsTests {
         }
     }
 
+    @Test("Mirrors that stay keep the pose they were given, until they follow again or another scene loads")
+    func stay() {
+        var settings = CustomFilterSettings(effect: BundledFilterEffects.kaleidoscope), held: HeadMirrors.Held?
+        func pose(_ x: Float) -> simd_float4x4 { var m = matrix_identity_float4x4; m[3].x = x; return m }
+        func stands(_ x: Float, scene: UInt64 = 1) -> Float { HeadMirrors.pose(settings, now: pose(x), scene: scene, held: &held)[3].x }
+        #expect(stands(1) == 1 && stands(2) == 2 && held == nil)
+        settings.setValue(1, at: LightingConfig.kaleidoscopeStaysIndex)
+        #expect(stands(3) == 3 && stands(4) == 3 && stands(5) == 3)
+        #expect(stands(6, scene: 2) == 6 && stands(7, scene: 2) == 6)
+        settings.setValue(0, at: LightingConfig.kaleidoscopeStaysIndex)
+        #expect(stands(8, scene: 2) == 8 && held == nil)
+    }
+
     @Test("Only the first Kaleidoscope layer moves, and the others stay")
     func movesOneLayer() {
         var snapshot = RenderSettings().snapshot(); let layer = PostFilterLayer(filter: .custom(CustomFilterSettings(effect: BundledFilterEffects.kaleidoscope)))

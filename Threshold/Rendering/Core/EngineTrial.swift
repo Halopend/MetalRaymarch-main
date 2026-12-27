@@ -494,6 +494,8 @@ struct EngineTrialState {
     /// The GPU's time for a frame, smoothed, whichever renderer drew it.
     var gpuMs = 0.0
     var banner = EngineBanner()
+    /// Where a Kaleidoscope's mirrors stay, when they do not follow the head.
+    var heldMirrors: HeadMirrors.Held?
 }
 
 extension Renderer {
@@ -507,9 +509,12 @@ extension Renderer {
         return driver.prepare(for: settings, device: device) != nil
     }
 
-    /// The head in the scene's space, and where the layer's Centre points: each eye's ray through that place in its view, averaged.
-    private func mirrorsHead(_ settings: CustomFilterSettings, _ drawable: LayerRenderer.Drawable) -> HeadMirrors.Head {
-        let modelFromHead = uniforms[0].uniforms.0.inverseModelViewMatrix * drawable.views[0].transform.inverse
+    /// The head in the scene's space, or where it was when the mirrors were told to stay, and where the layer's Centre points: each eye's ray through that place in its view, averaged.
+    private func mirrorsHead(_ settings: CustomFilterSettings, scene: UInt64, _ drawable: LayerRenderer.Drawable) -> HeadMirrors.Head {
+        var modelFromHead = uniforms[0].uniforms.0.inverseModelViewMatrix * drawable.views[0].transform.inverse
+        if let now = drawable.deviceAnchor?.originFromAnchorTransform {   // without tracking there is no room to stay in
+            modelFromHead = modelFromHead * now.inverse * HeadMirrors.pose(settings, now: now, scene: scene, held: &engineTrial.heldMirrors)
+        }
         func direction(_ v: SIMD3<Float>) -> SIMD3<Float> { let d = modelFromHead * SIMD4(v, 0); return SIMD3(d.x, d.y, d.z) }
         let place = SIMD4(settings.value(at: 3) * 2 - 1, 1 - settings.value(at: 4) * 2, 0.5, 1); var aim = SIMD3<Float>.zero
         for (k, view) in drawable.views.enumerated() {
@@ -522,11 +527,12 @@ extension Renderer {
 
     /// Draws the frame with the trial's engine when it is switched on and can. False leaves the frame to the app's
     /// renderer. With `upscale`, a frame it draws still has to be enlarged into the drawable. `colorOverride` is where a filter reads the scene from, one slice for each eye.
-    func encodeEngineTrial(settings: RenderSettingsSnapshot, drawable: LayerRenderer.Drawable, upscale: FoveatedUpscaleDriver.Frame?, colorOverride: MTLTexture?, commandBuffer: MTLCommandBuffer) -> Bool {
+    func encodeEngineTrial(settings: RenderSettingsSnapshot, sceneGeneration: UInt64, drawable: LayerRenderer.Drawable, upscale: FoveatedUpscaleDriver.Frame?, colorOverride: MTLTexture?, commandBuffer: MTLCommandBuffer) -> Bool {
         let driver = engineTrial.driver; var said: String?
         driver.announce = { said = $0 }
         defer { if let said { engineTrial.banner.show(said) } }
-        guard let trial = driver.engine(for: settings, uniforms[0].uniforms.0, head: settings.headMirrors.map { mirrorsHead($0, drawable) } ?? .unknown, isPlain: !FoveationViewSwitch.isEnabled, bakeRequest: appModel.shaderBakeRequests.load(ordering: .relaxed), device: device) else { return false }
+        if settings.headMirrors == nil { engineTrial.heldMirrors = nil }
+        guard let trial = driver.engine(for: settings, uniforms[0].uniforms.0, head: settings.headMirrors.map { mirrorsHead($0, scene: sceneGeneration, drawable) } ?? .unknown, isPlain: !FoveationViewSwitch.isEnabled, bakeRequest: appModel.shaderBakeRequests.load(ordering: .relaxed), device: device) else { return false }
         do {
             let drawn = try trial.encode(uniforms[0], drawable: drawable, upscale: upscale, colorOverride: colorOverride, to: commandBuffer)
             driver.drew(width: drawn.x, height: drawn.y)

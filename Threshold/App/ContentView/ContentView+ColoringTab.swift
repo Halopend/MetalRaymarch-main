@@ -733,6 +733,16 @@ extension ContentView {
             .controlSize(.small)
             .disabled(settings.isAtDefault(LightingConfig.kaleidoscopeCentreIndices))
             .help("Move the kaleidoscope's centre back to the middle of the image.")
+            #if os(visionOS)
+            Toggle(isOn: Binding(
+                get: { settings.value(at: LightingConfig.kaleidoscopeStaysIndex) > 0.5 },
+                set: { stays in
+                    stageCustomFilter(id) { $0.setValue(stays ? 1 : 0, at: LightingConfig.kaleidoscopeStaysIndex) }
+                    cache.commitFilterLayers()
+                })) { Text("Stay in Place").font(.subheadline) }
+                .tint(.cyan)
+                .help("Leave the mirrors where they are in the room, so you can look around and move among them. Off, they follow your head. Turn it off and on to place them again. Needs the Verified Engine.")
+            #endif
         }
     }
 

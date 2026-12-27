@@ -2197,6 +2197,26 @@
         }
       }
     },
+    "Leave the mirrors where they are in the room, so you can look around and move among them. Off, they follow your head. Turn it off and on to place them again. Needs the Verified Engine." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laisser les miroirs où ils sont dans la pièce, pour regarder autour de vous et vous déplacer parmi eux. Désactivé, ils suivent votre tête. Désactivez puis réactivez pour les replacer. Nécessite le moteur vérifié."
+          }
+        }
+      }
+    },
+    "Stay in Place" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rester en place"
+          }
+        }
+      }
+    },
     "•" : {
       "shouldTranslate" : false
     },

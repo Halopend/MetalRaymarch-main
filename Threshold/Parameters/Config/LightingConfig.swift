@@ -186,6 +186,9 @@ extension LightingConfig {
     static let godRaysEffectID = "threshold.filter.godRays"
     /// Centre X and Centre Y, which Reset Centre puts back to the middle.
     static let kaleidoscopeCentreIndices = [3, 4]
+    /// A value beside the filter's own, only read where its mirrors stand in space (HeadMirrors): above a half they stay where they
+    /// are in the room. Scenes saved before it have 0 there, and mirrors that follow the head.
+    static let kaleidoscopeStaysIndex = 5
 
     func bundledFilterLayerIndex(id: String) -> Int? {
         filterLayers.firstIndex { $0.custom?.effect.id == id }
