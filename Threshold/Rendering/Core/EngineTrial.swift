@@ -164,7 +164,7 @@ final class EngineTrial: @unchecked Sendable {
             seenBake = bakeRequest
         }
         let scene = try scene(settings, u, viewer: viewer); var options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
-        options.sharesPassing = EngineTrialSwitch.sharesGlow; options.hitSize = settings.hitDistance
+        options.sharesPassing = EngineTrialSwitch.sharesGlow; options.hitSize = settings.hitDistance; options.countedSteps = Int(u?.maxRaySteps ?? 100)
         chosen = try renderer.ready(scene, options: options)
         if chosen != nil { if u != nil { last = scene; bake(scene, options, build: build) }; return true }
         build(scene, options)
@@ -232,6 +232,7 @@ final class EngineTrial: @unchecked Sendable {
         } else if c.cellShadingEnabled != 0 { scene.surface = cel.surface([0: c.cellShadingLevels]) }
         scene.palette = p
         guard let u else { return scene }
+        scene.nearnessFade = settings.glowFadesWithFog ? u.precomputedFog.fog.x : 0
 
         // The room kept clear. Off is a strength of 0: leaving it out would compile another program.
         let clears = u.safetyBubbleEnabled != 0 && u.safetyBubbleRadius > 0

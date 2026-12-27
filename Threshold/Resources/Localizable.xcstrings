@@ -11279,6 +11279,16 @@
         }
       }
     },
+    "Distant glow fades as fog hides the shapes around it. Needs Fog and the Verified Engine." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La lueur lointaine s’estompe à mesure que le brouillard cache les formes qu’elle entoure. Nécessite le brouillard et le Moteur vérifié."
+          }
+        }
+      }
+    },
     "Dodecahedron" : {
       "localizations" : {
         "fr-CA" : {
@@ -13535,6 +13545,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Estomper la fenêtre pendant le réglage des curseurs"
+          }
+        }
+      }
+    },
+    "Fade with Fog" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estomper avec le brouillard"
           }
         }
       }

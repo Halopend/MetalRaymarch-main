@@ -181,6 +181,8 @@ struct RenderSettingsSnapshot: Sendable {
     var filterLayers: [PostFilterLayer] = []
     /// More than one layer changes the image, so each needs its own pass.
     var usesFilterStack: Bool { filterLayers.count > 1 || filterLayers.contains { $0.kind == .custom } }
+    /// Distant glow fades with the fog. Read by the Verified Engine.
+    var glowFadesWithFog = false
     /// Glowing fold seams. `enabled` picks the shader variant (FC_FOLD_SEAMS).
     var foldSeams: FoldSeamEffect = FoldSeamEffect()
     let spaceWarpStack: SpaceWarpStack
