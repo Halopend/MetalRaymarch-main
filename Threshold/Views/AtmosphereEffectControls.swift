@@ -29,7 +29,11 @@ struct AtmosphereCard<Trailing: View, Controls: View>: View {
                     Toggle(name.localizedDisplay, isOn: enabled).labelsHidden().toggleStyle(.switch).compactSwitchSize()
                 }
             }
-            if enabled?.wrappedValue ?? true { controls() }
+            // Dimmed while off, not removed, so the switches of the cards below stay where they are.
+            let isOn = enabled?.wrappedValue ?? true
+            VStack(alignment: .leading, spacing: 8) { controls() }
+                .disabled(!isOn)
+                .opacity(isOn ? 1 : 0.45)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .moduleCard(.orange)
