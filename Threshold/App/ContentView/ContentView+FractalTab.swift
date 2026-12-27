@@ -847,6 +847,13 @@ extension ContentView {
                             status: EngineTrialSwitch.shared.enabled ? AnyView(verifiedEngineStatus) : nil) { v in
                     EngineTrialSwitch.shared.enabled = v
                 }
+                if EngineTrialSwitch.shared.enabled {
+                    accelToggleCompact("Share Rays Through Glow",
+                                isOn: EngineTrialSwitch.shared.sharesGlow,
+                                help: "A trial for the Verified Engine. In scenes with Glow or Bloom, nearby rays start together, which draws the scene faster. The glow can differ a little. Scenes with Iteration Glow stay as they are. Off again at the next launch.") { v in
+                        EngineTrialSwitch.shared.sharesGlow = v
+                    }
+                }
             }
           }
           .padding(12)

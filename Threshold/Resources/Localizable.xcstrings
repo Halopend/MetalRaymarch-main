@@ -2967,6 +2967,16 @@
         }
       }
     },
+    "A trial for the Verified Engine. In scenes with Glow or Bloom, nearby rays start together, which draws the scene faster. The glow can differ a little. Scenes with Iteration Glow stay as they are. Off again at the next launch." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un essai pour le moteur vérifié. Dans les scènes avec Lueur ou Halo lumineux, les rayons voisins partent ensemble, ce qui dessine la scène plus vite. La lueur peut différer un peu. Les scènes avec Lueur d’itération restent telles quelles. Désactivé de nouveau au prochain lancement."
+          }
+        }
+      }
+    },
     "A trial. Draws a scene with the new engine when it supports everything in it. The platform and Hand Attraction are left out. The Standard Engine draws every other scene. Off again at the next launch." : {
       "localizations" : {
         "fr-CA" : {
@@ -29699,6 +29709,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La vitesse du flux de forme s’amortit vers la fin de la chanson. Le décalage maintient un quasi-arrêt avant la fin."
+          }
+        }
+      }
+    },
+    "Share Rays Through Glow" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager les rayons dans la lueur"
           }
         }
       }

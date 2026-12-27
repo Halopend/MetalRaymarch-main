@@ -43,6 +43,12 @@ final class EngineTrialSwitch {
     var enabled = EngineTrialSwitch.isEnabled {
         didSet { let enabled = enabled; Self.mirror.withLock { $0 = enabled } }
     }
+    /// A trial inside the trial: rays that start together in scenes with a glow. Off at launch, like the engine.
+    private static let sharing = Mutex(false)
+    static var sharesGlow: Bool { sharing.withLock { $0 } }
+    var sharesGlow = false {
+        didSet { let shares = sharesGlow; Self.sharing.withLock { $0 = shares } }
+    }
     var status = Status.unavailable
     /// The last change of engine, for a banner over the viewport. A headset draws its own in the scene.
     var notice: Notice?
@@ -143,7 +149,8 @@ final class EngineTrial: @unchecked Sendable {
             if let seenBake, seenBake != bakeRequest { baked = (nil, 1.25 * Self.reach(u, viewer)) }
             seenBake = bakeRequest
         }
-        let scene = try scene(settings, u, viewer: viewer), options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
+        let scene = try scene(settings, u, viewer: viewer); var options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
+        options.sharesPassing = EngineTrialSwitch.sharesGlow
         chosen = try renderer.ready(scene, options: options)
         if chosen != nil { if u != nil { last = scene; bake(scene, options, build: build) }; return true }
         build(scene, options)
