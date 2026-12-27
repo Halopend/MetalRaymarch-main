@@ -85,7 +85,7 @@ enum RenderParameterCatalog {
             music: MusicFacet(category: .geometry, defaultSource: .mid, defaultResponseCurve: .sinusoidal, hasFlashingRisk: false),
             settings: SettingsBinding(
                 read: { Float($0.fractalIterations) },
-                write: { settings, value in settings.fractalIterations = max(2, min(24, Int(round(value)))) })),
+                write: { settings, value in settings.fractalIterations = Int(round(value)) })),
 
         RenderParameterDescriptor(
             spec: ControlCatalog.glow,

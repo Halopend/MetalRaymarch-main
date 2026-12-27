@@ -397,9 +397,9 @@ private struct ParameterNodeRow: View {
                 ))
                 .labelsHidden()
                 .toggleStyle(.switch)
-                .controlSize(.mini)
+                .compactSwitchSize()
             }
-            .frame(height: 32)
+            .frame(minHeight: 32)
         }
 
         if node.kind == .choice {

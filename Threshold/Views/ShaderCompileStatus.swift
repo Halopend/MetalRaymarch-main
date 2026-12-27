@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The level of shader work in progress. A scene draws as soon as its own
-/// shader is ready; the later levels replace it with faster versions.
+/// The shader work that the picture waits for. Faster versions of a shader that
+/// already draws are not here: `ShaderStatus` tells of those.
 enum ShaderCompileStage: Equatable, Sendable {
     /// The renderer's general shader, once per launch.
     case preparing
@@ -10,10 +10,8 @@ enum ShaderCompileStage: Equatable, Sendable {
     case surface
     case atmosphere
     case filter
-    /// The variant specialized for the scene's structure.
-    case optimizing
-    /// The variant with settled values compiled in as constants.
-    case baking
+    /// The scene's own shader, in the engine that draws.
+    case scene
 
     /// The level that compiling `config` counts as.
     static func effects(in config: SurfaceEffectConfig) -> Self {
@@ -27,18 +25,11 @@ enum ShaderCompileStage: Equatable, Sendable {
         case .surface: String(localized: "Compiling surface effect…")
         case .atmosphere: String(localized: "Compiling atmosphere…")
         case .filter: String(localized: "Compiling filter…")
-        case .optimizing: String(localized: "Optimizing shader…")
-        case .baking: String(localized: "Baking parameters…")
+        case .scene: String(localized: ShaderStatus(level: .compiling).title)
         }
     }
 
-    var icon: String {
-        switch self {
-        case .preparing, .formula, .surface, .atmosphere, .filter: "hammer.fill"
-        case .optimizing: "bolt.fill"
-        case .baking: "oven.fill"
-        }
-    }
+    var icon: String { ShaderStatus(level: .compiling).icon }
 }
 
 /// Compile progress in the corner of the viewport, with the FPS readout. It

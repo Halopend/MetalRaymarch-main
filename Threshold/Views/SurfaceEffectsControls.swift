@@ -157,10 +157,7 @@ struct SurfaceEffectsControls: View {
         // A surface choice replaces the surface only: the custom atmosphere
         // shown beside it belongs to the same config and stays.
         var next = choice
-        // The slot, so the name of an atmosphere this device is missing
-        // stays with the scene too.
-        next.atmosphereSlot = config.atmosphereSlot
-        next.atmosphereValues = config.atmosphereValues
+        next.atmospheres = config.atmospheres
         next.fullStepGlow = config.fullStepGlow
         actionError = nil
         appModel.chooseSurfaceEffect(next, for: .surface)
@@ -200,13 +197,16 @@ struct SurfaceEffectParameters: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Presets")
             }
-            HStack(spacing: 8) {
-                Button { appModel.requestShaderBake() } label: { Label("Bake", systemImage: "oven") }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help("Compiles the current values into the shader now, instead of waiting for them to hold still.")
-                ShaderBakeStatusLabel(appModel: appModel)
-                Spacer(minLength: 0)
+            // The Verified Engine bakes only the shape, never an effect's values.
+            if !EngineTrialSwitch.shared.draws {
+                HStack(spacing: 8) {
+                    Button { appModel.requestShaderBake() } label: { Label("Bake", systemImage: "oven") }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .help("Compiles the current values into the shader now, instead of waiting for them to hold still.")
+                    ShaderStatusLabel(appModel: appModel).font(.caption2)
+                    Spacer(minLength: 0)
+                }
             }
             // A colour group can carry this switch beside its swatch instead.
             if !effect.controlLayout.placesSceneColors {

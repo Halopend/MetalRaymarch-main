@@ -270,6 +270,35 @@ struct CustomFilterTests {
 
 @Suite("Custom atmospheres", .serialized)
 struct AtmosphereEffectTests {
+    @Test("A scene keeps several atmospheres, in order and with their own values, through saving and linking")
+    func stackedAtmospheres() throws {
+        var config = SurfaceEffectConfig.standard
+        for effect in BundledAtmosphereEffects.all { config.use(effect) }
+        #expect(config.atmospheres.map(\.effect.id) == BundledAtmosphereEffects.all.map(\.id))
+        #expect(config.atmosphere?.id == BundledAtmosphereEffects.heightFog.id && config.moreAtmospheres.count == BundledAtmosphereEffects.all.count - 1)
+        config.moreAtmospheres[0].setValue(7, at: 2)
+        config.atmospheres.swapAt(0, 1)
+        #expect(config.atmosphereValue(at: 2) == 7, "a value goes with its atmosphere")
+        let read = try JSONDecoder().decode(SurfaceEffectConfig.self, from: JSONEncoder().encode(config))
+        #expect(read == config && read.atmospheres[1].value(at: 1) == 1.5)
+        // The same file again takes its old place and keeps its values.
+        config.use(BundledAtmosphereEffects.depthTint)
+        #expect(config.atmospheres.count == BundledAtmosphereEffects.all.count && config.atmosphereValue(at: 2) == 7)
+        // A file from before there could be more than one reads the same.
+        #expect(try JSONDecoder().decode(SurfaceEffectConfig.self, from: Data(#"{"parameterValues": [], "useSceneColors": true}"#.utf8)).atmospheres.isEmpty)
+        config.atmospheres = []
+        #expect(config == .standard)
+    }
+
+    @Test("Fog and glow declare the controls the Atmosphere page draws")
+    func builtInAtmosphereControls() throws {
+        for file in [EngineAtmospheres.fog, EngineAtmospheres.glow] {
+            let effect = try #require(file)
+            #expect(effect.effectKind == .atmosphere && effect.params.map(\.index) == [0, 1, 2, 3])
+            #expect(effect.controlLayout.leading.count == 2, "an amount and a color")
+        }
+    }
+
     @Test func bundledAtmospheresCompileIntoTheSceneShader() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let fractal = FractalPrimitiveKind.sphere.formula
@@ -281,7 +310,7 @@ struct AtmosphereEffectTests {
                 fractal: fractal, spaceWarp: nil, surface: BundledSurfaceEffects.simple, atmosphere: atmosphere) + """
 
             kernel void checkAtmosphere(device float4* output [[buffer(0)]], uint index [[thread_position_in_grid]]) {
-                AtmosphereInput input = { float3(0.5), float3(0, 1, -3), float3(0, -0.2, 1), 2.0f, true, 0, 0, float3(0.2), 0.3f, 0.6f };
+                AtmosphereInput input = { float3(0.5), float3(0, 1, -3), float3(0, -0.2, 1), 2.0f, true, 0.8f, 0, float3(0.2), 0.3f, 0.6f };
                 FormulaParams fp = {};
                 fp.params[0] = 0.1; fp.params[1] = 1.5; fp.params[2] = 0.6; fp.params[3] = 0.35;
                 output[index] = float4(customAtmosphereEffect(input, fp), 1);

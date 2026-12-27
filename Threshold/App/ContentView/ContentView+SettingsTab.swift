@@ -907,11 +907,21 @@ extension ContentView {
                                     if preset.embeddedFormula != nil {
                                         Label("Formula", systemImage: AppIcons.function)
                                     }
+                                    if canOpenScenesFromExport, !appModel.presetManager.isAvailableOnVisionPro(preset) {
+                                        unmarkedSceneLabel
+                                    }
                                 }
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                             }
                             Spacer()
+                            if canOpenScenesFromExport {
+                                Button("Open") {
+                                    if appModel.openLibraryScene(preset) { finishOpeningSceneFromExport() }
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityLabel(Text("Open \(preset.name)"))
+                            }
                             Button {
                                 appModel.exportSceneFile(preset) { url in
                                     exportShareItem = ExportShareItem(url: url)
@@ -978,13 +988,14 @@ extension ContentView {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 if let mgr = appModel.animationManager {
-                    if mgr.scenes.isEmpty {
+                    let scenes = canOpenScenesFromExport ? mgr.unfilteredScenes : mgr.scenes
+                    if scenes.isEmpty {
                         Text("No scenes available.")
                             .foregroundStyle(.tertiary)
                             .font(.subheadline)
                             .padding(.vertical, 4)
                     } else {
-                        ForEach(mgr.scenes) { scene in
+                        ForEach(scenes) { scene in
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(scene.name).font(.subheadline.weight(.medium))
@@ -993,11 +1004,19 @@ extension ContentView {
                                         if scene.attachedSong != nil {
                                             Label("Music", systemImage: AppIcons.musicNote)
                                         }
+                                        if canOpenScenesFromExport, !mgr.isAvailableOnVisionPro(scene) {
+                                            unmarkedSceneLabel
+                                        }
                                     }
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                                 }
                                 Spacer()
+                                if canOpenScenesFromExport {
+                                    Button("Open") { openAnimationFromExport(scene, using: mgr) }
+                                        .buttonStyle(.bordered)
+                                        .accessibilityLabel(Text("Open \(scene.name)"))
+                                }
                                 Button {
                                     exportOffMain({ AnimationManager.exportSceneFile(scene) }) { url in
                                         exportShareItem = ExportShareItem(url: url)
@@ -1056,6 +1075,38 @@ extension ContentView {
         #endif
     }
 
+    /// Settings → Advanced offers this only on Vision Pro, the one host whose
+    /// library leaves scenes out for want of a mark.
+    private var canOpenScenesFromExport: Bool {
+        #if os(visionOS)
+        opensScenesFromExport
+        #else
+        false
+        #endif
+    }
+
+    private var unmarkedSceneLabel: some View {
+        Label("Not marked for Vision Pro", systemImage: "exclamationmark.triangle")
+            .foregroundStyle(.orange)
+    }
+
+    private func finishOpeningSceneFromExport() {
+        #if os(visionOS)
+        if appModel.immersiveSpaceState != .open { appModel.requestOpenImmersiveSpace() }
+        #endif
+        appModel.dismissMenuWindowForSceneLoad()
+    }
+
+    private func openAnimationFromExport(_ scene: AnimationScene, using manager: AnimationManager) {
+        manager.currentScene = scene
+        finishOpeningSceneFromExport()
+        if scene.keyframes.count == 1 {
+            manager.jumpToKeyframe(0)
+        } else if scene.keyframes.count >= 2 {
+            manager.play()
+        }
+    }
+
     private func formatRow(ext: String, desc: String) -> some View {
         HStack(spacing: 8) {
             Text(ext)
@@ -1083,6 +1134,21 @@ extension ContentView {
             // opt-in is only meaningful on flat-display hosts.
 #if !os(visionOS)
             mixedRealityScenesSection
+#else
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle(isOn: $opensScenesFromExport) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label("Open Scenes from Export", systemImage: "testtube.2")
+                            .font(.headline)
+                        Text("For testing. Settings > Export lists every scene with an Open button, including scenes not marked as available on Vision Pro. Those may run slowly or look wrong. The scene library does not change.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .settingsCard()
 #endif
 
             VStack(alignment: .leading, spacing: 8) {

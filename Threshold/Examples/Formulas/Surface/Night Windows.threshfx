@@ -1,0 +1,34 @@
+{
+ "threshfx": 2,
+ "effect": {
+  "kind": "surface",
+  "id": "local.surface.night-windows",
+  "name": "Night Windows",
+  "entry": "Surface_NightWindows",
+  "category": "Surface Effects",
+  "description": "Dark walls outside, lit windows wherever the surface is set back. Blocks switch on and off on their own clocks.",
+  "presets": [
+   {
+    "name": "City",
+    "sceneColors": false,
+    "values": {}
+   },
+   {
+    "name": "Whole Town Awake",
+    "sceneColors": false,
+    "values": {
+     "Lit Windows": 0.9
+    }
+   },
+   {
+    "name": "Neon",
+    "sceneColors": false,
+    "values": {
+     "Cool Windows": 0.85,
+     "Switch Speed": 0.6
+    }
+   }
+  ],
+  "source": "// A city at night. The outer skin is dark wall; whatever is set back from it\n// is a window. Raise Skin Radius well past the shape to put windows on every\n// wall. Each block switches its windows on and off on its own clock,\n// and whole districts are busier than others.\n// @section \"City\"\n// @param 0 \"Skin Shape\" default=0 min=0 max=1 step=1\n// @choice 0 \"Cube\" value=0\n// @choice 0 \"Ball\" value=1\n// @param 1 \"Skin Radius\" default=1 min=0.01 max=20 step=0.005\n// @param 2 \"Set Back\" default=0.02 min=0 max=2 step=0.001\n// @param 3 \"Block Size\" default=0.06 min=0.002 max=4 step=0.001\n// @param 4 \"Lit Windows\" default=0.55 min=0 max=1 step=0.01\n// @param 5 \"Switch Speed\" default=0.12 min=0 max=3 step=0.01\n// @param 6 \"Window Light\" default=1.5 min=0 max=6 step=0.01\n// @param 7 \"Cool Windows\" default=0.22 min=0 max=1 step=0.01\n// @param 12 \"Frame\" default=0.16 min=0 max=0.45 step=0.01\n// @section \"Walls\"\n// @param 8 \"Moonlight\" default=0.5 min=0 max=2 step=0.01\n// @group \"Wall Color\" color r=9 g=10 b=11 scene-colors\n// @param 9 \"Wall Red\" default=0.1 min=0 max=1 step=0.01\n// @param 10 \"Wall Green\" default=0.13 min=0 max=1 step=0.01\n// @param 11 \"Wall Blue\" default=0.22 min=0 max=1 step=0.01\nFORCE_INLINE float nightHash(float3 p) {\n    p = fract(p * float3(0.1031f, 0.1130f, 0.1369f));\n    p += dot(p, p.yzx + 33.33f);\n    return fract((p.x + p.y) * p.z);\n}\nFORCE_INLINE float3 Surface_NightWindows(SurfaceInput input, FormulaParams fp) {\n    float3 normal = input.normal * rsqrt(max(dot(input.normal, input.normal), 1e-30f));\n    float3 a = abs(input.position);\n    float out = fp.params[0] > 0.5f ? length(a) : max(a.x, max(a.y, a.z));\n    float back = (fp.params[1] - out) / max(fp.params[2], 1e-4f);\n    float window = smoothstep(0.6f, 1.4f, back);\n\n    float block = max(fp.params[3], 1e-3f);\n    // Blocks lie in the wall's own plane. Along the wall's normal they are much\n    // deeper, so a small change of depth does not swap a whole wall's windows.\n    float3 n = abs(normal);\n    float3 along = n.x >= n.y && n.x >= n.z ? float3(1.0f, 0.0f, 0.0f)\n                 : (n.y >= n.z ? float3(0.0f, 1.0f, 0.0f) : float3(0.0f, 0.0f, 1.0f));\n    float3 grid = input.position / (block * mix(float3(1.0f), float3(6.0f), along)) + 0.37f;\n    float3 cell = floor(grid);\n    float3 inset = 0.5f - abs(grid - cell - 0.5f);\n    inset = mix(inset, float3(0.5f), along);\n    float frame = clamp(fp.params[12], 0.0f, 0.45f);\n    window *= smoothstep(frame - 0.03f, frame + 0.03f, min(inset.x, min(inset.y, inset.z)) + 1e-3f);\n    float who = nightHash(cell + 17.0f);\n    float district = nightHash(floor(cell / 5.0f) + 91.0f);\n    float share = saturate(fp.params[4] * (0.45f + 1.1f * district));\n    // Each block draws a new number every turn of its own clock.\n    float clock = input.time * max(fp.params[5], 0.0f) + who * 7.0f;\n    float turn = floor(clock);\n    float now = nightHash(cell + turn * 3.0f) < share ? 1.0f : 0.0f;\n    float before = nightHash(cell + (turn - 1.0f) * 3.0f) < share ? 1.0f : 0.0f;\n    float lit = mix(before, now, smoothstep(0.0f, 0.08f, fract(clock)));\n\n    float tone = nightHash(cell + 53.0f);\n    float3 warm = mix(float3(1.0f, 0.5f, 0.14f), float3(1.0f, 0.83f, 0.5f), tone);\n    float3 glass = who < saturate(fp.params[7]) ? float3(0.35f, 0.75f, 1.0f) : warm;\n\n    float moon = 0.35f + 0.65f * saturate(dot(normal, normalize(input.cameraUp + 0.6f * input.cameraRight + 0.6f * input.cameraBack)));\n    float3 wall = input.useSceneColors ? input.baseColor * 0.3f\n                                       : float3(fp.params[9], fp.params[10], fp.params[11]);\n    float3 color = wall * moon * max(fp.params[8], 0.0f) * 2.0f;\n    color = mix(color, color * 0.35f, window);\n    color += glass * window * lit * max(fp.params[6], 0.0f) * (0.45f + 0.55f * tone);\n    // Colours above are as seen on screen; the renderer wants linear light.\n    float3 shown = max(color, float3(0.0f));\n    return shown * shown;\n}\n"
+ }
+}

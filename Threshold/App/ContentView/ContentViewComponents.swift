@@ -317,6 +317,49 @@ struct ExternalFileImportSheet: View {
 
 // MARK: - FPS Indicator (isolated to prevent 90Hz invalidation of ContentView)
 
+/// Which engine draws the scene, at the foot of every page.
+struct EngineNameLabel: View {
+    private var isVerified: Bool { EngineTrialSwitch.shared.draws }
+
+    var body: some View {
+        Label(isVerified ? EngineTrialSwitch.verifiedName : EngineTrialSwitch.standardName,
+              systemImage: isVerified ? "checkmark.seal.fill" : "cube")
+            .font(.caption)
+            .foregroundStyle(isVerified ? Color.cyan : .secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .help("The engine that is drawing the scene.")
+    }
+}
+/// Says over the viewport for a few seconds which engine draws, each time that changes. A headset draws its own in the scene.
+struct EngineNoticeView: View {
+    @State private var shown: EngineTrialSwitch.Notice?
+
+    var body: some View {
+        ZStack {
+            if let shown {
+                Text(shown.text)
+                    .font(.callout.weight(.semibold))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(.regularMaterial, in: Capsule())
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.top, 14)
+        .allowsHitTesting(false)
+        .task(id: EngineTrialSwitch.shared.notice) {
+            guard let notice = EngineTrialSwitch.shared.notice, notice != shown else { return }
+            withAnimation(.easeOut(duration: 0.25)) { shown = notice }
+            AccessibilityNotification.Announcement(notice.text).post()
+            do { try await Task.sleep(for: .seconds(3.5)) } catch { return }   // another one takes its place
+            withAnimation(.easeIn(duration: 0.25)) { shown = nil }
+            EngineTrialSwitch.shared.notice = nil
+        }
+    }
+}
+
 /// Standalone view that reads `renderMetrics.fps` so the ~2Hz render-loop updates
 /// only invalidate this small capsule, not the entire ContentView tree.
 struct FPSIndicatorView: View {
@@ -351,6 +394,13 @@ struct FPSIndicatorView: View {
         let metrics = appModel.renderMetrics
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
+                if EngineTrialSwitch.shared.enabled && EngineTrialSwitch.shared.status.isDrawing {
+                    // The same mark as at the foot of every page.
+                    Image(systemName: "checkmark.seal.fill")
+                        .foregroundStyle(Color.cyan)
+                        .help("The engine that is drawing the scene.")
+                        .accessibilityLabel(Text(EngineTrialSwitch.verifiedName))
+                }
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(metrics.fpsReadout)
                         .font(.system(size: 16, weight: .bold, design: .rounded))
@@ -366,7 +416,7 @@ struct FPSIndicatorView: View {
                 Text(metrics.upscalerPath.localizedDisplay)
                     .foregroundStyle(metrics.upscalerPath.hasPrefix("Temporal") ? Color.mint : .white)
                     .help("Active presentation path")
-                pipelineStatus
+                ShaderStatusLabel(appModel: appModel)
             }
             if showFrameGapsInHUD && p99GapMs > 0 && !metrics.fpsIsRenderRate {
                 Text("p95 \(p95GapMs, specifier: "%.1f") · p99 \(p99GapMs, specifier: "%.1f") ms · \(hitchCount) hitches")
@@ -382,26 +432,6 @@ struct FPSIndicatorView: View {
         .padding(.vertical, 6)
         .background(Color.black.opacity(0.84), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.2)))
-    }
-
-    // Both flags are written outside observation by the renderer.
-    private var pipelineStatus: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-            let specialized = appModel.isUsingSpecializedPipeline
-            let bake = appModel.shaderBakeState
-            HStack(spacing: 6) {
-                Image(systemName: specialized ? AppIcons.boltFill : AppIcons.boltSlash)
-                    .foregroundStyle(specialized ? Color.green : .orange)
-                    .help(specialized ? Text("Specialized pipeline") : Text("Generic pipeline"))
-                    .accessibilityLabel(specialized ? Text("Specialized pipeline") : Text("Generic pipeline"))
-                ShaderBakeIcon(state: bake)
-                    .frame(width: 16)
-                    .foregroundStyle(bake == .off ? Color.white.opacity(0.5) : .yellow)
-                    .help(Text("Bake Parameters — \(Text(bake.title))"))
-                    .accessibilityLabel("Bake Parameters")
-                    .accessibilityValue(Text(bake.title))
-            }
-        }
     }
 }
 

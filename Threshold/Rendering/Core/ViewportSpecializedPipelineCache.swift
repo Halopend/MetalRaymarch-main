@@ -185,8 +185,6 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
     private struct State: @unchecked Sendable {
         var wanted: Request?
         var draining = false
-        /// The request being built now.
-        var buildStage: ShaderCompileStage?
     }
 
     private let device: MTLDevice
@@ -312,20 +310,14 @@ final class ViewportSpecializedPipelineBuilder: @unchecked Sendable {
         }
     }
 
-    /// The variant being built, or nil when the queue is idle. A failed build
-    /// ends it, unlike the frame's own state, which stays unspecialized.
-    var buildStage: ShaderCompileStage? { state.withLock { $0.buildStage } }
-
     private func drainBuilds() {
         while true {
             let request: Request? = state.withLock { current in
                 guard let request = current.wanted else {
                     current.draining = false
-                    current.buildStage = nil
                     return nil
                 }
                 current.wanted = nil
-                current.buildStage = request.isParameterBake ? .baking : .optimizing
                 return request
             }
             guard let request else {

@@ -363,11 +363,11 @@ struct AnimationKeyframe: Codable, Identifiable, Equatable, Sendable {
         self.sphereRadius = try c.decodeIfPresent(Float.self, forKey: .sphereRadius) ?? 0.5
         self.fractalScale = try c.decodeIfPresent(Float.self, forKey: .fractalScale) ?? 2.8
         self.baseFractalIterations = try c.decodeIfPresent(Int.self, forKey: .baseFractalIterations)
-            .map { max(ControlCatalog.iterations.integerRange.lowerBound,
-                       min(ControlCatalog.iterations.integerRange.upperBound, $0)) } ?? 9
+            .map { max(ControlCatalog.iterations.allowedIntegerRange.lowerBound,
+                       min(ControlCatalog.iterations.allowedIntegerRange.upperBound, $0)) } ?? 9
         self.baseMaxRaySteps = try c.decodeIfPresent(Int.self, forKey: .baseMaxRaySteps)
-            .map { max(ControlCatalog.maxRaySteps.integerRange.lowerBound,
-                       min(ControlCatalog.maxRaySteps.integerRange.upperBound, $0)) } ?? 64
+            .map { max(ControlCatalog.maxRaySteps.allowedIntegerRange.lowerBound,
+                       min(ControlCatalog.maxRaySteps.allowedIntegerRange.upperBound, $0)) } ?? 64
         self.scale = try c.decodeIfPresent(Float.self, forKey: .scale) ?? 1.0
         self.positionX = try c.decodeIfPresent(Float.self, forKey: .positionX) ?? 0.0
         self.positionY = try c.decodeIfPresent(Float.self, forKey: .positionY) ?? 0.0

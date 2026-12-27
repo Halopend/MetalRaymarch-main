@@ -1,0 +1,62 @@
+// Clowning Around. Apply the original domain transforms once, before the
+// Kleinian loop. The fourth lane carries the distance divisor for both paths.
+// Let the marcher stop at the same octave boundaries as the live stack.
+#define THRESHOLD_CUSTOM_RADIAL_REPEAT float2(0.7255769968f, 0.0f)
+
+FORCE_INLINE float4 clowningAroundDomain(float3 p) {
+    // Scale Repeat, factor 2.0659227, phase zero.
+    const float2 repeatParams = THRESHOLD_CUSTOM_RADIAL_REPEAT;
+    const float repeatAmount = 0.15138534f;
+    float radius = length(p);
+    float octave = floor(log(max(radius, 1e-10f)) / repeatParams.x - repeatParams.y);
+    float scale = exp(-(octave + repeatParams.y) * repeatParams.x);
+    float divisor = max(mix(1.0f, scale, repeatAmount), 1e-3f);
+    if (radius >= 1e-10f) p = mix(p, p * scale, repeatAmount);
+
+    // Legacy eight-way Kaleidoscope about Y. Keep the signed wrap at
+    // each edge: the Kleinian cross-section depends on the sign of z.
+    const float segment = 0.39269906282f; // original packed Float.pi / 8
+    float r = length(p.xz);
+    float angle = r == 0.0f ? 0.0f : atan2(p.z, p.x);
+    float a = fmod(fabs(angle) + segment, 2.0f * segment) - segment;
+    float c;
+    float s = sincos(a, c);
+    p.xz = float2(c, s) * r;
+
+    // Single Box Fold on all three axes.
+    const float3 limit = float3(1.938062f);
+    p = clamp(p, -limit, limit) * 2.0f - p;
+
+    // Sphere Inversion about the origin, radius 2.2428055.
+    float factor = clamp(5.03017664f / max(dot(p, p), 1e-6f), 0.05f, 20.0f);
+    float inversion = mix(1.0f, factor, 0.80227697f);
+    return float4(p * inversion, divisor * inversion);
+}
+
+FORCE_INLINE float DE_ClowningAround(float3 pos, FormulaParams fp, float3x3 rot,
+                                     int iterations, int colorIterations,
+                                     thread OrbitData& orbit) {
+    float4 domain = clowningAroundDomain(pos);
+    return DE_Kleinian(domain.xyz, fp, rot, iterations, colorIterations, orbit) / domain.w;
+}
+
+FORCE_INLINE float DE_ClowningAround_Dist(float3 pos, FormulaParams fp, float3x3 rot,
+                                          int iterations) {
+    float4 domain = clowningAroundDomain(pos);
+    return DE_Kleinian_Dist(domain.xyz, fp, rot, iterations) / domain.w;
+}
+
+// Keep the original Kleinian lighting. Difference reduced, unscaled probes
+// against the full-iteration hit in the same folded coordinates.
+FORCE_INLINE float clowningAroundProbe(float3 pos, FormulaParams fp, int iterations) {
+    return DE_Kleinian_Dist(clowningAroundDomain(pos).xyz, fp, fp.rotMatrix1, iterations);
+}
+
+#define THRESHOLD_CUSTOM_NORMAL_GRADIENT clowningAroundGradient
+FORCE_INLINE float3 clowningAroundGradient(float3 pos, FormulaParams fp, int iterations,
+                                           float e, float hitDistance) {
+    float center = hitDistance * clowningAroundDomain(pos).w;
+    return float3(clowningAroundProbe(pos + float3(e, 0, 0), fp, iterations),
+                  clowningAroundProbe(pos + float3(0, e, 0), fp, iterations),
+                  clowningAroundProbe(pos + float3(0, 0, e), fp, iterations)) - center;
+}

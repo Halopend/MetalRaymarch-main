@@ -2,6 +2,7 @@
 import Foundation
 import Metal
 import simd
+import VerifiedEngine
 import Testing
 @testable import Threshold
 
@@ -462,6 +463,69 @@ struct FoveatedUpscaleFrameTests {
         let stillOff = try await Self.frame(rig, driver: driver, inputs: off, eyes: eyes, drawable: drawable)
         #expect(!stillOff.report.transient && !stillOff.report.resetCostModel && !stillOff.report.pathChanged)
         #expect(driver.upscaler.readyEntries.isEmpty)
+    }
+
+    @Test("The Verified Engine's small picture lands where its full one is, colour and depth", arguments: FoveatedUpscaleTests.formats)
+    func engineLands(format: MTLPixelFormat) async throws {
+        guard let rig = try await FoveatedUpscaleTests.rig(format) else { return }
+        let inputs = Self.inputs(rig, maps: [try rig.map(quality: FoveatedUpscaleTests.reducedQuality)], scale: 0.67)
+        let eyes = rig.eyes(), driver = FoveatedUpscaleDriver(device: rig.device, slotCount: 2), clear = rig.clear(passthrough: false)
+        let landed = try rig.drawable(), full = try rig.drawable()
+        Self.installLanding(rig, on: driver)
+        _ = try await Self.frame(rig, driver: driver, inputs: inputs, eyes: eyes, drawable: landed)
+        try await Self.waitForEntry(driver)
+        let frame = try #require(driver.prepare(
+            inputs: inputs, slot: 0, matrices: Self.matrices(eyes),
+            destinations: FoveatedUpscale.landingDestinations(inputs: inputs, colorTextures: [landed.color],
+                                                              depthTextures: [landed.depth], colorOverride: nil)))
+        // A ball with balls on it, with room around it in both eyes.
+        let head = eyes.uniforms.0.inverseModelViewMatrix, ahead = -SIMD3(head[2].x, head[2].y, head[2].z)
+        let at = SIMD3(head[3].x, head[3].y, head[3].z)
+        let ball = Node(.cubeRepeat(CubeRepeat(levels: 2)), placement: Placement(position: at + 4 * ahead, scale: 0.6 * simd_length(ahead)))
+        let scene = VerifiedEngine.Scene(nodes: [ball]), engine = try VerifiedEngine.Renderer(device: rig.device)
+        let cameras = Self.matrices(eyes).map { (projection: $0.projection, sceneFromEye: $0.modelView.inverse) }
+        let small = cameras.indices.map { EngineTrial.view(frame, eye: $0, sceneFromEye: cameras[$0].sceneFromEye, projection: cameras[$0].projection, viewer: at, far: 1000) }
+        #expect(small[0].width < inputs.eyes[0].physicalSize.width * 3 / 4)
+        var encoded = FoveatedUpscaleDriver.Encoded.nothing
+        try await rig.scene.run { command in
+            try engine.encode(scene, views: small, to: command)
+            for eye in small.indices { try EngineTrial.show(eye: eye, small[eye], in: frame, clear: clear, with: engine, to: command) }
+            encoded = driver.land(frame, commandBuffer: command, clearColor: clear, clearDepth: 0)
+        }
+        #expect(encoded == .landed)
+        try await rig.scene.run { command in
+            let views = cameras.indices.map { k in
+                let eye = inputs.eyes[k]
+                return EyeView(sceneFromEye: cameras[k].sceneFromEye, projection: cameras[k].projection, width: eye.physicalSize.width,
+                               height: eye.physicalSize.height, viewer: at, rates: eye.rateMap, layer: eye.layer, far: 1000)
+            }
+            try engine.encode(scene, views: views, to: command)
+            for (eye, view) in views.enumerated() {
+                let pass = MTLRenderPassDescriptor()
+                pass.colorAttachments[0].texture = full.color; pass.colorAttachments[0].slice = eye
+                pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store
+                pass.depthAttachment.texture = full.depth; pass.depthAttachment.slice = eye
+                pass.depthAttachment.loadAction = .clear; pass.depthAttachment.storeAction = .store
+                pass.renderTargetArrayLength = 1
+                let encoder = try #require(command.makeRenderCommandEncoder(descriptor: pass))
+                try engine.show(eye: eye, view: view, color: format, depth: .depth32Float, in: encoder)
+                encoder.endEncoding()
+            }
+        }
+        let mine = try await rig.read(landed, inputs: inputs), reference = try await rig.read(full, inputs: inputs)
+        for eye in 0..<2 {
+            let psnr = FoveatedUpscaleTests.psnr(mine[eye].color, reference[eye].color)
+            let shift = FoveatedUpscaleTests.registration(mine[eye], reference[eye])
+            let depths = zip(mine[eye].depth, reference[eye].depth), drawn = reference[eye].depth.count { $0 < 0.9999 }
+            // Here depth goes to 1 far away, so 1 less it is about one over the distance.
+            let same = depths.count { abs($0 - $1) <= 0.02 * (1 - min($0, $1)) + 2e-5 }
+            print("Verified Engine upscaled [\(FoveatedUpscaleTests.name(format)), eye \(eye)]: PSNR \(psnr) dB, shift \(shift), "
+                + "\(drawn) drawn, depth agrees on \(same) of \(reference[eye].depth.count)")
+            #expect((reference[eye].depth.count / 10..<reference[eye].depth.count * 9 / 10).contains(drawn))
+            #expect(psnr >= FoveatedUpscaleTests.psnrFloor(format), "eye \(eye): \(psnr) dB")
+            #expect(Double(same) > 0.95 * Double(reference[eye].depth.count), "eye \(eye): \(same)")
+            FoveatedUpscaleTests.expectRegistered(shift, "engine, eye \(eye)")
+        }
     }
 
     @Test("A landing pipeline that failed to build holds no entries: the pool is dropped and not refilled until a pipeline is installed")

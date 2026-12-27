@@ -68,43 +68,27 @@ struct Explained<Content: View>: View {
     }
 }
 
-struct ShaderBakeIcon: View {
-    let state: ShaderBakeState
-
-    var body: some View {
-        switch state {
-        case .baked:
-            Image(systemName: state.icon).foregroundStyle(Color.green)
-        case .compiling:
-            Image(systemName: state.icon).foregroundStyle(Color.red)
-        default:
-            Image(systemName: state.icon)
-        }
-    }
-}
-
-/// The renderer writes its bake decision outside observation, from the render
-/// loop. Poll it while the page is on screen. Nothing shows while baking is off.
-struct ShaderBakeStatusLabel: View {
+/// The one shader status, for the engine that draws. The renderer writes it
+/// outside observation, from the render loop, so poll it while it is on screen.
+struct ShaderStatusLabel: View {
     let appModel: AppModel
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-            let state = appModel.shaderBakeState
-            if state != .off {
-                Label {
-                    Text(state.title)
-                } icon: {
-                    ShaderBakeIcon(state: state)
-                }
-                    .font(.caption2)
-                    .foregroundStyle(state == .baked ? Color.green : .secondary)
+            let status = appModel.shaderStatus
+            HStack(spacing: 5) {
+                Image(systemName: status.icon)
+                    .foregroundStyle(status.level == .compiling ? Color.orange : .green)
+                Text(status.title)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Bake status")
-                    .accessibilityValue(Text(state.title))
+                if status.isBuilding { ProgressView().controlSize(.mini) }
             }
+            .help(Text(status.help))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Shader status")
+            .accessibilityValue(Text(status.title))
+            .accessibilityHint(Text(status.help))
         }
     }
 }

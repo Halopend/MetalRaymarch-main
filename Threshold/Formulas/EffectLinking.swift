@@ -173,8 +173,15 @@ extension SurfaceEffectConfig {
             atmosphereSlot = next.formula
             if let values { atmosphereValues = values }
         }
+        for index in moreAtmospheres.indices {
+            let layer = moreAtmospheres[index]
+            guard let next = change(layer.effect) else { continue }
+            let values = next.carry?({ layer.value(at: $0) })
+            moreAtmospheres[index].effect = next.formula
+            if let values { moreAtmospheres[index].values = values }
+        }
     }
-    fileprivate var slots: [EmbeddedFormula] { [effectSlot, atmosphereSlot].compactMap { $0 } }
+    fileprivate var slots: [EmbeddedFormula] { [effectSlot, atmosphereSlot].compactMap { $0 } + moreAtmospheres.map(\.effect) }
 
     /// Swaps in the catalog's version of the surface effect and of the
     /// atmosphere. True if either changed.

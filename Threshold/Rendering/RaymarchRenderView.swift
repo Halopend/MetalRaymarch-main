@@ -61,7 +61,6 @@ private func configureViewport(_ view: MTKView, appModel: AppModel,
         // compiler cache the activator installs from, so tapping a
         // prewarmed scene skips the ~10–40 s compile.
         appModel.warmCustomFormulaLibraryHandler = renderer.customFormulaPrecompiler(renderSettings: appModel.renderSettings)
-        appModel.specializedBuildStageHandler = renderer.specializedBuildStageReader()
     }
     appModel.viewportCommandHandler = { [weak inputController] command in
         switch command {
@@ -428,7 +427,8 @@ final class ViewportRenderer {
             let scale = exp(-cycles * Double(now.p1))
             let size = simd_double4x4(diagonal: SIMD4(scale, scale, scale, 1))
             guard now.type == SpaceWarpKind.spiralRepeat.rawValue else { return size }
-            let axis = SIMD3<Double>(Double(now.axisX), Double(now.axisY), Double(now.axisZ))
+            // The packed length is the initial radius.
+            let axis = simd_normalize(SIMD3<Double>(Double(now.axisX), Double(now.axisY), Double(now.axisZ)))
             let turn = cycles * Double(now.strength) * .pi / 180
             return simd_double4x4(simd_quatd(angle: turn, axis: axis)) * size
         }
@@ -722,6 +722,9 @@ final class ViewportRenderer {
     private let depthState: MTLDepthStencilState
     private let depthPixelFormat: MTLPixelFormat
     private let colorPixelFormat: MTLPixelFormat
+    private let engineTrial = EngineTrialDriver()
+    /// The verified engine, while it draws this frame's scene pass.
+    private var trialEngine: EngineTrial?
 
     /// Display EDR headroom in SDR-white units, stamped by the view delegate
     /// each frame (NSScreen/UIScreen current value; 1 = SDR). Forwarded to the
@@ -1092,7 +1095,11 @@ final class ViewportRenderer {
         let frameSlot = uniformBufferIndex
         let uniformBuffer = uniformBuffers[frameSlot]
         uniformBufferIndex = (uniformBufferIndex + 1) % uniformBuffers.count
-        writeUniforms(to: uniformBuffer, appModel: appModel, frame: prepareSceneFrame(appModel: appModel, benchmark: true))
+        let sceneFrame = prepareSceneFrame(appModel: appModel, benchmark: true)
+        writeUniforms(to: uniformBuffer, appModel: appModel, frame: sceneFrame)
+        // `THRESHOLD_VERIFIED_ENGINE=1` measures and pictures the verified engine, once it is ready.
+        trialEngine = engineTrial.engine(for: sceneFrame.settings, uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0, device: device)
+        defer { trialEngine = nil }
 
         let benchBuffer = benchCounterBuffers[frameSlot]
         let collectSteps = BenchmarkManager.shared.shouldCollectSteps
@@ -1922,7 +1929,12 @@ final class ViewportRenderer {
         }
         #endif
 
-        guard let activePipeline = resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else {
+        // The Verified Engine trial draws the scene pass. Choosing this renderer's own pipeline would also build new shaders
+        // for it, so that waits until it draws again.
+        trialEngine = engineTrial.engine(for: sceneFrame.settings, uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0, bakeRequest: appModel.shaderBakeRequests.load(ordering: .relaxed), device: device)
+        if trialEngine != nil { appModel.shaderStatus = engineTrial.shaderStatus }
+        defer { trialEngine = nil }
+        guard let activePipeline = trialEngine != nil ? genericPipelineSlot.current : resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else {
             // Cannot happen after the top-of-frame guard, but keep the in-flight
             // gate balanced: the completed handler above signals on commit.
             commandBuffer.commit()
@@ -2262,6 +2274,14 @@ final class ViewportRenderer {
                                     benchBuffer: MTLBuffer) -> Bool {
         let target = descriptor.colorAttachments[0].texture
         let uniforms = uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0
+        if let trialEngine {
+            do {
+                try trialEngine.encode(uniforms, into: descriptor, to: commandBuffer)
+                engineTrial.drew(width: target?.width ?? 0, height: target?.height ?? 0)
+                marchGuide.invalidate()
+                return true
+            } catch { engineTrial.fail(error) }
+        }
         let guideParams = marchGuide.beginFrame(uniforms: uniforms,
                                                 width: target?.width ?? 1,
                                                 height: target?.height ?? 1)
@@ -2332,7 +2352,7 @@ final class ViewportRenderer {
     /// the current settings when available, otherwise the generic pipeline.
     /// Kicks off an async build the first time a configuration is seen so future
     /// frames get the fully-unrolled fast path without hitching the render thread.
-    /// Updates `appModel.isUsingSpecializedPipeline` (drives the bolt indicator).
+    /// Updates `appModel.isUsingSpecializedPipeline` (startup waits for it).
     /// While a WarpStackBakeJudge trial runs, report this frame's GPU time to it.
     private func attachWarpStackJudgeSample(_ commandBuffer: MTLCommandBuffer) {
         guard let tag = warpStackTrial else { return }
@@ -2438,7 +2458,8 @@ final class ViewportRenderer {
         }
         // The builder keeps only the latest request, so nothing is asked for
         // behind a build still in flight; one that failed lets the next have its turn.
-        func build(_ variants: [ScenePipelineVariant]) {
+        // Returns what is being built.
+        @discardableResult func build(_ variants: [ScenePipelineVariant]) -> ScenePipelineVariant.Kind? {
             for variant in variants where lookup(variant) == nil {
                 let cache = variant.kind == .parameters ? literalCache : specializedPipelineCache
                 if let ticket = cache.beginBuildIfNeeded(variant.key) {
@@ -2453,10 +2474,11 @@ final class ViewportRenderer {
                         deviceQualityMode: deviceTier?.qualityMode,
                         customLibrary: custom.library, variant: variant
                     ), urgent: isLoadingScreenVisible)
-                    return
+                    return variant.kind
                 }
-                if cache.isBuilding(variant.key) { return }
+                if cache.isBuilding(variant.key) { return variant.kind }
             }
+            return nil
         }
         let options = ScenePipelineSelector.Options(
             bakesSwitches: !Self.benchSkipsConstant("switches"),
@@ -2478,8 +2500,7 @@ final class ViewportRenderer {
             // Benchmark captures wait for the pipeline of their own values.
             usingParameterLiterals = selection.source == .parameters
             warpStackTrial = selection.trial
-            appModel.shaderBakeState = selection.bakeState
-            build(selection.builds)
+            appModel.shaderStatus = selection.status(building: build(selection.builds))
         } else {
             // Nothing is drawn (the viewport is covered): only prepare.
             build(structural.builds)
@@ -2521,11 +2542,6 @@ final class ViewportRenderer {
                 surfaceEffect: surface, device: device, builder: builder)
             if let prepared { renderSettings.registerPreparedShader(prepared, for: formula) }
         }
-    }
-
-    /// Reads what the build queue is working on, for the viewport's compile status.
-    func specializedBuildStageReader() -> @Sendable () -> ShaderCompileStage? {
-        { [weak builder = specializedPipelineBuilder] in builder?.buildStage }
     }
 
     /// A `@Sendable` recompile closure for `AppModel.forceShaderRecompileHandler`,

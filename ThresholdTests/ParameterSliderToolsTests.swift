@@ -24,6 +24,26 @@ struct ParameterSliderToolsTests {
         #expect(tools.effectiveRange(for: "twist", default: 0...2) == -2...8)
     }
 
+    #if os(macOS)
+    @Test("Four safety-limited controls accept a raised maximum, up to a ceiling",
+          arguments: [(ControlCatalog.iterations, 40.0, 64.0), (ControlCatalog.colorIterations, 32, 64),
+                      (ControlCatalog.maxRaySteps, 400, 800), (ControlCatalog.boundingShapeRadius, 25.5, 100)])
+    @MainActor
+    func raisedMaximum(spec: ControlSpec, raised: Double, ceiling: Double) {
+        let (tools, defaults, suite) = makeTools()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let base = Double(spec.range.lowerBound)...Double(spec.range.upperBound)
+
+        #expect(!tools.setBound(.lower, to: base.lowerBound - 1, for: spec.id, default: base))
+        #expect(tools.setBound(.upper, to: raised, for: spec.id, default: base))
+        #expect(tools.effectiveRange(for: spec.id, default: base) == base.lowerBound...raised)
+        #expect(tools.setBound(.upper, to: 1_000_000, for: spec.id, default: base))
+        #expect(tools.effectiveRange(for: spec.id, default: base) == base.lowerBound...ceiling)
+        #expect(tools.setBound(.upper, to: base.lowerBound, for: spec.id, default: base))
+        #expect(!tools.isOverridden(spec.id), "never lowered below the built-in maximum")
+    }
+    #endif
+
     @Test("Overriding one bound keeps the other built-in")
     @MainActor
     func overrideOneBound() {
@@ -197,4 +217,40 @@ struct FormulaRangeOverrideClampTests {
         settings.setManualFormulaParamOverride(index: 4, value: 4.5)
         #expect(FormulaCatalog.getParam(settings.formulaParams, index: 4) == 4.5)
     }
+
+    #if os(macOS)
+    @Test("Render settings accept values up to a raised maximum, and no further")
+    @MainActor
+    func raisedSafetyLimits() {
+        defer { ParameterRangeOverrides.publish([:]) }
+        func apply() -> RenderSettings {
+            let settings = RenderSettings()
+            settings.baseFractalIterations = 1_000
+            settings.baseMaxRaySteps = 100_000
+            settings.colorIterations = 1_000
+            settings.boundingShapeRadius = 1_000
+            return settings
+        }
+
+        ParameterRangeOverrides.publish([:])
+        let builtIn = apply()
+        #expect(builtIn.baseFractalIterations == 24)
+        #expect(builtIn.baseMaxRaySteps == 200)
+        #expect(builtIn.colorIterations == 16)
+        #expect(builtIn.boundingShapeRadius == 10)
+
+        ParameterRangeOverrides.publish([
+            ControlCatalog.iterations.id: .init(lower: nil, upper: 40),
+            ControlCatalog.maxRaySteps.id: .init(lower: nil, upper: 400),
+            ControlCatalog.colorIterations.id: .init(lower: nil, upper: 32),
+            ControlCatalog.boundingShapeRadius.id: .init(lower: nil, upper: 1_000_000),
+        ])
+        let raised = apply()
+        #expect(raised.baseFractalIterations == 40)
+        #expect(raised.fractalIterations == 40)
+        #expect(raised.baseMaxRaySteps == 400)
+        #expect(raised.colorIterations == 32)
+        #expect(raised.boundingShapeRadius == 100)
+    }
+    #endif
 }

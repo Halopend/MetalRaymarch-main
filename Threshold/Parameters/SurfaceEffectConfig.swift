@@ -2,6 +2,25 @@ import Foundation
 import simd
 import Synchronization
 
+/// One more atmosphere on top of the scene's first, with its own values.
+struct AtmosphereLayer: Codable, Equatable, Sendable, Identifiable {
+    var id = UUID()
+    /// May be a reference to one this device does not have. It is then kept, and not drawn.
+    var effect: EmbeddedFormula
+    var values: [Float] = []
+
+    func value(at index: Int) -> Float {
+        let standard = effect.params.first { $0.index == index }?.default ?? 0
+        guard values.indices.contains(index), values[index].isFinite else { return standard }
+        return values[index]
+    }
+    mutating func setValue(_ value: Float, at index: Int) {
+        guard (0..<16).contains(index), value.isFinite else { return }
+        while values.count <= index { values.append(self.value(at: values.count)) }
+        values[index] = value
+    }
+}
+
 /// Scene-owned shading written in Metal: the surface shader and the custom
 /// atmosphere, each with its own parameter bank. A nil effect selects the
 /// standard renderer; a nil atmosphere adds none. Both definitions travel
@@ -20,6 +39,21 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
     /// As `effectReference`, for the atmosphere: none is drawn meanwhile.
     private(set) var atmosphereReference: FormulaReference?
     var atmosphereValues: [Float] = []
+    /// Atmospheres after the first, in order. The Verified Engine draws them all; the Standard Engine has room for one.
+    var moreAtmospheres: [AtmosphereLayer] = []
+    static let maximumAtmospheres = 8
+    /// Every atmosphere of the scene's own, in the order they apply. Fog and glow come before them.
+    var atmospheres: [AtmosphereLayer] {
+        get { (atmosphereSlot.map { [AtmosphereLayer(id: Self.firstID, effect: $0, values: atmosphereValues)] } ?? []) + moreAtmospheres }
+        set {
+            let kept = newValue.prefix(Self.maximumAtmospheres)
+            atmosphereSlot = kept.first?.effect
+            atmosphereValues = kept.first?.values ?? []
+            // The place, not the atmosphere, has the first one's id.
+            moreAtmospheres = kept.dropFirst().map { layer in var next = layer; if next.id == Self.firstID { next.id = UUID() }; return next }
+        }
+    }
+    static let firstID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
     /// Count every step for an atmosphere that reads them (Iteration Glow), by
     /// not letting rays skip space the last frame found open. Slower; off, the
     /// glow is missing or patchy in empty space.
@@ -36,7 +70,7 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         self.useSceneColors = useSceneColors
     }
 
-    enum CodingKeys: String, CodingKey { case effect, parameterValues, useSceneColors, atmosphere, atmosphereValues, fullStepGlow }
+    enum CodingKeys: String, CodingKey { case effect, parameterValues, useSceneColors, atmosphere, atmosphereValues, moreAtmospheres, fullStepGlow }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let decodedEffect = try c.decodeIfPresent(EmbeddedFormula.self, forKey: .effect)
@@ -59,6 +93,13 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         }
         atmosphere = decodedAtmosphere?.isReference == true ? nil : decodedAtmosphere
         atmosphereValues = Array((try c.decodeIfPresent([Float].self, forKey: .atmosphereValues) ?? []).prefix(16))
+        moreAtmospheres = Array((try c.decodeIfPresent([AtmosphereLayer].self, forKey: .moreAtmospheres) ?? []).prefix(Self.maximumAtmospheres - 1))
+        for layer in moreAtmospheres {
+            guard layer.effect.effectKind == .atmosphere else {
+                throw DecodingError.dataCorruptedError(forKey: .moreAtmospheres, in: c, debugDescription: "Expected an atmosphere effect")
+            }
+            if !layer.effect.isReference { try layer.effect.validate() }
+        }
         fullStepGlow = try c.decodeIfPresent(Bool.self, forKey: .fullStepGlow) ?? false
     }
 
@@ -70,6 +111,7 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         let writtenAtmosphere = atmosphere ?? atmosphereReference.map(EmbeddedFormula.init(reference:))
         try c.encodeIfPresent(writtenAtmosphere, forKey: .atmosphere)
         if writtenAtmosphere != nil { try c.encode(atmosphereValues, forKey: .atmosphereValues) }
+        if !moreAtmospheres.isEmpty { try c.encode(moreAtmospheres, forKey: .moreAtmospheres) }
         if fullStepGlow { try c.encode(true, forKey: .fullStepGlow) }
     }
 
@@ -118,6 +160,16 @@ struct SurfaceEffectConfig: Codable, Equatable, Sendable {
         guard (0..<16).contains(index), value.isFinite else { return }
         while atmosphereValues.count <= index { atmosphereValues.append(atmosphereValue(at: atmosphereValues.count)) }
         atmosphereValues[index] = value
+    }
+    /// Puts a new version of an atmosphere where the scene has it, keeping the values of parameters it still has, or adds it.
+    mutating func use(_ next: EmbeddedFormula) {
+        if let place = atmospheres.firstIndex(where: { $0.effect.id == next.id }) {
+            let old = atmospheres[place]
+            var layer = AtmosphereLayer(id: old.id, effect: next)
+            for param in next.params where old.effect.params.contains(where: { $0.index == param.index }) { layer.setValue(old.value(at: param.index), at: param.index) }
+            atmospheres[place] = layer
+        } else if atmospheres.count < Self.maximumAtmospheres { atmospheres.append(AtmosphereLayer(effect: next)) }
+        else { atmospheres[atmospheres.count - 1] = AtmosphereLayer(effect: next) }
     }
     /// Swaps in an atmosphere, keeping values of parameters the new one still has.
     mutating func setAtmosphere(_ next: EmbeddedFormula?) {
@@ -411,12 +463,16 @@ enum BundledAtmosphereEffects {
     static let heightFog = EmbeddedFormula(
         schemaVersion: 2, kind: .atmosphere, id: "threshold.atmosphere.heightFog", name: "Height Fog",
         category: "Atmospheres",
-        formulaDescription: "Fog that pools below a height and thins above it, in the fog's tint.",
+        formulaDescription: "Fog that pools below a height and thins above it.",
         functionStem: "HeightFog",
         metalSource: """
         // @param 0 "Height" default=0 min=-3 max=3 step=0.01
         // @param 1 "Falloff" default=1.5 min=0.1 max=8 step=0.01
         // @param 2 "Density" default=0.6 min=0 max=2 step=0.01
+        // @group "Color" color r=3 g=4 b=5
+        // @param 3 "Red" default=0.08 min=0 max=1 step=0.005
+        // @param 4 "Green" default=0.08 min=0 max=1 step=0.005
+        // @param 5 "Blue" default=0.08 min=0 max=1 step=0.005
         float3 Atmosphere_HeightFog(AtmosphereInput input, FormulaParams fp) {
             float distance = min(input.distance, 20.0f);
             // Average height along the ray, sampled at a few points.
@@ -426,14 +482,16 @@ enum BundledAtmosphereEffects {
                 amount += exp(-max(y - fp.params[0], 0.0f) * fp.params[1]);
             }
             float fog = 1.0f - exp(-amount / 6.0f * distance * fp.params[2] * 0.25f);
-            float3 tint = max(input.fogColor, float3(0.02f));
-            return mix(input.color, tint * 4.0f, saturate(fog));
+            return mix(input.color, float3(fp.params[3], fp.params[4], fp.params[5]), saturate(fog));
         }
         """,
         params: [
             FormulaParamDescriptor(index: 0, name: "Height", default: 0, min: -3, max: 3, step: 0.01),
             FormulaParamDescriptor(index: 1, name: "Falloff", default: 1.5, min: 0.1, max: 8, step: 0.01),
             FormulaParamDescriptor(index: 2, name: "Density", default: 0.6, min: 0, max: 2, step: 0.01),
+            FormulaParamDescriptor(index: 3, name: "Red", default: 0.08, min: 0, max: 1, step: 0.005),
+            FormulaParamDescriptor(index: 4, name: "Green", default: 0.08, min: 0, max: 1, step: 0.005),
+            FormulaParamDescriptor(index: 5, name: "Blue", default: 0.08, min: 0, max: 1, step: 0.005),
         ])
 
     static let depthTint = EmbeddedFormula(
@@ -504,5 +562,29 @@ enum BundledAtmosphereEffects {
         ])
     static let iterationGlowID = "threshold.atmosphere.iterationGlow"
 
-    static let all = [heightFog, depthTint, iterationGlow]
+    /// What `applyGlow` adds to every scene in ShaderMath.h, as an effect. The Verified Engine draws it only where it is added.
+    static let surfaceHaze = EmbeddedFormula(
+        schemaVersion: 2, kind: .atmosphere, id: "threshold.atmosphere.surfaceHaze", name: "Surface Haze",
+        category: "Atmospheres",
+        formulaDescription: "A faint light wherever rays pass close to a surface. The Standard Engine always adds it, by the Glow slider's value, so this one is for the Verified Engine.",
+        functionStem: "SurfaceHaze",
+        metalSource: """
+        // @param 0 "Intensity" default=1 min=0 max=4 step=0.01
+        // @group "Color" color r=1 g=2 b=3
+        // @param 1 "Red" default=0.07 min=0 max=1 step=0.005
+        // @param 2 "Green" default=0.11 min=0 max=1 step=0.005
+        // @param 3 "Blue" default=0.2 min=0 max=1 step=0.005
+        float3 Atmosphere_SurfaceHaze(AtmosphereInput input, FormulaParams fp) {
+            float near = saturate(input.glow * fp.params[0]);
+            return input.color + near * near * float3(fp.params[1], fp.params[2], fp.params[3]);
+        }
+        """,
+        params: [
+            FormulaParamDescriptor(index: 0, name: "Intensity", default: 1, min: 0, max: 4, step: 0.01),
+            FormulaParamDescriptor(index: 1, name: "Red", default: 0.07, min: 0, max: 1, step: 0.005),
+            FormulaParamDescriptor(index: 2, name: "Green", default: 0.11, min: 0, max: 1, step: 0.005),
+            FormulaParamDescriptor(index: 3, name: "Blue", default: 0.2, min: 0, max: 1, step: 0.005),
+        ])
+
+    static let all = [heightFog, depthTint, iterationGlow, surfaceHaze]
 }

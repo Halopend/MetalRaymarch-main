@@ -263,5 +263,5 @@ func assembleUniforms(settings: RenderSettingsSnapshot,
                     boundingShapeCenter: platform.boundingShapeCenter,
                     atmosphereEffect: settings.surfaceEffect.atmosphereUniforms,
                     foldSeams: settings.foldSeams.uniforms,
-                    marchHeatmapEnabled: MarchHeatmapSwitch.isEnabled ? 1 : 0)
+                    marchHeatmapEnabled: FoveationViewSwitch.isEnabled ? 2 : (MarchHeatmapSwitch.isEnabled ? 1 : 0))
 }

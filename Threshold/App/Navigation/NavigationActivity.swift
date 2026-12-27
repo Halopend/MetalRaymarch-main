@@ -28,10 +28,9 @@ extension ControlStateStore {
             return !lighting.filterLayers.activeLayers.isEmpty
         case .route(.look(.surface)):
             return display.surfaceEffect?.effect != nil || display.lightingMode == .simple
-                || display.surfaceEffect?.atmosphere != nil
         case .route(.look(.atmosphere)):
             return lighting.glowEffect.enabled || lighting.bloomEffect.enabled
-                || lighting.fogEffect.enabled
+                || lighting.fogEffect.enabled || display.surfaceEffect?.atmospheres.isEmpty == false
         case .route(.look(.colorCycling)):
             return activeColorCycleCount > 0
         case .route(.look(.motion)):

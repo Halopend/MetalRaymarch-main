@@ -568,6 +568,7 @@ extension AppModel {
         let surface = renderSettings.surfaceEffect
         context.surfaceName = surface.effect?.name
         context.atmosphereName = surface.atmosphere?.name
+        context.replacedAtmosphereName = surface.atmospheres.first { $0.effect.id == formula.id }?.effect.name
         context.filterLayerCount = renderSettings.filterLayers.count
         if let existing = formulaLibrary.entries.first(where: { $0.formula.id == formula.id })?.formula {
             // Same source with other presets still replaces the library's file.

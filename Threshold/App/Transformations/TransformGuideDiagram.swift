@@ -991,7 +991,8 @@ enum TransformGuideArt {
             return s >= 1 ? String(localized: "The distance to the nearest ring becomes the new radius") : blend(String(localized: "Move toward the distance to the nearest ring"))
         case .scaleRepeat:
             let factor = fmt(max(Double(op.p1), 1.1))
-            return blend(String(localized: "Dashed: the part of the shape that is kept, between radius 1 and \(factor). Coloured: where it appears, ×\(factor) bigger in each ring."))
+            let inner = initialRadius(op), outer = fmt(inner * max(Double(op.p1), 1.1))
+            return blend(String(localized: "Dashed: the part of the shape that is kept, between radius \(fmt(inner)) and \(outer). Coloured: where it appears, ×\(factor) bigger in each ring."))
         case .compressionShells:
             let core = min(max(Double(op.axis.x), 0.05), 0.95)
             return String(localized: "Adjacent shells push in opposite directions. The middle \(String(format: "%.0f", locale: .current, 100 * core))% of each shell shifts evenly.")
@@ -1104,6 +1105,8 @@ enum TransformGuideArt {
             return pair(.bounds, op.kind == .scaleRepeat
                         ? String(localized: "Zoom Phase grows every copy toward the next. At 1, each copy has taken the next one's place.")
                         : String(localized: "Zoom Phase moves the rings through one cycle"))
+        case (.scaleRepeat, .axisX), (.spiralRepeat, .param3):
+            return pair(.bounds, String(localized: "Initial Radius moves every ring edge, and changes which part of the shape is kept"))
         case (.boxFold, .param1), (.tiling, .param1):
             if op.kind == .tiling && tilingEdges(op) == .zero { return nil }
             return pair(.bounds, op.kind == .boxFold ? String(localized: "Fold Limit moves all six walls") : String(localized: "Cell Size scales all repeating directions"))
@@ -1211,7 +1214,7 @@ enum TransformGuideArt {
             // Hold the camera through a complete zoom so the copies grow
             // relative to the grid rather than zooming the camera with them.
             let factor = max(Double(op.p1), 1.1)
-            camera.extent = 1.1 * factor * factor
+            camera.extent = 1.1 * initialRadius(op) * factor * factor
         } else if let live = handle(op, time: 2.2, turn: turn, size: size, point: base.point) {
             camera.extent = max(camera.extent, live.projection.extent)
         }
@@ -1438,7 +1441,7 @@ enum TransformGuideArt {
         case .shells:
             extent = max(upper * 1.1, Double(initial.p1) * 3.25)
         case .scaleRepeat, .spiralRepeat:
-            extent = max(4.25, Double(initial.p1) * 1.15)
+            extent = max(4.25, Double(initial.p1) * initialRadius(initial) * 1.15)
         default:
             var maximum = initial
             maximum[field] = max(initial[field], Float(upper))
@@ -1574,9 +1577,10 @@ enum TransformGuideArt {
             example = (basis.u * cos(2.3) + basis.v * sin(2.3)) * (r * 1.1)
         case .spiralRepeat:
             let factor = max(Double(op.p1), 1.1)
-            let outer = factor * pow(factor, fraction(Double(op.p2)))
+            let inner = initialRadius(op)
+            let outer = inner * factor * pow(factor, fraction(Double(op.p2)))
             camera = GuideProjection(size: size, extent: outer * 1.1, yaw: turn, tilt: 0)
-            example = V(0.8, 0.6, 0) / sqrt(factor)
+            example = V(0.8, 0.6, 0) * inner / sqrt(factor)
         case .juliaStep:
             // Every preimage of the unit circle lies inside R² − |c| = R.
             let bound = 0.5 + sqrt(0.25 + hypot(Double(op.p1), Double(op.p2)))
@@ -1593,10 +1597,11 @@ enum TransformGuideArt {
             let step = max(Double(op.p1), shells ? 0.1 : 1.1)
             let plot = CGSize(width: size.width >= 170 ? size.width - 86 : size.width, height: size.height)
             // Scale Repeat shows the kept band and one ring of copies around it.
-            let extent = shells ? step * 3.25 : max(step * step * 0.8, step * 1.25)
+            let inner = initialRadius(op)
+            let extent = shells ? step * 3.25 : inner * max(step * step * 0.8, step * 1.25)
             camera = GuideProjection(size: plot, extent: extent, tilt: 0)
             // Scale Repeat: start one ring out, so the point has a band to shrink into.
-            example = V(0.8, 0.6, 0) * (shells ? 2.35 * step : step * step.squareRoot())
+            example = V(0.8, 0.6, 0) * (shells ? 2.35 * step : inner * step * step.squareRoot())
         case .mandelboxStep:
             return mandelboxHandle(op, turn: turn, size: size, point: point)
         case .coxeter, .icosahedralCut:
@@ -1948,7 +1953,7 @@ enum TransformGuideArt {
         guard r >= 1e-10 else { return p }
         let phase = fraction(Double(op.p2))
         let logScale = log(max(1.1, Double(op.p1)))
-        let k = floor(log(r) / logScale - phase) + phase
+        let k = floor(log(r / initialRadius(op)) / logScale - phase) + phase
         let axis = V(spaceWarpUnitAxis(op.axis, for: .spiralRepeat))
         return rotated(p, about: axis, angle: k * guideAngle(op)) * exp(-k * logScale)
     }
@@ -2136,7 +2141,8 @@ enum TransformGuideArt {
         let n = V(spaceWarpUnitAxis(op.axis, for: .spiralRepeat))
         // Keep even the corners inside one band. Narrow bands need a
         // rounder outline, while wide ones can hold a full superellipse.
-        let innerRadius = max(1 + 0.06 * (factor - 1), 0.74 * factor)
+        let start = initialRadius(op)
+        let innerRadius = start * max(1 + 0.06 * (factor - 1), 0.74 * factor)
         let squareness = min(1.0, (factor - 1) * 3.2)
         let outline: [V] = (0..<64).map { index in
             let theta = Double(index) * .pi / 32
@@ -2153,7 +2159,7 @@ enum TransformGuideArt {
         for i in first...32 {
             let k = Double(i) - phase
             let scale = pow(factor, -k)
-            if scale * factor * pen.scale < 3 { break }
+            if start * scale * factor * pen.scale < 3 { break }
             let a = k * guideAngle(op) * warp
             let copy = outline.map { rotated($0, about: n, angle: a) * scale }
             let color = i < 0 ? GuidePen.tint.opacity(1 - phase) : GuidePen.tint
@@ -2615,6 +2621,15 @@ enum TransformGuideArt {
         }
     }
 
+    /// Where the band a radial repeat keeps begins. Every other step starts at 1.
+    static func initialRadius(_ op: SpaceWarpOpValue) -> Double {
+        switch op.kind {
+        case .scaleRepeat: max(Double(op.axis.x), 0.05)
+        case .spiralRepeat: max(Double(op.p3), 0.05)
+        default: 1
+        }
+    }
+
     /// The two radial repeats preserve direction. At full strength Shells
     /// returns a distance, while Scale Repeat wraps the log of the radius.
     static func repeatRadius(_ r: Double, op: SpaceWarpOpValue) -> Double {
@@ -2627,9 +2642,7 @@ enum TransformGuideArt {
             target = abs(shifted - spacing * (shifted / spacing).rounded())
         } else {
             let logS = log(max(Double(op.p1), 1.1))
-            // Scale Repeat's rings start at its Initial Radius.
-            let base = op.kind == .scaleRepeat && op.axis.x > 0 ? max(Double(op.axis.x), 0.01) : 1
-            let octave = (log(r / base) / logS - phase).rounded(.down)
+            let octave = (log(r / initialRadius(op)) / logS - phase).rounded(.down)
             target = r * exp(-(octave + phase) * logS)
         }
         return r + (target - r) * min(max(Double(op.strength), 0), 1)
@@ -2642,13 +2655,14 @@ enum TransformGuideArt {
         let linear = op.kind == .shells
         let step = max(Double(op.p1), linear ? 0.1 : 1.1)
         let phase = fraction(Double(op.p2))
+        let base = initialRadius(op)
         let gap = 3 / scale
         var next = gap
         var radii = [Double]()
         while next <= extent && radii.count < 64 {
-            let index = linear ? next / step : log(next) / log(step)
+            let index = linear ? next / step : log(next / base) / log(step)
             let power = ceil(index - phase) + phase
-            let radius = linear ? step * power : pow(step, power)
+            let radius = linear ? step * power : base * pow(step, power)
             guard radius <= extent else { break }
             radii.append(radius)
             next = radius + gap
@@ -2657,13 +2671,13 @@ enum TransformGuideArt {
     }
 
     /// What Scale Repeat looks like, not just where one point goes. Only the
-    /// part of the shape between radius 1 and s is ever sampled (dashed), and it
+    /// part of the shape between the initial radius R and R·s is ever sampled (dashed), and it
     /// reappears in every ring, scaled by s^(k + phase) (coloured). The sample
     /// point shows the mechanism: the shader shrinks it into that band.
     private static func drawScaleRepeat(_ op: SpaceWarpOpValue, pen: GuidePen) {
         let s = max(Double(op.p1), 1.1)
+        let inner = initialRadius(op)
         let phase = fraction(Double(op.p2))
-        let base = op.axis.x > 0 ? max(Double(op.axis.x), 0.01) : 1   // Initial Radius
         guard let p = pen.start else { return }
         let width = pen.projection.size.width
         let view = GuidePen(ctx: pen.ctx, projection: pen.projection)
@@ -2673,8 +2687,8 @@ enum TransformGuideArt {
             return Path(ellipseIn: CGRect(x: centre.x - r, y: centre.y - r, width: 2 * r, height: 2 * r))
         }
         // The kept band never moves: it is where every sample lands.
-        var band = circle(s * base)
-        band.addPath(circle(base))
+        var band = circle(inner * s)
+        band.addPath(circle(inner))
         pen.ctx.fill(band, with: .color(GuidePen.wash), style: FillStyle(eoFill: true))
 
         // A lopsided flag, so each copy reads as the same shape, scaled and
@@ -2684,28 +2698,28 @@ enum TransformGuideArt {
         let motif: [(Double, Double)] = [(0.1, 0), (0.92, 0.5), (0.62, 0.05), (0.85, -0.22)]
         func shape(_ scale: Double) -> [V] {
             motif.map { across, turn in
-                let r = (1 + across * (s - 1)) * scale
+                let r = inner * (1 + across * (s - 1)) * scale
                 return V(cos(direction + turn), sin(direction + turn), 0) * r
             }
         }
         // Copies from the outermost visible ring inward, until they are
         // smaller than a few pixels.
         let logS = log(s)
-        var k = Int(ceil(log(view.extent * 1.5 / base) / logS - phase))
+        var k = Int(ceil(log(view.extent * 1.5 / inner) / logS - phase))
         while k > -64 {
-            let scale = base * exp((Double(k) + phase) * logS)
-            if s * scale * view.scale < 4 { break }
-            if scale <= view.extent * 1.5 {
-                pen.ctx.stroke(circle(scale), with: .color(GuidePen.faint), lineWidth: 0.7)
+            let scale = exp((Double(k) + phase) * logS)
+            if inner * s * scale * view.scale < 4 { break }
+            if inner * scale <= view.extent * 1.5 {
+                pen.ctx.stroke(circle(inner * scale), with: .color(GuidePen.faint), lineWidth: 0.7)
                 let copy = shape(scale)
                 view.area(copy, GuidePen.fill)
                 view.path(copy, GuidePen.tint, width: 1.2, closed: true)
             }
             k -= 1
         }
-        view.path(shape(base), GuidePen.ink, width: 1.3, closed: true, dash: [3, 3])
+        view.path(shape(1), GuidePen.ink, width: 1.3, closed: true, dash: [3, 3])
         view.label(String(localized: "Kept"),
-                   at: V(0, -1, 0) * ((1 + 0.5 * (s - 1)) * base))
+                   at: V(0, -1, 0) * inner * (1 + 0.5 * (s - 1)))
 
         // The mechanism for one point: shrink it by the scale of its ring.
         let start = simd_length(p)

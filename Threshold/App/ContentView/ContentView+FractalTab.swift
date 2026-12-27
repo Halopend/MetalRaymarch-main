@@ -707,6 +707,7 @@ extension ContentView {
                                     range: ClosedRange<Float>,
                                     display: String,
                                     help: LocalizedStringResource,
+                                    spec: ControlSpec? = nil,
                                     onChange: @escaping (Float) -> Void) -> some View {
         Explained(help: help) {
             CompactValueSlider(
@@ -714,7 +715,8 @@ extension ContentView {
                 value: Binding(get: { value }, set: { newValue in onChange(newValue) }),
                 range: range,
                 display: display,
-                tint: .cyan
+                tint: .cyan,
+                spec: spec
             )
         }
     }
@@ -731,7 +733,7 @@ extension ContentView {
                 Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.85)
             }
             .toggleStyle(.switch)
-            .controlSize(.mini)
+            .compactSwitchSize()
             .tint(.cyan)
         }
     }
@@ -818,11 +820,14 @@ extension ContentView {
                     cache.quality.shadowsEnabled = v; cache.push(\.shadowsEnabled, value: v)
                 }
 
-                accelToggleCompact("Bake Parameters",
-                            isOn: baking.read(cache),
-                            help: "Compiles settled values directly into the shader as constants. After an edit, a value has to hold still before it is baked again. Until then the renderer reads live values, or uses an earlier bake whose values still match. Off uses the original uniform reads and floating-point rounding.",
-                            status: AnyView(ShaderBakeStatusLabel(appModel: appModel))) { v in
-                    baking.write(cache, v)
+                // The Verified Engine bakes when asked to, with the button under its own switch.
+                if !EngineTrialSwitch.shared.draws {
+                    accelToggleCompact("Bake Parameters",
+                                isOn: baking.read(cache),
+                                help: "Compiles settled values directly into the shader as constants. After an edit, a value has to hold still before it is baked again. Until then the renderer reads live values, or uses an earlier bake whose values still match. Off uses the original uniform reads and floating-point rounding.",
+                                status: AnyView(ShaderStatusLabel(appModel: appModel).font(.caption2))) { v in
+                        baking.write(cache, v)
+                    }
                 }
 
                 accelToggleCompact("Raymarch Heatmap",
@@ -830,10 +835,48 @@ extension ContentView {
                             help: "Shows how many steps each ray took to converge instead of the image. Blue is few steps and red is most of the Max Ray Steps budget. White rays ran out of steps. Black rays never marched. Not saved with the scene.") { v in
                     MarchHeatmapSwitch.shared.enabled = v
                 }
+
+                #if os(visionOS)
+                accelToggleCompact("Foveation View",
+                            isOn: FoveationViewSwitch.shared.enabled,
+                            help: "Colours the picture by how closely rays are spaced. Red is the sharpest area and blue the coarsest. If the red area moves with your eyes, foveation is following your gaze. Not saved with the scene.") { v in
+                    FoveationViewSwitch.shared.enabled = v
+                }
+                #endif
+
+                accelToggleCompact("Verified Engine",
+                            isOn: EngineTrialSwitch.shared.enabled,
+                            help: "A trial. Draws a scene with the new engine when it supports everything in it. The platform and Hand Attraction are left out. The Standard Engine draws every other scene.",
+                            status: EngineTrialSwitch.shared.enabled ? AnyView(verifiedEngineStatus) : nil) { v in
+                    EngineTrialSwitch.shared.enabled = v
+                }
+                if EngineTrialSwitch.shared.enabled {
+                    accelToggleCompact("Share Rays Through Glow",
+                                isOn: EngineTrialSwitch.shared.sharesGlow,
+                                help: "A trial for the Verified Engine. In scenes with Glow or Bloom, nearby rays start together, which draws the scene faster. The glow can differ a little. Scenes with Iteration Glow stay as they are. Off again at the next launch.") { v in
+                        EngineTrialSwitch.shared.sharesGlow = v
+                    }
+                }
             }
           }
           .padding(12)
           .background(Color.cyan.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    /// What the Verified Engine is doing, and its Bake button while it draws.
+    private var verifiedEngineStatus: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(EngineTrialSwitch.shared.status.title).font(.caption2).foregroundStyle(.secondary)
+            if EngineTrialSwitch.shared.status.isDrawing {
+                HStack(spacing: 8) {
+                    Button { appModel.requestShaderBake() } label: { Label("Bake", systemImage: "oven") }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .help("Compiles the shape's current values into the shader, which draws it faster. Lasts until one of them changes, also by music or animation.")
+                    ShaderStatusLabel(appModel: appModel).font(.caption2)
+                }
+            }
         }
     }
 
@@ -897,7 +940,7 @@ extension ContentView {
                     Text("Override Scene").font(.caption.weight(.semibold))
                 }
                 .toggleStyle(.switch)
-                .controlSize(.mini)
+                .compactSwitchSize()
                 .tint(.orange)
                 .fixedSize()
             }
@@ -955,7 +998,8 @@ extension ContentView {
                                 value: cache.quality.boundingShapeRadius,
                                 range: ControlCatalog.boundingShapeRadius.range,
                                 display: String(format: "%.2f", locale: .current, cache.quality.boundingShapeRadius),
-                                help: "Radius of the boundary in model units.") { v in
+                                help: "Radius of the boundary in model units.",
+                                spec: ControlCatalog.boundingShapeRadius) { v in
                         cache.quality.boundingShapeRadius = v; cache.push(\.boundingShapeRadius, value: v)
                     }
                 }
@@ -1288,6 +1332,7 @@ extension ContentView {
                         step: 8,
                         display: "\(cache.quality.baseMaxRaySteps)",
                         tint: .cyan,
+                        spec: ControlCatalog.maxRaySteps,
                         onEditingChanged: { isEditing in
                             guard !isEditing else { return }
                             appModel.preparePipeline(
@@ -1348,6 +1393,7 @@ extension ContentView {
             tint: .cyan,
             valueIsOff: !enabled,
             rangeTitle: "Formula Iterations",
+            spec: ControlCatalog.iterations,
             onEditingChanged: { isEditing in
                 guard !isEditing, cache.usesFormulaIterations else { return }
                 appModel.preparePipeline(

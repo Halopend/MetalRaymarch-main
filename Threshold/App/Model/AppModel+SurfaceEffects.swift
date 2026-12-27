@@ -8,6 +8,9 @@ extension AppModel {
     /// failure message.
     func chooseSurfaceEffect(_ config: SurfaceEffectConfig, for kind: EffectKind) {
         effectSelectionTask?.cancel()
+        if EngineTrialSwitch.shared.enabled, EngineTrialSwitch.shared.status.isDrawing {
+            return applySurfaceEffectNow(config, for: kind)
+        }
         let selection = EffectSelection(kind: kind)
         effectSelection = selection
         effectSelectionTask = Task { @MainActor in
@@ -27,6 +30,31 @@ extension AppModel {
         }
     }
 
+    /// The Verified Engine draws, and gets the effect ready by itself. The Standard Engine's shader, which can take a
+    /// minute, compiles in the background for when it draws again. If that fails, the scene goes back to what it had.
+    private func applySurfaceEffectNow(_ config: SurfaceEffectConfig, for kind: EffectKind) {
+        func fail(_ error: any Error) {
+            var selection = EffectSelection(kind: kind); selection.failure = error.localizedDescription
+            effectSelection = selection
+        }
+        effectSelectionTask = nil
+        effectSelection = nil
+        if let error = refusal(of: config) { return fail(error) }
+        embeddedFormulaActivationGeneration &+= 1
+        let previous = renderSettings.surfaceEffect, formula = activeEmbeddedFormula
+        apply(config)
+        guard let prepare = prepareSurfaceEffectHandler else { return }
+        effectSelectionTask = Task { @MainActor in
+            do { try await prepare(formula, config) }
+            catch {
+                guard !Task.isCancelled, !(error is CancellationError),
+                      EngineEffects(renderSettings.surfaceEffect).key == EngineEffects(config).key else { return }
+                apply(previous)
+                fail(error)
+            }
+        }
+    }
+
     func cancelEffectSelection() {
         effectSelectionTask?.cancel()
         effectSelectionTask = nil
@@ -39,11 +67,7 @@ extension AppModel {
 
     @discardableResult
     func selectSurfaceEffect(_ config: SurfaceEffectConfig, stage: ShaderCompileStage? = nil) async -> LiveEditCompileOutcome {
-        if let effect = config.effect {
-            do { try effect.validate() }
-            catch { return .invalid(error) }
-            guard effect.effectKind == .surface else { return .invalid(SurfaceEffectError.wrongKind) }
-        }
+        if let error = refusal(of: config) { return .invalid(error) }
         embeddedFormulaActivationGeneration &+= 1
         let generation = embeddedFormulaActivationGeneration
         let formula = activeEmbeddedFormula
@@ -55,6 +79,18 @@ extension AppModel {
         guard !Task.isCancelled, generation == embeddedFormulaActivationGeneration else {
             return .compileFailed(CancellationError())
         }
+        apply(config)
+        return .ready
+    }
+
+    /// Why the scene cannot use this surface effect, if so.
+    private func refusal(of config: SurfaceEffectConfig) -> (any Error)? {
+        guard let effect = config.effect else { return nil }
+        do { try effect.validate() } catch { return error }
+        return effect.effectKind == .surface ? nil : SurfaceEffectError.wrongKind
+    }
+
+    private func apply(_ config: SurfaceEffectConfig) {
         renderSettings.withSceneReplacement {
             renderSettings.surfaceEffect = config
             // Legacy Simple encoded two choices in one value. Once edited, the
@@ -63,14 +99,22 @@ extension AppModel {
         }
         controlStateStore.loadFromSettings()
         refreshMissingContent()
-        return .ready
     }
 
     /// A Metal Studio edit of an atmosphere: the scene uses the draft (keeping the
     /// values of parameters it still has) and recompiles.
     func installAtmosphereForLiveEdit(_ draft: EmbeddedFormula) async -> LiveEditCompileOutcome {
         var config = renderSettings.surfaceEffect
-        config.setAtmosphere(draft)
+        config.use(draft)
+        // Only the first is compiled into the scene's shader. Another is tried in its place, so its errors show too.
+        if config.atmosphereSlot?.id != draft.id, let prepare = prepareSurfaceEffectHandler {
+            let formula = activeEmbeddedFormula
+            var alone = config
+            alone.atmospheres = [AtmosphereLayer(effect: draft)]
+            let tried = alone
+            do { try await runCancellableCompile(.atmosphere) { try await prepare(formula, tried) } }
+            catch { return .compileFailed(error) }
+        }
         return await selectSurfaceEffect(config, stage: .atmosphere)
     }
 
@@ -99,10 +143,9 @@ extension AppModel {
         if config.effect?.id != draft.id {
             // A new surface keeps the scene's custom atmosphere, and the
             // name of one this device is missing.
-            let (atmosphere, atmosphereValues, fullStepGlow) = (config.atmosphereSlot, config.atmosphereValues, config.fullStepGlow)
+            let (atmospheres, fullStepGlow) = (config.atmospheres, config.fullStepGlow)
             config = SurfaceEffectConfig(effect: draft, useSceneColors: draft.id != BundledSurfaceEffects.simple.id)
-            config.atmosphereSlot = atmosphere
-            config.atmosphereValues = atmosphereValues
+            config.atmospheres = atmospheres
             config.fullStepGlow = fullStepGlow
         } else { config.effect = draft }
         return await selectSurfaceEffect(config)
@@ -238,7 +281,7 @@ extension AppModel {
            active.effectKind != .fractal || renderSettings.fractalType == .custom { note(active) }
         let surface = renderSettings.surfaceEffect
         note(surface.effectSlot)
-        note(surface.atmosphereSlot)
+        surface.atmospheres.forEach { note($0.effect) }
         renderSettings.filterLayers.forEach { note($0.custom?.effect) }
         return found
     }
@@ -305,9 +348,8 @@ extension AppModel {
             if saved.effectKind == .surface, var effect = config.effect, effect.id == oldID {
                 effect.id = saved.id
                 config.effect = effect
-            } else if saved.effectKind == .atmosphere, var atmosphere = config.atmosphere, atmosphere.id == oldID {
-                atmosphere.id = saved.id
-                config.atmosphere = atmosphere
+            } else if saved.effectKind == .atmosphere, config.atmospheres.contains(where: { $0.effect.id == oldID }) {
+                for index in config.atmospheres.indices where config.atmospheres[index].effect.id == oldID { config.atmospheres[index].effect.id = saved.id }
             } else { return }
             Task { @MainActor in
                 guard case .ready = await selectSurfaceEffect(config) else { return }

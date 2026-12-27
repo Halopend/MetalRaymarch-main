@@ -248,7 +248,7 @@ enum ParameterCatalog {
             ui: UIBinding(
                 read: { Float($0.quality.baseFractalIterations) },
                 write: { cache, v in
-                    let rounded = max(2, min(24, Int(round(v))))
+                    let rounded = Int(round(v)).clamped(to: ControlCatalog.iterations.allowedIntegerRange)
                     cache.quality.baseFractalIterations = rounded
                     cache.liveFractalIterations = rounded
                     cache.push(\.baseFractalIterations, value: rounded)
@@ -1110,7 +1110,7 @@ enum ParameterCatalog {
         ),
         ToggleDescriptor(
             controlID: ControlID("toggle.quality.zoomFog"), name: "Zoom Fog Comp", icon: "cloud.fog",
-            placement: .presented(route: .shape(.space), section: "Viewport", order: 2, presentations: [.fullControls, .radial2D]),
+            placement: .presented(route: .shape(.space), section: "Viewport", order: 2, presentations: [.fullControls, .quickToggles, .radial2D]),
             requiredPlatformCapabilities: [],
             isAvailable: { _ in PlatformProfile.current.platform != .visionOS },
             read: { $0.quality.zoomFogCompensationEnabled },

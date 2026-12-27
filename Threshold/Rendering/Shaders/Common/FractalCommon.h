@@ -355,16 +355,6 @@ FORCE_INLINE float warpCompressionShellsDEScale(float3 p, SpaceWarpOp op) {
 // innermost copies. At 65,536× a 1e-5 model radius spans 0.655 world units.
 constant float kRepeatMinRadius = 1e-10f;
 
-// Scale Repeat's Initial Radius R: the kept band is R <= |p| < R·s, and the
-// rings sit at R·s^(k + phase). The CPU folds log_s R into op.p2, so every
-// ring boundary computed from the phase alone is already in the right place
-// (octave walks, cuts, the march's ring crossings). What is left for the GPU
-// is the size of the result: exp(-(octave + p2)·logS) lands in [1, s), and
-// this factor carries it out to [R, R·s). An op packed without it reads 1.
-FORCE_INLINE float warpScaleRepeatBase(SpaceWarpOp op) {
-    return op.axisX > 0.0f ? op.axisX : 1.0f;
-}
-
 FORCE_INLINE float3 warpScaleRepeat(float3 p, SpaceWarpOp op) { // 10 — log-radial Droste (growing scales)
     float t = clamp(op.strength, 0.0f, 1.0f);
     float logS = op.p1;   // precomputed log(max(scale, 1.1))
@@ -372,9 +362,9 @@ FORCE_INLINE float3 warpScaleRepeat(float3 p, SpaceWarpOp op) { // 10 — log-ra
     if (r < kRepeatMinRadius) return p;
     // op.p2 = zoom phase, a fraction of one octave: the octave boundaries and the
     // output shrink together, so the result is periodic in the phase.
-    float octave = floor(log(r) / logS - op.p2);
-    // Map r into the base octave [R, R·s) (uniform scale within an octave).
-    float scale = exp(-(octave + op.p2) * logS) * warpScaleRepeatBase(op);
+    // op.axisX = log(R), the initial radius. It moves the boundaries only.
+    float octave = floor((log(r) - op.axisX) / logS - op.p2);
+    float scale = exp(-(octave + op.p2) * logS);   // map r into the base octave [R, R·s) (uniform scale within an octave)
     return mix(p, p * scale, t);
 }
 FORCE_INLINE float warpScaleRepeatDEScale(float3 p, SpaceWarpOp op) {
@@ -382,9 +372,8 @@ FORCE_INLINE float warpScaleRepeatDEScale(float3 p, SpaceWarpOp op) {
     float t = clamp(op.strength, 0.0f, 1.0f);
     float logS = op.p1;   // precomputed log(max(scale, 1.1))
     float r = max(length(p), kRepeatMinRadius);
-    float octave = floor(log(r) / logS - op.p2);
-    // Within an octave the map is a uniform scale → Lipschitz = scale.
-    float scale = exp(-(octave + op.p2) * logS) * warpScaleRepeatBase(op);
+    float octave = floor((log(r) - op.axisX) / logS - op.p2);
+    float scale = exp(-(octave + op.p2) * logS);   // within an octave the map is a uniform scale → Lipschitz = scale
     return max(mix(1.0f, scale, t), 1e-3f);
 }
 
@@ -686,12 +675,19 @@ FORCE_INLINE float3 warpTranslate(float3 p, SpaceWarpOp op) {   // 21
 // w = how much the steps before it stretch lengths. `cutSide` is -1 when the
 // nearer edge is the inner one, +1 the outer one, 0 with no cut. `probe`
 // asks a walk for the point just across that edge instead of the sample.
+// `foldBend` and `freeReach` belong to Sphere Fold and Tube Fold (see "Safe
+// step through Sphere Fold and Tube Fold"). `foldBend` adds to the curve term
+// but stays apart from it, because Scale Repeat's cut only looks at `curve`.
+// A step no longer than `freeReach` needs neither.
 struct SpaceTransform {
     float3 point; float deScale; float curve = 0.0f;
     float4 cut = float4(0.0f); int cutSide = 0; int probe = 0;
+    float foldBend = 0.0f; float freeReach = 3.4e38f;
 };
 // The steps that carry a curve term: Sphere Inversion (5) and Möbius (30).
 #define WARP_HAS_CURVE (WARP_HAS(5) || WARP_HAS(30))
+// The steps that carry a fold bend: Sphere Fold (4) and Tube Fold (8).
+#define WARP_HAS_FOLD_BEND (WARP_HAS(4) || WARP_HAS(8))
 
 FORCE_INLINE SpaceTransform warpVortex(float3 p, SpaceWarpOp op, float deScale) { // 22
     float t = length(p) / op.p1;
@@ -715,14 +711,25 @@ FORCE_INLINE float warpVortexDEScale(float3 p, SpaceWarpOp op) {
     return warpVortex(p, op, 1.0f).deScale;
 }
 
+// The packed axis is the unit axis times the initial radius R. Returns log(R)
+// and leaves the unit axis. At R = 1 the packed axis is used untouched.
+FORCE_INLINE float warpSpiralAxis(SpaceWarpOp op, thread float3& axis) {
+    axis = warpAxisNorm(op);
+    float size2 = dot(axis, axis);
+    if (abs(size2 - 1.0f) < 1e-4f) return 0.0f;
+    axis *= rsqrt(size2);
+    return 0.5f * log(size2);
+}
 FORCE_INLINE SpaceTransform warpSpiralRepeat(float3 p, SpaceWarpOp op, float deScale) { // 23
     float radius = length(p);
     if (radius < kRepeatMinRadius) return {p, deScale};
     // Fold into the base octave as in Scale Repeat. Each octave has its
     // own constant rotation, so only the uniform scale stretches distances.
-    float octave = floor(log(radius) / op.p1 - op.p2) + op.p2;
+    // The initial radius moves the octave edges only.
+    float3 axis;
+    float edge = warpSpiralAxis(op, axis);
+    float octave = floor((log(radius) - edge) / op.p1 - op.p2) + op.p2;
     float scale = exp(-octave * op.p1);
-    float3 axis = warpAxisNorm(op);
     float angle = octave * (op.strength * (M_PI_F / 180.0f));
     float c; float s = sincos(angle, c);
     float3 rotated = p * c + cross(axis, p) * s + axis * (dot(axis, p) * (1.0f - c));
@@ -1110,6 +1117,19 @@ FORCE_INLINE float warpOpDEUpdate(float3 p, float currentDE, float originDE, Spa
 // the largest f anywhere, so |G(p) − G(q)| ≤ 20·ρ outright and no curve term
 // is needed there; it is added only where the factor is below 20.
 // Through a chain it composes as in warpMobius: C′ = C + S/r, S′ = S·B.
+//
+// ── Safe step through Sphere Fold and Tube Fold ─────────────────────────────
+// Their factor is f(r) = R²/r² in the shell, its largest value in the core and
+// 1 outside, so (i) and (ii) hold and the curve term 1/r is again enough. In
+// the core f is the largest anywhere and no curve term is needed.
+// Outside, a ball that does not reach the fold is not stretched at all, so
+// there the plain step stands up to `freeReach`, the distance to the fold
+// divided by the stretch S before it. Beyond that the larger of the two safe
+// steps applies: freeReach itself, or the one with the curve term.
+// Machine-checked in Engine/Proofs/ThresholdProofs: grows_radial (the growth),
+// carried_radial (S′ = S·B, C′ = C + S/r) and radial_free (freeReach).
+// Mandelbox feedback groups do not use this: their distance is the formula's
+// own running-derivative estimate, and they keep its step.
 FORCE_INLINE SpaceTransform transformRadialWarpOp(SpaceTransform input,
                                                   SpaceWarpOp op, int kind) {
     float3 p = input.point;
@@ -1142,6 +1162,11 @@ FORCE_INLINE SpaceTransform transformRadialWarpOp(SpaceTransform input,
     r.point = kind == 4 ? p * blend : kept + rel * blend;
     if (op.strength > 0.0f) {
         if (kind == 5 && factor < 20.0f) r.curve = input.curve + input.deScale * rsqrt(max(radius2, 1e-6f));
+        if (kind != 5 && radius2 > op.p1) {
+            float radius = sqrt(radius2);
+            r.foldBend = input.foldBend + input.deScale / radius;
+            r.freeReach = radius2 < op.p2 ? 0.0f : min(input.freeReach, (radius - sqrt(op.p2)) / input.deScale);
+        }
         r.deScale *= max(blend, 1e-3f);
     }
     return r;
@@ -1214,8 +1239,8 @@ FORCE_INLINE SpaceTransform transformWarpOpCore(SpaceTransform input,
             // the point-only and derivative-only paths' behavior at the origin.
             float radius = length(p);
             float t = clamp(op.strength, 0.0f, 1.0f);
-            float octave = floor(log(max(radius, kRepeatMinRadius)) / op.p1 - op.p2);
-            float scale = exp(-(octave + op.p2) * op.p1) * warpScaleRepeatBase(op);
+            float octave = floor((log(max(radius, kRepeatMinRadius)) - op.axisX) / op.p1 - op.p2);
+            float scale = exp(-(octave + op.p2) * op.p1);
             if (op.strength > 0.0f)
                 r.deScale *= max(mix(1.0f, scale, t), 1e-3f);
             if (radius < kRepeatMinRadius) return r;
@@ -1273,7 +1298,7 @@ FORCE_INLINE SpaceTransform transformWarpOpCore(SpaceTransform input,
 }
 
 // ── Steps that cut space ────────────────────────────────────────────────────
-// Scale Repeat maps each ring s^k <= |p| < s^(k+1) onto the kept band with a
+// Scale Repeat maps each ring R s^k <= |p| < R s^(k+1) onto the kept band with a
 // uniform scale of its own. The scene is cut at every ring edge: content that
 // crosses the band's edge stops there and the next ring shows another part of
 // it. A distance measured through one ring's scale says nothing about what
@@ -1308,15 +1333,15 @@ FORCE_INLINE SpaceTransform transformWarpCut(SpaceTransform input, SpaceTransfor
     r.probe = input.probe;
     if (warpOpType(op) != 10 || op.strength <= 0.0f || input.cutSide != 0 || input.curve != 0.0f) return r;
     const float radius = max(length(input.point), kRepeatMinRadius);
-    const float octave = floor(log(radius) / op.p1 - op.p2);
-    const float inner = exp((octave + op.p2) * op.p1);
+    const float octave = floor((log(radius) - op.axisX) / op.p1 - op.p2);
+    const float inner = exp((octave + op.p2) * op.p1 + op.axisX);
     const float outer = inner * exp(op.p1);
     if (input.probe != 0) {
         // The edge point, a hair into the neighbouring ring, through that ring's scale.
         const float side = float(input.probe);
         const float edge = input.probe < 0 ? inner * (1.0f - kWarpCutEdgeNudge) : outer * (1.0f + kWarpCutEdgeNudge);
         const float3 e = input.point * (edge / radius);
-        const float scale = exp(-(octave + side + op.p2) * op.p1) * warpScaleRepeatBase(op);
+        const float scale = exp(-(octave + side + op.p2) * op.p1);
         const float t = clamp(op.strength, 0.0f, 1.0f);
         r.point = mix(e, e * scale, t);
         r.deScale = input.deScale * max(mix(1.0f, scale, t), 1e-3f);
@@ -1350,6 +1375,11 @@ FORCE_INLINE SpaceTransform transformWarpOp(SpaceTransform input, float3 origin,
                                             SpaceWarpOp op, SpaceWarpOp tail) {
     SpaceTransform r = transformWarpOpCore(input, origin, originDE, op, tail);
     if (WARP_HAS_CURVE && warpOpType(op) != 30 && warpOpType(op) != 5) r.curve = input.curve;
+    if (WARP_HAS_FOLD_BEND && warpOpType(op) != 4 && warpOpType(op) != 8) {
+        r.foldBend = input.foldBend;
+        // A step whose stretch grows from the first moment leaves no free reach.
+        r.freeReach = r.curve > input.curve ? 0.0f : input.freeReach;
+    }
     if (WARP_HAS(10)) r = transformWarpCut(input, r, op);
     return r;
 }
@@ -1371,7 +1401,24 @@ FORCE_INLINE SpaceWarpOp warpOpTail(constant SpaceWarpOp* ops, int slot, int n, 
 
 // The safe step for a distance `d` measured after the transforms in `w`.
 FORCE_INLINE float warpedDistance(float d, SpaceTransform w) {
+    if (WARP_HAS_FOLD_BEND) {
+        const float plain = d / w.deScale;
+        if (plain <= w.freeReach) return plain;
+        return max(w.freeReach, d / (w.deScale + max(d, 0.0f) * (w.curve + w.foldBend)));
+    }
     return WARP_HAS_CURVE ? d / (w.deScale + max(d, 0.0f) * w.curve) : d / w.deScale;
+}
+
+// raw ÷ warpedDistance(raw): what the whole chain divided this distance by.
+FORCE_INLINE float warpedDivisor(float raw, SpaceTransform w) {
+    if (WARP_HAS_FOLD_BEND) return raw > 0.0f ? raw / warpedDistance(raw, w) : w.deScale;
+    return w.deScale + max(raw, 0.0f) * w.curve;
+}
+// Undo what a fold inside a Mandelbox feedback group added (see
+// transformRadialWarpOp): such a group keeps its own estimate.
+FORCE_INLINE void keepFeedbackEstimate(thread SpaceTransform& r, float foldBend, float freeReach) {
+    r.foldBend = foldBend;
+    r.freeReach = freeReach;
 }
 
 // The deconstructed Mandelbox is the overwhelmingly common repeated group. Keep
@@ -1405,11 +1452,13 @@ FORCE_INLINE float3 applyBoxSphereScaleGroupFast(float3 point, float3 origin,
 FORCE_INLINE SpaceTransform transformBoxSphereScaleGroupFast(
     float3 point, float deScale, float3 origin, float originDE,
     constant SpaceWarpOp* ops, int start, int passes,
-    bool addOriginFeedback
+    bool addOriginFeedback, float foldBend = 0.0f, float freeReach = 3.4e38f
 ) {
     SpaceTransform r;
     r.point = point;
     r.deScale = deScale;
+    r.foldBend = foldBend;
+    r.freeReach = freeReach;
     SpaceWarpOp boxOp = bakedWarpOp(ops, start);
     SpaceWarpOp sphereOp = bakedWarpOp(ops, start + 1);
     SpaceWarpOp scaleOp = bakedWarpOp(ops, start + 2);
@@ -1628,7 +1677,8 @@ FORCE_INLINE int spaceWarpStackTransformEntry(const int i, const int n, float3 s
             const SpaceTransform before = r;
             r = transformBoxSphereScaleGroupFast(
                 r.point, r.deScale, groupOrigin, groupOriginScale,
-                ops, i, iterations, addOriginFeedback);
+                ops, i, iterations, addOriginFeedback, before.foldBend, before.freeReach);
+            if (addOriginFeedback) keepFeedbackEstimate(r, before.foldBend, before.freeReach);
             r.curve = before.curve;
             r.cut = before.cut;
             r.cutSide = before.cutSide;
@@ -1637,8 +1687,11 @@ FORCE_INLINE int spaceWarpStackTransformEntry(const int i, const int n, float3 s
             for (int iteration = 0; iteration < iterations; ++iteration) {
                 for (int j = 0; j < groupLength; ++j) {
                     SpaceWarpOp op = bakedWarpOp(ops, i + j);
+                    const float foldBend = r.foldBend, freeReach = r.freeReach;
                     r = transformWarpOp(r, groupOrigin, groupOriginScale, op,
                                         warpOpTail(ops, i + j, i + groupLength, op));
+                    if (WARP_HAS_FOLD_BEND && addOriginFeedback
+                        && (warpOpType(op) == 4 || warpOpType(op) == 8)) keepFeedbackEstimate(r, foldBend, freeReach);
                 }
                 if (addOriginFeedback) {
                     r.point += groupOrigin;
@@ -2648,6 +2701,8 @@ FORCE_INLINE SpaceTransform applySpaceTransforms(float3 pos, int type, FractalPa
     r.cut      = float4(warp.cut.xyz, warp.cut.w * r.deScale);
     r.cutSide  = warp.cutSide;
     r.curve    = r.deScale * warp.curve;   // the projection's stretch comes first
+    r.foldBend  = r.deScale * warp.foldBend;
+    r.freeReach = warp.freeReach / r.deScale;
     r.deScale *= warp.deScale;
     r.point    = warp.point;
     return r;

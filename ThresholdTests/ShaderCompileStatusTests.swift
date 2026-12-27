@@ -22,20 +22,20 @@ struct ShaderCompileStatusTests {
     private func withApp(prepare: @escaping @Sendable (EmbeddedFormula?, SurfaceEffectConfig) async throws -> Void,
                          _ body: (AppModel) async throws -> Void) async throws {
         let app = try #require(AppModel.shared)
-        let original = (prepare: app.prepareSurfaceEffectHandler, build: app.specializedBuildStageHandler,
+        let original = (prepare: app.prepareSurfaceEffectHandler, shader: app.shaderStatus,
                         ready: app.rendererStartupWarmupComplete, surface: app.renderSettings.surfaceEffect,
                         lighting: app.renderSettings.lightingMode)
         defer {
             app.cancelEffectSelection()
             app.prepareSurfaceEffectHandler = original.prepare
-            app.specializedBuildStageHandler = original.build
+            app.shaderStatus = original.shader
             app.rendererStartupWarmupComplete = original.ready
             app.renderSettings.surfaceEffect = original.surface
             app.renderSettings.lightingMode = original.lighting
             app.controlStateStore.loadFromSettings()
         }
         app.prepareSurfaceEffectHandler = prepare
-        app.specializedBuildStageHandler = nil
+        app.shaderStatus = ShaderStatus(level: .ready)
         app.rendererStartupWarmupComplete = true
         try await body(app)
     }
@@ -56,6 +56,34 @@ struct ShaderCompileStatusTests {
             #expect(app.renderSettings.surfaceEffect.atmosphere?.id == BundledAtmosphereEffects.heightFog.id)
             #expect(app.effectSelection == nil)
             #expect(app.customFormulaCompileStatus == nil)
+        }
+    }
+
+    @Test("While the Verified Engine draws, a pick applies at once and goes back if it does not compile")
+    func appliesAtOnce() async throws {
+        let gate = Gate(), engine = EngineTrialSwitch.shared, before = (engine.enabled, engine.status)
+        defer { (engine.enabled, engine.status) = before }
+        try await withApp(prepare: { _, config in
+            if config.effect != nil { throw CocoaError(.featureUnsupported) }
+            await gate.wait()
+        }) { app in
+            app.renderSettings.surfaceEffect = .standard
+            engine.enabled = true; engine.status = .drawing(width: 1, height: 1)
+            var config = SurfaceEffectConfig.standard
+            config.setAtmosphere(BundledAtmosphereEffects.heightFog)
+            app.chooseSurfaceEffect(config, for: .atmosphere)
+            #expect(app.renderSettings.surfaceEffect.atmosphere?.id == BundledAtmosphereEffects.heightFog.id)
+            #expect(!app.isCompilingEffectSelection)
+            while await gate.arrivals == 0 { await Task.yield() }
+            await gate.open()
+            await app.effectSelectionTask?.value
+            #expect(app.renderSettings.surfaceEffect.atmosphere?.id == BundledAtmosphereEffects.heightFog.id)
+
+            app.chooseSurfaceEffect(.simple(), for: .surface)
+            #expect(app.renderSettings.surfaceEffect.effect != nil)
+            await app.effectSelectionTask?.value
+            #expect(app.renderSettings.surfaceEffect.effect == nil)
+            #expect(app.effectSelection?.failure != nil)
         }
     }
 
@@ -151,19 +179,34 @@ struct ShaderCompileStatusTests {
         }
     }
 
-    @Test("The level the picture waits for comes before the faster variants")
+    @Test("Shows only work that the picture waits for")
     func stageOrder() async throws {
         try await withApp(prepare: { _, _ in }) { app in
             let previous = app.customFormulaCompileStatus
             defer { app.customFormulaCompileStatus = previous }
             app.customFormulaCompileStatus = nil
             #expect(app.shaderCompileStage == nil)
-            app.specializedBuildStageHandler = { .baking }
-            #expect(app.shaderCompileStage == .baking)
+            app.shaderStatus = ShaderStatus(level: .ready, isBuilding: true)
+            #expect(app.shaderCompileStage == nil)
+            app.shaderStatus = ShaderStatus(level: .compiling)
+            #expect(app.shaderCompileStage == nil)
+            app.shaderStatus = ShaderStatus(level: .compiling, isBuilding: true)
+            #expect(app.shaderCompileStage == .scene)
             app.customFormulaCompileStatus = .init(id: UUID(), stage: .formula(name: "Test"))
             #expect(app.shaderCompileStage == .formula(name: "Test"))
             app.rendererStartupWarmupComplete = false
             #expect(app.shaderCompileStage == .preparing)
         }
     }
+}
+
+@Test("The Verified Engine is on at a first launch, keeps the choice, and stays out of tests and benchmarks")
+func verifiedEngineAtLaunch() {
+    #expect(EngineTrialSwitch.atLaunch(environment: [:], saved: nil))
+    #expect(!EngineTrialSwitch.atLaunch(environment: [:], saved: false))
+    #expect(EngineTrialSwitch.atLaunch(environment: [:], saved: true))
+    #expect(!EngineTrialSwitch.atLaunch(environment: ["THRESHOLD_VERIFIED_ENGINE": "0"], saved: true))
+    #expect(EngineTrialSwitch.atLaunch(environment: ["THRESHOLD_VERIFIED_ENGINE": "1", "THRESHOLD_BENCHMARK": "1"], saved: false))
+    #expect(!EngineTrialSwitch.atLaunch(environment: ["THRESHOLD_BENCHMARK": "1"], saved: true))
+    #expect(!EngineTrialSwitch.atLaunch(environment: ["XCTestConfigurationFilePath": "x"], saved: true))
 }

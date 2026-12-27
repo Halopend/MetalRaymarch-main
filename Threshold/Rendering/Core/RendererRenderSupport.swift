@@ -217,6 +217,7 @@ extension Renderer {
         )
         guard diagnostics != lastPublishedDiagnostics else { return }
         lastPublishedDiagnostics = diagnostics
+        let drawnByEngine = engineTrial.isDrawing
 
         Task { @MainActor [weak appModel] in
             guard let metrics = appModel?.renderMetrics else { return }
@@ -224,7 +225,7 @@ extension Renderer {
             metrics.drawableHeight = diagnostics.texture.y
             metrics.renderQuality = diagnostics.renderQuality
             metrics.foveationEnabled = diagnostics.foveationEnabled
-            metrics.renderPath = "fragment"
+            metrics.renderPath = drawnByEngine ? "Verified Engine" : "fragment"
             metrics.foveationDecode = diagnostics.rateMapDescription
         }
     }
@@ -388,6 +389,7 @@ extension Renderer {
         // drawn by the previous upscale path or scale, so it goes with the
         // model that was reset when this frame was encoded.
         if frameBreakdown.upscaleCostModelReset { adaptiveRenderQuality.resetCostModel() }
+        if let gpuMs { engineTrial.gpuMs += (gpuMs - engineTrial.gpuMs) * (engineTrial.gpuMs == 0 ? 1 : 0.1) }
         if let trial = frameBreakdown.warpStackTrial {
             pipelineSelector.judge.record(key: trial.key, variant: trial.variant, gpuMs: gpuMs)
         }

@@ -74,6 +74,10 @@ actor Renderer {
 
     // Convolution pipeline preparation and offscreen source ownership.
     private var scenePreparation = ScenePreparationState()
+    /// This frame did not wait for the renderer's own pipeline, because the Verified Engine is ready.
+    private var skipsPipelineWait = false
+    /// The scene the engine turned down all the same, which then waits like any other.
+    private var generationEngineDeclined: UInt64?
     var postProcessRetryAfter: TimeInterval = 0
     nonisolated(unsafe) var postProcessPreparationTask: Task<Void, Never>?
     private var postProcessFragmentSourceTexture: MTLTexture?
@@ -124,6 +128,9 @@ actor Renderer {
     var shouldCaptureScreenshot: Bool = false
     
     let frameSlots = FrameSlotPool(count: maxBuffersInFlight)
+
+    /// One scene drawn by the engine in `Engine/`, while its switch is on; see EngineTrial.swift.
+    var engineTrial = EngineTrialState()
 
     var uniformBufferOffset = 0
 
@@ -1021,7 +1028,7 @@ actor Renderer {
 
             // === UI UPDATE COORDINATION ===
             // Use UIUpdateCoordinator to prevent UI blocking during heavy fractal rendering.
-            uiUpdateCoordinator?.scheduleUIUpdate(fps: updatedFPS, currentTime: time)
+            uiUpdateCoordinator?.scheduleUIUpdate(fps: updatedFPS, gpuMs: engineTrial.gpuMs > 0 ? engineTrial.gpuMs : nil, currentTime: time)
 
             // Periodic FPS console logging (every 2 seconds)
             if RENDERER_DEBUG && time - lastFPSConsoleLogTime > 2.0 {
@@ -1053,15 +1060,21 @@ actor Renderer {
         let renderEncodeTraceState = RenderTrace.begin("Render Encode")
         defer { RenderTrace.end("Render Encode", renderEncodeTraceState) }
 
+        // With a filter the scene goes into the filter's source.
+        let convolutionSource = prepared.convolution?.source
+
         // Foveated upscale (Upscaling setting below 100%): raymarch into a
         // low-resolution entry with no rate map, reconstruct, and land colour
         // and depth on the physical pixels the direct pass would have filled.
         // With the setting off this is one comparison and `upscaleFrame` is
         // nil. Whenever the upscale cannot be drawn in full, the direct pass
         // below draws the frame in this same command buffer instead.
-        let convolutionSource = prepared.convolution?.source
-        let upscaleFrame = prepareUpscaleFrame(drawable: drawable, slot: frameSlot,
-                                               colorOverride: convolutionSource)
+        let upscaleFrame = prepareUpscaleFrame(drawable: drawable, slot: frameSlot, colorOverride: convolutionSource)
+        // The Verified Engine trial draws the whole scene, into the same
+        // low-resolution entry when there is one, so the scene passes below
+        // are left out. The menu and the portal still follow.
+        let drawnByEngine = encodeEngineTrial(settings: settingsSnapshot, drawable: drawable, upscale: upscaleFrame,
+                                              colorOverride: convolutionSource, commandBuffer: commandBuffer)
         // The landing draws the edge outline on the display's pixels unless
         // the physical-pixel pass has it. The scene then leaves it out, which
         // is settled here, before the uniforms are read for baking.
@@ -1081,8 +1094,12 @@ actor Renderer {
         // What the scene draw binds whichever target it renders into: the
         // direct pass below and the upscale's low-resolution pass share the
         // pipeline, uniforms, bench counters and proxy mesh.
-        let selection = selectScenePipeline(settings: settingsSnapshot, sceneGeneration: evaluatedFrame.sceneGeneration,
-                                            eyeCount: drawable.views.count)
+        // Not asked for while the verified engine draws: choosing one also
+        // builds a new shader whenever a value has settled.
+        let selection = drawnByEngine ? nil
+            : selectScenePipeline(settings: settingsSnapshot, sceneGeneration: evaluatedFrame.sceneGeneration,
+                                  eyeCount: drawable.views.count)
+        if drawnByEngine { appModel.shaderStatus = engineTrial.driver.shaderStatus }
         frameBreakdown.warpStackTrial = selection?.trial
         var scenePipeline = selection?.pipeline ?? prepared.pipeline
         // Fallback-pipeline frames are not steady-state cost for the governor.
@@ -1092,7 +1109,7 @@ actor Renderer {
         } ?? false
         if BenchmarkManager.shared.isCapturing {
             frameBreakdown.fragmentSpecializationKey = selectedIdentity?.cacheKey
-            frameBreakdown.pipelineVariant = selection?.source?.rawValue ?? fallbackVariant ?? "generic"
+            frameBreakdown.pipelineVariant = drawnByEngine ? "verifiedEngine" : selection?.source?.rawValue ?? fallbackVariant ?? "generic"
         }
         // Benchmark iteration counter (BufferIndexBenchCounters). Always bound —
         // the fragmentShader pipeline declares the buffer; it's only zeroed (and
@@ -1130,7 +1147,13 @@ actor Renderer {
         let guideViewport = drawable.views[0].textureMap.viewport
 
         var drawnPath = FoveatedUpscale.Path.direct
-        if let upscaleFrame {
+        if drawnByEngine {
+            if let upscaleFrame, foveatedUpscale.land(upscaleFrame, commandBuffer: commandBuffer,
+                                                      clearColor: renderPass.colorAttachments[0].clearColor,
+                                                      clearDepth: 0) == .landed {
+                drawnPath = upscaleFrame.plan.path
+            }
+        } else if let upscaleFrame {
             let encoded = foveatedUpscale.encode(
                 upscaleFrame, commandBuffer: commandBuffer,
                 clearColor: renderPass.colorAttachments[0].clearColor, sceneDepthState: depthState,
@@ -1149,7 +1172,9 @@ actor Renderer {
             }
         }
 
-        if drawnPath == .direct {
+        if drawnByEngine {
+            marchGuide.invalidate()
+        } else if drawnPath == .direct {
             if let source = convolutionSource, renderPass.rasterizationRateMap != nil {
                 let color = renderPass.colorAttachments[0].clearColor
                 guard StereoConvolutionFilter.initializeSource(commandBuffer: commandBuffer, source: source, color: color) else {
@@ -1215,6 +1240,15 @@ actor Renderer {
         frameBreakdown.upscaleTransient = upscaleReport.transient
         frameBreakdown.upscaleCostModelReset = upscaleReport.resetCostModel
         if upscaleReport.resetCostModel { adaptiveRenderQuality.resetCostModel() }
+        if engineTrial.isDrawing != drawnByEngine {
+            engineTrial.isDrawing = drawnByEngine
+            engineTrial.gpuMs = 0
+            Task { @MainActor [weak appModel] in
+                appModel?.renderMetrics.renderPath = drawnByEngine ? "Verified Engine" : "fragment"
+            }
+            frameBreakdown.upscaleCostModelReset = true
+            adaptiveRenderQuality.resetCostModel()
+        }
         publishUpscalerPath(upscaleReport.path.rawValue)
 
         if !prepared.stack.isEmpty {
@@ -1235,6 +1269,7 @@ actor Renderer {
             drawable: drawable,
             preserveSceneDepth: true
         )
+        encodeEngineBanner(commandBuffer: commandBuffer, drawable: drawable)
         
         frameBreakdown.renderPathEncodeMs = (CACurrentMediaTime() - renderEncodeStart) * 1000.0
 
@@ -1286,7 +1321,8 @@ actor Renderer {
 
         shouldReleaseFrameSlot = false
         commandBuffer.commit()
-        scenePreparation.didSubmit(evaluatedFrame)
+        if skipsPipelineWait, !drawnByEngine { generationEngineDeclined = evaluatedFrame.sceneGeneration }
+        else { scenePreparation.didSubmit(evaluatedFrame) }
         startPostFirstFrameSetupIfNeeded()
     }
 
@@ -1316,14 +1352,17 @@ actor Renderer {
     /// A newly loaded scene waits for its exact pipeline and active effects.
     /// While that work runs, reuse the last complete frame of the same scene.
     private func prepareFrame(_ latest: EvaluatedSceneFrame, drawable: LayerRenderer.Drawable) -> PreparedFrame? {
-        let frame = scenePreparation.frameToPrepare(latest)
+        // Nothing to wait for once the Verified Engine is ready: it has no use for this renderer's pipeline.
+        skipsPipelineWait = scenePreparation.needsStartupPipeline(for: latest)
+            && generationEngineDeclined != latest.sceneGeneration && isEngineReady(for: latest.settings)
+        let frame = skipsPipelineWait ? latest : scenePreparation.frameToPrepare(latest)
         if let prepared = prepareFrameResources(frame, drawable: drawable) { return prepared }
         guard let previous = scenePreparation.frameIfReady(frame, ready: false) else { return nil }
         return prepareFrameResources(previous, drawable: drawable)
     }
 
     private func prepareFrameResources(_ frame: EvaluatedSceneFrame, drawable: LayerRenderer.Drawable) -> PreparedFrame? {
-        guard !scenePreparation.needsStartupPipeline(for: frame)
+        guard skipsPipelineWait || !scenePreparation.needsStartupPipeline(for: frame)
                 || prepareStartupFragmentPipeline(for: frame) else { return nil }
         guard let pipeline = selectFragmentPipeline(for: frame) else { return nil }
         if frame.settings.usesFilterStack {
@@ -1336,10 +1375,12 @@ actor Renderer {
         // so it is measured in display pixels instead of being enlarged with
         // the rendered image. The upscale's landing draws it for free (see
         // the frame's `landingEdge`); this pass takes it only when it runs a
-        // kernel the outline has to follow. At 100% the scene draws it.
+        // kernel the outline has to follow. At 100% the scene draws it, but
+        // for the Verified Engine, which has no outline of its own.
         let scheme = frame.settings.colorSchemeParams
-        let edgeInPass = scheme.edgeDetectionEnabled != 0 && FoveatedUpscale.engages(upscale)
-            && convolutionEffect.isActive && !convolutionEffect.usesTapList
+        let usesTaps = convolutionEffect.isActive && convolutionEffect.usesTapList
+        let edgeInPass = scheme.edgeDetectionEnabled != 0 && !usesTaps
+            && (FoveatedUpscale.engages(upscale) && convolutionEffect.isActive || EngineTrial.mayDraw(frame.settings))
         let edge = ViewportBlitParams.edge(scheme, enabled: edgeInPass)
         var defersEdgeDetection = false
         if convolutionEffect.isActive, convolutionEffect.usesTapList {

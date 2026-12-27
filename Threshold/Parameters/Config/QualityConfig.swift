@@ -381,10 +381,10 @@ struct QualityConfig: Codable, Equatable, Sendable {
             to: ControlCatalog.boundAmbientStrength
         )
         self.baseFractalIterations = self.baseFractalIterations.clamped(
-            to: ControlCatalog.iterations.integerRange
+            to: ControlCatalog.iterations.allowedIntegerRange
         )
         self.baseMaxRaySteps = self.baseMaxRaySteps.clamped(
-            to: ControlCatalog.maxRaySteps.integerRange
+            to: ControlCatalog.maxRaySteps.allowedIntegerRange
         )
         self.resolutionScale = self.resolutionScale.clamped(to: ControlCatalog.resolutionScale)
         self.renderQuality = Self.clampedVisionRenderQuality(self.renderQuality)

@@ -527,9 +527,9 @@ private struct FormulaEditorContent: View {
                 case .atmosphere:
                     // Only the scene's atmosphere has sliders; another one
                     // may be showing until this draft compiles.
-                    if (appModel.controlStateStore.display.surfaceEffect?.atmosphere
-                        ?? appModel.renderSettings.surfaceEffect.atmosphere)?.id == model.formulaID {
-                        AtmosphereEffectParameters(appModel: appModel)
+                    if let layer = (appModel.controlStateStore.display.surfaceEffect ?? appModel.renderSettings.surfaceEffect)
+                        .atmospheres.first(where: { $0.effect.id == model.formulaID }) {
+                        AtmosphereEffectParameters(appModel: appModel, layerID: layer.id)
                     } else {
                         Text("This atmosphere is not the scene's yet. Its parameters appear once it compiles.")
                             .font(.caption).foregroundStyle(.secondary)

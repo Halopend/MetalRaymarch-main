@@ -93,6 +93,7 @@ struct ContentView: View {
     /// browser live; the same key drives `MixedRealitySceneCatalogSettings`.
     @AppStorage(MixedRealitySceneCatalogSettings.defaultsKey)
     var includesMixedRealityScenes: Bool = false
+    @AppStorage(SceneTestingSettings.defaultsKey) var opensScenesFromExport = false
     @AppStorage(SceneNavigationFeedbackSettings.defaultsKey)
     var showSceneNavigationFeedback: Bool = SceneNavigationFeedbackSettings.defaultValue
     @State var showStopsPopover = false
@@ -2336,6 +2337,7 @@ struct ContentView: View {
 
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
+                EngineNameLabel()
                 if showPerformanceInMenu {
                     BottomPerformanceStripView()
                 }

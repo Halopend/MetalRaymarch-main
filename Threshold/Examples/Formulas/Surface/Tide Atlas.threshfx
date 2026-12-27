@@ -1,0 +1,33 @@
+{
+ "threshfx": 2,
+ "effect": {
+  "kind": "surface",
+  "id": "local.surface.tide-atlas",
+  "name": "Tide Atlas",
+  "entry": "Surface_TideAtlas",
+  "category": "Surface Effects",
+  "description": "Sea, shore, land and snow by height above the centre, with contour lines and a slow tide.",
+  "presets": [
+   {
+    "name": "Atlas",
+    "sceneColors": false,
+    "values": {}
+   },
+   {
+    "name": "Coral Reef",
+    "sceneColors": false,
+    "values": {
+     "Palette": 1
+    }
+   },
+   {
+    "name": "Ember World",
+    "sceneColors": false,
+    "values": {
+     "Palette": 2
+    }
+   }
+  ],
+  "source": "// The shape as a small world on an old school atlas: height above its centre\n// picks sea, shore, lowland, highland and snow, with a thin line at every\n// step of height. The sea rises and falls, so coves and islands come and go.\n// @section \"World\"\n// @param 0 \"Lowest Radius\" default=0.7 min=0 max=20 step=0.005\n// @param 1 \"Highest Radius\" default=1 min=0.01 max=20 step=0.005\n// @param 2 \"Sea Level\" default=0.4 min=0 max=1 step=0.005\n// @param 3 \"Tide\" default=0.1 min=0 max=0.5 step=0.005\n// @param 4 \"Tide Speed\" default=0.08 min=0 max=2 step=0.01\n// @param 5 \"Contours\" default=14 min=0 max=60 step=1\n// @param 6 \"Contour Strength\" default=0.35 min=0 max=1 step=0.01\n// @param 7 \"Sea Gloss\" default=0.6 min=0 max=2 step=0.01\n// @param 8 \"Relief\" default=0.8 min=0 max=1 step=0.01\n// @param 9 \"Palette\" default=0 min=0 max=2 step=1\n// @choice 9 \"Atlas\" value=0\n// @choice 9 \"Coral Reef\" value=1\n// @choice 9 \"Ember World\" value=2\n// @param 10 \"World Shape\" default=0 min=0 max=1 step=1\n// @choice 10 \"Ball\" value=0\n// @choice 10 \"Cube\" value=1\nFORCE_INLINE float3 Surface_TideAtlas(SurfaceInput input, FormulaParams fp) {\n    float3 normal = input.normal * rsqrt(max(dot(input.normal, input.normal), 1e-30f));\n    float3 away = abs(input.position);\n    float radius = fp.params[10] > 0.5f ? max(away.x, max(away.y, away.z)) : length(away);\n    float height = saturate((radius - fp.params[0]) / max(fp.params[1] - fp.params[0], 1e-3f));\n    float sea = saturate(fp.params[2] + fp.params[3] * sin(6.2831853f * input.time * fp.params[4]));\n\n    float3 deep = float3(0.03f, 0.16f, 0.36f), shoal = float3(0.35f, 0.72f, 0.76f), shore = float3(0.94f, 0.86f, 0.63f);\n    float3 low = float3(0.42f, 0.62f, 0.32f), high = float3(0.62f, 0.42f, 0.25f), peak = float3(0.97f, 0.96f, 0.93f);\n    int palette = int(round(fp.params[9]));\n    if (palette == 1) {\n        deep = float3(0.02f, 0.10f, 0.24f); shoal = float3(0.05f, 0.62f, 0.66f); shore = float3(1.0f, 0.84f, 0.70f);\n        low = float3(1.0f, 0.45f, 0.38f); high = float3(0.86f, 0.18f, 0.45f); peak = float3(1.0f, 0.88f, 0.55f);\n    } else if (palette == 2) {\n        deep = float3(1.0f, 0.72f, 0.18f); shoal = float3(0.93f, 0.25f, 0.05f); shore = float3(0.32f, 0.05f, 0.05f);\n        low = float3(0.13f, 0.09f, 0.11f); high = float3(0.27f, 0.23f, 0.27f); peak = float3(0.70f, 0.68f, 0.72f);\n    }\n\n    float light = 0.55f + 0.45f * dot(normal, normalize(input.cameraUp + 0.6f * input.cameraBack - 0.7f * input.cameraRight));\n    light = mix(1.0f, light * 1.25f, saturate(fp.params[8]));\n    float lines = max(fp.params[5], 0.0f);\n    float at = height * lines;\n    float ink = lines > 0.5f ? (1.0f - smoothstep(0.05f, 0.14f, abs(fract(at + 0.5f) - 0.5f))) * saturate(fp.params[6]) : 0.0f;\n\n    float3 color;\n    if (height < sea) {\n        float depth = (sea - height) / max(sea, 1e-3f);\n        color = mix(shoal, deep, smoothstep(0.0f, 0.75f, depth));\n        // Ember World's sea is lava: it gives light instead of taking it.\n        if (palette != 2) color *= mix(1.0f, light, 0.45f);\n        float3 back = normalize(input.viewDirection + normalize(input.cameraUp - 0.7f * input.cameraRight + input.cameraBack));\n        color += pow(saturate(dot(normal, back)), 40.0f) * max(fp.params[7], 0.0f) * (palette == 2 ? 0.0f : 0.5f);\n        color *= 1.0f - 0.4f * ink;\n    } else {\n        float up = (height - sea) / max(1.0f - sea, 1e-3f);\n        color = mix(shore, low, smoothstep(0.05f, 0.16f, up));\n        color = mix(color, high, smoothstep(0.32f, 0.62f, up));\n        color = mix(color, peak, smoothstep(0.76f, 0.92f, up));\n        if (input.useSceneColors) color = mix(color, input.baseColor, 0.35f);\n        color *= light * (1.0f - ink);\n    }\n    // Colours above are as seen on screen; the renderer wants linear light.\n    float3 shown = max(color, float3(0.0f));\n    return shown * shown;\n}\n"
+ }
+}

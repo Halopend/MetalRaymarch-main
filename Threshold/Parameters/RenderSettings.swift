@@ -887,7 +887,7 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { _fractalIterations } }
         set {
             withLock {
-                _fractalIterations = newValue.clamped(to: ControlCatalog.iterations.integerRange)
+                _fractalIterations = newValue.clamped(to: ControlCatalog.iterations.allowedIntegerRange)
             }
         }
     }
@@ -903,7 +903,7 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { authored.quality.values.baseFractalIterations } }
         set {
             withLock {
-                let clamped = newValue.clamped(to: ControlCatalog.iterations.integerRange)
+                let clamped = newValue.clamped(to: ControlCatalog.iterations.allowedIntegerRange)
                 authored.quality.values.baseFractalIterations = clamped
                 _fractalIterations = clamped  // Also update current
             }
@@ -916,7 +916,7 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { authored.quality.values.baseMaxRaySteps } }
         set {
             withLock {
-                let clamped = newValue.clamped(to: ControlCatalog.maxRaySteps.integerRange)
+                let clamped = newValue.clamped(to: ControlCatalog.maxRaySteps.allowedIntegerRange)
                 authored.quality.values.baseMaxRaySteps = clamped
                 _maxRaySteps = clamped  // Also update current
             }
@@ -2948,11 +2948,12 @@ final class RenderSettings: @unchecked Sendable {
             frameGeometry.formulaParams = fp
             // Apply motion to a copy after audio modulation. Keep the cached
             // operands, authored phase and saved scene independent of time.
-            var packedWarps = packedSpaceWarpStackLocked()
+            var packedWarps = packedSpaceWarpStackLocked(), warpSteps = spaceWarpStackWithAudioOffsetsLocked()
             if let slot = renderedRepeatZoomSlot, _spaceWarpPacker.packedSlotMap[slot]?.index == 0,
                dynamics.repeatZoomPhase != 0 {
                 let phase = packedWarps.ops.0.p2 + Float(dynamics.repeatZoomPhase)
                 packedWarps.ops.0.p2 = phase - floorf(phase)
+                if warpSteps.indices.contains(slot) { warpSteps[slot].p2 += Float(dynamics.repeatZoomPhase) }
             }
             return RenderSettingsSnapshot(
                 shaderParameterDrivers: ShaderParameterDrivers(
@@ -3010,6 +3011,7 @@ final class RenderSettings: @unchecked Sendable {
                 filterLayers: authored.lighting.filterLayers.activeLayers,
                 foldSeams: authored.lighting.foldSeamEffect,
                 spaceWarpStack: packedWarps,
+                warpSteps: warpSteps,
                 spaceWarpTypeMask: _previewWarpTypeMask ?? _authoredWarpTypeMask,
                 audioLevel: dynamics.audioLevel,
                 bassLevel: dynamics.bassLevel,
@@ -3657,13 +3659,13 @@ final class RenderSettings: @unchecked Sendable {
         authored.geometry.scale = batch.scale
 
         if let iterations = batch.baseFractalIterations {
-            let clamped = iterations.clamped(to: ControlCatalog.iterations.integerRange)
+            let clamped = iterations.clamped(to: ControlCatalog.iterations.allowedIntegerRange)
             authored.quality.values.baseFractalIterations = clamped
             _fractalIterations = clamped
         }
         if let raySteps = batch.baseMaxRaySteps {
             let clamped = QualityPreset.sceneRaySteps(raySteps, current: authored.quality.values.baseMaxRaySteps, fractalType: authored.geometry.fractalType)
-                .clamped(to: ControlCatalog.maxRaySteps.integerRange)
+                .clamped(to: ControlCatalog.maxRaySteps.allowedIntegerRange)
             authored.quality.values.baseMaxRaySteps = clamped
             _maxRaySteps = clamped
         }

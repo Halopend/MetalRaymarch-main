@@ -1,0 +1,44 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:MetalRaymarch-main}/Engine",
+            "name": "Debug engine-viewer (Engine)",
+            "target": "engine-viewer",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug engine-viewer (Engine)"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:MetalRaymarch-main}/Engine",
+            "name": "Release engine-viewer (Engine)",
+            "target": "engine-viewer",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release engine-viewer (Engine)"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:MetalRaymarch-main}/Engine",
+            "name": "Debug engine-demo (Engine)",
+            "target": "engine-demo",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug engine-demo (Engine)"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:MetalRaymarch-main}/Engine",
+            "name": "Release engine-demo (Engine)",
+            "target": "engine-demo",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release engine-demo (Engine)"
+        }
+    ]
+}

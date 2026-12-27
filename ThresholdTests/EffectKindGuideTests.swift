@@ -63,11 +63,13 @@ struct EffectImportImpactTests {
         #expect(impact.change.contains("Standard"))
     }
 
-    @Test("An atmosphere names the one it replaces, or says there is none")
+    @Test("An atmosphere names the version it replaces, or says it is added")
     func atmosphere() {
         var context = EffectImportContext()
+        context.atmosphereName = "Height Fog"
         let added = EffectImportImpact(kind: .atmosphere, context: context)
-        context.atmosphereName = "Depth Tint"
+        #expect(!added.change.contains("Height Fog"))
+        context.replacedAtmosphereName = "Depth Tint"
         let replaced = EffectImportImpact(kind: .atmosphere, context: context)
         #expect(replaced.change.contains("Depth Tint"))
         #expect(added.change != replaced.change)

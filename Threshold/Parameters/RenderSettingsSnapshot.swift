@@ -184,6 +184,8 @@ struct RenderSettingsSnapshot: Sendable {
     /// Glowing fold seams. `enabled` picks the shader variant (FC_FOLD_SEAMS).
     var foldSeams: FoldSeamEffect = FoldSeamEffect()
     let spaceWarpStack: SpaceWarpStack
+    /// The same transforms before packing, with music and an endless zoom applied.
+    var warpSteps: [SpaceWarpOpValue] = []
     /// `spaceWarpTypeMask` of the authored stack (FC_WARP_TYPE_MASK); always a
     /// superset of the types in the packed `spaceWarpStack` of the same snapshot.
     let spaceWarpTypeMask: Int32

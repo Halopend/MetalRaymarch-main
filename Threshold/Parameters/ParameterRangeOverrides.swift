@@ -81,6 +81,7 @@ enum ParameterRangeOverrides {
     /// budgets that can hang or exhaust the GPU, Vision Pro comfort limits,
     /// and timers that must stay positive. Their values never leave the
     /// built-in range, even with a saved override from an earlier version.
+    /// The few in `raisableMaximums` can have their maximum raised on Mac.
     static let hardLimitedIDs: Set<String> = [
         ControlCatalog.colorMix.id,
         ControlCatalog.sphereProjectionBlend.id,
@@ -130,15 +131,58 @@ enum ParameterRangeOverrides {
         return hardLimitedIDs.contains(id)
     }
 
+    /// How high a Mac user may raise the maximum of a hard-limited control.
+    /// The ceiling is absolute: the first three are per-pixel GPU loop
+    /// budgets, which can hang the GPU if they grow without bound.
+    struct RaisableMaximum: Sendable {
+        let ceiling: Double
+        let isWholeNumber: Bool
+    }
+
+    private static let raisableMaximums: [String: RaisableMaximum] = [
+        ControlCatalog.iterations.id: .init(ceiling: 64, isWholeNumber: true),
+        ControlCatalog.colorIterations.id: .init(ceiling: 64, isWholeNumber: true),
+        ControlCatalog.maxRaySteps.id: .init(ceiling: 800, isWholeNumber: true),
+        ControlCatalog.boundingShapeRadius.id: .init(ceiling: 100, isWholeNumber: false),
+    ]
+
+    /// Nil where the built-in maximum is final. Always nil off the Mac: other
+    /// devices keep the built-in limits, including for scenes made with more.
+    static func raisableMaximum(for id: String?) -> RaisableMaximum? {
+        #if os(macOS)
+        guard let id else { return nil }
+        return raisableMaximums[id]
+        #else
+        return nil
+        #endif
+    }
+
+    /// `base` with its maximum raised by `override`, never lowered and never
+    /// past the control's ceiling. The minimum stays built in.
+    static func raisedRange(for id: String, default base: ClosedRange<Double>,
+                            override: ParameterRangeOverride?) -> ClosedRange<Double> {
+        guard let raisable = raisableMaximum(for: id),
+              let upper = override?.upper, upper.isFinite else { return base }
+        let whole = raisable.isWholeNumber ? upper.rounded(.down) : upper
+        return base.lowerBound...max(base.upperBound, min(raisable.ceiling, whole))
+    }
+
     /// Where a control without a safety limit may go: `extendedMagnitude`
     /// either side of zero, and always its whole built-in range.
     static func extendedRange(including base: ClosedRange<Double>) -> ClosedRange<Double> {
         min(-extendedMagnitude, base.lowerBound)...max(extendedMagnitude, base.upperBound)
     }
 
-    /// A previously saved slider override cannot expand a hard cap.
+    /// A saved slider override cannot expand a hard cap, except where
+    /// `raisableMaximum(for:)` allows it.
     static func clampRange(for id: String, default base: ClosedRange<Float>) -> ClosedRange<Float> {
-        guard !isHardLimited(id) else { return base }
+        if isHardLimited(id) {
+            guard raisableMaximum(for: id) != nil,
+                  let override = snapshot.withLock({ $0[id] }) else { return base }
+            let raised = raisedRange(for: id, default: Double(base.lowerBound)...Double(base.upperBound),
+                                     override: override)
+            return base.lowerBound...Float(raised.upperBound)
+        }
         let wide = extendedRange(including: Double(base.lowerBound)...Double(base.upperBound))
         return Float(wide.lowerBound)...Float(wide.upperBound)
     }

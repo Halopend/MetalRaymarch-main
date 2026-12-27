@@ -395,7 +395,7 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     }
 
     private var resolvedRangeKey: String? {
-        extendsBeyondRange ? zoomKey : nil
+        extendsBeyondRange || canRaiseMaximum ? zoomKey : nil
     }
 
     private var effectiveDoubleRange: ClosedRange<Double> {
@@ -468,6 +468,11 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
     private var extendsBeyondRange: Bool {
         guard sensitivityEnabled, step == nil, allowsRangeOverride, entry?.allowsRangeOverride ?? true else { return false }
         return !ParameterRangeOverrides.isHardLimited(rangeKey ?? musicTargetID)
+    }
+
+    /// A safety-limited slider whose maximum can still be raised on Mac.
+    private var canRaiseMaximum: Bool {
+        ParameterRangeOverrides.raisableMaximum(for: rangeKey ?? musicTargetID) != nil
     }
 
     /// Where this slider's value may go.
@@ -643,6 +648,13 @@ struct ParameterSlider<Value: BinaryFloatingPoint>: View where Value.Stride: Bin
         }
         .onAppear {
             if extendsBeyondRange, zoomWindow == nil { zoomWindow = SliderZoomStore.shared.window(for: zoomKey) }
+        }
+        .onChange(of: effectiveDoubleRange.upperBound) { _, upper in
+            // A lowered or reset maximum takes the value down with it.
+            guard canRaiseMaximum, shownValue > upper else { return }
+            onEditingChanged(true)
+            setValue(upper)
+            onEditingChanged(false)
         }
         .onDisappear { endEditingNow() }
         .onChange(of: scenePhase) { _, phase in
@@ -1131,12 +1143,15 @@ struct CompactValueSlider: View {
     /// Keep existing range and zoom preferences when the visible label changes.
     var rangeTitle: String?
     var allowsRangeOverride = false
+    /// The catalog control this edits, where its maximum can be raised on Mac.
+    var spec: ControlSpec?
     var onEditingChanged: (Bool) -> Void = { _ in }
 
     /// Shared by the slider and the readout above it so both see one override.
     /// Built from the English title, which is why `title` is never translated
     /// in place: the readout shows `title.localizedDisplay`.
     private var rangeKey: String? {
+        if let spec, ParameterRangeOverrides.raisableMaximum(for: spec.id) != nil { return spec.id }
         guard allowsRangeOverride, step == nil else { return nil }
         return "\(rangeTitle ?? title)|\(Double(range.lowerBound))...\(Double(range.upperBound))"
     }

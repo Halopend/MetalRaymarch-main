@@ -336,11 +336,21 @@ class PresetManager {
         if fallbacks.changed { bundledPlaceholderFallbacks = fallbacks.presets }
     }
 
+    nonisolated static let firstClowningAroundHash = "7bc69761fb53457c0a515869fc02e2abc881524493ba0f5f24c77a68c50967f4"
+
     /// The original seed used the old signed Kaleidoscope wrap. Only replace
     /// that stack on untouched copies. A user save advances updatedAt.
     nonisolated static func upgradingClowningAround(
         _ stored: FractalPreset, from bundled: FractalPreset
     ) -> FractalPreset? {
+        // The first embedded formula let rays pass through surfaces. A copy that
+        // still has it, saved or not, takes the corrected one and keeps the rest.
+        if stored.id == bundled.id, let formula = bundled.embeddedFormula,
+           stored.embeddedFormula?.sourceHash == firstClowningAroundHash {
+            var updated = stored
+            updated.embeddedFormula?.metalSource = formula.metalSource
+            return updated
+        }
         guard stored.id == bundled.id, stored.createdAt == bundled.createdAt,
               stored.updatedAt == stored.createdAt, stored.embeddedFormula == nil,
               stored.fractalType == .kleinian, stored.sceneState?.geometry.fractalType == .kleinian,
@@ -558,6 +568,12 @@ class PresetManager {
             return chosen
         }
         return bundled.platformVisibility
+    }
+
+    /// Whether the Vision Pro library offers `preset` as it is stored.
+    func isAvailableOnVisionPro(_ preset: FractalPreset) -> Bool {
+        PlatformVisibility.isAvailableOnVisionPro(Self.platformVisibility(
+            of: preset, bundled: Self.bundledPresetsCache?.first { $0.id == preset.id }))
     }
 
     /// Whether the Vision Pro library will offer `draft` once it is saved.

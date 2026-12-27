@@ -107,7 +107,7 @@ enum BundledFilterEffects {
         // @sky
         // @section "Rays"
         // @param 0 "Intensity" default=1.2 min=0 max=3 step=0.01
-        // @param 2 "Length" default=0.85 min=0.1 max=1 step=0.01
+        // @param 2 "Length" default=0.85 min=0.1 max=15 step=0.01
         // @param 1 "Decay" default=0.95 min=0.85 max=1 step=0.001
         // @param 7 "Spread" default=1 min=0.1 max=2 step=0.01
         // @param 3 "Taps" default=32 min=8 max=64 step=1
@@ -132,9 +132,15 @@ enum BundledFilterEffects {
             // pixel takes the same number of taps, so open sky reads evenly
             // and the fractal's silhouettes cut the shafts.
             float2 toLight = input.light.xy - input.position;
-            float2 stepOffset = toLight * (clamp(fp.params[2], 0.0f, 1.0f) / float(taps));
+            float reach = max(fp.params[2], 0.0f);
+            float2 stepOffset = toLight * (min(reach, 1.0f) / float(taps));
+            // At 1 the march ends on the light. Past 1 there is nowhere further
+            // to march, so the extra length carries the shafts further instead:
+            // the fade along the march and the falloff from the light both
+            // stretch by it.
+            float stretch = max(reach, 1.0f);
             float3 tint = float3(fp.params[4], fp.params[5], fp.params[6]);
-            float decay = clamp(fp.params[1], 0.0f, 1.0f);
+            float decay = pow(clamp(fp.params[1], 0.0f, 1.0f), 1.0f / stretch);
             float highlights = max(fp.params[8], 0.0f);
             float weight = 1.0f;
             float3 sum = float3(0.0f);
@@ -151,7 +157,7 @@ enum BundledFilterEffects {
                 weight *= decay;
             }
             // Brightest beside the light, falling off over `Spread` screen heights.
-            float apart = length(toLight) / (input.resolution.y * max(fp.params[7], 0.01f));
+            float apart = length(toLight) / (input.resolution.y * max(fp.params[7], 0.01f) * stretch);
             float radial = 1.0f / (1.0f + apart * apart * 4.0f);
             return input.color + sum * (fp.params[0] * visibility * radial / float(taps));
         }
@@ -159,7 +165,7 @@ enum BundledFilterEffects {
         params: [
             FormulaParamDescriptor(index: 0, name: "Intensity", default: 1.2, min: 0, max: 3, step: 0.01),
             FormulaParamDescriptor(index: 1, name: "Decay", default: 0.95, min: 0.85, max: 1, step: 0.001),
-            FormulaParamDescriptor(index: 2, name: "Length", default: 0.85, min: 0.1, max: 1, step: 0.01),
+            FormulaParamDescriptor(index: 2, name: "Length", default: 0.85, min: 0.1, max: 15, step: 0.01),
             FormulaParamDescriptor(index: 3, name: "Taps", default: 32, min: 8, max: 64, step: 1),
             FormulaParamDescriptor(index: 4, name: "Tint Red", default: 1, min: 0, max: 1, step: 0.01),
             FormulaParamDescriptor(index: 5, name: "Tint Green", default: 0.85, min: 0, max: 1, step: 0.01),

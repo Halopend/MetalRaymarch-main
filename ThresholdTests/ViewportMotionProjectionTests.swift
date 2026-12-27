@@ -78,6 +78,8 @@ struct ViewportMotionProjectionTests {
                 settings.spaceWarpStack = [warpOp(kind, strength: kind == .spiralRepeat ? 25 : 1,
                                                   p1: 2, p2: sign > 0 ? 0.95 : 0.05,
                                                   axis: SIMD3(0, 0, 0.01))]
+                // Where the rings begin does not change how the copies move.
+                if kind == .spiralRepeat { settings.spaceWarpStack[0].p3 = 0.7 }
                 settings.infiniteZoomRate = sign * logf(2)
                 var history = ViewportRenderer.MotionProjection()
                 history.update(projection: projection, jitteredProjection: projection, modelView: view,
