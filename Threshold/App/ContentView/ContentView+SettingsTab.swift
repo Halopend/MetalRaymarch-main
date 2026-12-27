@@ -361,6 +361,7 @@ extension ContentView {
 #if os(visionOS)
             textSizeSection
             sliderWindowFadeSection
+            frameRateReadoutSection
 #endif
 
 #if os(iOS) || os(macOS)
@@ -524,6 +525,23 @@ extension ContentView {
             ))
                 .font(.headline)
             Text("Hides the surrounding window and navigation while you adjust a slider, keeping the active slider visible. The window returns when you release it. Also available in the \(AppRoute.quickToggles.title) tab.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .settingsCard()
+    }
+
+    private var frameRateReadoutSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Performance Display", systemImage: AppIcons.chartBarFill)
+                .font(.headline)
+            Toggle("Show Frame Rate in the Scene", isOn: Binding(
+                get: { FrameRateReadoutSwitch.shared.enabled },
+                set: { FrameRateReadoutSwitch.shared.enabled = $0 }
+            ))
+            Text("Keeps the frame rate and GPU time in front of you while a scene is drawing, even with this window closed. Also available in the \(AppRoute.quickToggles.title) tab.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
