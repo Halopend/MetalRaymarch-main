@@ -61,7 +61,6 @@ private func configureViewport(_ view: MTKView, appModel: AppModel,
         // compiler cache the activator installs from, so tapping a
         // prewarmed scene skips the ~10–40 s compile.
         appModel.warmCustomFormulaLibraryHandler = renderer.customFormulaPrecompiler(renderSettings: appModel.renderSettings)
-        appModel.specializedBuildStageHandler = renderer.specializedBuildStageReader()
     }
     appModel.viewportCommandHandler = { [weak inputController] command in
         switch command {
@@ -1933,7 +1932,7 @@ final class ViewportRenderer {
         // The Verified Engine trial draws the scene pass. Choosing this renderer's own pipeline would also build new shaders
         // for it, so that waits until it draws again.
         trialEngine = engineTrial.engine(for: sceneFrame.settings, uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0, bakeRequest: appModel.shaderBakeRequests.load(ordering: .relaxed), device: device)
-        if trialEngine != nil { appModel.shaderBakeState = engineTrial.bakeState }
+        if trialEngine != nil { appModel.shaderStatus = engineTrial.shaderStatus }
         defer { trialEngine = nil }
         guard let activePipeline = trialEngine != nil ? genericPipelineSlot.current : resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else {
             // Cannot happen after the top-of-frame guard, but keep the in-flight
@@ -2353,7 +2352,7 @@ final class ViewportRenderer {
     /// the current settings when available, otherwise the generic pipeline.
     /// Kicks off an async build the first time a configuration is seen so future
     /// frames get the fully-unrolled fast path without hitching the render thread.
-    /// Updates `appModel.isUsingSpecializedPipeline` (drives the bolt indicator).
+    /// Updates `appModel.isUsingSpecializedPipeline` (startup waits for it).
     /// While a WarpStackBakeJudge trial runs, report this frame's GPU time to it.
     private func attachWarpStackJudgeSample(_ commandBuffer: MTLCommandBuffer) {
         guard let tag = warpStackTrial else { return }
@@ -2459,7 +2458,8 @@ final class ViewportRenderer {
         }
         // The builder keeps only the latest request, so nothing is asked for
         // behind a build still in flight; one that failed lets the next have its turn.
-        func build(_ variants: [ScenePipelineVariant]) {
+        // Returns what is being built.
+        @discardableResult func build(_ variants: [ScenePipelineVariant]) -> ScenePipelineVariant.Kind? {
             for variant in variants where lookup(variant) == nil {
                 let cache = variant.kind == .parameters ? literalCache : specializedPipelineCache
                 if let ticket = cache.beginBuildIfNeeded(variant.key) {
@@ -2474,10 +2474,11 @@ final class ViewportRenderer {
                         deviceQualityMode: deviceTier?.qualityMode,
                         customLibrary: custom.library, variant: variant
                     ), urgent: isLoadingScreenVisible)
-                    return
+                    return variant.kind
                 }
-                if cache.isBuilding(variant.key) { return }
+                if cache.isBuilding(variant.key) { return variant.kind }
             }
+            return nil
         }
         let options = ScenePipelineSelector.Options(
             bakesSwitches: !Self.benchSkipsConstant("switches"),
@@ -2499,8 +2500,7 @@ final class ViewportRenderer {
             // Benchmark captures wait for the pipeline of their own values.
             usingParameterLiterals = selection.source == .parameters
             warpStackTrial = selection.trial
-            appModel.shaderBakeState = selection.bakeState
-            build(selection.builds)
+            appModel.shaderStatus = selection.status(building: build(selection.builds))
         } else {
             // Nothing is drawn (the viewport is covered): only prepare.
             build(structural.builds)
@@ -2542,11 +2542,6 @@ final class ViewportRenderer {
                 surfaceEffect: surface, device: device, builder: builder)
             if let prepared { renderSettings.registerPreparedShader(prepared, for: formula) }
         }
-    }
-
-    /// Reads what the build queue is working on, for the viewport's compile status.
-    func specializedBuildStageReader() -> @Sendable () -> ShaderCompileStage? {
-        { [weak builder = specializedPipelineBuilder] in builder?.buildStage }
     }
 
     /// A `@Sendable` recompile closure for `AppModel.forceShaderRecompileHandler`,

@@ -820,11 +820,14 @@ extension ContentView {
                     cache.quality.shadowsEnabled = v; cache.push(\.shadowsEnabled, value: v)
                 }
 
-                accelToggleCompact("Bake Parameters",
-                            isOn: baking.read(cache),
-                            help: "Compiles settled values directly into the shader as constants. After an edit, a value has to hold still before it is baked again. Until then the renderer reads live values, or uses an earlier bake whose values still match. Off uses the original uniform reads and floating-point rounding.",
-                            status: AnyView(ShaderBakeStatusLabel(appModel: appModel))) { v in
-                    baking.write(cache, v)
+                // The Verified Engine bakes when asked to, with the button under its own switch.
+                if !EngineTrialSwitch.shared.draws {
+                    accelToggleCompact("Bake Parameters",
+                                isOn: baking.read(cache),
+                                help: "Compiles settled values directly into the shader as constants. After an edit, a value has to hold still before it is baked again. Until then the renderer reads live values, or uses an earlier bake whose values still match. Off uses the original uniform reads and floating-point rounding.",
+                                status: AnyView(ShaderStatusLabel(appModel: appModel).font(.caption2))) { v in
+                        baking.write(cache, v)
+                    }
                 }
 
                 accelToggleCompact("Raymarch Heatmap",
@@ -871,7 +874,7 @@ extension ContentView {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                         .help("Compiles the shape's current values into the shader, which draws it faster. Lasts until one of them changes, also by music or animation.")
-                    ShaderBakeStatusLabel(appModel: appModel)
+                    ShaderStatusLabel(appModel: appModel).font(.caption2)
                 }
             }
         }

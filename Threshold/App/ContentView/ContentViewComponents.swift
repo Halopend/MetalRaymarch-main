@@ -319,7 +319,7 @@ struct ExternalFileImportSheet: View {
 
 /// Which engine draws the scene, at the foot of every page.
 struct EngineNameLabel: View {
-    private var isVerified: Bool { EngineTrialSwitch.shared.enabled && EngineTrialSwitch.shared.status.isDrawing }
+    private var isVerified: Bool { EngineTrialSwitch.shared.draws }
 
     var body: some View {
         Label(isVerified ? EngineTrialSwitch.verifiedName : EngineTrialSwitch.standardName,
@@ -416,7 +416,7 @@ struct FPSIndicatorView: View {
                 Text(metrics.upscalerPath.localizedDisplay)
                     .foregroundStyle(metrics.upscalerPath.hasPrefix("Temporal") ? Color.mint : .white)
                     .help("Active presentation path")
-                pipelineStatus
+                ShaderStatusLabel(appModel: appModel)
             }
             if showFrameGapsInHUD && p99GapMs > 0 && !metrics.fpsIsRenderRate {
                 Text("p95 \(p95GapMs, specifier: "%.1f") · p99 \(p99GapMs, specifier: "%.1f") ms · \(hitchCount) hitches")
@@ -432,26 +432,6 @@ struct FPSIndicatorView: View {
         .padding(.vertical, 6)
         .background(Color.black.opacity(0.84), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.2)))
-    }
-
-    // Both flags are written outside observation by the renderer.
-    private var pipelineStatus: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-            let specialized = appModel.isUsingSpecializedPipeline
-            let bake = appModel.shaderBakeState
-            HStack(spacing: 6) {
-                Image(systemName: specialized ? AppIcons.boltFill : AppIcons.boltSlash)
-                    .foregroundStyle(specialized ? Color.green : .orange)
-                    .help(specialized ? Text("Specialized pipeline") : Text("Generic pipeline"))
-                    .accessibilityLabel(specialized ? Text("Specialized pipeline") : Text("Generic pipeline"))
-                ShaderBakeIcon(state: bake)
-                    .frame(width: 16)
-                    .foregroundStyle(bake == .off ? Color.white.opacity(0.5) : .yellow)
-                    .help(Text("Bake Parameters — \(Text(bake.title))"))
-                    .accessibilityLabel("Bake Parameters")
-                    .accessibilityValue(Text(bake.title))
-            }
-        }
     }
 }
 
