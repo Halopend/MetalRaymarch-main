@@ -104,7 +104,10 @@ extension Renderer {
             return false
         }
         let (identity, structural) = structuralPipelines(for: frame)
-        if structural.pipeline == nil { build(structural.builds, identity: identity, urgent: true) }
+        if structural.pipeline == nil {
+            let building = build(structural.builds, identity: identity, urgent: true)
+            appModel.shaderStatus = ShaderStatus(level: .compiling, isBuilding: building != nil)
+        }
         return structural.pipeline != nil
     }
 
@@ -181,15 +184,17 @@ extension Renderer {
 
     /// Builds the first variant that is missing and not waiting to retry.
     /// `urgent`: the scene has nothing of its own to draw, so do not queue
-    /// behind another build.
-    private func build(_ variants: [ScenePipelineVariant], identity: FragmentPipelineIdentity, urgent: Bool) {
+    /// behind another build. Returns what is being built, or waits its turn.
+    @discardableResult
+    private func build(_ variants: [ScenePipelineVariant], identity: FragmentPipelineIdentity, urgent: Bool) -> ScenePipelineVariant.Kind? {
         for variant in variants where builtPipeline(variant) == nil {
-            if pendingPipelineBuildKeys.contains(variant.key) { return }
+            if pendingPipelineBuildKeys.contains(variant.key) { return variant.kind }
             if shouldDelayRenderPipelineBuild(forKey: variant.key) { continue }
-            guard urgent || pendingPipelineBuildKeys.count == 0 else { return }
+            guard urgent || pendingPipelineBuildKeys.count == 0 else { return variant.kind }
             enqueueBackgroundPipelineBuild(variant, identity: identity)
-            return
+            return variant.kind
         }
+        return nil
     }
 
     /// The pipeline of the frame `selectFragmentPipeline` prepared, once its
@@ -204,8 +209,8 @@ extension Renderer {
             settings: settings, sceneGeneration: sceneGeneration,
             bakeRequest: appModel.shaderBakeRequests.load(ordering: .relaxed),
             at: CACurrentMediaTime(), lookup: builtPipeline)
-        build(selection.builds, identity: identity, urgent: structural.pipeline == nil)
-        appModel.shaderBakeState = selection.bakeState
+        let building = build(selection.builds, identity: identity, urgent: structural.pipeline == nil)
+        appModel.shaderStatus = selection.status(building: building)
         // Prepared with switches that no longer hold, and nothing else of the
         // scene's own is built: draw the fallback, not the stale switches.
         if selection.pipeline == nil, structural.pipeline != nil {

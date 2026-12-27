@@ -429,8 +429,8 @@ class AppModel {
     /// Whether the renderer is currently using a specialized (compiled) pipeline vs generic fallback
     @ObservationIgnored nonisolated(unsafe) var isUsingSpecializedPipeline: Bool = false
 
-    /// What Bake Parameters did for the last drawn frame. Shown on the Acceleration page.
-    @ObservationIgnored nonisolated(unsafe) var shaderBakeState: ShaderBakeState = .off
+    /// Written by whichever engine drew the last frame, outside observation. Every shader indicator shows it.
+    @ObservationIgnored nonisolated(unsafe) var shaderStatus = ShaderStatus()
 
     /// Presses of an effect's Bake button. The render loop bakes the values
     /// it is drawing when this changes, without waiting for them to settle.
@@ -788,14 +788,12 @@ class AppModel {
         backgroundExternalImport = nil
     }
 
-    /// The faster variant the viewport's build queue is working on, if any
-    /// (set by ViewportRenderer).
-    @ObservationIgnored var specializedBuildStageHandler: (@Sendable () -> ShaderCompileStage?)?
-
-    /// The shader work in progress, the level the picture waits for first.
+    /// The shader work that the picture waits for.
     var shaderCompileStage: ShaderCompileStage? {
         if !rendererStartupWarmupComplete { return .preparing }
-        return customFormulaCompileStatus?.stage ?? specializedBuildStageHandler?()
+        if let stage = customFormulaCompileStatus?.stage { return stage }
+        let status = shaderStatus
+        return status.level == .compiling && status.isBuilding ? .scene : nil
     }
 
     /// A surface or atmosphere picked in the controls. The model owns it, so

@@ -5670,16 +5670,6 @@
         }
       }
     },
-    "Bake Parameters — %@" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Figer les paramètres — %@"
-          }
-        }
-      }
-    },
     "Bake Stable Shader Parameters" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5691,32 +5681,12 @@
         }
       }
     },
-    "Bake status" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "État des paramètres figés"
-          }
-        }
-      }
-    },
     "Baked" : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Figé"
-          }
-        }
-      }
-    },
-    "Baking parameters…" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Figeage des paramètres…"
           }
         }
       }
@@ -15153,16 +15123,6 @@
         }
       }
     },
-    "Generic pipeline" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pipeline générique"
-          }
-        }
-      }
-    },
     "Gentle ambient effects" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23618,16 +23578,6 @@
         }
       }
     },
-    "Optimizing shader…" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Optimisation du shader…"
-          }
-        }
-      }
-    },
     "Optional microphone input for audio-reactive visuals." : {
       "comment" : "A description of the optional microphone input for audio-reactive visuals.",
       "extractionState" : "stale",
@@ -31142,16 +31092,6 @@
         }
       }
     },
-    "Specialized pipeline" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pipeline spécialisé"
-          }
-        }
-      }
-    },
     "Speed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36704,16 +36644,6 @@
         }
       }
     },
-    "Using an earlier bake" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Version figée antérieure"
-          }
-        }
-      }
-    },
     "V" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -37081,16 +37011,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "En attente de son. Faites jouer quelque chose sur ce Mac pour vérifier que tout fonctionne."
-          }
-        }
-      }
-    },
-    "Waiting for values to settle" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En attente de valeurs stables"
           }
         }
       }
@@ -38096,6 +38016,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Plan ZW"
+          }
+        }
+      }
+    },
+    "The scene's own shader is not ready yet, so something else stands in." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le shader propre à la scène n’est pas encore prêt; autre chose le remplace en attendant."
+          }
+        }
+      }
+    },
+    "The scene's own shader draws, and reads its values live." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le shader propre à la scène est utilisé et lit ses valeurs en direct."
+          }
+        }
+      }
+    },
+    "The current values are compiled into the shader." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les valeurs actuelles sont compilées dans le shader."
+          }
+        }
+      }
+    },
+    "Shader status" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "État du shader"
           }
         }
       }

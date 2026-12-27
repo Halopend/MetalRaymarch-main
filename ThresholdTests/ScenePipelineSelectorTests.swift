@@ -62,10 +62,15 @@ struct ScenePipelineSelectorTests {
         let first = host.draw(at: 0)
         #expect(first.selection.pipeline == nil)
         #expect(first.wanted?.kind == .switches)
+        #expect(first.selection.status(building: .switches) == ShaderStatus(level: .compiling, isBuilding: true))
+        #expect(first.selection.status(building: nil) == ShaderStatus(level: .compiling))
         // Two bakes: with and without the transform stack, for the judge to time.
         #expect(host.settle(from: 0.01) == [.switches, .parameters, .parameters, .plain])
         #expect(host.draw(at: 10).selection.source == .parameters)
-        #expect(host.draw(at: 10).selection.bakeState == .baked)
+        #expect(host.draw(at: 10).selection.status(building: nil) == ShaderStatus(level: .baked))
+        // The spare plain pipeline is built without a word. Another bake is not.
+        #expect(host.draw(at: 10).selection.status(building: .plain) == ShaderStatus(level: .baked))
+        #expect(host.draw(at: 10).selection.status(building: .parameters) == ShaderStatus(level: .baked, isBuilding: true))
     }
 
     @Test("A moved slider falls back to the switches, a flipped switch to the plain pipeline")
@@ -74,6 +79,7 @@ struct ScenePipelineSelectorTests {
         _ = host.settle(from: 0)
         let dragged = host.draw(host.uniforms { $0.colorMix += 0.1 }, at: 10)
         #expect(dragged.selection.source == .switches)
+        #expect(dragged.selection.status(building: nil) == ShaderStatus(level: .ready))
         #expect(dragged.wanted?.kind != .switches)
 
         host.flipShadows()
@@ -98,7 +104,7 @@ struct ScenePipelineSelectorTests {
     func bakingOff() {
         var host = Host(baking: false)
         #expect(host.settle(from: 0) == [.plain])
-        #expect(host.draw(at: 10).selection.bakeState == .off)
+        #expect(host.draw(at: 10).selection.status(building: nil) == ShaderStatus(level: .ready))
         // Nothing was observed before the press, so the second draw bakes.
         #expect(host.draw(press: 1, at: 11).wanted == nil)
         #expect(host.draw(press: 1, at: 11.02).wanted?.kind == .parameters)

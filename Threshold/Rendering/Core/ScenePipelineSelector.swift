@@ -58,12 +58,19 @@ struct ScenePipelineSelector {
         /// Nil until the scene's first compile lands: draw a fallback.
         var pipeline: Pipeline?
         var source: Source?
-        var bakeState: ShaderBakeState
         /// Set while a WarpStackBakeJudge trial runs: the GPU time goes to it.
         var trial: WarpStackTrialTag?
         /// Most wanted first. Build the first one that is missing and has not
         /// just failed; while it is in flight, ask for nothing behind it.
         var builds: [ScenePipelineVariant]
+
+        /// `building` is what the renderer builds now, if anything. The spare
+        /// plain pipeline is no news once the scene has one of its own.
+        func status(building: ScenePipelineVariant.Kind?) -> ShaderStatus {
+            let isBaked = source == .parameters || source == .standIn
+            return ShaderStatus(level: pipeline == nil ? .compiling : isBaked ? .baked : .ready,
+                                isBuilding: building != nil && (pipeline == nil || building != .plain))
+        }
     }
 
     let judge = LockedWarpStackBakeJudge()
@@ -116,8 +123,7 @@ struct ScenePipelineSelector {
         // With Bake Parameters off, a pressed bake lasts until a value it holds changes.
         if manualBake, plan == nil, !tracker.isBakeRequested { manualBake = false }
 
-        var result = Selection<Pipeline>(bakeState: !bakes ? .off : (plan == nil ? .settling : .compiling),
-                                         builds: structural.builds)
+        var result = Selection<Pipeline>(builds: structural.builds)
         if let pipeline = structural.switchedPipeline,
            structural.switched?.plan?.matches(first, second) == true {
             (result.pipeline, result.source) = (pipeline, .switches)
@@ -133,7 +139,7 @@ struct ScenePipelineSelector {
             guard bakes else { return }
             for earlier in tracker.standIns(first, second: second) {
                 if let pipeline = lookup(parameters(earlier)) {
-                    (result.pipeline, result.source, result.bakeState) = (pipeline, .standIn, .standIn)
+                    (result.pipeline, result.source) = (pipeline, .standIn)
                     return
                 }
             }
@@ -158,7 +164,7 @@ struct ScenePipelineSelector {
             result.trial = WarpStackTrialTag(key: structural.key, variant: choice)
         }
         if let pipeline = choice == .full ? fullPipeline : lightPipeline {
-            (result.pipeline, result.source, result.bakeState) = (pipeline, .parameters, .baked)
+            (result.pipeline, result.source) = (pipeline, .parameters)
             // An undecided trial needs the other variant too. `plain` comes last.
             result.builds = (decision == nil ? [full, light].compactMap { $0 } : [])
                 + [structural.firstCompile, structural.plain]

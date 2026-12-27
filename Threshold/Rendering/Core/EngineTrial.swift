@@ -44,6 +44,8 @@ final class EngineTrialSwitch {
         didSet { let enabled = enabled; Self.mirror.withLock { $0 = enabled } }
     }
     var status = Status.unavailable
+    /// Whether it draws the scene now.
+    var draws: Bool { enabled && status.isDrawing }
     /// The last change of engine, for a banner over the viewport. A headset draws its own in the scene.
     var notice: Notice?
     struct Notice: Equatable { let text: String, id = UUID() }
@@ -95,7 +97,7 @@ final class EngineTrial: @unchecked Sendable {
     /// Since Bake was pressed: the shape's values then, to compile in, and how far the drawing reaches. The reach has room for
     /// the viewer to move, who would otherwise change it with every step.
     private var baked: (values: [Float]?, far: Float)?, seenBake: UInt64?
-    private(set) var bakeState = ShaderBakeState.off
+    private(set) var shaderStatus = ShaderStatus()
 
     /// The app's own fractals, by the names of the engine's files.
     private static let names: [FractalModelType: String] = [.mandelbox: "Mandelbox", .mandelbulb: "Mandelbulb", .menger: "Menger Sponge", .quaternionJulia: "Quaternion Julia",
@@ -147,6 +149,7 @@ final class EngineTrial: @unchecked Sendable {
         chosen = try renderer.ready(scene, options: options)
         if chosen != nil { if u != nil { last = scene; bake(scene, options, build: build) }; return true }
         build(scene, options)
+        shaderStatus = ShaderStatus(level: .compiling, isBuilding: true)
         // Another fractal is another scene, and this one's shape has no place in it.
         guard let last, Self.fractal(last) == Self.fractal(scene) else { return false }
         var older = scene; older.surface = last.surface; older.atmospheres = last.atmospheres; chosen = try renderer.ready(older, options: options)
@@ -155,18 +158,18 @@ final class EngineTrial: @unchecked Sendable {
     }
     /// Takes the program with the values in it, once Bake was pressed and while they stay the same. Both draw the same picture.
     private func bake(_ scene: VerifiedEngine.Scene, _ options: VerifiedEngine.Renderer.Options, build: (VerifiedEngine.Scene, VerifiedEngine.Renderer.Options) -> Void) {
-        bakeState = .off
+        shaderStatus = ShaderStatus(level: .ready)
         guard let held = baked else { return }
         let values = SceneCompiler.pack(scene); var options = options; options.isLocked = true
         guard held.values == nil || held.values == values else { baked = nil; return }
         baked?.values = values
         do {
-            if let ready = try renderer.ready(scene, options: options) { chosen = ready; bakeState = .baked } else { build(scene, options); bakeState = .compiling }
+            if let ready = try renderer.ready(scene, options: options) { chosen = ready; shaderStatus.level = .baked } else { build(scene, options); shaderStatus.isBuilding = true }
         } catch { baked = nil }
     }
     private static func reach(_ u: Uniforms?, _ viewer: SIMD3<Float>) -> Float { simd_length(viewer) + (u?.maxViewDistance ?? 100) }
     /// Goes on with the scene as it was, for the few frames in which a new effect's file is read.
-    func stays() -> Bool { chosen != nil }
+    func stays() -> Bool { shaderStatus = ShaderStatus(level: .compiling, isBuilding: true); return chosen != nil }
     private static func fractal(_ scene: VerifiedEngine.Scene) -> String? { if case .formula(let f) = scene.nodes[0].content { f.function } else { nil } }
 
     /// The scene with the values of this frame, as the app's own shader gets them: sliders, music and lights are in them.
@@ -382,8 +385,8 @@ final class EngineTrialDriver {
     }
     private var trial: EngineTrial?, making: Making?, hasFailed = false
     private var published: EngineTrialSwitch.Status?
-    /// Whether the shape's values are compiled in.
-    var bakeState: ShaderBakeState { trial?.bakeState ?? .off }
+    /// Of the engine, for the frames that it draws.
+    var shaderStatus: ShaderStatus { trial?.shaderStatus ?? ShaderStatus() }
     /// Told each time another engine takes over, or gets ready to.
     var announce: (String) -> Void = { text in Task { @MainActor in EngineTrialSwitch.shared.notice = .init(text: text) } }
 

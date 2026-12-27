@@ -32,7 +32,6 @@ enum AppIcons {
     static let atom = "atom"
     static let backwardFill = "backward.fill"
     static let boltFill = "bolt.fill"
-    static let boltSlash = "bolt.slash"
     static let boltTrianglebadgeExclamationmarkFill = "bolt.trianglebadge.exclamationmark.fill"
     static let cameraFill = "camera.fill"
     static let cameraFilters = "camera.filters"
