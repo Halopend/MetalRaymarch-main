@@ -11,7 +11,7 @@ struct SceneFrameInput: Sendable {
 
 /// The settings, playback flag and clock travel together to every render backend.
 struct EvaluatedSceneFrame: Sendable {
-    let settings: RenderSettingsSnapshot
+    var settings: RenderSettingsSnapshot
     let sceneGeneration: UInt64
     let timestamp: TimeInterval
     let deltaTime: TimeInterval

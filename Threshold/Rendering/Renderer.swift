@@ -990,8 +990,10 @@ actor Renderer {
                 rightRingPinch: pinch(right?.ringPinch)
             )
         )
-        let candidateFrame = sceneFrameCoordinator?.frame(input)
+        var candidateFrame = sceneFrameCoordinator?.frame(input)
             ?? EvaluatedSceneFrame.capture(settings, at: input.timestamp)
+        // Before the filters are prepared: the engine draws a Kaleidoscope itself.
+        if engineTrial.driver.takesMirrors(for: candidateFrame.settings) { candidateFrame.settings.moveKaleidoscopeIntoSpace() }
         let drawableRenderContext = beginDrawableRenderContext(commandBuffer: commandBuffer, drawable: drawable)
         func presentLoadingFrame() {
             // Also reached after the scene pass was encoded; whatever it wrote
@@ -1073,7 +1075,7 @@ actor Renderer {
         // The Verified Engine trial draws the whole scene, into the same
         // low-resolution entry when there is one, so the scene passes below
         // are left out. The menu and the portal still follow.
-        let drawnByEngine = encodeEngineTrial(settings: settingsSnapshot, drawable: drawable, upscale: upscaleFrame,
+        let drawnByEngine = encodeEngineTrial(settings: settingsSnapshot, sceneGeneration: evaluatedFrame.sceneGeneration, drawable: drawable, upscale: upscaleFrame,
                                               colorOverride: convolutionSource, commandBuffer: commandBuffer)
         // The landing draws the edge outline on the display's pixels unless
         // the physical-pixel pass has it. The scene then leaves it out, which
