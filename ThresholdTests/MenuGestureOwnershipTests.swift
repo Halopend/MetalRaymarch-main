@@ -376,4 +376,32 @@ struct MenuGestureOwnershipTests {
     func wristFallbackNeedsOnlyRightHand() {
         #expect(Self.toggles(Array(repeating: Self.rightHand(middle: 0.05), count: 30), mode: .wristTap) == 1)
     }
+
+    @Test("a wrist tap cannot finish after either hand is lost", arguments: [true, false])
+    func wristTapNeedsBothHands(losesLeft: Bool) {
+        var left = HandData.zero
+        left.isTracked = true
+        left.wristPosition = SIMD3<Float>(0.5, 1, 0)
+        left.indexTip = SIMD3<Float>(0, 1, 0)
+        var right = HandData.zero
+        right.isTracked = true
+        right.wristPosition = SIMD3<Float>(0, 1, 0)
+        right.indexTip = SIMD3<Float>(1, 1, 0)
+
+        func toggles(trackedFrames: Int) -> Int {
+            let engine = MenuToggleGestureEngine()
+            return (0..<30).reduce(0) { count, frame in
+                let lost = frame >= trackedFrames
+                return count + engine.process(
+                    context: GestureContext(
+                        leftHand: lost && losesLeft ? .zero : left,
+                        rightHand: lost && !losesLeft ? .zero : right,
+                        deltaTime: 1 / 90),
+                    configuration: Self.configuration(.wristTap)
+                ).count
+            }
+        }
+        #expect(toggles(trackedFrames: 30) == 1)
+        #expect(toggles(trackedFrames: 3) == 0)
+    }
 }

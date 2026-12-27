@@ -16,6 +16,10 @@ FORCE_INLINE half3 ShadeSimpleSurface(float3 position, float3 normal, float ambi
     return half3(sqrt(max(linear, float3(0.0f))));
 }
 
+// SurfaceInput carries `level`, `levelCount` and the copy-frame `orbitPoint`.
+// An effect that also has to compile in an older build tests this.
+#define THRESHOLD_SURFACE_LEVELS 1
+
 struct SurfaceInput {
     float3 position;
     float3 normal;
@@ -34,6 +38,10 @@ struct SurfaceInput {
     float3 sunDirection;
     // The orbit at the hit: its trap (minimum r^2), final point, and the
     // scene's Color Mix, for effects that colour from the fractal itself.
+    // On a repeated primitive `orbitPoint` is the hit in its own copy's frame:
+    // the copy's centre is the origin and its axes are the copy's own, so
+    // -orbitPoint points at that centre and each component runs along one of
+    // the copy's centre lines.
     float trap;
     float3 orbitPoint;
     float colorMix;
@@ -42,6 +50,11 @@ struct SurfaceInput {
     float3 cameraRight;
     float3 cameraUp;
     float3 cameraBack;
+    // Primitive repeat: the level that owns the hit (0 = parent, counting
+    // up to levelCount - 1 for the deepest) and how many levels were walked.
+    // levelCount is 0 off a repeated primitive; level is -1 on the outline.
+    float level;
+    float levelCount;
 };
 
 // @param 0 "Ambient Fill" default=0.16 min=0 max=1 step=0.01
@@ -104,10 +117,12 @@ FORCE_INLINE half3 ShadeSurfaceEffect(float3 p, float3 normal, float3 viewDirect
     float4 spotData = float4(0.0f, 0.0f, 1.0f, 1.0f), half spotShadow = 1.0h, half sunShadow = 1.0h,
     float3 sunDirection = float3(0.0f, 1.0f, 0.0f), float trap = 0.0f, float3 orbitPoint = float3(0.0f),
     float colorMix = 0.0f, float3 cameraRight = float3(1.0f, 0.0f, 0.0f),
-    float3 cameraUp = float3(0.0f, 1.0f, 0.0f), float3 cameraBack = float3(0.0f, 0.0f, 1.0f)) {
+    float3 cameraUp = float3(0.0f, 1.0f, 0.0f), float3 cameraBack = float3(0.0f, 0.0f, 1.0f),
+    float level = 0.0f, float levelCount = 0.0f) {
     SurfaceInput input = {p, normal, viewDirection, float3(baseColor), lighting, time, effect.useSceneColors != 0,
                           spotData.xyz, spotData.w, float(spotShadow), float(sunShadow), sunDirection,
-                          trap, orbitPoint, colorMix, cameraRight, cameraUp, cameraBack};
+                          trap, orbitPoint, colorMix, cameraRight, cameraUp, cameraBack,
+                          level, levelCount};
     return half3(effect.mode == 1 ? BundledSurface_Simple(input, effect.parameters)
                                  : customSurfaceEffect(input, effect.parameters));
 }

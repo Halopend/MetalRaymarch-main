@@ -38020,46 +38020,6 @@
         }
       }
     },
-    "The scene's own shader is not ready yet, so something else stands in." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le shader propre à la scène n’est pas encore prêt; autre chose le remplace en attendant."
-          }
-        }
-      }
-    },
-    "The scene's own shader draws, and reads its values live." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le shader propre à la scène est utilisé et lit ses valeurs en direct."
-          }
-        }
-      }
-    },
-    "The current values are compiled into the shader." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les valeurs actuelles sont compilées dans le shader."
-          }
-        }
-      }
-    },
-    "Shader status" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "État du shader"
-          }
-        }
-      }
-    },
     "Atlas" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -38143,7 +38103,7 @@
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fenêtres froides"
+            "value" : "Fenêtres à lumière froide"
           }
         }
       }
@@ -38165,7 +38125,7 @@
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Des murs sombres à l’extérieur, des fenêtres éclairées partout où la surface est en retrait. Les blocs s’allument et s’éteignent chacun à son rythme."
+            "value" : "Des murs sombres à l’extérieur et des fenêtres éclairées partout où la surface est en retrait. Chaque bloc s’allume et s’éteint à son propre rythme."
           }
         }
       }
@@ -38209,7 +38169,7 @@
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Éclat"
+            "value" : "Reflet"
           }
         }
       }
@@ -38220,7 +38180,7 @@
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rayon le plus grand"
+            "value" : "Rayon le plus haut"
           }
         }
       }
@@ -38253,7 +38213,7 @@
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rayon le plus petit"
+            "value" : "Rayon le plus bas"
           }
         }
       }
@@ -38297,7 +38257,7 @@
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Panneaux"
+            "value" : "Panneaux de verre"
           }
         }
       }
@@ -38407,7 +38367,7 @@
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Étapes"
+            "value" : "Paliers"
           }
         }
       }
@@ -38429,7 +38389,7 @@
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vitesse de commutation"
+            "value" : "Vitesse d’allumage"
           }
         }
       }
@@ -38473,7 +38433,7 @@
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vitesse de déplacement"
+            "value" : "Vitesse de défilement"
           }
         }
       }
@@ -38484,7 +38444,7 @@
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mur : bleu"
+            "value" : "Mur bleu"
           }
         }
       }
@@ -38512,7 +38472,7 @@
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mur : vert"
+            "value" : "Mur vert"
           }
         }
       }
@@ -38523,7 +38483,7 @@
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mur : rouge"
+            "value" : "Mur rouge"
           }
         }
       }
@@ -38568,6 +38528,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Forme du monde"
+          }
+        }
+      }
+    },
+    "The scene's own shader is not ready yet, so something else stands in." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le shader propre à la scène n’est pas encore prêt; autre chose le remplace en attendant."
+          }
+        }
+      }
+    },
+    "The scene's own shader draws, and reads its values live." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le shader propre à la scène est utilisé et lit ses valeurs en direct."
+          }
+        }
+      }
+    },
+    "The current values are compiled into the shader." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les valeurs actuelles sont compilées dans le shader."
+          }
+        }
+      }
+    },
+    "Shader status" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "État du shader"
           }
         }
       }
