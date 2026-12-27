@@ -818,21 +818,6 @@ extension ContentView {
                     diagnosticSwitches
                 }
             }
-
-            if EngineTrialSwitch.shared.enabled {
-                Explained(help: "How near a surface a ray counts as landed in the Verified Engine, in pixels. Wider is faster, and smooths away finer detail. Saved with the scene.") {
-                    CompactValueSlider(
-                        title: ControlCatalog.hitDistance.name,
-                        value: Binding(
-                            get: { cache.quality.hitDistance },
-                            set: { cache.quality.hitDistance = $0; cache.push(\.hitDistance, value: $0) }
-                        ),
-                        range: ControlCatalog.hitDistance.range,
-                        display: Double(cache.quality.hitDistance).formatted(.number.precision(.fractionLength(1))),
-                        tint: .cyan
-                    )
-                }
-            }
           }
           .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { qualityPageWidth = $0 }
           .padding(12)
@@ -886,6 +871,21 @@ extension ContentView {
                         isOn: engine.sharesGlow,
                         help: "A trial for the Verified Engine. In scenes with Glow or Bloom, nearby rays start together, which draws the scene faster. The glow can differ a little. Scenes with Iteration Glow stay as they are. Off again at the next launch.") { v in
                 engine.sharesGlow = v
+            }
+            .disabled(!engine.enabled)
+            .opacity(engine.enabled ? 1 : 0.45)
+
+            Explained(help: "How near a surface a ray counts as landed in the Verified Engine, in pixels. Wider is faster, and smooths away finer detail. Saved with the scene.") {
+                CompactValueSlider(
+                    title: ControlCatalog.hitDistance.name,
+                    value: Binding(
+                        get: { cache.quality.hitDistance },
+                        set: { cache.quality.hitDistance = $0; cache.push(\.hitDistance, value: $0) }
+                    ),
+                    range: ControlCatalog.hitDistance.range,
+                    display: Double(cache.quality.hitDistance).formatted(.number.precision(.fractionLength(1))),
+                    tint: .cyan
+                )
             }
             .disabled(!engine.enabled)
             .opacity(engine.enabled ? 1 : 0.45)
