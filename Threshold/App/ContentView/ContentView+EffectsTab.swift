@@ -283,6 +283,7 @@ extension ContentView {
                 Text("Zoom Compensation").font(.subheadline)
                 explanation.font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .toggleStyle(.switch)
         .compactSwitchSize()

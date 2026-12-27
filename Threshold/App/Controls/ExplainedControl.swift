@@ -50,14 +50,12 @@ struct ExplanationsToggle: View {
 /// The text is a catalog key: pass a literal so it is extracted for translation.
 struct Explained<Content: View>: View {
     let help: LocalizedStringResource
-    var status: AnyView?
     @ViewBuilder let content: Content
     @Environment(\.showsExplanations) private var shown
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             content.help(Text(help))
-            if let status { status }
             if shown {
                 Text(help)
                     .font(.caption2)

@@ -721,16 +721,17 @@ extension ContentView {
         }
     }
 
-    /// Compact toggle for the horizontal toggle grid. Its explanation is a
-    /// tooltip, and appears in place when the section's info button is on.
+    /// One switch per row: its name on the left, the switch at the right edge,
+    /// so the switches line up. Its explanation is a tooltip, and appears in
+    /// place when the section's info button is on.
     private func accelToggleCompact(_ title: LocalizedStringResource,
                                     isOn: Bool,
                                     help: LocalizedStringResource,
-                                    status: AnyView? = nil,
                                     onChange: @escaping (Bool) -> Void) -> some View {
-        Explained(help: help, status: status) {
+        Explained(help: help) {
             Toggle(isOn: Binding(get: { isOn }, set: { newValue in onChange(newValue) })) {
                 Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
             .compactSwitchSize()
@@ -742,8 +743,6 @@ extension ContentView {
     /// withheld until geometry, hit caches, and normals honor runtime iterations
     /// consistently in specialized pipelines.
     private var fractalAccelerationSection: some View {
-        let twoCol = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
-        let baking = ParameterCatalog.bakeStableShaderParameters
         let sceneAllowsCone = cache.quality.coneMarchingEnabled
         let coneOn = ConeMarchingSwitch.shared.enabled && sceneAllowsCone
         return ExplanationScope { explained in
@@ -764,8 +763,10 @@ extension ContentView {
                     )) {
                         Label("Cone Marching", systemImage: "triangle")
                             .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .toggleStyle(.switch)
+                    .compactSwitchSize()
                     .tint(.cyan)
                 }
 
@@ -806,92 +807,123 @@ extension ContentView {
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.cyan.opacity(0.08)))
 
-            // ── Everything else. ──
-            LazyVGrid(columns: twoCol, alignment: .leading, spacing: 8) {
-                accelToggleCompact("Smart Advance",
-                            isOn: cache.quality.smartAdvanceEnabled,
-                            help: "Takes larger steps at grazing angles and retreats when an overstep is detected. Can lose thin features.") { v in
-                    cache.quality.smartAdvanceEnabled = v; cache.push(\.smartAdvanceEnabled, value: v)
-                }
-
-                accelToggleCompact("Self-Shadows",
-                            isOn: cache.quality.shadowsEnabled,
-                            help: "Approximate self-shadowing from the spotlight and sun. Off is faster with flatter lighting.") { v in
-                    cache.quality.shadowsEnabled = v; cache.push(\.shadowsEnabled, value: v)
-                }
-
-                // The Verified Engine bakes when asked to, with the button under its own switch.
-                if !EngineTrialSwitch.shared.draws {
-                    accelToggleCompact("Bake Parameters",
-                                isOn: baking.read(cache),
-                                help: "Compiles settled values directly into the shader as constants. After an edit, a value has to hold still before it is baked again. Until then the renderer reads live values, or uses an earlier bake whose values still match. Off uses the original uniform reads and floating-point rounding.",
-                                status: AnyView(ShaderStatusLabel(appModel: appModel).font(.caption2))) { v in
-                        baking.write(cache, v)
-                    }
-                }
-
-                accelToggleCompact("Raymarch Heatmap",
-                            isOn: MarchHeatmapSwitch.shared.enabled,
-                            help: "Shows how many steps each ray took to converge instead of the image. Blue is few steps and red is most of the Max Ray Steps budget. White rays ran out of steps. Black rays never marched. Not saved with the scene.") { v in
-                    MarchHeatmapSwitch.shared.enabled = v
-                }
-
-                #if os(visionOS)
-                accelToggleCompact("Foveation View",
-                            isOn: FoveationViewSwitch.shared.enabled,
-                            help: "Colours the picture by how closely rays are spaced. Red is the sharpest area and blue the coarsest. If the red area moves with your eyes, foveation is following your gaze. Not saved with the scene.") { v in
-                    FoveationViewSwitch.shared.enabled = v
-                }
-                #endif
-
-                accelToggleCompact("Verified Engine",
-                            isOn: EngineTrialSwitch.shared.enabled,
-                            help: "A trial. Draws a scene with the new engine when it supports everything in it. The platform and Hand Attraction are left out. The Standard Engine draws every other scene.",
-                            status: EngineTrialSwitch.shared.enabled ? AnyView(verifiedEngineStatus) : nil) { v in
-                    EngineTrialSwitch.shared.enabled = v
-                }
-                if EngineTrialSwitch.shared.enabled {
-                    accelToggleCompact("Share Rays Through Glow",
-                                isOn: EngineTrialSwitch.shared.sharesGlow,
-                                help: "A trial for the Verified Engine. In scenes with Glow or Bloom, nearby rays start together, which draws the scene faster. The glow can differ a little. Scenes with Iteration Glow stay as they are. Off again at the next launch.") { v in
-                        EngineTrialSwitch.shared.sharesGlow = v
-                    }
-                }
-            }
-
-            if EngineTrialSwitch.shared.enabled {
-                Explained(help: "How near a surface a ray counts as landed in the Verified Engine, in pixels. Wider is faster, and smooths away finer detail. Saved with the scene.") {
-                    CompactValueSlider(
-                        title: ControlCatalog.hitDistance.name,
-                        value: Binding(
-                            get: { cache.quality.hitDistance },
-                            set: { cache.quality.hitDistance = $0; cache.push(\.hitDistance, value: $0) }
-                        ),
-                        range: ControlCatalog.hitDistance.range,
-                        display: Double(cache.quality.hitDistance).formatted(.number.precision(.fractionLength(1))),
-                        tint: .cyan
-                    )
+            // ── Everything else, one group per column when there is room. ──
+            let columns = qualityPageWidth >= 560
+                ? AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            columns {
+                engineSwitches
+                VStack(alignment: .leading, spacing: 12) {
+                    speedSwitches
+                    diagnosticSwitches
                 }
             }
           }
+          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { qualityPageWidth = $0 }
           .padding(12)
           .background(Color.cyan.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
         }
     }
 
-    /// What the Verified Engine is doing, and its Bake button while it draws.
-    private var verifiedEngineStatus: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(EngineTrialSwitch.shared.status.title).font(.caption2).foregroundStyle(.secondary)
-            if EngineTrialSwitch.shared.status.isDrawing {
-                HStack(spacing: 8) {
-                    Button { appModel.requestShaderBake() } label: { Label("Bake", systemImage: "oven") }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .help("Compiles the shape's current values into the shader, which draws it faster. Lasts until one of them changes, also by music or animation.")
-                    ShaderStatusLabel(appModel: appModel).font(.caption2)
-                }
+    private func advancedGroup<Content: View>(_ title: LocalizedStringKey, systemImage: String,
+                                              @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: systemImage).font(.subheadline.weight(.semibold))
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.cyan.opacity(0.08)))
+    }
+
+    private var speedSwitches: some View {
+        advancedGroup("Speed", systemImage: "speedometer") {
+            accelToggleCompact("Smart Advance",
+                        isOn: cache.quality.smartAdvanceEnabled,
+                        help: "Takes larger steps at grazing angles and retreats when an overstep is detected. Can lose thin features.") { v in
+                cache.quality.smartAdvanceEnabled = v; cache.push(\.smartAdvanceEnabled, value: v)
             }
+            accelToggleCompact("Self-Shadows",
+                        isOn: cache.quality.shadowsEnabled,
+                        help: "Approximate self-shadowing from the spotlight and sun. Off is faster with flatter lighting.") { v in
+                cache.quality.shadowsEnabled = v; cache.push(\.shadowsEnabled, value: v)
+            }
+        }
+    }
+
+    /// Which engine draws, and what is compiled into its shader. Every row stays
+    /// whichever engine draws, dimmed while it does not apply, so that no switch
+    /// moves when another one changes or when the engine takes over.
+    private var engineSwitches: some View {
+        let engine = EngineTrialSwitch.shared
+        let baking = ParameterCatalog.bakeStableShaderParameters
+        return advancedGroup("Engine", systemImage: "cpu") {
+            accelToggleCompact("Verified Engine",
+                        isOn: engine.enabled,
+                        help: "A trial. Draws a scene with the new engine when it supports everything in it. The platform and Hand Attraction are left out. The Standard Engine draws every other scene.") { v in
+                engine.enabled = v
+            }
+            Text(engine.enabled ? engine.status.title : EngineTrialSwitch.standardName)
+                .font(.caption2).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.8)
+
+            accelToggleCompact("Share Rays Through Glow",
+                        isOn: engine.sharesGlow,
+                        help: "A trial for the Verified Engine. In scenes with Glow or Bloom, nearby rays start together, which draws the scene faster. The glow can differ a little. Scenes with Iteration Glow stay as they are. Off again at the next launch.") { v in
+                engine.sharesGlow = v
+            }
+            .disabled(!engine.enabled)
+            .opacity(engine.enabled ? 1 : 0.45)
+
+            Explained(help: "How near a surface a ray counts as landed in the Verified Engine, in pixels. Wider is faster, and smooths away finer detail. Saved with the scene.") {
+                CompactValueSlider(
+                    title: ControlCatalog.hitDistance.name,
+                    value: Binding(
+                        get: { cache.quality.hitDistance },
+                        set: { cache.quality.hitDistance = $0; cache.push(\.hitDistance, value: $0) }
+                    ),
+                    range: ControlCatalog.hitDistance.range,
+                    display: Double(cache.quality.hitDistance).formatted(.number.precision(.fractionLength(1))),
+                    tint: .cyan
+                )
+            }
+            .disabled(!engine.enabled)
+            .opacity(engine.enabled ? 1 : 0.45)
+
+            // The Standard Engine bakes by itself while this is on. The Verified Engine bakes when asked to, with the button.
+            accelToggleCompact("Bake Parameters",
+                        isOn: baking.read(cache),
+                        help: "Compiles settled values directly into the shader as constants. After an edit, a value has to hold still before it is baked again. Until then the renderer reads live values, or uses an earlier bake whose values still match. Off uses the original uniform reads and floating-point rounding.") { v in
+                baking.write(cache, v)
+            }
+            .disabled(engine.draws)
+            .opacity(engine.draws ? 0.45 : 1)
+            HStack(spacing: 8) {
+                ShaderStatusLabel(appModel: appModel).font(.caption2)
+                Spacer(minLength: 0)
+                Button { appModel.requestShaderBake() } label: { Label("Bake", systemImage: "oven") }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Compiles the shape's current values into the shader, which draws it faster. Lasts until one of them changes, also by music or animation.")
+                    .disabled(!engine.draws)
+            }
+        }
+    }
+
+    private var diagnosticSwitches: some View {
+        advancedGroup("Diagnostics", systemImage: "eye") {
+            accelToggleCompact("Raymarch Heatmap",
+                        isOn: MarchHeatmapSwitch.shared.enabled,
+                        help: "Shows how many steps each ray took to converge instead of the image. Blue is few steps and red is most of the Max Ray Steps budget. White rays ran out of steps. Black rays never marched. Not saved with the scene.") { v in
+                MarchHeatmapSwitch.shared.enabled = v
+            }
+            #if os(visionOS)
+            accelToggleCompact("Foveation View",
+                        isOn: FoveationViewSwitch.shared.enabled,
+                        help: "Colours the picture by how closely rays are spaced. Red is the sharpest area and blue the coarsest. If the red area moves with your eyes, foveation is following your gaze. Not saved with the scene.") { v in
+                FoveationViewSwitch.shared.enabled = v
+            }
+            #endif
         }
     }
 
