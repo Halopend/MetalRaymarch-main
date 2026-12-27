@@ -413,7 +413,7 @@ struct FPSIndicatorView: View {
                         .help("GPU time per frame. Under 16.7 ms fits a 60 FPS frame.")
                 }
                 Rectangle().fill(.white.opacity(0.3)).frame(width: 1, height: 12)
-                Text(metrics.upscalerPath.localizedDisplay)
+                Text(metrics.upscalerReadout)
                     .foregroundStyle(metrics.upscalerPath.hasPrefix("Temporal") ? Color.mint : .white)
                     .help("Active presentation path")
                 ShaderStatusLabel(appModel: appModel)
@@ -512,7 +512,7 @@ struct RenderDiagnosticsView: View {
                 }
                 GridRow {
                     Text("Upscaler").foregroundStyle(.secondary)
-                    Text(metrics.upscalerPath.localizedDisplay)
+                    Text(metrics.upscalerReadout)
                 }
                 GridRow {
                     Text("Foveation").foregroundStyle(.secondary)

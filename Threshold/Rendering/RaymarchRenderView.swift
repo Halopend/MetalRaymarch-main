@@ -929,6 +929,7 @@ final class ViewportRenderer {
     /// Last value published to the UI; avoids scheduling a MainActor task every
     /// frame when the presentation path is unchanged.
     private var publishedUpscalerPath: String?
+    private var publishedSmoothsEdges = false
     /// The shape the temporal history was started on (see
     /// updateTemporalInvalidationState).
     private var temporalInvalidationKey: TemporalInvalidationKey?
@@ -1767,10 +1768,6 @@ final class ViewportRenderer {
             directPassDescriptor = nil
         }
 
-        publishUpscalerPath(
-            interpolationTarget != nil ? "Temporal ×2" : temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct")),
-            appModel: appModel
-        )
         #if os(iOS)
         if !startupThrottleEnded {
             commandBuffer.addCompletedHandler { [startupGPU] buffer in
@@ -1821,6 +1818,11 @@ final class ViewportRenderer {
         // Single-frame upscales may antialias the rendered image before the
         // scaler reads it.
         let preUpscale = spatialPass.flatMap { planPreUpscale(scalerInput: $0.color) }
+        publishUpscalerPath(
+            interpolationTarget != nil ? "Temporal ×2" : temporalPass != nil ? "Temporal" : (usesBasicUpscale ? "Basic" : (spatialPass != nil ? "Spatial" : "Direct")),
+            smoothsEdges: preUpscale != nil || nativeAntialias != nil,
+            appModel: appModel
+        )
         let jitterPixels = temporalPass != nil ? nextTemporalJitter() : .zero
         var blitParams = writeUniforms(
             to: uniformBuffer,
@@ -2256,11 +2258,13 @@ final class ViewportRenderer {
         return true
     }
 
-    private func publishUpscalerPath(_ path: String, appModel: AppModel) {
-        guard publishedUpscalerPath != path else { return }
+    private func publishUpscalerPath(_ path: String, smoothsEdges: Bool, appModel: AppModel) {
+        guard publishedUpscalerPath != path || publishedSmoothsEdges != smoothsEdges else { return }
         publishedUpscalerPath = path
+        publishedSmoothsEdges = smoothsEdges
         Task { @MainActor [weak appModel] in
             appModel?.renderMetrics.upscalerPath = path
+            appModel?.renderMetrics.smoothsEdges = smoothsEdges
         }
     }
 
