@@ -1271,6 +1271,8 @@ final class ViewportRenderer {
                                        deferEdgeDetection: true,
                                        resolveUsesTaps: tapConvolution != nil)
         let benchBuffer = benchCounterBuffers[frameSlot]
+        trialEngine = engineTrial.engine(for: sceneFrame.settings, uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0, device: device)
+        defer { trialEngine = nil }
         guard genericPipelineSlot.waitForPipeline(timeout: 60) != nil,
               let commandBuffer = commandQueue.makeCommandBuffer(),
               let pipeline = resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else { return nil }

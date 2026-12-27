@@ -164,7 +164,7 @@ final class EngineTrial: @unchecked Sendable {
             seenBake = bakeRequest
         }
         let scene = try scene(settings, u, viewer: viewer); var options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
-        options.sharesPassing = EngineTrialSwitch.sharesGlow; options.hitSize = settings.hitDistance
+        options.sharesPassing = EngineTrialSwitch.sharesGlow; options.hitSize = settings.hitDistance; options.countedSteps = Int(u?.maxRaySteps ?? 100)
         chosen = try renderer.ready(scene, options: options)
         if chosen != nil { if u != nil { last = scene; bake(scene, options, build: build) }; return true }
         build(scene, options)
