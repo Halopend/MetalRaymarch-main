@@ -82,6 +82,10 @@ final class SceneShaderBinding: @unchecked Sendable {
     let pipeline: MTLRenderPipelineState
     let formula: EmbeddedFormula?
     let surfaceEffect: SurfaceEffectConfig
+    /// A custom space warp takes the place of the transform stack. Every other
+    /// custom shader (a formula, a surface effect, an atmosphere) runs under
+    /// the stack, which can then be compiled for its own steps as usual.
+    var replacesTransformStack: Bool { formula?.effectKind == .spaceWarp }
 
     init(library: MTLLibrary, hash: String, pipeline: MTLRenderPipelineState, formula: EmbeddedFormula?, surfaceEffect: SurfaceEffectConfig = .standard) {
         self.library = library; self.hash = hash; self.pipeline = pipeline; self.formula = formula
@@ -269,7 +273,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
     var bubble: Bool
     var spaceWarp: Bool
     /// FC_WARP_TYPE_MASK. nil leaves the constant undefined (every warp kernel
-    /// compiled in): custom libraries, whose warp bypasses the built-in stack.
+    /// compiled in): a custom space warp, which bypasses the built-in stack.
     var warpTypeMask: Int32?
     /// FC_HAS_SCENE_PRIMITIVES. nil (preset prewarm) keeps the runtime count check.
     var scenePrimitives: Bool?
@@ -304,7 +308,7 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         power = settings.bakedMandelbulbPower
         bubble = settings.safetyBubbleEnabled
         spaceWarp = settings.hasSpaceWarp
-        warpTypeMask = settings.shaderBinding == nil ? settings.spaceWarpTypeMask : nil
+        warpTypeMask = settings.shaderBinding?.replacesTransformStack == true ? nil : settings.spaceWarpTypeMask
         scenePrimitives = settings.hasScenePrimitives
         bubbleSphere = settings.bakesSphereBubble ? true : nil
         smartAdvance = settings.smartAdvanceEnabled
@@ -336,9 +340,10 @@ struct FragmentPipelineIdentity: Equatable, Sendable {
         power = fc.mandelbulbPower
         bubble = preset.effectiveSafetyBubbleEnabled
         let custom = preset.fractalType == .custom || preset.embeddedFormula != nil
+        let replacesStack = preset.embeddedFormula?.effectKind == .spaceWarp
         let mask = spaceWarpTypeMask(preset.sceneState?.space.warpStack ?? preset.spaceWarpOps ?? [])
         spaceWarp = custom || mask != 0
-        warpTypeMask = custom ? nil : mask
+        warpTypeMask = replacesStack ? nil : mask
         #if os(macOS)
         hands = false
         #endif

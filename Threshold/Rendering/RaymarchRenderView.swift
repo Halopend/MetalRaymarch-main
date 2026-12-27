@@ -2385,8 +2385,8 @@ final class ViewportRenderer {
         // visionOS rule (it stays runtime-idle: no hand is ever tracked here).
         let hasHandField = Self.benchDeviceParity && settings.handAttractionEnabled
         // Authored op types only (never slider values), so the key is stable under
-        // live edits. Custom libraries keep every kernel (their warp bypasses the stack).
-        let warpTypeMask: Int32? = custom.hash == nil && !Self.benchSkipsConstant("warpMask")
+        // live edits. A custom space warp keeps every kernel (it bypasses the stack).
+        let warpTypeMask: Int32? = settings.shaderBinding?.replacesTransformStack != true && !Self.benchSkipsConstant("warpMask")
             ? settings.spaceWarpTypeMask : nil
         let hasScenePrimitives: Bool? = Self.benchSkipsConstant("scenePrimitives")
             ? nil : settings.hasScenePrimitives
