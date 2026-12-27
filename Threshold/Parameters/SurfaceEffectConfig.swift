@@ -562,5 +562,29 @@ enum BundledAtmosphereEffects {
         ])
     static let iterationGlowID = "threshold.atmosphere.iterationGlow"
 
-    static let all = [heightFog, depthTint, iterationGlow]
+    /// What `applyGlow` adds to every scene in ShaderMath.h, as an effect. The Verified Engine draws it only where it is added.
+    static let surfaceHaze = EmbeddedFormula(
+        schemaVersion: 2, kind: .atmosphere, id: "threshold.atmosphere.surfaceHaze", name: "Surface Haze",
+        category: "Atmospheres",
+        formulaDescription: "A faint light wherever rays pass close to a surface. The Standard Engine always adds it, by the Glow slider's value, so this one is for the Verified Engine.",
+        functionStem: "SurfaceHaze",
+        metalSource: """
+        // @param 0 "Intensity" default=1 min=0 max=4 step=0.01
+        // @group "Color" color r=1 g=2 b=3
+        // @param 1 "Red" default=0.07 min=0 max=1 step=0.005
+        // @param 2 "Green" default=0.11 min=0 max=1 step=0.005
+        // @param 3 "Blue" default=0.2 min=0 max=1 step=0.005
+        float3 Atmosphere_SurfaceHaze(AtmosphereInput input, FormulaParams fp) {
+            float near = saturate(input.glow * fp.params[0]);
+            return input.color + near * near * float3(fp.params[1], fp.params[2], fp.params[3]);
+        }
+        """,
+        params: [
+            FormulaParamDescriptor(index: 0, name: "Intensity", default: 1, min: 0, max: 4, step: 0.01),
+            FormulaParamDescriptor(index: 1, name: "Red", default: 0.07, min: 0, max: 1, step: 0.005),
+            FormulaParamDescriptor(index: 2, name: "Green", default: 0.11, min: 0, max: 1, step: 0.005),
+            FormulaParamDescriptor(index: 3, name: "Blue", default: 0.2, min: 0, max: 1, step: 0.005),
+        ])
+
+    static let all = [heightFog, depthTint, iterationGlow, surfaceHaze]
 }

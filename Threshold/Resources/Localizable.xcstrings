@@ -2677,6 +2677,17 @@
         }
       }
     },
+    "A faint light wherever rays pass close to a surface. The Standard Engine always adds it, by the Glow slider's value, so this one is for the Verified Engine." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une faible lumière là où les rayons passent près d’une surface. Le moteur standard l’ajoute toujours, selon la valeur du curseur Lueur; celle-ci est donc pour le moteur vérifié."
+          }
+        }
+      }
+    },
     "A flat-capped round column." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -32587,6 +32598,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Effets de surface"
+          }
+        }
+      }
+    },
+    "Surface Haze" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brume de surface"
           }
         }
       }
