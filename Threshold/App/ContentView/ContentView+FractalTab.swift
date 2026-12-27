@@ -843,7 +843,7 @@ extension ContentView {
 
                 accelToggleCompact("Verified Engine",
                             isOn: EngineTrialSwitch.shared.enabled,
-                            help: "A trial. Draws a scene with the new engine when it supports everything in it. The platform and Hand Attraction are left out. The Standard Engine draws every other scene. Off again at the next launch.",
+                            help: "A trial. Draws a scene with the new engine when it supports everything in it. The platform and Hand Attraction are left out. The Standard Engine draws every other scene.",
                             status: EngineTrialSwitch.shared.enabled ? AnyView(verifiedEngineStatus) : nil) { v in
                     EngineTrialSwitch.shared.enabled = v
                 }
