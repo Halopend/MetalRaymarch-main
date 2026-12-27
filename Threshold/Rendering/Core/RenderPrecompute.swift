@@ -397,6 +397,25 @@ final class MarchHeatmapSwitch {
 }
 
 
+/// The frame rate over the scene on Vision Pro. Saved under the key the Mac's viewport indicator uses. The render
+/// thread reads the plain `isEnabled` mirror.
+@Observable
+final class FrameRateReadoutSwitch {
+    @MainActor static let shared = FrameRateReadoutSwitch()
+    static let defaultsKey = "ContentView.showFPSInHUD"
+
+    /// Render-thread mirror; written only from the main thread.
+    nonisolated(unsafe) private(set) static var isEnabled = UserDefaults.standard.bool(forKey: defaultsKey)
+
+    var enabled: Bool = FrameRateReadoutSwitch.isEnabled {
+        didSet {
+            Self.isEnabled = enabled
+            UserDefaults.standard.set(enabled, forKey: Self.defaultsKey)
+        }
+    }
+}
+
+
 /// Foveation View diagnostic on Vision Pro: colours the picture by how far
 /// apart neighbouring rays are, after the compositor's rate map and Upscaling.
 /// Not saved. The render thread reads the plain `isEnabled` mirror.

@@ -986,6 +986,14 @@ enum ParameterCatalog {
             write: { _, value in VisionSliderFocusSwitch.shared.enabled = value }
         ),
         ToggleDescriptor(
+            controlID: ControlID("toggle.display.frameRate"), name: "Frame Rate", icon: "speedometer",
+            placement: .presented(route: .quality(.metrics), section: "Display", order: 1, presentations: [.quickToggles]),
+            requiredPlatformCapabilities: [.spatialMenu],
+            // Device setting, not scene state.
+            read: { _ in FrameRateReadoutSwitch.shared.enabled },
+            write: { _, value in FrameRateReadoutSwitch.shared.enabled = value }
+        ),
+        ToggleDescriptor(
             controlID: ControlID("toggle.quality.coneMarching"), name: "Cone Marching", icon: "triangle",
             placement: .presented(route: .quality(.advanced), section: "Performance", order: 1, presentations: [.quickToggles, .radial2D, .spatialRadial]),
             requiredPlatformCapabilities: [],
