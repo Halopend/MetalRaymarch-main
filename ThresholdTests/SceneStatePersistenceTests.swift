@@ -450,16 +450,36 @@ struct SceneStatePersistenceTests {
         #expect(destination.coneMarchingEnabled == false)
     }
 
-    @Test("copies saved before a bundled scene got its hit distance inherit it, later ones keep theirs")
-    func seededCopyInheritsBundledHitDistance() {
-        let old = FractalPreset.fromSettings(RenderSettings(), name: "Seeded")
-        let other = FractalPreset.fromSettings(RenderSettings(), name: "Unrelated")
+    @Test("copies saved before a bundled scene got its Verified Engine look inherit it, later ones keep theirs")
+    func seededCopyInheritsBundledEngineLook() throws {
+        func hazy(_ intensity: Float, glow: Float) -> FractalPreset {
+            var preset = FractalPreset.fromSettings(RenderSettings(), name: "Seeded")
+            var config = SurfaceEffectConfig.standard; config.atmospheres = [AtmosphereLayer(effect: BundledAtmosphereEffects.surfaceHaze, values: [intensity])]
+            preset.sceneState?.display.surfaceEffect = config
+            preset.sceneState?.lighting.glowEffect = GlowEffect(enabled: false, intensity: glow)
+            return preset
+        }
+        let old = hazy(3, glow: 3.2), other = FractalPreset.fromSettings(RenderSettings(), name: "Unrelated")
         var bundled = old, saved = old
-        bundled.updatedAt = old.updatedAt + 10; bundled.sceneState?.quality.hitDistance = 2
+        bundled.updatedAt = old.updatedAt + 10; bundled.sceneState = hazy(10, glow: 1).sceneState
+        bundled.sceneState?.quality.hitDistance = 2; bundled.sceneState?.lighting.glowEffect.fadesWithFog = true
         saved.updatedAt = old.updatedAt + 20
-        let result = PresetManager.inheritingBundledHitDistance([old, saved, other], bundled: [bundled])
+        let result = PresetManager.inheritingBundledEngineLook([old, saved, other], bundled: [bundled])
         #expect(result.changed)
         #expect(result.presets.map { $0.sceneState?.quality.hitDistance } == [2, 0.5, 0.5])
+        #expect(result.presets.map { $0.sceneState?.lighting.glowEffect.fadesWithFog } == [true, false, false])
+        #expect(result.presets.map { $0.sceneState?.lighting.glowEffect.intensity }.prefix(2) == [1, 3.2])
+        #expect(result.presets.map { $0.sceneState?.display.surfaceEffect?.atmosphereValue(at: 0) }.prefix(2) == [10, 3])
+        #expect(!PresetManager.inheritingBundledEngineLook(result.presets, bundled: [bundled]).changed)
+    }
+
+    @Test("glow that fades with the fog is saved, and older scenes load without it")
+    func glowFadeRoundTrip() throws {
+        let on = GlowEffect(enabled: true, intensity: 0.4, fadesWithFog: true)
+        #expect(try JSONDecoder().decode(GlowEffect.self, from: JSONEncoder().encode(on)).fadesWithFog)
+        #expect(try !JSONDecoder().decode(GlowEffect.self, from: Data("{\"enabled\":true}".utf8)).fadesWithFog)
+        let settings = RenderSettings(); settings.glowEffect = on
+        #expect(settings.snapshot().glowFadesWithFog)
     }
 
     @Test("domain configs tolerate older empty payloads")

@@ -1163,7 +1163,8 @@ private enum KeyframeLerp {
         guard let a, let b else { return t < 0.5 ? a : b }
         return GlowEffect(enabled: t < 0.5 ? a.enabled : b.enabled,
                           intensity: a.intensity + (b.intensity - a.intensity) * t,
-                          color: a.color + (b.color - a.color) * t)
+                          color: a.color + (b.color - a.color) * t,
+                          fadesWithFog: t < 0.5 ? a.fadesWithFog : b.fadesWithFog)
     }
 
     static func lerpBloom(_ a: BloomEffect?, _ b: BloomEffect?, t: Float) -> BloomEffect? {

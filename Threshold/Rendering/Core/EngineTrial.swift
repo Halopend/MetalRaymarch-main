@@ -232,6 +232,7 @@ final class EngineTrial: @unchecked Sendable {
         } else if c.cellShadingEnabled != 0 { scene.surface = cel.surface([0: c.cellShadingLevels]) }
         scene.palette = p
         guard let u else { return scene }
+        scene.nearnessFade = settings.glowFadesWithFog ? u.precomputedFog.fog.x : 0
 
         // The room kept clear. Off is a strength of 0: leaving it out would compile another program.
         let clears = u.safetyBubbleEnabled != 0 && u.safetyBubbleRadius > 0
