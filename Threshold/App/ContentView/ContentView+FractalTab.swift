@@ -763,8 +763,10 @@ extension ContentView {
                     )) {
                         Label("Cone Marching", systemImage: "triangle")
                             .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .toggleStyle(.switch)
+                    .compactSwitchSize()
                     .tint(.cyan)
                 }
 
