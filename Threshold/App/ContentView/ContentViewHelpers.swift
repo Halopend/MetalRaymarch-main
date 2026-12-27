@@ -1170,7 +1170,6 @@ struct CompactValueSlider: View {
                     .font(.caption)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
-                    .layoutPriority(1)
                 Spacer(minLength: 4)
                 ParameterValueField($value, in: range, step: step, display: display,
                                     rangeKey: rangeKey, onEditingChanged: onEditingChanged)
