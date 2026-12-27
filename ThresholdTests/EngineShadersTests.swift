@@ -1,0 +1,75 @@
+import Foundation
+import Metal
+import Testing
+import VerifiedEngine
+@testable import Threshold
+
+/// The app's own formulas and scenes open without compiling shaders on the device.
+@Suite("Verified Engine, shaders that come with the app", .usesSharedStore, .serialized)
+@MainActor
+struct EngineShadersTests {
+    private static func snapshot(_ preset: FractalPreset) -> RenderSettingsSnapshot {
+        let settings = RenderSettings(); preset.resolved(in: EffectCatalog.current(library: [])).scene.apply(to: settings, includePerformance: false, resetEnvironment: true); return settings.snapshot()
+    }
+    /// The app's scenes, and each of its formulas as it is picked from the list.
+    private static func own() throws -> [FractalPreset] {
+        let folder = try #require(Bundle.main.resourceURL), all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+        let formulas = all.filter { $0.pathExtension == "threshfx" && !$0.path.contains("/VerifiedEngine/") }.compactMap { try? EmbeddedFormulaContainer.decode(fromContainerAt: $0).formula }.filter { $0.effectKind == .fractal }
+        #expect(formulas.contains { $0.name == "Pseudo Knightyan" })
+        let plain = FractalModelType.allCases.filter { $0 != .custom && $0 != .constructionPrimitive }.map { var p = FractalPreset(name: "\($0)"); p.fractalType = $0; return p }
+        return PresetManager.bundledPresetsForBenchmark() + formulas.map(AppModel.makeCustomPreset) + plain
+    }
+
+    @Test("Every program of the app's own formulas and scenes is there")
+    func complete() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let trial = try EngineTrial(device: device); var drawn = 0, missing: [String] = []
+        for preset in try Self.own() {
+            let flat = Self.snapshot(preset); guard EngineTrial.mayDraw(flat) else { continue }
+            // Vision Pro draws a Kaleidoscope as mirrors, with a program of its own.
+            var mirrored = flat; mirrored.moveKaleidoscopeIntoSpace()
+            for settings in mirrored.headMirrors == nil ? [flat] : [flat, mirrored] {
+                trial.keep(Dictionary(trial.unread(settings).map { ($0.key, trial.read($0)) }) { a, _ in a })
+                let scene = try trial.scene(settings, nil, viewer: .zero, head: .unknown); drawn += 1
+                for (k, source) in VerifiedEngine.Renderer.sources(for: scene).enumerated() where EngineTrial.precompiled(source) == nil {
+                    missing.append("\(preset.name): \(["own", "shape", "look"][k])\(settings.headMirrors == nil ? "" : " behind mirrors")")
+                }
+            }
+        }
+        #expect(drawn > 40); #expect(missing.isEmpty, "\(missing.count) of \(drawn): \(missing.sorted().joined(separator: ", "))")
+    }
+
+    @Test("A shader that comes with the app draws the picture that one compiled on the device draws")
+    func samePicture() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let trial = try EngineTrial(device: device), preset = try #require(PresetManager.bundledPresetsForBenchmark().first { $0.name == "Pseudo Knightyan" }), settings = Self.snapshot(preset)
+        trial.keep(Dictionary(trial.unread(settings).map { ($0.key, trial.read($0)) }) { a, _ in a })
+        let scene = try trial.scene(settings, nil, viewer: SIMD3(0, 0, 3), head: .unknown), camera = Camera(eye: SIMD3(0, 0, 3)), side = 200
+        func picture(_ renderer: VerifiedEngine.Renderer) throws -> [UInt8] {
+            try renderer.render(scene, camera: camera, width: side, height: side)
+            return Array(UnsafeRawBufferPointer(start: renderer.picture.contents(), count: side * side * 4))
+        }
+        let shipped = try picture(trial.renderer), compiled = try picture(VerifiedEngine.Renderer(device: device))
+        #expect(Set(shipped).count > 20); #expect(zip(shipped, compiled).allSatisfy { abs(Int($0) - Int($1)) <= 1 })
+    }
+
+    @Test("A formula opens while the Standard Engine's shader for it still compiles")
+    func opensAtOnce() async throws {
+        let was = EngineTrialSwitch.shared.enabled; EngineTrialSwitch.shared.enabled = true
+        defer { EngineTrialSwitch.shared.enabled = was }
+        let app = AppModel(); Self.apps.append(app); app.pendingSceneEditsBackupTask?.cancel()
+        let preset = try #require(PresetManager.bundledPresetsForBenchmark().first { $0.name == "Pseudo Knightyan" })
+        var isCompiling = false, isDone = false
+        app.prepareSurfaceEffectHandler = { @MainActor _, _ in isCompiling = true; while !isDone { try await Task.sleep(for: .milliseconds(20)) } }
+        app.activateEmbeddedFormulaHandler = { @MainActor _ in }
+        app.loadStaticScene(preset, options: [])
+        for _ in 0..<3000 where !(isCompiling && app.renderSettings.fractalType == .custom) { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(app.renderSettings.fractalType == .custom && app.activeEmbeddedFormula?.name == "Pseudo Knightyan")
+        #expect(isCompiling && app.awaitsStandardShader && app.renderSettings.snapshot().lacksShader)
+        #expect(app.customFormulaCompileStatus == nil)
+        isDone = true
+        for _ in 0..<3000 where app.awaitsStandardShader { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(!app.awaitsStandardShader)
+    }
+    private static var apps: [AppModel] = []
+}

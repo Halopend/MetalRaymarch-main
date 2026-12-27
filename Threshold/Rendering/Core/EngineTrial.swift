@@ -72,6 +72,7 @@ final class EngineTrialSwitch {
 #if os(visionOS)
 @preconcurrency import CompositorServices
 #endif
+import CryptoKit
 import Metal
 import VerifiedEngine
 import simd
@@ -128,7 +129,14 @@ final class EngineTrial: @unchecked Sendable {
         }
         formulas = try Self.names.mapValues { try FormulaFile(contentsOf: file($0)) }
         fog = try AtmosphereFile(contentsOf: file("Fog")); glow = try AtmosphereFile(contentsOf: file("Glow")); cel = try SurfaceFile(contentsOf: file("Cel Shading"))
-        node = Node(.solid(Solid(.cube))); renderer = try VerifiedEngine.Renderer(device: device)
+        node = Node(.solid(Solid(.cube))); renderer = try VerifiedEngine.Renderer(device: device) { try? Self.precompiled($0).flatMap(device.makeLibrary(URL:)) }
+    }
+
+    /// The compiled shader that came with the app for exactly this source: those of its own formulas and scenes do
+    /// (Scripts/precompile_engine_shaders.sh). Others are compiled here.
+    static func precompiled(_ source: String) -> URL? {
+        let name = SHA256.hash(data: Data(source.utf8)).map { String(format: "%02x", $0) }.joined()
+        return Bundle.main.url(forResource: name, withExtension: "metallib", subdirectory: "VerifiedEngine/Shaders")
     }
 
     /// The files this scene brings that were not read yet.
@@ -212,7 +220,7 @@ final class EngineTrial: @unchecked Sendable {
 
     /// The scene with the values of this frame, as the app's own shader gets them: sliders, music and lights are in them.
     /// What it compiles to does not depend on the uniforms, so without them it is good enough to get ready for.
-    private func scene(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>, head: HeadMirrors.Head) throws -> VerifiedEngine.Scene {
+    func scene(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>, head: HeadMirrors.Head) throws -> VerifiedEngine.Scene {
         func numbers(_ p: FormulaParams) -> [Int: Float] { Dictionary(uniqueKeysWithValues: (0..<16).map { ($0, FormulaCatalog.getParam(p, index: $0)) }) }
         var node = node; let near = Self.reach(u, viewer), far = baked.map { $0.far > near ? $0.far : near } ?? near, toBall = settings.sphereProjectionEnabled ? settings.sphereProjectionBlend : 0
         var chain = TransformStep.chain(Self.steps(settings)).transforms
