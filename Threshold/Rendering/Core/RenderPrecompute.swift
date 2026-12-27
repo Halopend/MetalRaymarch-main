@@ -354,6 +354,28 @@ final class ConeMarchingSwitch {
 }
 
 
+/// Zoom Compensation for fog on Vision Pro, one choice for every scene. Most
+/// older scenes save theirs as off, from before the headset had a control for
+/// it, so reading the scene's own would wash them out in fog. On unless turned
+/// off. The render thread reads the plain `isEnabled` mirror.
+@Observable
+final class HeadsetZoomFogSwitch {
+    static let defaultsKey = "headsetZoomFogCompensation"
+    @MainActor static let shared = HeadsetZoomFogSwitch()
+
+    /// Render-thread mirror; written only from the main thread.
+    nonisolated(unsafe) static var isEnabled: Bool =
+        UserDefaults.standard.object(forKey: defaultsKey) as? Bool ?? true
+
+    var enabled: Bool = HeadsetZoomFogSwitch.isEnabled {
+        didSet {
+            Self.isEnabled = enabled
+            UserDefaults.standard.set(enabled, forKey: Self.defaultsKey)
+        }
+    }
+}
+
+
 /// Raymarch Heatmap diagnostic view: the renderer draws how many distance
 /// evaluations each pixel's primary ray made instead of the shaded image.
 /// Not saved, so a launch never opens on the heatmap. The render thread

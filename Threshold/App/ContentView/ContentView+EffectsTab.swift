@@ -250,6 +250,7 @@ extension ContentView {
             } controls: {
                 builtInAtmosphere(EngineAtmospheres.fog, spec: ControlCatalog.fog, musicTargetID: ParameterTargetID.Effect.fog,
                                   icon: "cloud.fog.fill", color: applied(\.lighting.fogEffect.color) { $0.commitFogEffect() })
+                zoomFogToggle
             }
             AtmosphereCard(name: "Glow", icon: "light.max", enabled: applied(\.lighting.glowEffect.enabled) { $0.commitGlowEffect() }) {
                 EffectCycleButton(title: String(localized: "Glow"), isActive: cache.lighting.modulators.active(for: .glow) != nil) { modulatorControls(.glow) }
@@ -265,6 +266,26 @@ extension ContentView {
             } popover: { modulatorControls(.bloom) }
             .moduleCard(.orange)
         }
+    }
+
+    /// Whether fog keeps its distance when the scene shrinks. On Vision Pro the choice holds for every scene.
+    private var zoomFogToggle: some View {
+        #if os(visionOS)
+        let isOn = Binding(get: { HeadsetZoomFogSwitch.shared.enabled }, set: { HeadsetZoomFogSwitch.shared.enabled = $0 })
+        let explanation = Text("Keeps fog at the same distance when you zoom out. Applies to every scene.")
+        #else
+        let isOn = Binding(get: { cache.quality.zoomFogCompensationEnabled },
+                           set: { appModel.controlAccessService.writeToggle($0, to: ControlID("toggle.quality.zoomFog")) })
+        let explanation = Text("Keeps fog at the same distance when you zoom out.")
+        #endif
+        return Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Zoom Compensation").font(.subheadline)
+                explanation.font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .toggleStyle(.switch)
+        .compactSwitchSize()
     }
 
     /// A control's value that reaches the scene as soon as it changes.

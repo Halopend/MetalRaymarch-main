@@ -18104,6 +18104,16 @@
         }
       }
     },
+    "Keeps fog at the same distance when you zoom out. Applies to every scene." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Garde le brouillard à la même distance quand vous faites un zoom arrière. S’applique à toutes les scènes."
+          }
+        }
+      }
+    },
     "Keeps fractal geometry clear around your viewpoint. On Vision Pro, this follows your head. Room and shape bounds define the fractal’s outer edge." : {
       "localizations" : {
         "fr-CA" : {
@@ -37958,6 +37968,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zoom"
+          }
+        }
+      }
+    },
+    "Zoom Compensation" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compensation du zoom"
           }
         }
       }
