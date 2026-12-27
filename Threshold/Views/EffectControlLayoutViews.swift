@@ -325,7 +325,6 @@ struct EffectColorControl: View {
     @Binding var green: Float
     @Binding var blue: Float
     var sceneColors: Binding<Bool>? = nil
-    @Environment(\.self) private var environment
 
     var body: some View {
         if let sceneColors {
@@ -351,27 +350,29 @@ struct EffectColorControl: View {
                 .fixedSize(horizontal: false, vertical: true)
             #endif
         } else {
-            well
+            well.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private var well: some View {
-        ColorPicker(title.localizedDisplay, selection: Binding(get: {
-            Color(.sRGB, red: Double(red), green: Double(green), blue: Double(blue))
+    /// The numbers are sRGB-encoded, as the sliders and the popover both have them.
+    private var color: Binding<SIMD3<Float>> {
+        Binding(get: {
+            SIMD3(red, green, blue)
         }, set: { color in
-            // `Resolved` is linear; the parameters hold what the sliders
-            // always held, the sRGB-encoded numbers.
-            let resolved = color.resolve(in: environment)
-            red = Self.encoded(resolved.linearRed)
-            green = Self.encoded(resolved.linearGreen)
-            blue = Self.encoded(resolved.linearBlue)
-        }), supportsOpacity: false)
-        .font(.caption)
+            red = color.x
+            green = color.y
+            blue = color.z
+        })
     }
 
-    private static func encoded(_ linear: Float) -> Float {
-        let value = min(max(linear, 0), 1)
-        return value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055
+    private var well: some View {
+        HStack(spacing: 8) {
+            Text(title.localizedDisplay)
+                .font(.caption)
+                // The swatch carries the same name.
+                .accessibilityHidden(true)
+            PopoverColorPicker(title: title.localizedDisplay, color: color)
+        }
     }
 }
 
