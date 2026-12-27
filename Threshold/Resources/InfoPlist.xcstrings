@@ -105,7 +105,7 @@
         },
         "fr-CA" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "translated",
             "value" : "Threshold analyse le son capté par le microphone pour créer des visualisations fractales réactives à la musique, en temps réel."
           }
         }
