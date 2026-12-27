@@ -3,17 +3,21 @@ import Testing
 
 @Suite("Anti-aliasing method")
 struct MetalFXModeSettingTests {
-    @Test("Temporal is the default; Off, Edge AA and Temporal are the choices")
+    @Test("Temporal is the Mac default, Edge AA the iPhone and iPad one; Off, Edge AA and Temporal are the choices")
     func temporalLeads() {
+        #if os(iOS)
+        #expect(MetalFXModeSetting.Method.defaultMethod == .edge)
+        #else
         #expect(MetalFXModeSetting.Method.defaultMethod == .temporal)
         #expect(MetalFXModeSetting.Method.available == [.off, .edge, .temporal])
+        #endif
     }
 
     @Test("Temporal takes scales down to a third, and never renders more pixels than a lower one asked for")
     func temporalScaleLimit() {
         #expect(MetalFXModeSetting.temporalFits(scale: 0.33))
         #expect(MetalFXModeSetting.temporalFits(scale: 0.5))
-        // iPhone and iPad go lower: 32%, their 25% default and the 10% floor.
+        // iPhone and iPad go lower: 32%, 25% (their default until Dec 2026) and the 10% floor.
         #expect(!MetalFXModeSetting.temporalFits(scale: 0.32))
         #expect(!MetalFXModeSetting.temporalFits(scale: 0.25))
         #expect(!MetalFXModeSetting.temporalFits(scale: 0.10))

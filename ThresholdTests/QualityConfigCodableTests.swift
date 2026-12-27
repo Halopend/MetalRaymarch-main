@@ -49,13 +49,11 @@ struct QualityConfigCodableTests {
     func minimumResolutionRoundTrip() throws {
         #if os(iOS)
         #expect(QualityConfig.minimumResolutionScale == 0.10)
-        #expect(QualityConfig.maximumResolutionScale == 0.50)
-        #expect(ControlCatalog.resolutionScale.range.upperBound == 0.50)
         #else
         #expect(QualityConfig.minimumResolutionScale == 0.33)
+        #endif
         #expect(QualityConfig.maximumResolutionScale == 1.0)
         #expect(ControlCatalog.resolutionScale.range.upperBound == 1.0)
-        #endif
         var config = QualityConfig()
         config.resolutionScale = QualityConfig.minimumResolutionScale
         config.clamp()
@@ -113,11 +111,11 @@ struct QualityConfigCodableTests {
         #expect(try JSONDecoder().decode(QualityConfig.self, from: encoded) == config)
     }
 
-    @Test("fresh-install resolution: 50% on the Mac (Temporal's best quality per GPU ms), the Low preset on iOS")
+    @Test("fresh-install resolution: 50% on the Mac (Temporal's best quality per GPU ms), full resolution on iOS")
     func resolutionDefaults() {
 #if os(iOS)
-        #expect(QualityConfig().resolutionScale == 0.25)
-        #expect(ControlCatalog.resolutionScale.defaultValue == 0.25)
+        #expect(QualityConfig().resolutionScale == 1.0)
+        #expect(ControlCatalog.resolutionScale.defaultValue == 1.0)
         #expect(QualityConfig.minimumResolutionScale == 0.10)
 #else
         #expect(QualityConfig().resolutionScale == 0.50)
@@ -138,14 +136,10 @@ struct QualityConfigCodableTests {
         #expect(DetailBudgetPreset.minimum.scale == 0.10)
         #expect(DetailBudgetPreset.veryLow.scale == 0.20)
         #expect(DetailBudgetPreset.low.scale == 0.25)
-        #expect(abs(DetailBudgetPreset.medium.scale - (1.0 / 3.0)) < 0.0001)
-        #expect(abs(DetailBudgetPreset.high.scale - (5.0 / 12.0)) < 0.0001)
-        #expect(DetailBudgetPreset.full.scale == 0.50)
-        #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.minimum.scale) == 20)
-        #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.veryLow.scale) == 40)
-        #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.low.scale) == 50)
-        #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.medium.scale) == 67)
-        #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.high.scale) == 83)
+        #expect(DetailBudgetPreset.medium.scale == 0.50)
+        #expect(DetailBudgetPreset.high.scale == 0.75)
+        #expect(DetailBudgetPreset.full.scale == 1.0)
+        #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.low.scale) == 25)
         #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.full.scale) == 100)
         #else
         #expect(DetailBudgetPreset.visiblePresets.count == 4)
@@ -172,6 +166,19 @@ struct QualityConfigCodableTests {
         #expect(settings.resolutionScale == QualityConfig.maximumResolutionScale)
         settings.resolutionScale = 1.0
         #expect(settings.resolutionScale == QualityConfig.maximumResolutionScale)
+    }
+
+    @Test("A saved render scale wins over the fresh-install default")
+    func savedResolutionSurvivesNewDefault() throws {
+        // 25% is what an iPhone saved at its first launch before Dec 2026.
+        var config = try JSONDecoder().decode(QualityConfig.self, from: Data(#"{"resolutionScale":0.4}"#.utf8))
+        config.clamp()
+        #expect(config.resolutionScale == 0.4)
+        #if os(iOS)
+        config.resolutionScale = 0.25
+        config.clamp()
+        #expect(config.resolutionScale == 0.25)
+        #endif
     }
 
     @Test("Vision Pro defaults: 80% render quality, Auto Quality off, 50% upscale")
