@@ -179,6 +179,8 @@ struct RenderSettingsSnapshot: Sendable {
     /// or none the renderers use the single-filter fields above; with more they
     /// draw one pass per layer.
     var filterLayers: [PostFilterLayer] = []
+    /// A Kaleidoscope layer that the Verified Engine draws as mirrors in space (see HeadMirrors). Only on Vision Pro.
+    var headMirrors: CustomFilterSettings?
     /// More than one layer changes the image, so each needs its own pass.
     var usesFilterStack: Bool { filterLayers.count > 1 || filterLayers.contains { $0.kind == .custom } }
     /// Glowing fold seams. `enabled` picks the shader variant (FC_FOLD_SEAMS).

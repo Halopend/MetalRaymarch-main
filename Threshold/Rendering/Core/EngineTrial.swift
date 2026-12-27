@@ -158,12 +158,12 @@ final class EngineTrial: @unchecked Sendable {
     /// Finds the program for a scene. If it is not built, `build` gets the scene to prepare, and what was drawn before goes on
     /// with this frame's colours: with its old effects, or its old shape too. Nil when nothing of the kind is ready.
     /// Another `bakeRequest` than before compiles the shape's values in, until one of them changes.
-    func choose(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>, bakeRequest: UInt64 = 0, build: (VerifiedEngine.Scene, VerifiedEngine.Renderer.Options) -> Void) throws -> Bool {
+    func choose(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>, head: HeadMirrors.Head = .unknown, bakeRequest: UInt64 = 0, build: (VerifiedEngine.Scene, VerifiedEngine.Renderer.Options) -> Void) throws -> Bool {
         if u != nil {   // presses from before this engine existed are not for it
             if let seenBake, seenBake != bakeRequest { baked = (nil, 1.25 * Self.reach(u, viewer)) }
             seenBake = bakeRequest
         }
-        let scene = try scene(settings, u, viewer: viewer); var options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
+        let scene = try scene(settings, u, viewer: viewer, head: head); var options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
         options.sharesPassing = EngineTrialSwitch.sharesGlow; options.hitSize = settings.hitDistance
         chosen = try renderer.ready(scene, options: options)
         if chosen != nil { if u != nil { last = scene; bake(scene, options, build: build) }; return true }
@@ -173,6 +173,8 @@ final class EngineTrial: @unchecked Sendable {
         guard let last, Self.fractal(last) == Self.fractal(scene) else { return false }
         var older = scene; older.surface = last.surface; older.atmospheres = last.atmospheres; chosen = try renderer.ready(older, options: options)
         if chosen == nil { older.nodes = last.nodes; chosen = try renderer.ready(older, options: options) }
+        // Mirrors come and go with a program of their own.
+        if chosen == nil { older = scene; older.mirrors = last.mirrors; chosen = try renderer.ready(older, options: options) }
         return chosen != nil
     }
     /// Takes the program with the values in it, once Bake was pressed and while they stay the same. Both draw the same picture.
@@ -193,7 +195,7 @@ final class EngineTrial: @unchecked Sendable {
 
     /// The scene with the values of this frame, as the app's own shader gets them: sliders, music and lights are in them.
     /// What it compiles to does not depend on the uniforms, so without them it is good enough to get ready for.
-    private func scene(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>) throws -> VerifiedEngine.Scene {
+    private func scene(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>, head: HeadMirrors.Head) throws -> VerifiedEngine.Scene {
         func numbers(_ p: FormulaParams) -> [Int: Float] { Dictionary(uniqueKeysWithValues: (0..<16).map { ($0, FormulaCatalog.getParam(p, index: $0)) }) }
         var node = node; let near = Self.reach(u, viewer), far = baked.map { $0.far > near ? $0.far : near } ?? near, toBall = settings.sphereProjectionEnabled ? settings.sphereProjectionBlend : 0
         var chain = TransformStep.chain(Self.steps(settings)).transforms
@@ -212,6 +214,7 @@ final class EngineTrial: @unchecked Sendable {
             node.content = .formula(formula.formula(values, iterations: max(settings.fractalIterations, 2), turn: turn, container: far)); node.transforms = chain
         }
         var scene = VerifiedEngine.Scene(nodes: [node], clearing: Clearing(radius: 1))
+        scene.mirrors = settings.headMirrors.map { HeadMirrors.mirrors($0, head: head, time: u?.time ?? 0) }
         if settings.estimatedBoundingSphereRadius > 0 { scene.bounds = Bounds(radius: settings.estimatedBoundingSphereRadius) }
         let c = u?.colorScheme ?? settings.colorSchemeParams, config = settings.surfaceEffect
         func color(_ packed: UInt32) -> SIMD3<Float> { SIMD3(Float(packed & 1023), Float(packed >> 10 & 1023), Float(packed >> 20 & 1023)) / 1023 }
@@ -411,17 +414,23 @@ final class EngineTrialDriver {
 
     /// The engine, if it is switched on, ready, and can draw all of this frame. Until then nil leaves the frame to the app's
     /// own renderer. `isPlain` is false for a frame with something around the scene that the engine would lose.
-    func engine(for settings: RenderSettingsSnapshot, _ u: Uniforms, isPlain: Bool = true, bakeRequest: UInt64 = 0, device: MTLDevice) -> EngineTrial? {
+    func engine(for settings: RenderSettingsSnapshot, _ u: Uniforms, head: HeadMirrors.Head = .unknown, isPlain: Bool = true, bakeRequest: UInt64 = 0, device: MTLDevice) -> EngineTrial? {
         guard EngineTrialSwitch.isEnabled else {
             if published != nil { published = nil; trial = nil; making = nil; hasFailed = false; announce(EngineTrialSwitch.standardName) }   // gives its memory back
             return nil
         }
         guard isPlain, !MarchHeatmapSwitch.isEnabled, EngineTrial.canDraw(settings, u) else { publish(.unavailable); return nil }
-        return prepare(for: settings, u, bakeRequest: bakeRequest, device: device)
+        return prepare(for: settings, u, head: head, bakeRequest: bakeRequest, device: device)
+    }
+
+    /// Whether a Kaleidoscope layer should be left to the engine. Also while it gets ready, or the layer would come and go. Not once
+    /// it is known that the other renderer draws.
+    func takesMirrors(for settings: RenderSettingsSnapshot) -> Bool {
+        EngineTrialSwitch.isEnabled && published != .unavailable && published != .failed && EngineTrial.mayDraw(settings)
     }
 
     /// Gets the engine ready for a scene. The engine that can draw it now, if there is one. Without uniforms it only asks.
-    func prepare(for settings: RenderSettingsSnapshot, _ u: Uniforms? = nil, bakeRequest: UInt64 = 0, device: MTLDevice) -> EngineTrial? {
+    func prepare(for settings: RenderSettingsSnapshot, _ u: Uniforms? = nil, head: HeadMirrors.Head = .unknown, bakeRequest: UInt64 = 0, device: MTLDevice) -> EngineTrial? {
         if let done = making?.done.withLock({ $0 }) { making = nil; done(self) }
         if hasFailed { publish(.failed); return nil }
         guard let trial else {
@@ -440,7 +449,7 @@ final class EngineTrialDriver {
         }
         let eye = u?.inverseModelViewMatrix[3] ?? .zero
         do {
-            let isReady = unread.isEmpty ? try trial.choose(settings, u, viewer: SIMD3(eye.x, eye.y, eye.z), bakeRequest: bakeRequest) { scene, options in
+            let isReady = unread.isEmpty ? try trial.choose(settings, u, viewer: SIMD3(eye.x, eye.y, eye.z), head: head, bakeRequest: bakeRequest) { scene, options in
                 // What does not compile is kept by the engine, and thrown at the next frame.
                 inBackground { _ = try? trial.renderer.prepare(scene, options: options); return { _ in } }
             } : trial.stays()
@@ -498,13 +507,26 @@ extension Renderer {
         return driver.prepare(for: settings, device: device) != nil
     }
 
+    /// The head in the scene's space, and where the layer's Centre points: each eye's ray through that place in its view, averaged.
+    private func mirrorsHead(_ settings: CustomFilterSettings, _ drawable: LayerRenderer.Drawable) -> HeadMirrors.Head {
+        let modelFromHead = uniforms[0].uniforms.0.inverseModelViewMatrix * drawable.views[0].transform.inverse
+        func direction(_ v: SIMD3<Float>) -> SIMD3<Float> { let d = modelFromHead * SIMD4(v, 0); return SIMD3(d.x, d.y, d.z) }
+        let place = SIMD4(settings.value(at: 3) * 2 - 1, 1 - settings.value(at: 4) * 2, 0.5, 1); var aim = SIMD3<Float>.zero
+        for (k, view) in drawable.views.enumerated() {
+            let p = drawable.computeProjection(viewIndex: k).inverse * place; guard abs(p.w) > 1e-8 else { continue }
+            let d = view.transform * SIMD4(simd_normalize(SIMD3(p.x, p.y, p.z) / p.w), 0); aim += SIMD3(d.x, d.y, d.z)
+        }
+        let centre = modelFromHead[3]
+        return .init(centre: SIMD3(centre.x, centre.y, centre.z), axis: direction(simd_length(aim) > 1e-6 ? aim : SIMD3(0, 0, -1)), right: direction(SIMD3(1, 0, 0)))
+    }
+
     /// Draws the frame with the trial's engine when it is switched on and can. False leaves the frame to the app's
     /// renderer. With `upscale`, a frame it draws still has to be enlarged into the drawable. `colorOverride` is where a filter reads the scene from, one slice for each eye.
     func encodeEngineTrial(settings: RenderSettingsSnapshot, drawable: LayerRenderer.Drawable, upscale: FoveatedUpscaleDriver.Frame?, colorOverride: MTLTexture?, commandBuffer: MTLCommandBuffer) -> Bool {
         let driver = engineTrial.driver; var said: String?
         driver.announce = { said = $0 }
         defer { if let said { engineTrial.banner.show(said) } }
-        guard let trial = driver.engine(for: settings, uniforms[0].uniforms.0, isPlain: !FoveationViewSwitch.isEnabled, bakeRequest: appModel.shaderBakeRequests.load(ordering: .relaxed), device: device) else { return false }
+        guard let trial = driver.engine(for: settings, uniforms[0].uniforms.0, head: settings.headMirrors.map { mirrorsHead($0, drawable) } ?? .unknown, isPlain: !FoveationViewSwitch.isEnabled, bakeRequest: appModel.shaderBakeRequests.load(ordering: .relaxed), device: device) else { return false }
         do {
             let drawn = try trial.encode(uniforms[0], drawable: drawable, upscale: upscale, colorOverride: colorOverride, to: commandBuffer)
             driver.drew(width: drawn.x, height: drawn.y)
