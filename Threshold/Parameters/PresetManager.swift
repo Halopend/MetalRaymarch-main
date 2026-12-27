@@ -334,6 +334,8 @@ class PresetManager {
         if updated.changed { presets = updated.presets }
         let fallbacks = Self.inheritingBundledConeMarchingDefaults(bundledPlaceholderFallbacks, bundled: bundled)
         if fallbacks.changed { bundledPlaceholderFallbacks = fallbacks.presets }
+        let landed = Self.inheritingBundledHitDistance(presets, bundled: bundled)
+        if landed.changed { presets = landed.presets }
     }
 
     nonisolated static let firstClowningAroundHash = "7bc69761fb53457c0a515869fc02e2abc881524493ba0f5f24c77a68c50967f4"
@@ -393,6 +395,23 @@ class PresetManager {
             result[index].coneMarchingEnabled = false
             result[index].sceneState?.quality.coneMarchingEnabled = false
             changed = true
+        }
+        return (result, changed)
+    }
+
+    /// The same for a hit distance: a copy last saved before the bundled scene
+    /// got its own takes it. One saved later keeps what it says.
+    nonisolated static func inheritingBundledHitDistance(
+        _ presets: [FractalPreset], bundled: [FractalPreset]
+    ) -> (presets: [FractalPreset], changed: Bool) {
+        var result = presets
+        var changed = false
+        for scene in bundled {
+            guard let distance = scene.sceneState?.quality.hitDistance, distance != SceneQualityValues().hitDistance else { continue }
+            for index in result.indices where result[index].id == scene.id && result[index].updatedAt < scene.updatedAt {
+                result[index].sceneState?.quality.hitDistance = distance
+                changed = true
+            }
         }
         return (result, changed)
     }

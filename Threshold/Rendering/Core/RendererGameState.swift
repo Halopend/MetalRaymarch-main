@@ -334,7 +334,7 @@ extension Renderer {
         // The compensation is a no-op at scale >= 1, so zoom-in keeps its look.
         precomputedFog = RenderPrecompute.applyZoomFogCompensation(
             precomputedFog,
-            enabled: true,
+            enabled: HeadsetZoomFogSwitch.isEnabled,
             effectiveScale: effectiveScale)
 
         func uniforms(forViewIndex viewIndex: Int) -> Uniforms {

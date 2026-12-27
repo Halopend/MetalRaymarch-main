@@ -627,6 +627,7 @@ final class RenderSettings: @unchecked Sendable {
         value.boundSpaceDepth = loadFloat("boundSpaceDepth", default: 4.0)
         value.boundSpaceHeight = loadFloat("boundSpaceHeight", default: 2.5)
         value.boundAmbientStrength = loadFloat("boundAmbientStrength", default: 0.5)
+        value.hitDistance = loadFloat("hitDistance", default: value.hitDistance)
         value.zoomFogCompensationEnabled = loadBool("zoomFogCompensationEnabled", default: value.zoomFogCompensationEnabled)
         return value
     }
@@ -4496,6 +4497,7 @@ final class RenderSettings: @unchecked Sendable {
 
     private static let qualityScalarSpecs: [WritableKeyPath<QualityConfig, Float> & Sendable: ControlSpec] = [
         \.coneMarchStrength: ControlCatalog.coneMarchStrength,
+        \.hitDistance: ControlCatalog.hitDistance,
         \.overRelaxationMax: ControlCatalog.overRelaxationMax,
         \.boundingShapeRadius: ControlCatalog.boundingShapeRadius,
         \.boundingShapeShadowDepth: ControlCatalog.boundingShapeShadowDepth,
@@ -4592,6 +4594,7 @@ final class RenderSettings: @unchecked Sendable {
             value.tileSize = 0
             value.distanceLODStrength = 0
             value.coneMarchStrength = ControlCatalog.coneMarchStrength.clamp(value.coneMarchStrength)
+            value.hitDistance = ControlCatalog.hitDistance.clamp(value.hitDistance)
             value.overRelaxationMax = max(1.0, min(1.6, value.overRelaxationMax))
             value.boundingShapeRadius = ControlCatalog.boundingShapeRadius.clamp(value.boundingShapeRadius)
             value.boundingShapeType = max(0.0, min(SafetyBubbleShapePreset.maxStoredValue, value.boundingShapeType))

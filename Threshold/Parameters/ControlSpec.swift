@@ -475,6 +475,10 @@ enum ControlCatalog {
         range: 0.0...QualityConfig.maximumConeMarchStrength,
         defaultValue: QualityConfig.defaultConeMarchStrength)
 
+    static let hitDistance = ControlSpec(
+        id: "quality.hitDistance", name: "Hit Distance", icon: "scope",
+        range: 0.5...5.0, defaultValue: 0.5)
+
     static let distanceLODStrength = ControlSpec(
         id: "quality.distanceLODStrength", name: "Distance Falloff", icon: "mountain.2",
         range: 0.0...1.0, defaultValue: 0.0)
@@ -648,7 +652,7 @@ enum ControlCatalog {
         linearRailSpeed, linearRailAmplitude, linearRailMultiplier,
         linearRailOrbitAmount, linearRailOrbitSpeed,
         maxRaySteps,
-        overRelaxationMax, coneMarchStrength, distanceLODStrength,
+        overRelaxationMax, coneMarchStrength, hitDistance, distanceLODStrength,
         boundSpaceWidth, boundSpaceDepth,
         boundSpaceHeight, boundAmbientStrength, boundingShapeRadius,
         boundingShapeShadowDepth,

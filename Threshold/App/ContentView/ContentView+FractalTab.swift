@@ -818,6 +818,21 @@ extension ContentView {
                     diagnosticSwitches
                 }
             }
+
+            if EngineTrialSwitch.shared.enabled {
+                Explained(help: "How near a surface a ray counts as landed in the Verified Engine, in pixels. Wider is faster, and smooths away finer detail. Saved with the scene.") {
+                    CompactValueSlider(
+                        title: ControlCatalog.hitDistance.name,
+                        value: Binding(
+                            get: { cache.quality.hitDistance },
+                            set: { cache.quality.hitDistance = $0; cache.push(\.hitDistance, value: $0) }
+                        ),
+                        range: ControlCatalog.hitDistance.range,
+                        display: Double(cache.quality.hitDistance).formatted(.number.precision(.fractionLength(1))),
+                        tint: .cyan
+                    )
+                }
+            }
           }
           .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { qualityPageWidth = $0 }
           .padding(12)
