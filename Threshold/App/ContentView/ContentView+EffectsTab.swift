@@ -257,6 +257,7 @@ extension ContentView {
             } controls: {
                 builtInAtmosphere(EngineAtmospheres.glow, spec: ControlCatalog.glow, musicTargetID: ParameterTargetID.Effect.glow,
                                   icon: "light.max", color: applied(\.lighting.glowEffect.color) { $0.commitGlowEffect() })
+                glowFogToggle
             }
             AtmosphereEffectControls(appModel: appModel)
             cycleRow(String(localized: "Bloom"), isActive: cache.lighting.modulators.active(for: .bloom) != nil) {
@@ -282,6 +283,19 @@ extension ContentView {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Zoom Compensation").font(.subheadline)
                 explanation.font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch)
+        .compactSwitchSize()
+    }
+
+    private var glowFogToggle: some View {
+        Toggle(isOn: applied(\.lighting.glowEffect.fadesWithFog) { $0.commitGlowEffect() }) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Fade with Fog").font(.subheadline)
+                Text("Distant glow fades as fog hides the shapes around it. Needs Fog and the Verified Engine.")
+                    .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

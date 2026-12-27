@@ -131,21 +131,25 @@ struct GlowEffect: LightingEffect {
     var enabled: Bool = false
     var intensity: Float = 0.3      // Glow brightness (0-1)
     var color: SIMD3<Float> = Self.defaultColor
+    /// Distant glow fades as the fog hides what it surrounds. Only the Verified Engine draws this.
+    var fadesWithFog: Bool = false
 
     /// Matches the cool-white tint used by the shader before glow became
     /// user-colorable, preserving the appearance of existing scenes.
     static let defaultColor = SIMD3<Float>(0.95, 0.97, 1.0)
 
     enum CodingKeys: String, CodingKey {
-        case enabled, intensity, colorRed, colorGreen, colorBlue
+        case enabled, intensity, colorRed, colorGreen, colorBlue, fadesWithFog
     }
 
     init(enabled: Bool = false,
          intensity: Float = 0.3,
-         color: SIMD3<Float> = GlowEffect.defaultColor) {
+         color: SIMD3<Float> = GlowEffect.defaultColor,
+         fadesWithFog: Bool = false) {
         self.enabled = enabled
         self.intensity = intensity
         self.color = color
+        self.fadesWithFog = fadesWithFog
     }
 
     init(from decoder: Decoder) throws {
@@ -157,6 +161,7 @@ struct GlowEffect: LightingEffect {
             try container.decodeIfPresent(Float.self, forKey: .colorGreen) ?? Self.defaultColor.y,
             try container.decodeIfPresent(Float.self, forKey: .colorBlue) ?? Self.defaultColor.z
         )
+        fadesWithFog = try container.decodeIfPresent(Bool.self, forKey: .fadesWithFog) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -166,6 +171,7 @@ struct GlowEffect: LightingEffect {
         try container.encode(color.x, forKey: .colorRed)
         try container.encode(color.y, forKey: .colorGreen)
         try container.encode(color.z, forKey: .colorBlue)
+        if fadesWithFog { try container.encode(true, forKey: .fadesWithFog) }
     }
 
     var primaryValue: Float {

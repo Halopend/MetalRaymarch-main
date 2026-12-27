@@ -3010,6 +3010,7 @@ final class RenderSettings: @unchecked Sendable {
                 edgeDetectionEffect: authored.lighting.renderedEdgeDetectionEffect,
                 convolutionEffect: authored.lighting.renderedConvolutionEffect,
                 filterLayers: authored.lighting.filterLayers.activeLayers,
+                glowFadesWithFog: authored.lighting.glowEffect.fadesWithFog,
                 foldSeams: authored.lighting.foldSeamEffect,
                 spaceWarpStack: packedWarps,
                 warpSteps: warpSteps,

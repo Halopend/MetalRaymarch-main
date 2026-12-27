@@ -334,7 +334,7 @@ class PresetManager {
         if updated.changed { presets = updated.presets }
         let fallbacks = Self.inheritingBundledConeMarchingDefaults(bundledPlaceholderFallbacks, bundled: bundled)
         if fallbacks.changed { bundledPlaceholderFallbacks = fallbacks.presets }
-        let landed = Self.inheritingBundledHitDistance(presets, bundled: bundled)
+        let landed = Self.inheritingBundledEngineLook(presets, bundled: bundled)
         if landed.changed { presets = landed.presets }
     }
 
@@ -399,17 +399,31 @@ class PresetManager {
         return (result, changed)
     }
 
-    /// The same for a hit distance: a copy last saved before the bundled scene
-    /// got its own takes it. One saved later keeps what it says.
-    nonisolated static func inheritingBundledHitDistance(
+    /// The same for what the Verified Engine reads: a copy last saved before the
+    /// bundled scene got its own hit distance, glow that fades with the fog, or
+    /// other values for the same atmospheres takes them. One saved later keeps what it says.
+    nonisolated static func inheritingBundledEngineLook(
         _ presets: [FractalPreset], bundled: [FractalPreset]
     ) -> (presets: [FractalPreset], changed: Bool) {
         var result = presets
         var changed = false
         for scene in bundled {
-            guard let distance = scene.sceneState?.quality.hitDistance, distance != SceneQualityValues().hitDistance else { continue }
+            guard let own = scene.sceneState else { continue }
             for index in result.indices where result[index].id == scene.id && result[index].updatedAt < scene.updatedAt {
-                result[index].sceneState?.quality.hitDistance = distance
+                guard var state = result[index].sceneState else { continue }
+                let before = state
+                if own.quality.hitDistance != SceneQualityValues().hitDistance { state.quality.hitDistance = own.quality.hitDistance }
+                if own.lighting.glowEffect.fadesWithFog { state.lighting.glowEffect.fadesWithFog = true }
+                let atmospheres = own.display.surfaceEffect?.atmospheres ?? []
+                if !atmospheres.isEmpty, atmospheres.map(\.effect.id) == state.display.surfaceEffect?.atmospheres.map(\.effect.id) {
+                    state.display.surfaceEffect?.atmospheres = atmospheres
+                    // The Standard Engine multiplies them by the Glow slider, even with Glow off.
+                    if !own.lighting.glowEffect.enabled, !state.lighting.glowEffect.enabled {
+                        state.lighting.glowEffect.intensity = own.lighting.glowEffect.intensity
+                    }
+                }
+                guard state != before else { continue }
+                result[index].sceneState = state
                 changed = true
             }
         }
