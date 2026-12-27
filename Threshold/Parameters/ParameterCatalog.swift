@@ -718,6 +718,11 @@ enum ParameterCatalog {
             ui: { \.quality.coneMarchStrength }, settings: \.coneMarchStrength
         ),
         staticDescriptor(
+            ControlCatalog.hitDistance,
+            route: .quality(.advanced), section: "Advanced", order: 1,
+            ui: { \.quality.hitDistance }, settings: \.hitDistance
+        ),
+        staticDescriptor(
             ControlCatalog.boundSpaceWidth,
             route: .shape(.bounding), section: "Bound to Space", order: 0,
             ui: { \.quality.boundSpaceWidth }, settings: \.boundSpaceWidth

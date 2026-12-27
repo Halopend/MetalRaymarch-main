@@ -207,6 +207,7 @@ struct SceneStatePersistenceTests {
             source.shadowsEnabled = false
             source.zoomFogCompensationEnabled = true
             source.coneMarchingEnabled = false
+            source.hitDistance = 2
 
             var bubble = source.safetyBubbleConfig
             bubble.enabled = false
@@ -252,6 +253,7 @@ struct SceneStatePersistenceTests {
         #expect(destination.shadowsEnabled == false)
         #expect(destination.zoomFogCompensationEnabled)
         #expect(destination.coneMarchingEnabled == false)
+        #expect(destination.hitDistance == 2)
         #expect(destination.safetyBubbleEnabled == false)
         #expect(destination.safetyBubbleMixedAutoShrink == false)
         #expect(abs(destination.safetyBubbleMixedRadius - 0.72) < 1e-5)
@@ -446,6 +448,18 @@ struct SceneStatePersistenceTests {
         destination.withPersistenceSuppressed { destination.coneMarchingEnabled = true }
         inherited.presets[0].apply(to: destination)
         #expect(destination.coneMarchingEnabled == false)
+    }
+
+    @Test("copies saved before a bundled scene got its hit distance inherit it, later ones keep theirs")
+    func seededCopyInheritsBundledHitDistance() {
+        let old = FractalPreset.fromSettings(RenderSettings(), name: "Seeded")
+        let other = FractalPreset.fromSettings(RenderSettings(), name: "Unrelated")
+        var bundled = old, saved = old
+        bundled.updatedAt = old.updatedAt + 10; bundled.sceneState?.quality.hitDistance = 2
+        saved.updatedAt = old.updatedAt + 20
+        let result = PresetManager.inheritingBundledHitDistance([old, saved, other], bundled: [bundled])
+        #expect(result.changed)
+        #expect(result.presets.map { $0.sceneState?.quality.hitDistance } == [2, 0.5, 0.5])
     }
 
     @Test("domain configs tolerate older empty payloads")

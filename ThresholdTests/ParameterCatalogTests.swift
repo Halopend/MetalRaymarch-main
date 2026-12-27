@@ -45,7 +45,7 @@ struct ParameterCatalogTests {
 
     @Test("Bounded scalar setters preserve each control's range", arguments: [
         ControlCatalog.colorIterations, ControlCatalog.cellShadingLevels,
-        ControlCatalog.coneMarchStrength,
+        ControlCatalog.coneMarchStrength, ControlCatalog.hitDistance,
         ControlCatalog.overRelaxationMax, ControlCatalog.boundingShapeRadius,
         ControlCatalog.boundingShapeShadowDepth, ControlCatalog.boundSpaceWidth,
         ControlCatalog.boundSpaceDepth, ControlCatalog.boundSpaceHeight,
