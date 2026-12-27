@@ -419,6 +419,15 @@ final class FoveatedUpscaleDriver {
             return .nothing
         }
         if let marchGuide, guideParams != nil { marchGuide.encodeReduce(commandBuffer: commandBuffer) }
+        return land(frame, commandBuffer: commandBuffer, clearColor: clearColor, edge: edge)
+    }
+
+    /// The second half of `encode`, for a scene that is already in the
+    /// entry's low-resolution textures: the spatial scalers when the plan is
+    /// spatial, and each eye's landing.
+    func land(_ frame: Frame, commandBuffer: MTLCommandBuffer, clearColor: MTLClearColor, clearDepth: Double = 1.0,
+              edge: SIMD4<Float> = .zero) -> Encoded {
+        let plan = frame.plan
         // The pool may drop the entry on any later frame.
         StereoSpatialUpscaler.retain(frame.entry, until: commandBuffer)
         if plan.path == .spatial {
@@ -430,7 +439,7 @@ final class FoveatedUpscaleDriver {
             guard FoveatedUpscaleLanding.encode(
                 commandBuffer: commandBuffer, pipeline: frame.landing.pipeline,
                 depthState: frame.landing.depthState, plan: plan, entry: frame.entry, eye: eye,
-                destination: frame.destinations[eye], clearColor: clearColor, edge: edge) else {
+                destination: frame.destinations[eye], clearColor: clearColor, clearDepth: clearDepth, edge: edge) else {
                 pending.fallbackReason = "landing not encoded for eye \(eye)"
                 return .sceneOnly
             }

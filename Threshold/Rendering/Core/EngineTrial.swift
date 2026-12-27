@@ -274,14 +274,31 @@ final class EngineTrial: @unchecked Sendable {
         renderer.encode(chosen, views: views, to: command)
     }
 
-    private func show(eye k: Int, _ view: EyeView, in pass: MTLRenderPassDescriptor, corner: SIMD2<Float> = .zero, to command: MTLCommandBuffer) throws {
+    private static func show(eye k: Int, _ view: EyeView, in pass: MTLRenderPassDescriptor, corner: SIMD2<Float> = .zero, storesRoots: Bool = false, with renderer: VerifiedEngine.Renderer, to command: MTLCommandBuffer) throws {
         guard let color = pass.colorAttachments[0].texture, let depth = pass.depthAttachment.texture else { throw Missing() }
         // The engine's vertex shader names a layer. Metal's validation, on when run from Xcode, stops the app if the pass has none.
         pass.renderTargetArrayLength = 1
         guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { throw Missing() }
         defer { encoder.endEncoding() }
         encoder.label = "Verified Engine"
-        try renderer.show(eye: k, view: view, corner: corner, color: color.pixelFormat, depth: depth.pixelFormat, in: encoder)
+        try renderer.show(eye: k, view: view, corner: corner, storesRoots: storesRoots, color: color.pixelFormat, depth: depth.pixelFormat, in: encoder)
+    }
+
+    /// What one eye sees in the small picture of an upscaled frame, with the little margin its upscaler reads.
+    static func view(_ upscale: FoveatedUpscaleDriver.Frame, eye k: Int, sceneFromEye: simd_float4x4, projection: simd_float4x4, viewer: SIMD3<Float>, far: Float) -> EyeView {
+        let size = upscale.plan.eyes[k].shadedSize, eye = upscale.inputs.eyes[k]
+        return EyeView(sceneFromEye: sceneFromEye, projection: projection, width: size.width, height: size.height, viewer: viewer,
+                       rates: eye.rateMap, layer: eye.layer, pixel: SIMD2<Float>(upscale.plan.factor), far: far)
+    }
+
+    /// Puts an eye's last picture in the small textures of an upscaled frame. `FoveatedUpscaleDriver.land` enlarges it.
+    static func show(eye k: Int, _ view: EyeView, in upscale: FoveatedUpscaleDriver.Frame, clear: MTLClearColor, with renderer: VerifiedEngine.Renderer, to command: MTLCommandBuffer) throws {
+        let targets = upscale.entry.sceneTargets, encoding = FoveatedUpscale.colorEncoding(for: targets.color.pixelFormat), pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = targets.color; pass.colorAttachments[0].slice = k
+        pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store; pass.colorAttachments[0].clearColor = FoveatedUpscale.encoded(clear, encoding)
+        pass.depthAttachment.texture = targets.depth; pass.depthAttachment.slice = k
+        pass.depthAttachment.loadAction = .clear; pass.depthAttachment.clearDepth = 0; pass.depthAttachment.storeAction = .store
+        try show(eye: k, view, in: pass, storesRoots: encoding == .squareRoot, with: renderer, to: command)
     }
 
     /// Adds the whole scene, colour and depth, to a window's frame, in the pass the app's renderer would have used. So
@@ -290,18 +307,20 @@ final class EngineTrial: @unchecked Sendable {
         guard let target = pass.colorAttachments[0].texture else { throw Missing() }
         let view = EyeView(sceneFromEye: u.inverseModelViewMatrix, projection: u.projectionMatrix, width: target.width, height: target.height, far: u.maxViewDistance)
         try encode([view], to: command)
-        try show(eye: 0, view, in: pass, to: command)
+        try Self.show(eye: 0, view, in: pass, with: renderer, to: command)
     }
 
     #if os(visionOS)
     /// Adds the whole scene, colour and depth, to a frame. When it throws, the app's renderer can still draw the
     /// frame: that clears what is there.
+    /// With `upscale`, the scene goes into its small textures instead, for the caller to enlarge into the drawable.
     /// Returns the pixels drawn for one eye.
-    func encode(_ uniforms: UniformsArray, drawable: LayerRenderer.Drawable, colorOverride: MTLTexture? = nil, to command: MTLCommandBuffer) throws -> SIMD2<Int> {
+    func encode(_ uniforms: UniformsArray, drawable: LayerRenderer.Drawable, upscale: FoveatedUpscaleDriver.Frame? = nil, colorOverride: MTLTexture? = nil, to command: MTLCommandBuffer) throws -> SIMD2<Int> {
         let u = uniforms.uniforms.0, modelFromEyes = [u.inverseModelViewMatrix, uniforms.uniforms.1.inverseModelViewMatrix]
         let head = modelFromEyes[0] * drawable.views[0].transform.inverse, viewer = SIMD3(head[3].x, head[3].y, head[3].z)
         let maps = drawable.rasterizationRateMaps
         let views = drawable.views.indices.map { k -> EyeView in
+            if let upscale { return Self.view(upscale, eye: k, sceneFromEye: modelFromEyes[k], projection: drawable.computeProjection(viewIndex: k), viewer: viewer, far: u.maxViewDistance) }
             let place = drawable.views[k].textureMap
             let map = maps.indices.contains(place.textureIndex) ? maps[place.textureIndex] : maps.first
             let layer = map.map { min(place.sliceIndex, $0.layerCount - 1) } ?? 0
@@ -311,6 +330,11 @@ final class EngineTrial: @unchecked Sendable {
                            far: u.maxViewDistance)
         }
         try encode(views, to: command)
+        let clear = MTLClearColor(red: 0, green: 0, blue: 0, alpha: u.passthroughBackground != 0 ? 0 : 1)
+        if let upscale {
+            for k in views.indices { try Self.show(eye: k, views[k], in: upscale, clear: clear, with: renderer, to: command) }
+            return SIMD2(views[0].width, views[0].height)
+        }
         for (k, view) in drawable.views.enumerated() {
             let place = view.textureMap, pass = MTLRenderPassDescriptor()
             let color = drawable.colorTextures[place.textureIndex], depth = drawable.depthTextures[place.textureIndex]
@@ -320,9 +344,9 @@ final class EngineTrial: @unchecked Sendable {
             pass.colorAttachments[0].loadAction = isShared && colorOverride == nil ? .load : .clear; pass.colorAttachments[0].storeAction = .store
             pass.depthAttachment.texture = depth; pass.depthAttachment.slice = place.sliceIndex
             pass.depthAttachment.loadAction = isShared ? .load : .clear; pass.depthAttachment.clearDepth = 0; pass.depthAttachment.storeAction = .store
-            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: u.passthroughBackground != 0 ? 0 : 1)
+            pass.colorAttachments[0].clearColor = clear
             let corner = maps.isEmpty ? SIMD2(Float(place.viewport.originX), Float(place.viewport.originY)) : .zero
-            try show(eye: k, views[k], in: pass, corner: corner, to: command)
+            try Self.show(eye: k, views[k], in: pass, corner: corner, with: renderer, to: command)
         }
         return SIMD2(views[0].width, views[0].height)
     }
@@ -430,14 +454,14 @@ extension Renderer {
     }
 
     /// Draws the frame with the trial's engine when it is switched on and can. False leaves the frame to the app's
-    /// renderer. `colorOverride` is where a filter reads the scene from, one slice for each eye.
-    func encodeEngineTrial(settings: RenderSettingsSnapshot, drawable: LayerRenderer.Drawable, colorOverride: MTLTexture?, commandBuffer: MTLCommandBuffer) -> Bool {
+    /// renderer. With `upscale`, a frame it draws still has to be enlarged into the drawable. `colorOverride` is where a filter reads the scene from, one slice for each eye.
+    func encodeEngineTrial(settings: RenderSettingsSnapshot, drawable: LayerRenderer.Drawable, upscale: FoveatedUpscaleDriver.Frame?, colorOverride: MTLTexture?, commandBuffer: MTLCommandBuffer) -> Bool {
         let driver = engineTrial.driver; var said: String?
         driver.announce = { said = $0 }
         defer { if let said { engineTrial.banner.show(said) } }
         guard let trial = driver.engine(for: settings, uniforms[0].uniforms.0, isPlain: !FoveationViewSwitch.isEnabled, device: device) else { return false }
         do {
-            let drawn = try trial.encode(uniforms[0], drawable: drawable, colorOverride: colorOverride, to: commandBuffer)
+            let drawn = try trial.encode(uniforms[0], drawable: drawable, upscale: upscale, colorOverride: colorOverride, to: commandBuffer)
             driver.drew(width: drawn.x, height: drawn.y)
             return true
         } catch { driver.fail(error); return false }

@@ -1060,12 +1060,8 @@ actor Renderer {
         let renderEncodeTraceState = RenderTrace.begin("Render Encode")
         defer { RenderTrace.end("Render Encode", renderEncodeTraceState) }
 
-        // The Verified Engine trial draws the whole scene, so the upscale and
-        // the direct pass are left out. The menu and the portal still follow.
-        // With a filter it draws into the filter's source, like them.
+        // With a filter the scene goes into the filter's source.
         let convolutionSource = prepared.convolution?.source
-        let drawnByEngine = encodeEngineTrial(settings: settingsSnapshot, drawable: drawable,
-                                              colorOverride: convolutionSource, commandBuffer: commandBuffer)
 
         // Foveated upscale (Upscaling setting below 100%): raymarch into a
         // low-resolution entry with no rate map, reconstruct, and land colour
@@ -1073,8 +1069,12 @@ actor Renderer {
         // With the setting off this is one comparison and `upscaleFrame` is
         // nil. Whenever the upscale cannot be drawn in full, the direct pass
         // below draws the frame in this same command buffer instead.
-        let upscaleFrame = drawnByEngine ? nil : prepareUpscaleFrame(drawable: drawable, slot: frameSlot,
-                                                                     colorOverride: convolutionSource)
+        let upscaleFrame = prepareUpscaleFrame(drawable: drawable, slot: frameSlot, colorOverride: convolutionSource)
+        // The Verified Engine trial draws the whole scene, into the same
+        // low-resolution entry when there is one, so the scene passes below
+        // are left out. The menu and the portal still follow.
+        let drawnByEngine = encodeEngineTrial(settings: settingsSnapshot, drawable: drawable, upscale: upscaleFrame,
+                                              colorOverride: convolutionSource, commandBuffer: commandBuffer)
         // The landing draws the edge outline on the display's pixels unless
         // the physical-pixel pass has it. The scene then leaves it out, which
         // is settled here, before the uniforms are read for baking.
@@ -1147,7 +1147,13 @@ actor Renderer {
         let guideViewport = drawable.views[0].textureMap.viewport
 
         var drawnPath = FoveatedUpscale.Path.direct
-        if let upscaleFrame {
+        if drawnByEngine {
+            if let upscaleFrame, foveatedUpscale.land(upscaleFrame, commandBuffer: commandBuffer,
+                                                      clearColor: renderPass.colorAttachments[0].clearColor,
+                                                      clearDepth: 0) == .landed {
+                drawnPath = upscaleFrame.plan.path
+            }
+        } else if let upscaleFrame {
             let encoded = foveatedUpscale.encode(
                 upscaleFrame, commandBuffer: commandBuffer,
                 clearColor: renderPass.colorAttachments[0].clearColor, sceneDepthState: depthState,
