@@ -394,6 +394,13 @@ struct FPSIndicatorView: View {
         let metrics = appModel.renderMetrics
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
+                if EngineTrialSwitch.shared.enabled && EngineTrialSwitch.shared.status.isDrawing {
+                    // The same mark as at the foot of every page.
+                    Image(systemName: "checkmark.seal.fill")
+                        .foregroundStyle(Color.cyan)
+                        .help("The engine that is drawing the scene.")
+                        .accessibilityLabel(Text(EngineTrialSwitch.verifiedName))
+                }
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(metrics.fpsReadout)
                         .font(.system(size: 16, weight: .bold, design: .rounded))

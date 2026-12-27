@@ -843,9 +843,16 @@ extension ContentView {
 
                 accelToggleCompact("Verified Engine",
                             isOn: EngineTrialSwitch.shared.enabled,
-                            help: "A trial. Draws a scene with the new engine when it supports everything in it. The platform and Hand Attraction are left out. The Standard Engine draws every other scene. Off again at the next launch.",
+                            help: "A trial. Draws a scene with the new engine when it supports everything in it. The platform and Hand Attraction are left out. The Standard Engine draws every other scene.",
                             status: EngineTrialSwitch.shared.enabled ? AnyView(verifiedEngineStatus) : nil) { v in
                     EngineTrialSwitch.shared.enabled = v
+                }
+                if EngineTrialSwitch.shared.enabled {
+                    accelToggleCompact("Share Rays Through Glow",
+                                isOn: EngineTrialSwitch.shared.sharesGlow,
+                                help: "A trial for the Verified Engine. In scenes with Glow or Bloom, nearby rays start together, which draws the scene faster. The glow can differ a little. Scenes with Iteration Glow stay as they are. Off again at the next launch.") { v in
+                        EngineTrialSwitch.shared.sharesGlow = v
+                    }
                 }
             }
           }

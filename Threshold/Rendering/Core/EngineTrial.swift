@@ -3,8 +3,9 @@ import Observation
 import Synchronization
 
 /// Verified Engine, a trial on every platform: scenes the engine in `Engine/` can draw whole are drawn by it, in place of the
-/// app's own renderer. Never saved, and off at launch unless `THRESHOLD_VERIFIED_ENGINE=1`. The render thread reads the
-/// plain mirror.
+/// app's own renderer. On at a first launch, and the choice is kept. `THRESHOLD_VERIFIED_ENGINE=1` or `0` decides it for one
+/// run. Tests and benchmarks draw with the Standard Engine unless that says otherwise, so their pictures and timings stay
+/// what they were. The render thread reads the plain mirror.
 @Observable
 final class EngineTrialSwitch {
     @MainActor static let shared = EngineTrialSwitch()
@@ -37,11 +38,28 @@ final class EngineTrialSwitch {
         }
     }
 
-    private static let mirror = Mutex(ProcessInfo.processInfo.environment["THRESHOLD_VERIFIED_ENGINE"] == "1")
+    static let defaultsKey = "verifiedEngineEnabled"
+    /// What a launch starts with: what the run was told, else off for a test or a benchmark, else the saved choice, else on.
+    static func atLaunch(environment: [String: String] = ProcessInfo.processInfo.environment, saved: Bool? = UserDefaults.standard.object(forKey: defaultsKey) as? Bool) -> Bool {
+        if let told = environment["THRESHOLD_VERIFIED_ENGINE"] { return told == "1" }
+        if environment["XCTestConfigurationFilePath"] != nil || environment["THRESHOLD_BENCHMARK"] != nil { return false }
+        return saved ?? true
+    }
+    private static let mirror = Mutex(atLaunch())
     static var isEnabled: Bool { mirror.withLock { $0 } }
 
     var enabled = EngineTrialSwitch.isEnabled {
-        didSet { let enabled = enabled; Self.mirror.withLock { $0 = enabled } }
+        didSet {
+            let enabled = enabled; Self.mirror.withLock { $0 = enabled }
+            // A test that flips it must not leave its choice behind.
+            if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { UserDefaults.standard.set(enabled, forKey: Self.defaultsKey) }
+        }
+    }
+    /// A trial inside the trial: rays that start together in scenes with a glow. Off at launch, like the engine.
+    private static let sharing = Mutex(false)
+    static var sharesGlow: Bool { sharing.withLock { $0 } }
+    var sharesGlow = false {
+        didSet { let shares = sharesGlow; Self.sharing.withLock { $0 = shares } }
     }
     var status = Status.unavailable
     /// The last change of engine, for a banner over the viewport. A headset draws its own in the scene.
@@ -143,7 +161,8 @@ final class EngineTrial: @unchecked Sendable {
             if let seenBake, seenBake != bakeRequest { baked = (nil, 1.25 * Self.reach(u, viewer)) }
             seenBake = bakeRequest
         }
-        let scene = try scene(settings, u, viewer: viewer), options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
+        let scene = try scene(settings, u, viewer: viewer); var options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
+        options.sharesPassing = EngineTrialSwitch.sharesGlow
         chosen = try renderer.ready(scene, options: options)
         if chosen != nil { if u != nil { last = scene; bake(scene, options, build: build) }; return true }
         build(scene, options)

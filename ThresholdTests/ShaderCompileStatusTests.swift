@@ -195,3 +195,14 @@ struct ShaderCompileStatusTests {
         }
     }
 }
+
+@Test("The Verified Engine is on at a first launch, keeps the choice, and stays out of tests and benchmarks")
+func verifiedEngineAtLaunch() {
+    #expect(EngineTrialSwitch.atLaunch(environment: [:], saved: nil))
+    #expect(!EngineTrialSwitch.atLaunch(environment: [:], saved: false))
+    #expect(EngineTrialSwitch.atLaunch(environment: [:], saved: true))
+    #expect(!EngineTrialSwitch.atLaunch(environment: ["THRESHOLD_VERIFIED_ENGINE": "0"], saved: true))
+    #expect(EngineTrialSwitch.atLaunch(environment: ["THRESHOLD_VERIFIED_ENGINE": "1", "THRESHOLD_BENCHMARK": "1"], saved: false))
+    #expect(!EngineTrialSwitch.atLaunch(environment: ["THRESHOLD_BENCHMARK": "1"], saved: true))
+    #expect(!EngineTrialSwitch.atLaunch(environment: ["XCTestConfigurationFilePath": "x"], saved: true))
+}
