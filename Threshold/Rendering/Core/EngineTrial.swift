@@ -92,6 +92,10 @@ final class EngineTrial: @unchecked Sendable {
     private let node: Node
     /// The last scene that was ready, and the one the next pictures are made of.
     private var last: VerifiedEngine.Scene?, chosen: VerifiedEngine.Renderer.Ready?
+    /// Since Bake was pressed: the shape's values then, to compile in, and how far the drawing reaches. The reach has room for
+    /// the viewer to move, who would otherwise change it with every step.
+    private var baked: (values: [Float]?, far: Float)?, seenBake: UInt64?
+    private(set) var bakeState = ShaderBakeState.off
 
     /// The app's own fractals, by the names of the engine's files.
     private static let names: [FractalModelType: String] = [.mandelbox: "Mandelbox", .mandelbulb: "Mandelbulb", .menger: "Menger Sponge", .quaternionJulia: "Quaternion Julia",
@@ -133,17 +137,34 @@ final class EngineTrial: @unchecked Sendable {
 
     /// Finds the program for a scene. If it is not built, `build` gets the scene to prepare, and what was drawn before goes on
     /// with this frame's colours: with its old effects, or its old shape too. Nil when nothing of the kind is ready.
-    func choose(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>, build: (VerifiedEngine.Scene) -> Void) throws -> Bool {
+    /// Another `bakeRequest` than before compiles the shape's values in, until one of them changes.
+    func choose(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>, bakeRequest: UInt64 = 0, build: (VerifiedEngine.Scene, VerifiedEngine.Renderer.Options) -> Void) throws -> Bool {
+        if u != nil {   // presses from before this engine existed are not for it
+            if let seenBake, seenBake != bakeRequest { baked = (nil, 1.25 * Self.reach(u, viewer)) }
+            seenBake = bakeRequest
+        }
         let scene = try scene(settings, u, viewer: viewer), options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
         chosen = try renderer.ready(scene, options: options)
-        if chosen != nil { if u != nil { last = scene }; return true }
-        build(scene)
+        if chosen != nil { if u != nil { last = scene; bake(scene, options, build: build) }; return true }
+        build(scene, options)
         // Another fractal is another scene, and this one's shape has no place in it.
         guard let last, Self.fractal(last) == Self.fractal(scene) else { return false }
         var older = scene; older.surface = last.surface; older.atmospheres = last.atmospheres; chosen = try renderer.ready(older, options: options)
         if chosen == nil { older.nodes = last.nodes; chosen = try renderer.ready(older, options: options) }
         return chosen != nil
     }
+    /// Takes the program with the values in it, once Bake was pressed and while they stay the same. Both draw the same picture.
+    private func bake(_ scene: VerifiedEngine.Scene, _ options: VerifiedEngine.Renderer.Options, build: (VerifiedEngine.Scene, VerifiedEngine.Renderer.Options) -> Void) {
+        bakeState = .off
+        guard let held = baked else { return }
+        let values = SceneCompiler.pack(scene); var options = options; options.isLocked = true
+        guard held.values == nil || held.values == values else { baked = nil; return }
+        baked?.values = values
+        do {
+            if let ready = try renderer.ready(scene, options: options) { chosen = ready; bakeState = .baked } else { build(scene, options); bakeState = .compiling }
+        } catch { baked = nil }
+    }
+    private static func reach(_ u: Uniforms?, _ viewer: SIMD3<Float>) -> Float { simd_length(viewer) + (u?.maxViewDistance ?? 100) }
     /// Goes on with the scene as it was, for the few frames in which a new effect's file is read.
     func stays() -> Bool { chosen != nil }
     private static func fractal(_ scene: VerifiedEngine.Scene) -> String? { if case .formula(let f) = scene.nodes[0].content { f.function } else { nil } }
@@ -152,7 +173,7 @@ final class EngineTrial: @unchecked Sendable {
     /// What it compiles to does not depend on the uniforms, so without them it is good enough to get ready for.
     private func scene(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>) throws -> VerifiedEngine.Scene {
         func numbers(_ p: FormulaParams) -> [Int: Float] { Dictionary(uniqueKeysWithValues: (0..<16).map { ($0, FormulaCatalog.getParam(p, index: $0)) }) }
-        var node = node; let far = simd_length(viewer) + (u?.maxViewDistance ?? 100), toBall = settings.sphereProjectionEnabled ? settings.sphereProjectionBlend : 0
+        var node = node; let near = Self.reach(u, viewer), far = baked.map { $0.far > near ? $0.far : near } ?? near, toBall = settings.sphereProjectionEnabled ? settings.sphereProjectionBlend : 0
         var chain = TransformStep.chain(Self.steps(settings)).transforms
         // A Mandelbox is drawn towards the ball in every pass. Other shapes are once, before their transforms.
         if settings.sphereProjectionEnabled, settings.fractalType != .mandelbox { chain.insert(Transform(.projection(radius: settings.sphereProjectionRadius), amount: toBall), at: 0) }
@@ -361,22 +382,24 @@ final class EngineTrialDriver {
     }
     private var trial: EngineTrial?, making: Making?, hasFailed = false
     private var published: EngineTrialSwitch.Status?
+    /// Whether the shape's values are compiled in.
+    var bakeState: ShaderBakeState { trial?.bakeState ?? .off }
     /// Told each time another engine takes over, or gets ready to.
     var announce: (String) -> Void = { text in Task { @MainActor in EngineTrialSwitch.shared.notice = .init(text: text) } }
 
     /// The engine, if it is switched on, ready, and can draw all of this frame. Until then nil leaves the frame to the app's
     /// own renderer. `isPlain` is false for a frame with something around the scene that the engine would lose.
-    func engine(for settings: RenderSettingsSnapshot, _ u: Uniforms, isPlain: Bool = true, device: MTLDevice) -> EngineTrial? {
+    func engine(for settings: RenderSettingsSnapshot, _ u: Uniforms, isPlain: Bool = true, bakeRequest: UInt64 = 0, device: MTLDevice) -> EngineTrial? {
         guard EngineTrialSwitch.isEnabled else {
             if published != nil { published = nil; trial = nil; making = nil; hasFailed = false; announce(EngineTrialSwitch.standardName) }   // gives its memory back
             return nil
         }
         guard isPlain, !MarchHeatmapSwitch.isEnabled, EngineTrial.canDraw(settings, u) else { publish(.unavailable); return nil }
-        return prepare(for: settings, u, device: device)
+        return prepare(for: settings, u, bakeRequest: bakeRequest, device: device)
     }
 
     /// Gets the engine ready for a scene. The engine that can draw it now, if there is one. Without uniforms it only asks.
-    func prepare(for settings: RenderSettingsSnapshot, _ u: Uniforms? = nil, device: MTLDevice) -> EngineTrial? {
+    func prepare(for settings: RenderSettingsSnapshot, _ u: Uniforms? = nil, bakeRequest: UInt64 = 0, device: MTLDevice) -> EngineTrial? {
         if let done = making?.done.withLock({ $0 }) { making = nil; done(self) }
         if hasFailed { publish(.failed); return nil }
         guard let trial else {
@@ -395,9 +418,9 @@ final class EngineTrialDriver {
         }
         let eye = u?.inverseModelViewMatrix[3] ?? .zero
         do {
-            let isReady = unread.isEmpty ? try trial.choose(settings, u, viewer: SIMD3(eye.x, eye.y, eye.z)) { scene in
+            let isReady = unread.isEmpty ? try trial.choose(settings, u, viewer: SIMD3(eye.x, eye.y, eye.z), bakeRequest: bakeRequest) { scene, options in
                 // What does not compile is kept by the engine, and thrown at the next frame.
-                inBackground { _ = try? trial.renderer.prepare(scene); return { _ in } }
+                inBackground { _ = try? trial.renderer.prepare(scene, options: options); return { _ in } }
             } : trial.stays()
             if isReady { return trial }
             publish(.preparing); return nil
@@ -459,7 +482,7 @@ extension Renderer {
         let driver = engineTrial.driver; var said: String?
         driver.announce = { said = $0 }
         defer { if let said { engineTrial.banner.show(said) } }
-        guard let trial = driver.engine(for: settings, uniforms[0].uniforms.0, isPlain: !FoveationViewSwitch.isEnabled, device: device) else { return false }
+        guard let trial = driver.engine(for: settings, uniforms[0].uniforms.0, isPlain: !FoveationViewSwitch.isEnabled, bakeRequest: appModel.shaderBakeRequests.load(ordering: .relaxed), device: device) else { return false }
         do {
             let drawn = try trial.encode(uniforms[0], drawable: drawable, upscale: upscale, colorOverride: colorOverride, to: commandBuffer)
             driver.drew(width: drawn.x, height: drawn.y)

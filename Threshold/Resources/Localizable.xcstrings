@@ -2956,12 +2956,12 @@
         }
       }
     },
-    "A trial. Draws a scene with the new engine when it supports everything in it. So far that is Kleinian scenes without transforms or filters, with their surface effects and atmospheres. The platform and Hand Attraction are left out. The Standard Engine draws every other scene. Off again at the next launch." : {
+    "A trial. Draws a scene with the new engine when it supports everything in it. The platform and Hand Attraction are left out. The Standard Engine draws every other scene. Off again at the next launch." : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un essai. Dessine une scène avec le nouveau moteur quand il prend en charge tout ce qu’elle contient. Pour l’instant, ce sont les scènes Kleinian sans transformations ni filtres, avec leurs effets de surface et leurs atmosphères. La plateforme et l’attraction des mains sont omises. Le moteur standard dessine toutes les autres scènes. Désactivé de nouveau au prochain lancement."
+            "value" : "Un essai. Dessine une scène avec le nouveau moteur quand il prend en charge tout ce qu’elle contient. La plateforme et l’attraction des mains sont omises. Le moteur standard dessine toutes les autres scènes. Désactivé de nouveau au prochain lancement."
           }
         }
       }
@@ -8814,6 +8814,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Compile dès maintenant les valeurs actuelles dans le shader, sans attendre qu’elles se stabilisent."
+          }
+        }
+      }
+    },
+    "Compiles the shape's current values into the shader, which draws it faster. Lasts until one of them changes, also by music or animation." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compile les valeurs actuelles de la forme dans le shader, ce qui la dessine plus vite. Reste actif jusqu’à ce que l’une d’elles change, y compris par la musique ou l’animation."
           }
         }
       }

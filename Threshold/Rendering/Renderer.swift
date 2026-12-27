@@ -1099,7 +1099,7 @@ actor Renderer {
         let selection = drawnByEngine ? nil
             : selectScenePipeline(settings: settingsSnapshot, sceneGeneration: evaluatedFrame.sceneGeneration,
                                   eyeCount: drawable.views.count)
-        if drawnByEngine { appModel.shaderBakeState = .off }
+        if drawnByEngine { appModel.shaderBakeState = engineTrial.driver.bakeState }
         frameBreakdown.warpStackTrial = selection?.trial
         var scenePipeline = selection?.pipeline ?? prepared.pipeline
         // Fallback-pipeline frames are not steady-state cost for the governor.

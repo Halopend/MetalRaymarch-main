@@ -843,14 +843,30 @@ extension ContentView {
 
                 accelToggleCompact("Verified Engine",
                             isOn: EngineTrialSwitch.shared.enabled,
-                            help: "A trial. Draws a scene with the new engine when it supports everything in it. So far that is Kleinian scenes without transforms or filters, with their surface effects and atmospheres. The platform and Hand Attraction are left out. The Standard Engine draws every other scene. Off again at the next launch.",
-                            status: EngineTrialSwitch.shared.enabled ? AnyView(Text(EngineTrialSwitch.shared.status.title).font(.caption2).foregroundStyle(.secondary)) : nil) { v in
+                            help: "A trial. Draws a scene with the new engine when it supports everything in it. The platform and Hand Attraction are left out. The Standard Engine draws every other scene. Off again at the next launch.",
+                            status: EngineTrialSwitch.shared.enabled ? AnyView(verifiedEngineStatus) : nil) { v in
                     EngineTrialSwitch.shared.enabled = v
                 }
             }
           }
           .padding(12)
           .background(Color.cyan.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    /// What the Verified Engine is doing, and its Bake button while it draws.
+    private var verifiedEngineStatus: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(EngineTrialSwitch.shared.status.title).font(.caption2).foregroundStyle(.secondary)
+            if EngineTrialSwitch.shared.status.isDrawing {
+                HStack(spacing: 8) {
+                    Button { appModel.requestShaderBake() } label: { Label("Bake", systemImage: "oven") }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .help("Compiles the shape's current values into the shader, which draws it faster. Lasts until one of them changes, also by music or animation.")
+                    ShaderBakeStatusLabel(appModel: appModel)
+                }
+            }
         }
     }
 

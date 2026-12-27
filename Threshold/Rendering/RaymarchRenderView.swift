@@ -1932,7 +1932,8 @@ final class ViewportRenderer {
 
         // The Verified Engine trial draws the scene pass. Choosing this renderer's own pipeline would also build new shaders
         // for it, so that waits until it draws again.
-        trialEngine = engineTrial.engine(for: sceneFrame.settings, uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0, device: device)
+        trialEngine = engineTrial.engine(for: sceneFrame.settings, uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0, bakeRequest: appModel.shaderBakeRequests.load(ordering: .relaxed), device: device)
+        if trialEngine != nil { appModel.shaderBakeState = engineTrial.bakeState }
         defer { trialEngine = nil }
         guard let activePipeline = trialEngine != nil ? genericPipelineSlot.current : resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else {
             // Cannot happen after the top-of-frame guard, but keep the in-flight
