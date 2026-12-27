@@ -109,6 +109,7 @@ enum ParameterRangeOverrides {
         ControlCatalog.maxRaySteps.id,
         ControlCatalog.overRelaxationMax.id,
         ControlCatalog.coneMarchStrength.id,
+        ControlCatalog.hitDistance.id,
         ControlCatalog.resolutionScale.id,
         ControlCatalog.cellShadingLevels.id,
         ControlCatalog.edgeWindowRadius.id,

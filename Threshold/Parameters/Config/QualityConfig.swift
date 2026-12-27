@@ -380,6 +380,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
         self.boundAmbientStrength = self.boundAmbientStrength.clamped(
             to: ControlCatalog.boundAmbientStrength
         )
+        self.hitDistance = self.hitDistance.clamped(to: ControlCatalog.hitDistance)
         self.baseFractalIterations = self.baseFractalIterations.clamped(
             to: ControlCatalog.iterations.allowedIntegerRange
         )
@@ -465,6 +466,9 @@ struct SceneQualityValues: Codable, Equatable, Sendable {
     // device's global switch and strength in charge. For scenes whose thin or
     // distant detail the widened hit threshold visibly inflates.
     var coneMarchingEnabled: Bool = true
+    // Verified Engine: how near a surface a ray counts as landed, in pixels.
+    // Wider is faster and smooths away detail finer than itself.
+    var hitDistance: Float = 0.5
 
     init() {}
 
@@ -493,6 +497,7 @@ struct SceneQualityValues: Codable, Equatable, Sendable {
         ConfigField("boundAmbientStrength", \.boundAmbientStrength),
         ConfigField("zoomFogCompensationEnabled", \.zoomFogCompensationEnabled),
         ConfigField("coneMarchingEnabled", \.coneMarchingEnabled),
+        ConfigField("hitDistance", \.hitDistance),
     ]
 
     init(from decoder: Decoder) throws {
