@@ -55,6 +55,14 @@ final class RenderMetrics {
     var upscalerPath: String = "—"
     /// Whether frame interpolation is running, or why it stood down.
     var frameInterpolationStatus: FrameInterpolationStatus = .off
+    /// Whether the edge anti-aliasing pass ran on that path (Mac/iOS).
+    var smoothsEdges = false
+    /// Path and edge pass together. Off and Edge AA share the Spatial scaler,
+    /// so the path alone reads the same for both.
+    var upscalerReadout: String {
+        let path = upscalerPath.localizedDisplay
+        return smoothsEdges ? "\(path) + \(String(localized: "Edge AA"))" : path
+    }
 
     /// Compute-path foveation rate-map decode dimensions (eye 0): physical texture
     /// size, rate-map screen size, and the per-eye viewport (size@origin), plus
