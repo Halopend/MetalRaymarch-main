@@ -994,7 +994,7 @@ actor Renderer {
         var candidateFrame = sceneFrameCoordinator?.frame(input)
             ?? EvaluatedSceneFrame.capture(settings, at: input.timestamp)
         // Before the filters are prepared: the engine draws a Kaleidoscope itself.
-        if engineTrial.driver.takesMirrors(for: candidateFrame.settings) { candidateFrame.settings.moveKaleidoscopeIntoSpace() }
+        if engineTrial.driver.takes(candidateFrame.settings) { candidateFrame.settings.moveKaleidoscopeIntoSpace() }
         let drawableRenderContext = beginDrawableRenderContext(commandBuffer: commandBuffer, drawable: drawable)
         func presentLoadingFrame() {
             // Also reached after the scene pass was encoded; whatever it wrote

@@ -167,6 +167,8 @@ enum CompositorPipelinePrewarm {
                 serializeIfStillAlone(archive)
             }
         } else if deviceKnownToMatch, let formula,
+                  // The Verified Engine opens the scene without this shader, which is then compiled after it.
+                  await !appModel.opensWithoutStandardShader(formula, surfaceEffect),
                   formula.effectKind == .fractal, !formula.isBundledConstructionPrimitive {
             // CustomShaderSession keeps the first device it sees; warm it only
             // once a previous launch confirmed the compositor uses this device.

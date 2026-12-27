@@ -1940,6 +1940,13 @@ final class ViewportRenderer {
         trialEngine = engineTrial.engine(for: sceneFrame.settings, uniformBuffer.contents().bindMemory(to: UniformsArray.self, capacity: 1).pointee.uniforms.0, bakeRequest: appModel.shaderBakeRequests.load(ordering: .relaxed), device: device)
         if trialEngine != nil { appModel.shaderStatus = engineTrial.shaderStatus }
         defer { trialEngine = nil }
+        // The Standard Engine would leave the scene's formula or effect out. The last picture stays until it can draw them.
+        if trialEngine == nil, sceneFrame.settings.lacksShader, !appModel.lacksStandardShaderForGood {
+            if !appModel.awaitsStandardShader { Task { @MainActor in appModel.compileMissingStandardShader() } }
+            appModel.shaderStatus = ShaderStatus(level: .compiling, isBuilding: true)
+            commandBuffer.commit()
+            return
+        }
         guard let activePipeline = trialEngine != nil ? genericPipelineSlot.current : resolveActivePipeline(appModel: appModel, uniformBuffer: uniformBuffer) else {
             // Cannot happen after the top-of-frame guard, but keep the in-flight
             // gate balanced: the completed handler above signals on commit.

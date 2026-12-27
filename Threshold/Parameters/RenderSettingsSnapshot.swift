@@ -166,6 +166,8 @@ struct RenderSettingsSnapshot: Sendable {
     var surfaceEffect: SurfaceEffectConfig = .standard
     var formulaDefinition: EmbeddedFormula? = nil
     var shaderBinding: SceneShaderBinding? = nil
+    /// The scene's files need a shader of the Standard Engine's own that is not compiled yet. The Verified Engine has no use for it.
+    var lacksShader = false
     // World-space translation the Linear Rail animation added on top of the base
     // position this frame (position already includes it). Kept separately so the
     // Bounding Shape can be pinned in place while the rail slides content past it

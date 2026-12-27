@@ -34,7 +34,8 @@ extension Renderer {
     func scheduleCustomLibrarySelfHeal() {
         let now = CACurrentMediaTime()
         guard !customLibrarySelfHealInFlight,
-              now - lastCustomLibrarySelfHealAttempt > 1.0 else { return }
+              now - lastCustomLibrarySelfHealAttempt > 1.0,
+              !engineTrial.driver.takes(appModel.renderSettings.snapshot()) else { return }
         customLibrarySelfHealInFlight = true
         lastCustomLibrarySelfHealAttempt = now
 

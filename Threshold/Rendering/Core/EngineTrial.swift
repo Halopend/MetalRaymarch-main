@@ -149,6 +149,23 @@ final class EngineTrial: @unchecked Sendable {
             }
         }
     }
+    /// Whether it can read a scene's formula and effects, before anything is compiled. Without a formula the fractal is the app's own.
+    static func canRead(_ formula: EmbeddedFormula?, _ surface: SurfaceEffectConfig) -> Bool {
+        let effects = EngineEffects(surface)
+        do {
+            if let formula, !formula.isBundledConstructionPrimitive {
+                guard formula.effectKind == .fractal else { return false }
+                _ = try FormulaFile(data: EngineEffects.file(formula, kind: "fractal"), helpers: helpers)
+            }
+            if let surface = effects.surface { _ = try SurfaceFile(data: EngineEffects.file(surface, kind: "surface")) }
+            for atmosphere in effects.atmospheres { _ = try AtmosphereFile(data: EngineEffects.file(atmosphere, kind: "atmosphere")) }
+            return true
+        } catch { return false }
+    }
+    /// The app's own fractals, which a formula may call.
+    private static let helpers: [FormulaFile] = names.values.compactMap { name in
+        Bundle.main.url(forResource: name, withExtension: "threshfx", subdirectory: "VerifiedEngine").flatMap { try? FormulaFile(contentsOf: $0) }
+    }
     func keep(_ read: [String: Result<File, any Error>]) { files.merge(read) { $1 } }
     private func file(_ effect: EmbeddedFormula, _ kind: String) throws -> File {
         guard let read = files[Wanted(effect: effect, kind: kind).key] else { throw Missing() }
@@ -424,9 +441,9 @@ final class EngineTrialDriver {
         return prepare(for: settings, u, head: head, bakeRequest: bakeRequest, device: device)
     }
 
-    /// Whether a Kaleidoscope layer should be left to the engine. Also while it gets ready, or the layer would come and go. Not once
-    /// it is known that the other renderer draws.
-    func takesMirrors(for settings: RenderSettingsSnapshot) -> Bool {
+    /// Whether the engine draws this scene, or gets ready to. Not once it is known that the other renderer draws. Then a Kaleidoscope
+    /// layer is left to it, and the other renderer's shader is not missed.
+    func takes(_ settings: RenderSettingsSnapshot) -> Bool {
         EngineTrialSwitch.isEnabled && published != .unavailable && published != .failed && EngineTrial.mayDraw(settings)
     }
 
