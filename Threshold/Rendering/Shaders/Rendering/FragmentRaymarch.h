@@ -208,7 +208,8 @@ inline FragmentOutput fragmentMain(ColorInOut in,
                 SCENE_PARAM(uniforms, precomputedLighting), uniforms.time, effect,
                 spotData, shaSpot, shaSun, sunDirection, hitCache.trap, hitCache.p.xyz, SCENE_PARAM(uniforms, colorMix),
                 normalize(uniforms.inverseModelViewMatrix[0].xyz), normalize(uniforms.inverseModelViewMatrix[1].xyz),
-                normalize(uniforms.inverseModelViewMatrix[2].xyz));
+                normalize(uniforms.inverseModelViewMatrix[2].xyz),
+                float(hitCache.repeatLevel), float(hitCache.repeatLevels));
         } else {
             // Use precomputed spotlight position and intensity from CPU
             float4 spotData = computeSpotlight(p, SCENE_PARAM(uniforms, precomputedLighting).spotLightPosition);

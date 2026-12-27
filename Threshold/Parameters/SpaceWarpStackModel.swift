@@ -605,7 +605,7 @@ enum WarpCatalog {
                        family: .selfSimilar, tagline: "Nested copies, each one bigger by the Scale Factor",
                        params: [WarpParamSpec(slot: 1, label: "Scale Factor", icon: "infinity", range: 1.1...4.0, defaultValue: 2.0),
                                 WarpParamSpec(slot: 2, label: "Zoom Phase", icon: "arrow.up.left.and.arrow.down.right", range: 0.0...1.0, defaultValue: 0),
-                                WarpParamSpec(slot: 3, label: "Initial Radius", icon: "circle.dashed", range: 0.1...2.0, defaultValue: 1)],
+                                WarpParamSpec(slot: 3, label: "Initial Radius", icon: "circle.dashed", range: 0.05...4.0, defaultValue: 1)],
                        gpuApplyFn: "warpScaleRepeat", gpuDEScaleFn: "warpScaleRepeatDEScale",
                        blurb: "Keeps only the part of the shape between the Initial Radius and Scale Factor times that radius, and repeats it in every ring inward and outward, each ring Scale Factor times bigger than the one inside it, like nested dolls. Anything outside that band never appears. If the copies look cut off, set Initial Radius to where the shape begins, then raise Scale Factor until the band reaches past its outer edge. Zoom Phase grows every copy until it takes the place of the next one, so sweeping it from 0 to 1 is an endless zoom that loops. Contrast: Shells repeat at an even spacing; here each ring is bigger than the last."),
         WarpDescriptor(.spiralRepeat, "Spiral Repeat", icon: "arrow.triangle.2.circlepath",

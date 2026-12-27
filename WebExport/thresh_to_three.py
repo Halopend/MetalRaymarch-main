@@ -209,17 +209,20 @@ def emit_scale_repeat(i, op, live=False):
     zoom drives the phase from the page (uniform uZoomPhase)."""
     t = min(max(op['strength'], 0.0), 1.0)
     log_s = math.log(max(op['p1'], 1.1))
+    # Initial Radius: a late-control axis component, 1 in scenes saved before it.
+    base = (op.get('controlAxis') or (1.0, 0.0, 0.0))[0]
+    base = max(base, 0.01) if base > 0 else 1.0
     phase = 'uZoomPhase' if live else f(op.get('p2', 0) - math.floor(op.get('p2', 0)))
     helper = 'uniform float uZoomPhase;   // infinite zoom: fraction of one octave' if live else ''
     call = ('  { // Scale Repeat (warpScaleRepeat, kind 10), scale %s\n'
             '    float r = length(p);\n'
             '    if (r >= 1e-10) {\n'
             '      const float LOG_S = %s;\n'
-            '      float octave = floor(log(r) / LOG_S - %s);\n'
+            '      float octave = floor(log(r / %s) / LOG_S - %s);\n'
             '      float k = exp(-(octave + %s) * LOG_S);   // uniform scale within an octave\n'
             '      ds *= max(mix(1.0, k, %s), 1e-3);\n'
             '      p = mix(p, p * k, %s);\n'
-            '    } }') % (f(max(op['p1'], 1.1)), f(log_s), phase, phase, f(t), f(t))
+            '    } }') % (f(max(op['p1'], 1.1)), f(log_s), f(base), phase, phase, f(t), f(t))
     return helper, call
 
 

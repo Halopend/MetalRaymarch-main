@@ -84,11 +84,6 @@ final class MenuToggleGestureEngine {
         let mode = configuration.menuToggleMode
         updateContacts(context: context)
 
-        // Every mode can fire from the right hand; Wrist Tap also needs the
-        // left, and its reading is missing until both are tracked.
-        let handIsTracked = context.rightHand.isTracked
-            || (mode.requiresBothHands && context.leftHand.isTracked)
-
         let primaryStrength = menuToggleStrength(for: mode)
         let primaryThresholds = menuToggleThresholds(for: mode)
 
@@ -134,6 +129,11 @@ final class MenuToggleGestureEngine {
                 release:  max(primaryThresholds.release,  fallbackRelease)
             )
         }
+
+        // A wrist tap is read from both hands, so it needs both to fire. The
+        // finger poses, and Wrist Tap's middle-finger fallback, need the right.
+        let handIsTracked = context.rightHand.isTracked
+            && (!mode.requiresBothHands || middleFallbackWon || context.leftHand.isTracked)
 
         #if DEBUG
         debugFrameCounter += 1
