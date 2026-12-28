@@ -43,6 +43,10 @@ canvas{display:block;width:100%}
 #dbar{height:10px;border-radius:5px;margin:12px 0 4px;background:linear-gradient(90deg,#0c0d10,#123c66 25%,#2a7fa8 45%,#6fd0b4 65%,#f2e9a8 85%,#fff)}.thin{display:flex;gap:10px;align-items:center;flex:1 1 220px;font-size:14px}.thin input{flex:1;accent-color:var(--hot);height:44px}
 @media(min-width:1080px){main{grid-template-columns:minmax(0,9fr) minmax(0,11fr)}header{grid-column:1/-1}}
 @media(max-width:620px){#grid{grid-template-columns:58px repeat(7,minmax(0,1fr));gap:3px}#big{grid-column:1/-1;grid-row:1;padding:0;height:300px;margin-bottom:10px}#note{grid-column:1/-1;grid-row:2;padding:0 0 12px}#grid .c,#grid span{font-size:13px}.s{grid-template-columns:86px minmax(0,1fr) 48px}}
+#spot{position:absolute;width:26px;height:26px;margin:-13px;border:2px solid var(--cool);border-radius:50%;box-shadow:0 0 0 2px #0009;pointer-events:none}
+#why{position:absolute;left:8px;bottom:8px;max-width:calc(100% - 122px);padding:5px 10px;border-radius:8px;background:#0c0d10d0;font-size:14px;line-height:1.35;pointer-events:none}#why b{color:var(--cool);font-weight:600}
+.s.on .t::after{content:"";position:absolute;left:0;bottom:-5px;height:4px;border-radius:2px;width:calc(var(--k)*100%);background:var(--cool)}.s.on label,.s.on output{opacity:calc(.45 + .55*min(1,var(--k)*2.5))}
+#peek{position:fixed;left:0;top:0;z-index:9;width:240px;pointer-events:none;background:var(--field);border:1px solid #5a5f6b;border-radius:8px;overflow:hidden;box-shadow:0 8px 26px #000a}#peek span{display:block;padding:5px 9px 6px;font-size:13px;line-height:1.3;font-variant-numeric:tabular-nums}
 /* One column: the preview belongs to the whole page, so it stays above the maps as well */
 @media(max-width:1079px){main{display:block}header{margin-bottom:8px}.left{display:contents}.left+section{margin-top:18px}.keep .view{aspect-ratio:auto;height:max(34svh,150px);max-height:none}main :is(button,select,input){scroll-margin-top:calc(max(34svh,150px) + 20px)}.d{max-height:58svh}}
 .back{margin-bottom:6px}.back a{color:#ff8aab;display:inline-block;padding:8px 0}
@@ -50,7 +54,7 @@ canvas{display:block;width:100%}
 </head><body><main>
 <header><p class="back"><a href="../#experiments">Experiments</a></p><h1>Kleinian map</h1><p>Eight numbers make this shape. Move any of them and every map redraws around the new spot. Dark is calm, bright means a small nudge changes the shape a lot.</p></header>
 <section class="left">
-<div class="keep"><div class="view"><canvas id="view" aria-label="The fractal at the current numbers. Drag to look around."></canvas><div class="zoom"><button id="in" aria-label="Zoom in">+</button><button id="out" aria-label="Zoom out">−</button></div></div></div>
+<div class="keep"><div class="view"><canvas id="view" tabindex="0" aria-label="The fractal at the current numbers. Drag or use the arrow keys to look around. Click, or press Enter for the middle, to see which sliders shape that part."></canvas><i id="spot" hidden></i><div id="why" role="status"></div><div class="zoom"><button id="in" aria-label="Zoom in">+</button><button id="out" aria-label="Zoom out">−</button></div></div></div>
 <p id="say">Drawing…</p>
 <div class="row"><select id="scene" aria-label="Jump to a scene"></select><button id="calm">Find a calmer spot</button><button id="undo">Undo</button><button id="copy">Copy numbers</button></div>
 <div class="row play"><button id="r0" aria-pressed="false">Straight morph</button><button id="r1" aria-pressed="false">Mapped morph</button><button id="go">Play</button><input type="range" id="scrub" min="0" max="1" step="0.001" value="0" aria-label="Place along the morph"></div>
@@ -58,7 +62,7 @@ canvas{display:block;width:100%}
 </section>
 <section>
 <div class="row tabs"><button id="t0" aria-pressed="true">Stability map</button><button id="t1" aria-pressed="false">Density through the folds</button></div>
-<div id="mapview"><h2>Every pair of numbers. Pick a small map to enlarge it, then drag on the large one.</h2><div id="grid"></div>
+<div id="mapview"><h2>Every pair of numbers. Point at a map to see the shape there. Pick a small map to enlarge it, then drag on the large one.</h2><div id="grid"></div>
 <div class="how">
 <p>Each small map changes two numbers and holds the other six where the sliders are. That is why all the maps change when you move: together they show all the directions you can go from here.</p>
 <p>Brightness compares small pictures of the shape in all six directions around you, from neighbouring settings. 100% would be a completely different picture. Grey means the view there is almost all empty or almost all solid.</p>
@@ -78,6 +82,7 @@ canvas{display:block;width:100%}
 </div></div>
 </section>
 </main>
+<div id="peek" hidden aria-hidden="true"><canvas width="240" height="180"></canvas><span></span></div>
 <script>
 const SCENES=[{"n":"Blinky (Dusty Remix)","p":[-0.00416,-1.38912,-1.90006,3.0,0.8036,0.89335,1.40295,1.56124],"q":[-0.348637,-0.455596,0.494186,0.653196],"o":[1.73083,0.38261,-4.39986],"s":2.53618,"b":1.8,"k":0},{"n":"Klienian","p":[-1.482,2.0,-0.60195,2.96643,1.237,2.0,2.0,4.0],"q":[0.358999,-0.366607,-0.600528,0.613258],"o":[0.0,0.0,0.0],"s":1.11072,"b":2.5,"k":0},{"n":"A Space Ring Odyssey","p":[-0.03958,-0.06266,-0.20707,0.69,-1.02015,-0.95994,1.00542,0.84],"q":[-0.1,-0.105843,-0.069198,0.986919],"o":[0.48285,2.53621,-1.11082],"s":2.12596,"b":1.6496,"k":0},{"n":"Blooming Blue","p":[-0.44889,-0.71276,-1.41295,3.0,1.79307,1.93837,-0.0099,1.56124],"q":[0.007757,-0.713318,0.000547,0.700797],"o":[0.3625,12.95634,-7.34692],"s":3.31964,"b":1.6496,"k":0},{"n":"Buggy Groove","p":[0.51699,-0.1913,-1.39787,3.0,1.78211,1.86939,0.07376,1.60707],"q":[-0.161565,0.694159,0.178925,-0.678252],"o":[0.24406,-4.62038,-3.24558],"s":4.52249,"b":1.6496,"k":0},{"n":"Crystal Palace","p":[-0.48409,-0.1913,-1.39787,3.0,1.78211,-0.48179,0.10999,1.56124],"q":[-0.64258,-0.191471,0.704482,0.232669],"o":[0.10291,-4.62038,2.08931],"s":1.63953,"b":1.6496,"k":0},{"n":"Flowers","p":[-0.25763,-0.33708,-1.1894,3.0,1.95326,1.06604,-0.68723,1.56124],"q":[0.980358,0.037431,0.06245,-0.183294],"o":[2.03897,-38.00143,-45.78923],"s":78.42899,"b":1.8,"k":0},{"n":"Kettle","p":[0.36445,0.32462,1.01496,2.99951,-1.32042,-1.11816,1.16543,3.99986],"q":[-0.374256,-0.304382,0.679569,0.552694],"o":[1.74315,0.46784,-3.19505],"s":1.81304,"b":0.9181,"k":1},{"n":"Ladybug Two","p":[2.0,-1.30632,-1.99608,3.0,1.8708,1.19151,-0.02994,1.56124],"q":[-0.350502,-0.558651,0.38206,0.64737],"o":[-0.52163,1.34128,-4.8806],"s":0.815,"b":1.8,"k":1},{"n":"Pace Yourself","p":[-0.22258,-0.1913,-1.39787,3.0,1.78211,0.34978,0.07376,1.56124],"q":[-0.661506,-0.193375,0.689223,0.22358],"o":[0.10291,-4.62038,2.08931],"s":1.63953,"b":1.6496,"k":0},{"n":"Skeleton Accordian","p":[0.17705,0.18193,-1.84052,3.0,1.78211,0.34978,0.07376,1.56124],"q":[-0.719248,-0.092857,0.679978,0.108115],"o":[-0.03251,-4.62038,-4.54523],"s":1.63953,"b":1.6496,"k":0},{"n":"Wings","p":[-0.27632,-0.1913,-1.39787,3.0,1.78211,0.44587,0.07376,1.56124],"q":[0.099681,0.705708,-0.077752,-0.697133],"o":[0.10291,-4.62038,-6.06997],"s":1.53816,"b":1.6496,"k":0}];
 const MAPPED=[[-0.0396,-0.0627,-0.2071,0.69,-1.0201,-0.9599,1.0054,0.84],[0.2196,-0.9429,-0.7504,1.1984,-0.2383,-0.899,1.2985,0.8393],[0.0665,-1.1612,-0.7553,1.6399,-0.0121,-0.8559,1.345,0.7967],[0.0836,-1.2322,-0.9089,1.8116,0.049,-0.6987,1.3294,0.8233],[0.1274,-1.2827,-1.0435,2.0858,0.0675,-0.3731,1.3511,0.8321],[0.1001,-1.336,-1.2174,2.3898,0.0791,0.026,1.3724,0.9964],[0.0699,-1.354,-1.3597,2.494,0.0927,0.1587,1.378,1.0346],[0.0645,-1.3658,-1.4883,2.5665,0.115,0.2721,1.3809,1.0671],[0.0609,-1.3721,-1.5358,2.6092,0.1303,0.3591,1.3828,1.0922],[0.0577,-1.3771,-1.5747,2.6445,0.1458,0.4207,1.3843,1.1155],[0.0551,-1.3796,-1.5834,2.6678,0.166,0.425,1.3853,1.1406],[0.0531,-1.3806,-1.6566,2.6819,0.1857,0.4778,1.386,1.1581],[0.0508,-1.3813,-1.66,2.6958,0.2089,0.5208,1.3867,1.1761],[0.0487,-1.3816,-1.58,2.7078,0.232,0.5357,1.3874,1.1895],[0.0469,-1.3819,-1.6104,2.7176,0.251,0.5477,1.3879,1.1873],[0.0473,-1.3822,-1.6318,2.7297,0.2747,0.5626,1.3885,1.2048],[0.0481,-1.3825,-1.6429,2.743,0.3005,0.5788,1.3892,1.2369],[0.041,-1.3829,-1.6581,2.7563,0.3265,0.5952,1.3899,1.2539],[0.0371,-1.3833,-1.6869,2.772,0.3572,0.6093,1.3908,1.3163],[0.0341,-1.3837,-1.7213,2.7883,0.3892,0.622,1.3917,1.3986],[0.0303,-1.3842,-1.7747,2.8093,0.4303,0.6335,1.3928,1.5409],[0.0215,-1.3823,-1.8507,2.8287,0.484,0.6069,1.3942,1.6241],[0.01,-1.3793,-1.9431,2.8501,0.5482,0.577,1.396,1.6687],[0.007,-1.3867,-1.9334,2.9305,0.6718,0.5607,1.3994,1.7489],[-0.0042,-1.3891,-1.9001,3.0,0.8036,0.8934,1.4029,1.5612]];
@@ -126,6 +131,11 @@ void main(){ivec2 g=ivec2(gl_FragCoord.xy),T=ivec2(3*F,2*F),c=g/T,s=g-c*T;ivec2 
   vec3 rd=turn*normalize(d),a=vec3(p[0],p[1],p[2]),b=vec3(p[4],p[5],p[6]);float t=bubble,e;bool hit=false;
   for(int i=0;i<110&&t<40.;i++){e=de(eye+t/size*rd,a,b,p[3],p[7],8,skip)*size;if(e<.03*t){hit=true;break;}t+=e;}
   o=vec4(hit?bubble/t:0.,0,0,1);}`;
+// What shapes a spot: a patch of rays around it at your numbers, then with each number nudged down and up
+const PATCH=DE+`uniform float probe[136];uniform vec2 at,wide;uniform mat3 look;out vec4 o;
+void main(){ivec2 g=ivec2(gl_FragCoord.xy),c=g/24;vec2 p=(at+(vec2(g-c*24)+.5)/12.*wide.y-wide.y)*vec2(wide.x,1.)*.57735;vec3 rd=turn*(look*normalize(vec3(p,-1.)));
+  float v[8];for(int i=0;i<8;i++)v[i]=probe[c.x*8+i];vec3 a=vec3(v[0],v[1],v[2]),b=vec3(v[4],v[5],v[6]);float t=bubble,d;bool hit=false;
+  for(int i=0;i<320&&t<60.;i++){d=de(eye+t/size*rd,a,b,v[3],v[7],12,skip)*size;if(d<.0015*t){hit=true;break;}t+=d;}o=vec4(hit?bubble/t:0.,0,0,1);}`;
 // The change between neighbouring settings, in % of a completely different picture for 1% of a slider
 const DIFF=`#version 300 es
 precision highp float;precision highp int;precision highp sampler2D;uniform sampler2D tiles;uniform int strips,F;uniform ivec2 n;out vec4 o;
@@ -138,7 +148,7 @@ if(!gl||!gl.getExtension('EXT_color_buffer_float'))$('say').textContent='This br
 else{
 function program(frag){const p=gl.createProgram();for(const [k,s] of [[gl.VERTEX_SHADER,VERT],[gl.FRAGMENT_SHADER,frag]]){const h=gl.createShader(k);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h);}
   gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));const at={};return{p,at:k=>at[k]??=gl.getUniformLocation(p,k)};}
-const view=program(VIEW),tiles=program(TILES),diff=program(DIFF),TW=3456,TH=2304;
+const view=program(VIEW),tiles=program(TILES),diff=program(DIFF),patch=program(PATCH),TW=3456,TH=2304;
 const target=(f,w,h)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,f,w,h);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);const b=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,b);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,b};};
 const atlas=target(gl.R16F,TW,TH),small=target(gl.RGBA32F,128,96),pbo=gl.createBuffer();gl.bindBuffer(gl.PIXEL_PACK_BUFFER,pbo);gl.bufferData(gl.PIXEL_PACK_BUFFER,128*96*16,gl.STREAM_READ);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);gl.bindVertexArray(gl.createVertexArray());
 
@@ -149,9 +159,10 @@ function camera(){const s=scene(S.cam),m=rows(s.q),size=s.s*S.zoom,v=[-s.o[0],-s
 function common(g,c,p,skip){gl.useProgram(g.p);gl.uniform3fv(g.at('eye'),c.eye);
   gl.uniformMatrix3fv(g.at('turn'),false,[c.turn[0],c.turn[1],c.turn[2],c.turn[3],c.turn[4],c.turn[5],c.turn[6],c.turn[7],c.turn[8]]);   // GLSL reads columns, so rows given here are its transpose, as needed
   gl.uniform1f(g.at('size'),c.size);gl.uniform1f(g.at('bubble'),c.bubble);gl.uniform1i(g.at('skip'),skip);gl.uniform1fv(g.at('base'),p);}
+function aimAt(g,yaw=S.yaw,pitch=S.pitch){const a=Math.cos(yaw),b=Math.sin(yaw),c=Math.cos(pitch),e=Math.sin(pitch);gl.uniformMatrix3fv(g.at('look'),false,[a,0,-b,b*e,c,a*e,b*c,-e,a*c]);}
 function drawView(scale){const d=Math.min(devicePixelRatio||1,2)*scale,w=Math.max(2,Math.round(canvas.clientWidth*d)),h=Math.max(2,Math.round(canvas.clientHeight*d));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.SCISSOR_TEST);gl.viewport(0,0,w,h);common(view,camera(),toP(S.u),S.skip);gl.uniform2f(view.at('res'),w,h);
-  const a=Math.cos(S.yaw),b=Math.sin(S.yaw),c=Math.cos(S.pitch),e=Math.sin(S.pitch);gl.uniformMatrix3fv(view.at('look'),false,[a,0,-b,b*e,c,a*e,b*c,-e,a*c]);gl.drawArrays(gl.TRIANGLES,0,3);}
+  aimAt(view);gl.drawArrays(gl.TRIANGLES,0,3);}
 
 // ── The maps. Each is made anew when the numbers that it holds still have changed. ──
 const maps=[{id:'strips',strips:1,nx:128,ny:8,F:8,weight:6,key:()=>S.u.map(x=>x.toFixed(4)).join()},{id:'big',nx:128,ny:96,F:6,weight:5,big:1}];
@@ -213,11 +224,42 @@ $('scene').onchange=e=>{const s=scene(e.target.value);keep();leave();Object.assi
 for(let i=0;i<8;i++){const e=$('p'+i);let held=false;e.oninput=()=>{if(!held){keep();held=true;}leave();S.u[i]=clamp((+e.value-LO[i])/(HI[i]-LO[i]));sync();};e.onchange=()=>held=false;}
 function pick(e){const r=big.getBoundingClientRect();S.u[S.ax]=clamp((e.clientX-r.left)/r.width);S.u[S.ay]=clamp(1-(e.clientY-r.top)/r.height);sync();}
 big.onpointerdown=e=>{big.setPointerCapture(e.pointerId);keep();leave();pick(e);};
-big.onpointermove=e=>{if(e.buttons)return pick(e);const r=big.getBoundingClientRect(),m=maps[1];if(!m.data)return;const x=clamp((e.clientX-r.left)/r.width,0,.999),y=clamp(1-(e.clientY-r.top)/r.height,0,.999),v=m.data[4*(Math.floor(y*m.ny)*m.nx+Math.floor(x*m.nx))];
-  $('tip').textContent=`${NAMES[S.ax]} ${(LO[S.ax]+x*(HI[S.ax]-LO[S.ax])).toFixed(2)}, ${NAMES[S.ay]} ${(LO[S.ay]+y*(HI[S.ay]-LO[S.ay])).toFixed(2)}: a 1% nudge changes ${v.toFixed(v<10?1:0)}% of the picture.`;};
+const values=(m,e)=>{const r=m.c.getBoundingClientRect();return[clamp((e.clientX-r.left)/r.width,0,.999),clamp(1-(e.clientY-r.top)/r.height,0,.999)];};
+// Look before you move: a small fractal of the spot under the pointer, drawn off screen and read back a frame or two later
+const PW=240,PH=180,peek={want:null,busy:null,to:null,buf:null,im:new ImageData(PW,PH),e:$('peek')};
+function hover(m,e){if(e.pointerType==='touch'||e.buttons){peek.want=null;peek.e.hidden=true;return;}
+  const X=m.big?S.ax:m.ax,Y=m.big?S.ay:m.ay,[x,y]=values(m,e),u=[...S.u];u[X]=x;u[Y]=y;peek.want={u,n:(peek.n=(peek.n??0)+1)};
+  const v=m.data&&m.dx===X&&m.dy===Y?m.data[4*(Math.floor(y*m.ny)*m.nx+Math.floor(x*m.nx))]:null,p=toP(u);peek.e.lastChild.textContent=`${NAMES[X]} ${p[X].toFixed(2)}, ${NAMES[Y]} ${p[Y].toFixed(2)}`+(v===null?'':`. A 1% nudge changes ${v.toFixed(v<10?1:0)}%.`);
+  const w=peek.e.offsetWidth||240,h=peek.e.offsetHeight||232,r=m.c.getBoundingClientRect(),fx=m.big&&r.left-w-10>4?r.left-w-10:e.clientX+22+w<innerWidth?e.clientX+22:e.clientX-22-w,fy=clamp(e.clientY-h/2,6,Math.max(6,innerHeight-h-6));peek.e.style.transform=`translate(${Math.round(Math.max(4,fx))}px,${Math.round(fy)}px)`;}
+const unhover=()=>{peek.want=null;peek.e.hidden=true;};
+function drawPeek(){if(peek.busy){if(gl.clientWaitSync(peek.busy.s,0,0)===gl.TIMEOUT_EXPIRED)return;gl.deleteSync(peek.busy.s);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,peek.buf);const d=new Uint8Array(PW*PH*4);gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,d);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
+    for(let y=0;y<PH;y++)peek.im.data.set(d.subarray((PH-1-y)*PW*4,(PH-y)*PW*4),y*PW*4);peek.busy=null;if(peek.want){peek.e.firstChild.getContext('2d').putImageData(peek.im,0,0);peek.e.hidden=false;}}
+  if(!peek.want||peek.want.n===peek.made)return;peek.made=peek.want.n;peek.to??=target(gl.RGBA8,PW,PH);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,peek.to.b);gl.disable(gl.SCISSOR_TEST);gl.viewport(0,0,PW,PH);common(view,camera(),toP(peek.want.u),S.skip);gl.uniform2f(view.at('res'),PW,PH);aimAt(view);gl.drawArrays(gl.TRIANGLES,0,3);
+  if(!peek.buf){peek.buf=gl.createBuffer();gl.bindBuffer(gl.PIXEL_PACK_BUFFER,peek.buf);gl.bufferData(gl.PIXEL_PACK_BUFFER,PW*PH*4,gl.STREAM_READ);}gl.bindBuffer(gl.PIXEL_PACK_BUFFER,peek.buf);gl.readPixels(0,0,PW,PH,gl.RGBA,gl.UNSIGNED_BYTE,0);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);peek.busy={s:gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)};gl.flush();}
+for(const m of maps)if(m.c){m.c.addEventListener('pointermove',e=>hover(m,e));for(const k of['pointerleave','pointerdown','pointercancel'])m.c.addEventListener(k,unhover);}
+addEventListener('scroll',unhover,{passive:true});
+big.onpointermove=e=>{if(e.buttons)pick(e);};
 big.onkeydown=e=>{const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key];if(!d)return;e.preventDefault();if(!e.repeat)keep();leave();S.u[S.ax]=clamp(S.u[S.ax]+d[0]*.005);S.u[S.ay]=clamp(S.u[S.ay]+d[1]*.005);sync();};
-let drag=null;canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY];};canvas.onpointerup=canvas.onpointercancel=()=>drag=null;
-canvas.onpointermove=e=>{if(!drag)return;const k=Math.PI/3/canvas.clientHeight;S.yaw+=(e.clientX-drag[0])*k;S.pitch=clamp(S.pitch+(e.clientY-drag[1])*k,-1.5,1.5);drag=[e.clientX,e.clientY];looked=moved=performance.now();version++;};
+let drag=null;let travel=0;canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY];travel=0;};canvas.onpointercancel=()=>drag=null;
+canvas.onpointerup=e=>{if(drag&&travel<6){const r=canvas.getBoundingClientRect();ask((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);}drag=null;};
+canvas.onpointermove=e=>{if(!drag)return;travel+=Math.abs(e.clientX-drag[0])+Math.abs(e.clientY-drag[1]);if(travel<6)return;const k=Math.PI/3/canvas.clientHeight;S.yaw+=(e.clientX-drag[0])*k;S.pitch=clamp(S.pitch+(e.clientY-drag[1])*k,-1.5,1.5);drag=[e.clientX,e.clientY];looked=moved=performance.now();version++;};
+canvas.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();return ask(.5,.5);}if(e.key==='Escape')return forget();const d={ArrowLeft:[1,0],ArrowRight:[-1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key];if(!d)return;e.preventDefault();S.yaw+=d[0]*.06;S.pitch=clamp(S.pitch+d[1]*.06,-1.5,1.5);looked=moved=performance.now();version++;};
+// What shapes this? The picked spot stays while the view stays, and is measured again when the numbers change.
+const HINT='Click the shape to see which sliders control it',rowsOf=[...document.querySelectorAll('.s')];let spot=null;
+const from=()=>[S.cam,S.zoom,S.yaw,S.pitch,canvas.clientWidth,canvas.clientHeight].join();
+function forget(){spot=null;$('spot').hidden=true;$('why').textContent=HINT;rowsOf.forEach(e=>e.classList.remove('on'));}
+function ask(x,y){spot={x,y,from:from(),key:''};measure();}
+function measure(){const p=toP(S.u),list=new Float32Array(136),aspect=canvas.clientWidth/canvas.clientHeight;spot.key=S.u.join();
+  for(let c=0;c<17;c++){const q=[...S.u],i=(c-1)>>1;if(c){const d=c%2?-.01:.01,v=q[i]+d;q[i]=v<0||v>1?q[i]-d:v;}list.set(toP(q),c*8);}
+  gl.bindFramebuffer(gl.FRAMEBUFFER,atlas.b);gl.disable(gl.SCISSOR_TEST);gl.viewport(0,0,408,24);common(patch,camera(),p,S.skip);gl.uniform1fv(patch.at('probe'),list);gl.uniform2f(patch.at('at'),2*spot.x-1,1-2*spot.y);gl.uniform2f(patch.at('wide'),aspect,.09);aimAt(patch);gl.drawArrays(gl.TRIANGLES,0,3);
+  const d=new Float32Array(408*24*4);gl.readPixels(0,0,408,24,gl.RGBA,gl.FLOAT,d);job=null;let hit=0,wall=0;const f=new Array(8).fill(0);
+  for(let y=0;y<24;y++)for(let x=0;x<24;x++){const a=d[4*(y*408+x)];if(a>0)hit++;if(a>.999)wall++;for(let c=1;c<17;c++){const b=d[4*(y*408+c*24+x)],m=Math.max(a,b);if(m>0)f[(c-1)>>1]+=Math.abs(a-b)/m/1152;}}
+  $('spot').hidden=false;$('spot').style.cssText=`left:${spot.x*100}%;top:${spot.y*100}%`;const sum=f.reduce((a,b)=>a+b),order=f.map((v,i)=>i).sort((a,b)=>f[b]-f[a]);spot.f=f;
+  const b=t=>Object.assign(document.createElement('b'),{textContent:t}),none=hit<30&&sum<.02||sum<1e-4;rowsOf.forEach((e,i)=>{e.classList.toggle('on',!none);e.style.setProperty('--k',none?0:f[i]/sum);});
+  if(none)$('why').replaceChildren(wall>500?'You are pressed against the shape here, so nothing changes. Try another part.':hit<30?'Nothing there to measure. Click on the shape.':'None of the eight changes this part with a small nudge.');
+  else{const share=i=>Math.round(f[i]/sum*100)+'%',n=order.filter(i=>f[i]/sum>.12).slice(0,3);$('why').replaceChildren('Shaped here by ',...n.flatMap((i,k)=>[k?k===n.length-1?' and ':', ':'',b(LONG[i]),' '+share(i)]));}}
+forget();
 for(const[id,z]of[['in',1.2],['out',1/1.2]])$(id).onclick=()=>{keep();S.zoom=clamp(S.zoom*z,.05,40);sync();};
 $('undo').onclick=()=>{const p=past.pop();if(p){Object.assign(S,JSON.parse(p),{playing:false});sync();}};
 $('copy').onclick=async e=>{const b=e.currentTarget,t=LONG.map((n,i)=>`${n}: ${toP(S.u)[i].toFixed(4)}`).join('\n');try{await navigator.clipboard.writeText(t);b.textContent='Copied';}catch{b.textContent='Could not copy';}setTimeout(()=>b.textContent='Copy numbers',1500);};
@@ -307,10 +349,12 @@ function frame(now){const dt=Math.min(now-last,200);last=now;
   const busy=now-moved<220;
   if(drawn!==version){if(dt>34)scale=Math.max(.2,scale*.85);else if(dt<19)scale=Math.min(1,scale*1.05);drawView(scale);drawn=version;sharp=false;}
   else if(!sharp&&!busy){drawView(1);sharp=true;}
+  if(spot){if(spot.from!==from()||S.playing)forget();else if(!busy&&spot.key!==S.u.join())measure();}
+  drawPeek();
   if(dt>34)budget=Math.max(50000,budget*.75);else if(dt<19)budget=Math.min(6e6,budget*1.15);
   if(D.open){cloudTime(dt);if(maps[0].done!==want(maps[0]))work();else if(job)work();}else work();requestAnimationFrame(frame);}
 const size=new ResizeObserver(()=>{version++;repaint();});size.observe(canvas);size.observe(big);
-window.map={S,D,tab,maps,want,sync,ride,work,next,state:()=>({round,budget,scale,left:maps.filter(m=>m.done!==want(m)).length})};
+window.map={ask,spot:()=>spot,peek,S,D,tab,maps,want,sync,ride,work,next,state:()=>({round,budget,scale,left:maps.filter(m=>m.done!==want(m)).length})};
 const start=d=>{if(d?.u?.length===8&&scene(d.cam))Object.assign(S,d,{playing:false});if(Number.isFinite(d?.fold))D.s=clamp(d.fold,0,2*PASSES);sync();byHash();requestAnimationFrame(frame);};
 window.claude?.hot?.snapshot(()=>({u:S.u,cam:S.cam,zoom:S.zoom,yaw:S.yaw,pitch:S.pitch,ax:S.ax,ay:S.ay,route:S.route,at:S.at,skip:S.skip,fold:D.s}));
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
