@@ -5,6 +5,7 @@ import { Headset, canEnter } from './xr.js';
 
 const $ = (id) => document.getElementById(id), canvas = $('picture'), options = new URLSearchParams(location.search);
 const api = document.body.dataset.api ?? 'webgl2';   // what the page draws with: webgpu/ says otherwise
+const isBare = /\/(webgl2|webgpu)\/(index\.html)?$/.test(location.pathname) && options.get('filter') === '0';   // a testing page asked to leave out Convolution and Edge Detection, to see what they cost
 const isEmbedded = options.has('embed'), spin = Number(options.get('spin')) || 0;   // only the picture, for a page that frames it; and turning by itself, in radians a second
 const EYE = [0, 0, 3], HALF = Math.tan(Math.PI / 6);   // the app's camera: 60 degrees high
 
@@ -21,7 +22,7 @@ const page = {
     if (!entry || entry === this.entry) return; const number = ++this.turnNumber, isLatest = () => number === this.turnNumber; this.entry = entry; mark(); this.say('Loading…');
     try {
       const scene = await this.library.scene(entry); if (!isLatest()) return; this.say('Preparing its shader…'); await new Promise((next) => setTimeout(next, 30));   // so that the words show
-      const ready = await this.renderer.prepare(scene); if (!isLatest()) return this.renderer.forget(ready);
+      const ready = await this.renderer.prepare(isBare ? { ...scene, kernel: null, outline: null } : scene); if (!isLatest()) return this.renderer.forget(ready);
       if (this.ready) this.renderer.forget(this.ready); this.ready = ready; this.clock = 0; this.motion.reset(scene.position); this.pace.rest(); $('pause').hidden = !ready.isMoving && !spin; document.body.classList.add('drawn');
       this.say(scene.missing.length ? `Not shown here: ${scene.missing.join(', ')}.` : ''); redraw();
     } catch (problem) { if (!isLatest()) return; console.error(problem); if (this.ready) this.renderer.forget(this.ready); this.ready = null; redraw(); this.say(problem.message.split('\n')[0]); }

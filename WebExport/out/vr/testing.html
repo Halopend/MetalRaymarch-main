@@ -28,6 +28,7 @@
   <li><a href="webgl2/?steps=200">webgl2/?steps=200</a>: each ray takes at most 200 steps, not 400. Any number from 16 to 2000.</li>
   <li><a href="webgl2/?smooth=0">webgl2/?smooth=0</a>: asks the headset for a picture without edge smoothing.</li>
   <li><a href="webgl2/?detail=0.5">webgl2/?detail=0.5</a>: starts with Detail fixed at 50%. Any number from 0.1 to 1.</li>
+  <li><a href="webgl2/?filter=0">webgl2/?filter=0</a>: leaves out the scene's Convolution and Edge Detection, on a flat screen too. If a scene is as slow without them, they are not what slows it.</li>
   <li><a href="webgl2/?foveate=1&amp;smooth=0">webgl2/?foveate=1&amp;smooth=0</a>: sharp middle, no smoothing.</li>
 </ul>
 <p>A scene's address goes at the end as before, for example <code>webgl2/?foveate=1#Threshold/Resources/Examples/Fractals/Kettle.thresh</code>. The links on the testing page keep the scene you have open.</p>
@@ -36,7 +37,7 @@
 <ul>
   <li><a href="webgpu/">webgpu/</a>: as it is.</li>
   <li><a href="webgpu/?depth=0">webgpu/?depth=0</a>: gives the headset a picture without depth. Try it if the view is empty or swims.</li>
-  <li><a href="webgpu/?foveate=1">webgpu/?foveate=1</a>, <a href="webgpu/?flat=1">webgpu/?flat=1</a>, <a href="webgpu/?steps=200">webgpu/?steps=200</a>, <a href="webgpu/?detail=0.5">webgpu/?detail=0.5</a>: as for WebGL 2.</li>
+  <li><a href="webgpu/?foveate=1">webgpu/?foveate=1</a>, <a href="webgpu/?flat=1">webgpu/?flat=1</a>, <a href="webgpu/?steps=200">webgpu/?steps=200</a>, <a href="webgpu/?detail=0.5">webgpu/?detail=0.5</a>, <a href="webgpu/?filter=0">webgpu/?filter=0</a>: as for WebGL 2.</li>
 </ul>
 <p>This first WebGPU page does the same work as the WebGL 2 one, so a difference in frame time between them is what the interface itself costs or saves. Sharing rays between pixels in a compute pass, which only WebGPU can do, is not in it yet.</p>
 </body>
