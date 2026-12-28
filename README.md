@@ -371,7 +371,7 @@ bundled scenes:
 
 ## Gotchas that will bite you (keep these in muscle memory)
 
-1. **Shader embeds are automatic.** Each app and Quick Look target generates `EmbeddedMetalSources.swift` into its own Derived Sources directory before Swift compilation. Editing `Shaders.metal`, `ShaderTypes.h`, or a built-in formula header therefore updates both the static Metal build and runtime `.threshfx` compiler input in the same build. `Scripts/build.sh embeds` remains available only to inspect the generated Swift under `.build/Generated`.
+1. **Shader embeds are automatic.** Each app, and the library behind Quick Look, generates `EmbeddedMetalSources.swift` into its own Derived Sources directory before Swift compilation. Editing `Shaders.metal`, `ShaderTypes.h`, or a built-in formula header therefore updates both the static Metal build and runtime `.threshfx` compiler input in the same build. `Scripts/build.sh embeds` remains available only to inspect the generated Swift under `.build/Generated`.
 
 2. **Edited a shader? Also clear the pipeline cache.** Dev builds reuse a stale PSO archive across shader changes:
    ```sh
@@ -382,7 +382,7 @@ bundled scenes:
 
 4. **Unsigned build + signed into iCloud = a CloudKit trap.** With `CODE_SIGNING_ALLOWED=NO` the app has no iCloud entitlement, but if you're signed into iCloud the analytics uploader used to throw an *uncaught* ObjC exception and **freeze the app in a crash-reporter modal** (looks like "the app hangs"). Guarded since 2026-07-07 by `UsageAnalytics.hasCloudKitEntitlement` (`SecTaskCopyValueForEntitlement`). If a freeze-on-launch ever returns, look there first — `sample <pid>` the process to confirm.
 
-5. **CI protects every push and pull request.** It runs repository hygiene, clean serial tests, iPadOS/visionOS builds, and the Quick Look render gate. Performance timing remains local/on-device because hosted-runner GPU numbers are not stable evidence.
+5. **CI protects every push and pull request.** It runs repository hygiene, clean serial tests, iPadOS/visionOS builds, and Quick Look's pictures of every bundled scene. Performance timing remains local/on-device because hosted-runner GPU numbers are not stable evidence.
 
 ## Metrics and diagnostics
 
@@ -415,8 +415,8 @@ Add the following checks when the change touches the corresponding area:
   confirm a fresh launch, restore, edit, save, and relaunch. Note the exact test
   command and manual path in the pull request.
 - **Metal, shaders, formulas, or rendering:** run `Scripts/build.sh embeds`,
-  `Scripts/build.sh mac`, `Scripts/build.sh vision`, and
-  `Scripts/ql_render_check.sh` when bundled scenes or Quick Look can be affected.
+  `Scripts/build.sh mac` and `Scripts/build.sh vision`. The unit tests draw every
+  bundled scene as Quick Look does.
   Check at least one built-in formula, one custom formula, a scene load, and a
   screenshot or render-path change.
 - **iPadOS or shared platform code:** run `Scripts/build.sh ios` and test the

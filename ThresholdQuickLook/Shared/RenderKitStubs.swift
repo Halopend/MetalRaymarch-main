@@ -2,7 +2,7 @@ import Foundation
 
 // LOCAL STUB for PresetManager members referenced by EmbeddedFormula.swift.
 // The real PresetManager (Parameters/PresetManager.swift) `import SwiftUI`s and
-// pulls in the app UI. The headless tool only needs two pure helpers, copied
+// pulls in the app UI. The Quick Look library only needs two pure helpers, copied
 // verbatim below, so we avoid the whole SwiftUI dependency.
 
 enum ThresholdExportFormat: CaseIterable, Sendable {
