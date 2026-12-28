@@ -6,11 +6,12 @@ import Testing
 @Suite("Portable Mandelbox parity", .serialized)
 struct MandelboxParityTests {
     private func transformedSphereProbe(count: Int, body: String) async throws -> [SIMD4<Float>] {
-        var stack = cSpaceWarpStack(from: warpGroup([
+        let ops = warpGroup([
             warpOp(.boxFold, p1: 1),
             warpOp(.sphereFold, p1: 0.5, p2: 1),
             warpOp(.scale, strength: -1.5)
-        ], iterations: 10, mode: .mandelboxRecurrence))
+        ], iterations: 10, mode: .mandelboxRecurrence)
+        var stack = cSpaceWarpStack(from: ops)
         let source = try CustomShaderCompiler.synthesizeSource(fractal: nil, spaceWarp: nil, profile: .fragment) + """
         \n kernel void checkSphere(constant SpaceWarpStack& stack [[buffer(0)]],
                                   device float4* result [[buffer(1)]],
@@ -26,8 +27,9 @@ struct MandelboxParityTests {
         """
         let device = try #require(MTLCreateSystemDefaultDevice())
         let library = try await device.makeLibrary(source: source, options: nil)
-        let function = try await library.makeFunction(name: "checkSphere", constantValues: MTLFunctionConstantValues())
-        let pipeline = try await device.makeComputePipelineState(function: function)
+        let function = try await library.makeFunction(name: "checkSphere",
+                                                      constantValues: .scene(warpOps: ops, type: .constructionPrimitive))
+        let pipeline = try device.buildPipeline(function: function)
         let output = try #require(device.makeBuffer(length: count * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared))
         let queue = try #require(device.makeCommandQueue())
         let command = try #require(queue.makeCommandBuffer())
@@ -145,8 +147,9 @@ struct MandelboxParityTests {
         }
         """
         let library = try await device.makeLibrary(source: source, options: nil)
-        let function = try await library.makeFunction(name: "compareMandelbox", constantValues: MTLFunctionConstantValues())
-        let pipeline = try await device.makeComputePipelineState(function: function)
+        let function = try await library.makeFunction(name: "compareMandelbox",
+                                                      constantValues: .scene(warpOps: []))
+        let pipeline = try device.buildPipeline(function: function)
         let count = 512
         let output = try #require(device.makeBuffer(length: count * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared))
         let queue = try #require(device.makeCommandQueue())

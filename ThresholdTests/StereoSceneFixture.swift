@@ -92,7 +92,7 @@ final class StereoSceneFixture {
         descriptor.depthAttachmentPixelFormat = .depth32Float
         descriptor.inputPrimitiveTopology = .triangle
         descriptor.maxVertexAmplificationCount = 2
-        pipeline = try await device.makeRenderPipelineState(descriptor: descriptor)
+        pipeline = try device.buildPipeline(descriptor: descriptor)
 
         // One wall of the proxy, far enough to fill a 60° view from every pose used.
         let vertices: [SIMD4<Float>] = [

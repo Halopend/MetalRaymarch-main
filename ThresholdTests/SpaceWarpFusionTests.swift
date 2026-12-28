@@ -178,7 +178,7 @@ struct SpaceWarpFusionTests {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let library = try await device.makeLibrary(source: source, options: nil)
         let function = try await library.makeFunction(name: "probeFusion", constantValues: MTLFunctionConstantValues())
-        let pipeline = try await device.makeComputePipelineState(function: function)
+        let pipeline = try device.buildPipeline(function: function)
         let count = stacks.count * points.count
         let output = try #require(device.makeBuffer(length: count * MemoryLayout<SIMD4<Float>>.stride,
                                                     options: .storageModeShared))
@@ -347,7 +347,7 @@ struct MobiusTransformTests {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let library = try await device.makeLibrary(source: source, options: nil)
         let function = try await library.makeFunction(name: "probeMobius", constantValues: MTLFunctionConstantValues())
-        let pipeline = try await device.makeComputePipelineState(function: function)
+        let pipeline = try device.buildPipeline(function: function)
         let count = packed.count * points.count
         let output = try #require(device.makeBuffer(length: 2 * count * MemoryLayout<SIMD4<Float>>.stride,
                                                     options: .storageModeShared))
@@ -544,7 +544,7 @@ struct GeneralMobiusTests {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let library = try await device.makeLibrary(source: source, options: nil)
         let function = try await library.makeFunction(name: "probeGeneral", constantValues: MTLFunctionConstantValues())
-        let pipeline = try await device.makeComputePipelineState(function: function)
+        let pipeline = try device.buildPipeline(function: function)
         let count = packed.count * points.count
         let output = try #require(device.makeBuffer(length: 3 * count * MemoryLayout<SIMD4<Float>>.stride,
                                                     options: .storageModeShared))
@@ -1081,7 +1081,7 @@ struct NeighbourRuleTests {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let library = try await device.makeLibrary(source: source, options: nil)
         let function = try await library.makeFunction(name: "probeRules", constantValues: MTLFunctionConstantValues())
-        let pipeline = try await device.makeComputePipelineState(function: function)
+        let pipeline = try device.buildPipeline(function: function)
         let count = stacks.count * points.count
         let output = try #require(device.makeBuffer(length: count * MemoryLayout<SIMD4<Float>>.stride,
                                                     options: .storageModeShared))
@@ -1239,7 +1239,7 @@ struct InversionStepSafetyTests {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let library = try await device.makeLibrary(source: source, options: nil)
         let function = try await library.makeFunction(name: "probeInversion", constantValues: MTLFunctionConstantValues())
-        let pipeline = try await device.makeComputePipelineState(function: function)
+        let pipeline = try device.buildPipeline(function: function)
         let count = packed.count * points.count
         let output = try #require(device.makeBuffer(length: 2 * count * MemoryLayout<SIMD4<Float>>.stride,
                                                     options: .storageModeShared))
@@ -1345,7 +1345,7 @@ struct FoldStepSafetyTests {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let library = try await device.makeLibrary(source: source, options: nil)
         let function = try await library.makeFunction(name: "probeFolds", constantValues: MTLFunctionConstantValues())
-        let pipeline = try await device.makeComputePipelineState(function: function)
+        let pipeline = try device.buildPipeline(function: function)
         let total = packed.count * count
         let output = try #require(device.makeBuffer(length: total * MemoryLayout<SIMD4<Float>>.stride,
                                                     options: .storageModeShared))

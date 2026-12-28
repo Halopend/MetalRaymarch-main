@@ -317,7 +317,7 @@ struct AtmosphereEffectTests {
             }
             """
             let library = try await device.makeLibrary(source: source, options: nil)
-            let pipeline = try await device.makeComputePipelineState(function: #require(library.makeFunction(name: "checkAtmosphere")))
+            let pipeline = try device.buildPipeline(function: #require(library.makeFunction(name: "checkAtmosphere")))
             let buffer = try #require(device.makeBuffer(length: MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared))
             let queue = try #require(device.makeCommandQueue())
             let commands = try #require(queue.makeCommandBuffer())
@@ -364,7 +364,7 @@ struct AtmosphereEffectTests {
         }
         """
         let library = try await device.makeLibrary(source: source, options: nil)
-        let pipeline = try await device.makeComputePipelineState(function: #require(library.makeFunction(name: "checkGlow")))
+        let pipeline = try device.buildPipeline(function: #require(library.makeFunction(name: "checkGlow")))
         let buffer = try #require(device.makeBuffer(length: MemoryLayout<SIMD4<Float>>.stride * 16, options: .storageModeShared))
         let queue = try #require(device.makeCommandQueue())
         let commands = try #require(queue.makeCommandBuffer())

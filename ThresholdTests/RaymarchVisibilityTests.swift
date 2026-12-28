@@ -121,7 +121,7 @@ struct RaymarchVisibilityTests {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let library = try await device.makeLibrary(source: source, options: nil)
         let function = try await library.makeFunction(name: "probeVisibility", constantValues: MTLFunctionConstantValues())
-        let pipeline = try await device.makeComputePipelineState(function: function)
+        let pipeline = try device.buildPipeline(function: function)
         let count = expected.count * 12
         let output = try #require(device.makeBuffer(length: count * MemoryLayout<SIMD2<Float>>.stride, options: .storageModeShared))
         let queue = try #require(device.makeCommandQueue())

@@ -163,9 +163,9 @@ struct SpaceWarpJacobianTests {
             library = try await device.makeLibrary(source: source, options: nil)
         }
 
-        func pipeline(_ name: String) async throws -> MTLComputePipelineState {
-            let function = try await library.makeFunction(name: name, constantValues: MTLFunctionConstantValues())
-            return try await device.makeComputePipelineState(function: function)
+        func pipeline(_ name: String, constants: MTLFunctionConstantValues = .scene()) async throws -> MTLComputePipelineState {
+            let function = try await library.makeFunction(name: name, constantValues: constants)
+            return try device.buildPipeline(function: function)
         }
 
         func run<T>(_ pipeline: MTLComputePipelineState, count: Int, output: Int, of type: T.Type,
@@ -246,7 +246,6 @@ struct SpaceWarpJacobianTests {
     @Test("Transformed Mandelbox and Mandelbulb hits get analytic normals that follow the field")
     func normals() async throws {
         let gpu = try await GPU()
-        let pipeline = try await gpu.pipeline("probeNormal")
         let points = Self.points(1500, radius: 1)
         let rotate = warpOp(.rotate, strength: 35, axis: Self.tilt)
         let stacks: [(String, [SpaceWarpOpValue])] = [
@@ -258,6 +257,7 @@ struct SpaceWarpJacobianTests {
             ("menger group", warpGroup([warpOp(.mengerFold), rotate, warpOp(.scale, strength: 1.3)], iterations: 2)),
         ]
         for model in [FractalModelType.mandelbox, .mandelbulb] {
+            let pipeline = try await gpu.pipeline("probeNormal", constants: .scene(warpOps: stacks.flatMap(\.1), type: model))
             var type = Int32(model.rawValue), fp = FormulaParams()
             if model == .mandelbulb {
                 withUnsafeMutableBytes(of: &fp.params) {

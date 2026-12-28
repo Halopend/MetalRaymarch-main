@@ -38,7 +38,7 @@ struct MonoProxyCoverageTests {
         descriptor.fragmentFunction = fragmentLibrary.makeFunction(name: "proxyCoverage")
         descriptor.vertexDescriptor = vertexDescriptor
         descriptor.colorAttachments[0].pixelFormat = .rgba8Unorm
-        let pipeline = try await device.makeRenderPipelineState(descriptor: descriptor)
+        let pipeline = try device.buildPipeline(descriptor: descriptor)
         let textureDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 16, height: 16, mipmapped: false)
         textureDescriptor.storageMode = .shared
         textureDescriptor.usage = .renderTarget
