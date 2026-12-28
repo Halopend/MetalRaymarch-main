@@ -41,9 +41,10 @@ struct RenderCheck {
     // 2026-12-03: "Twilight Mandelbox" was renamed to "Mandelbox_Twillight"; "Box",
     // "Bright Preset", "Inverted Kleinian", "Metallic Pink", "Orbit Density",
     // "Pseudo_Kleinian_880ABBF6" and "Wave_Rail_B4234FA7" left the bundled scenes.
+    // 2026-12-28: "Mandelbox_Twillight" left the bundled scenes too.
     static let wellFramed: Set<String> = [
         "Pulsing", "ave", "Kettle_8FF3A67F", "Pseudo_Knightyan_F2F53E77",
-        "Vampire", "Blooming blue", "Mandelbox_Twillight",
+        "Vampire", "Blooming blue",
     ]
     static let blackThreshold = 12.0   // mean luminance (0-255)
 
