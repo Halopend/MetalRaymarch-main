@@ -794,6 +794,7 @@
 				D7D7168E2CEAC4B100CEEA51 /* Frameworks */,
 				D7D7168F2CEAC4B100CEEA51 /* Resources */,
 				E7A100000000000000000006 /* Copy Engine Formula */,
+				E7A100000000000000000501 /* Precompile Engine Shaders */,
 				D7B3C4000000000000000001 /* Stamp Git SHA */,
 			);
 			buildRules = (
@@ -820,6 +821,7 @@
 				D7D716B42CEAC4B200CEEA51 /* Frameworks */,
 				D7D716B52CEAC4B200CEEA51 /* Resources */,
 				E7A100000000000000000116 /* Copy Engine Formula */,
+				E7A100000000000000000502 /* Precompile Engine Shaders */,
 				484A83441DFAD497CC97D953 /* Embed Foundation Extensions */,
 				D7B3C4000000000000000002 /* Stamp Git SHA */,
 			);
@@ -849,6 +851,7 @@
 				D7E0000D2E00000000000001 /* Frameworks */,
 				D7E0000E2E00000000000001 /* Resources */,
 				E7A100000000000000000126 /* Copy Engine Formula */,
+				E7A100000000000000000503 /* Precompile Engine Shaders */,
 				D7B3C4000000000000000003 /* Stamp Git SHA */,
 			);
 			buildRules = (
@@ -1172,6 +1175,81 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"${SRCROOT}/Scripts/stamp_git_sha.sh\"\n";
+		};
+		E7A100000000000000000501 /* Precompile Engine Shaders */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Scripts/precompile_engine_shaders.sh",
+				"$(SRCROOT)/Scripts/precompile_engine_shaders.swift",
+				"$(SRCROOT)/Engine/Sources/VerifiedEngine",
+				"$(SRCROOT)/Engine/Formulas",
+				"$(SRCROOT)/Threshold/Examples",
+			);
+			name = "Precompile Engine Shaders";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/VerifiedEngine/Shaders",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/Scripts/precompile_engine_shaders.sh\"\n";
+		};
+		E7A100000000000000000502 /* Precompile Engine Shaders */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Scripts/precompile_engine_shaders.sh",
+				"$(SRCROOT)/Scripts/precompile_engine_shaders.swift",
+				"$(SRCROOT)/Engine/Sources/VerifiedEngine",
+				"$(SRCROOT)/Engine/Formulas",
+				"$(SRCROOT)/Threshold/Examples",
+			);
+			name = "Precompile Engine Shaders";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/VerifiedEngine/Shaders",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/Scripts/precompile_engine_shaders.sh\"\n";
+		};
+		E7A100000000000000000503 /* Precompile Engine Shaders */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Scripts/precompile_engine_shaders.sh",
+				"$(SRCROOT)/Scripts/precompile_engine_shaders.swift",
+				"$(SRCROOT)/Engine/Sources/VerifiedEngine",
+				"$(SRCROOT)/Engine/Formulas",
+				"$(SRCROOT)/Threshold/Examples",
+			);
+			name = "Precompile Engine Shaders";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/VerifiedEngine/Shaders",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/Scripts/precompile_engine_shaders.sh\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
