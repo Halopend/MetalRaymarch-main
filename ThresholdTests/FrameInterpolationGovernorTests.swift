@@ -149,7 +149,7 @@ struct FrameInterpolationGovernorTests {
     @Test("Only the states with a reason show a note")
     func notes() {
         for status in [FrameInterpolationStatus.off, .active, .standby] { #expect(status.note == nil) }
-        for status in [FrameInterpolationStatus.gainsTooLittle, .tooSlow, .filterLayers, .unavailable, .lowMemory] {
+        for status in [FrameInterpolationStatus.needsTemporal, .convolution, .gainsTooLittle, .tooSlow, .filterLayers, .unavailable, .lowMemory] {
             #expect(status.note != nil)
         }
     }

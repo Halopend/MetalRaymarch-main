@@ -1629,8 +1629,9 @@ final class ViewportRenderer {
             }
         }
 
-        // Frame interpolation works on every path: it reads the scene's depth
-        // and the motion vectors made from it. The frame then lands in the
+        // Frame interpolation can work on every path: it reads the scene's depth
+        // and the motion vectors made from it. The Mac keeps it on Temporal
+        // (FrameInterpolationGovernor.runsOffTemporal). The frame then lands in the
         // interpolator's target and reaches the display from
         // flushPendingPresent, so it takes no drawable here.
         var interpolationTarget: MTLTexture?
@@ -1651,6 +1652,18 @@ final class ViewportRenderer {
                 interpolationGovernor.reset()
             } else if !passesReady || motionPipelineState == nil || isLiveResizing {
                 interpolationStatus = .standby
+            } else if temporalPass == nil, !FrameInterpolationGovernor.runsOffTemporal {
+                if MetalFXModeSetting.renderMode != .temporal || resolutionScale >= 0.985 {
+                    interpolationStatus = .needsTemporal
+                    interpolationGovernor.reset()
+                } else if metalFXMode != .temporal {
+                    interpolationStatus = .convolution
+                    interpolationGovernor.reset()
+                } else {
+                    // The temporal scaler for a new size is still building:
+                    // Temporal returns in a moment, the decision stands.
+                    interpolationStatus = .standby
+                }
             } else {
                 // It runs only where it shows more frames than rendering
                 // without it; see FrameInterpolationGovernor.
@@ -1684,7 +1697,8 @@ final class ViewportRenderer {
         }
         // Decided afresh where it cannot run at all; a stand-down keeps what
         // it learned about cuts, or it would re-engage only to relearn it.
-        if interpolationStatus == .off || interpolationStatus == .filterLayers {
+        if interpolationStatus == .off || interpolationStatus == .needsTemporal
+            || interpolationStatus == .convolution || interpolationStatus == .filterLayers {
             interpolatedPairShare = 1
         }
         let learnsCuts = interpolationStatus != .off

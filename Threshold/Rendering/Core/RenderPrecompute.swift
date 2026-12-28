@@ -553,7 +553,11 @@ final class MetalFXModeSetting {
         false
         #endif
     }()
+    #if os(macOS)
+    static let frameInterpolationHelp = String(localized: "Shows a generated frame between rendered frames for smoother motion. Works with Temporal below 100% Render Scale. Delays the picture by a frame or more, and pauses itself where it would not show more frames. Shapes that change between frames are cross-faded.")
+    #else
     static let frameInterpolationHelp = String(localized: "Shows a generated frame between rendered frames for smoother motion. Delays the picture by a frame or more, uses more memory and battery, and pauses itself where it would not show more frames. Shapes that change between frames are cross-faded.")
+    #endif
 
     /// Render-thread mirror; written only from the main thread.
     nonisolated(unsafe) static var renderFrameInterpolation =
