@@ -12,10 +12,7 @@ import Testing
        .enabled(if: ProcessInfo.processInfo.environment["THRESHOLD_FI_LOG"] == "1"))
 @MainActor
 struct ViewportInterpolationRunTests {
-    /// The Mac keeps interpolation on the Temporal path
-    /// (`FrameInterpolationGovernor.runsOffTemporal`): the other paths say why
-    /// it is paused and draw as they do without it.
-    @Test("Generated frames are shown on Temporal and nowhere else, and turning them off frees their textures",
+    @Test("Generated frames are shown on every path, and turning them off frees their textures",
           .timeLimit(.minutes(2)),
           arguments: [("Temporal", .temporal, 0.5), ("Spatial", .edge, 0.5), ("Direct", .edge, 1), ("Direct", .off, 1)]
               as [(String, MetalFXModeSetting.Method, Float)])
@@ -55,15 +52,6 @@ struct ViewportInterpolationRunTests {
             return false
         }
         let metrics = appModel.renderMetrics
-        if path != "Temporal" {
-            let paused = await draw(until: { metrics.upscalerPath == path && metrics.frameInterpolationStatus == .needsTemporal }, seconds: 60)
-            #expect(paused, "path \(metrics.upscalerPath), status \(metrics.frameInterpolationStatus)")
-            _ = await draw(until: { false }, seconds: 1)
-            #expect(metrics.frameInterpolationStatus == .needsTemporal)
-            #expect(!metrics.upscalerReadout.contains("×2"))
-            #expect(!renderer.interpolationHoldsTextures)
-            return
-        }
         let started = await draw(until: { metrics.upscalerPath == path && metrics.frameInterpolationStatus == .active }, seconds: 60)
         #expect(started, "path \(metrics.upscalerPath), status \(metrics.frameInterpolationStatus)")
         // Long enough for pairs to be presented, one after another.

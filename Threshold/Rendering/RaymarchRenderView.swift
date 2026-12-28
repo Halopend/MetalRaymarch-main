@@ -1629,9 +1629,8 @@ final class ViewportRenderer {
             }
         }
 
-        // Frame interpolation can work on every path: it reads the scene's depth
-        // and the motion vectors made from it. The Mac keeps it on Temporal
-        // (FrameInterpolationGovernor.runsOffTemporal). The frame then lands in the
+        // Frame interpolation works on every path: it reads the scene's depth
+        // and the motion vectors made from it. The frame then lands in the
         // interpolator's target and reaches the display from
         // flushPendingPresent, so it takes no drawable here.
         var interpolationTarget: MTLTexture?
@@ -1650,21 +1649,7 @@ final class ViewportRenderer {
             } else if interpolationMemoryDenied {
                 interpolationStatus = .lowMemory
                 interpolationGovernor.reset()
-            } else if !passesReady || motionPipelineState == nil {
-                interpolationStatus = .standby
-            } else if temporalPass == nil, !FrameInterpolationGovernor.runsOffTemporal {
-                if MetalFXModeSetting.renderMode != .temporal || resolutionScale >= 0.985 {
-                    interpolationStatus = .needsTemporal
-                    interpolationGovernor.reset()
-                } else if metalFXMode != .temporal {
-                    interpolationStatus = .convolution
-                    interpolationGovernor.reset()
-                } else {
-                    // The temporal scaler for a new size is still building:
-                    // Temporal returns in a moment, the decision stands.
-                    interpolationStatus = .standby
-                }
-            } else if isLiveResizing {
+            } else if !passesReady || motionPipelineState == nil || isLiveResizing {
                 interpolationStatus = .standby
             } else {
                 // It runs only where it shows more frames than rendering
@@ -1699,8 +1684,7 @@ final class ViewportRenderer {
         }
         // Decided afresh where it cannot run at all; a stand-down keeps what
         // it learned about cuts, or it would re-engage only to relearn it.
-        if interpolationStatus == .off || interpolationStatus == .needsTemporal
-            || interpolationStatus == .convolution || interpolationStatus == .filterLayers {
+        if interpolationStatus == .off || interpolationStatus == .filterLayers {
             interpolatedPairShare = 1
         }
         let learnsCuts = interpolationStatus != .off
@@ -2140,12 +2124,7 @@ final class ViewportRenderer {
                                      learnsCuts: Bool) -> MTLCommandBuffer? {
         let interval = min(max(frameMs / 1000.0, 1.0 / 240.0), 1.0)
         // A pause is not motion to fill in.
-        // On the Mac every reset of the temporal history is a cut too, as it
-        // was before iPhone and iPad got interpolation: a shape that music
-        // moves by more than temporalHistoryDriftLimit is shown alone.
-        let historyReset = temporalMotion != nil && !FrameInterpolationGovernor.runsOffTemporal
-            && temporalUpscaler.lastEncodeDidReset
-        let cut = interpolationCut || historyReset || interval > 0.25
+        let cut = interpolationCut || interval > 0.25
         interpolationCut = false
         guard let target else {
             if learnsCuts { interpolatedPairShare += ((cut ? 0 : 1) - interpolatedPairShare) * 0.05 }

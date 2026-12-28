@@ -9,10 +9,6 @@ enum FrameInterpolationStatus: String, Sendable {
     /// On and undecided: no GPU time measured yet, the effect is still
     /// building, or the window is being resized.
     case standby
-    /// On, but the settings exclude the Temporal path it rides on (Mac).
-    case needsTemporal
-    /// On, but this scene's Convolution effect moved it off the Temporal path (Mac).
-    case convolution
     /// On, but it would show fewer frames, or too few more to be worth its delay.
     case gainsTooLittle
     /// On, but rendered frames are too far apart to fill in.
@@ -29,8 +25,6 @@ enum FrameInterpolationStatus: String, Sendable {
     var note: String? {
         switch self {
         case .off, .active, .standby: nil
-        case .needsTemporal: String(localized: "Paused: needs Temporal and a Render Scale below 100%.")
-        case .convolution: String(localized: "Paused: scenes with a Convolution effect use Edge AA.")
         case .gainsTooLittle: String(localized: "Paused: this scene would gain too little from it.")
         case .tooSlow: String(localized: "Paused: this scene renders too slowly to fill in.")
         case .filterLayers: String(localized: "Paused: this scene's filter layers reshape the picture.")
@@ -70,22 +64,6 @@ enum FrameInterpolationStatus: String, Sendable {
 /// compares against the scene as it would run without, so the ratio is
 /// learned each time it engages and divided out.
 struct FrameInterpolationGovernor {
-    /// Whether interpolation also runs off the Temporal path. iPhone and iPad
-    /// start on Edge AA at full resolution, so there it does, and the
-    /// stand-down keeps it out of scenes it would not help. On the Mac it
-    /// stays where it was before iPhone got it: there it never stands down,
-    /// and on the other paths it only cost real frames. With a Convolution
-    /// effect Cross Stem went from 58 rendered frames a second to 41 and 41
-    /// generated, and Simple Scene from 12 to 11 and 11, a frame later
-    /// (M1 Pro, Dec 2026).
-    static var runsOffTemporal: Bool {
-        #if os(macOS)
-        false
-        #else
-        true
-        #endif
-    }
-
     /// Engage above this ratio of frames shown with it to frames shown
     /// without, stand down below the lower one. The gap, and the dwell, keep
     /// a scene near break-even from flipping back and forth.

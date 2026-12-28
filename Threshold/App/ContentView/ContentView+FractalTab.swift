@@ -1496,9 +1496,7 @@ extension ContentView {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            // On the Mac it rides the Temporal path only, so it is offered there.
-            if method == .temporal || FrameInterpolationGovernor.runsOffTemporal,
-               MetalFXModeSetting.frameInterpolationAvailable {
+            if MetalFXModeSetting.frameInterpolationAvailable {
                 Toggle(isOn: Binding(
                     get: { MetalFXModeSetting.shared.frameInterpolation },
                     set: { MetalFXModeSetting.shared.frameInterpolation = $0 }
