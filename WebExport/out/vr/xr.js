@@ -7,7 +7,8 @@ import { Panel } from './xr-panel.js';
 import { add, cross, dot, scaled } from './scene-file.js';
 
 const three = (p) => [p.x, p.y, p.z], column = (m, k) => [m[k], m[k + 1], m[k + 2]];
-const STEPS = 400, HOME = [0, 0, 3];   // the wearer begins where the app's camera is, one unit a metre
+const VERSION = new URL(import.meta.url).searchParams.get('v') ?? 'local';   // the commit, which the site's workflow puts behind every address
+const STEPS = 400, AWAY = 2, HOME = [0, 0, 3];   // the wearer begins where the app's camera is, one unit a metre
 
 export const canEnter = async () => !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr').catch(() => false);
 
@@ -29,10 +30,10 @@ export class Headset {
     session.addEventListener('selectstart', (e) => this.begin(e)); session.addEventListener('selectend', (e) => this.finish(e)); session.addEventListener('inputsourceschange', (e) => { for (const s of e.removed) this.hands.delete(s); });
     session.requestAnimationFrame((now, frame) => this.draw(now, frame));
   }
-  /// What went wrong while the page could not be seen, or an empty text.
+  /// What happened while the page could not be seen. A headset gives no other way to tell.
   report() {
-    const { frames, poses, eyes, problems } = this.seen ?? {}; if (!frames || (eyes && !problems.size)) return '';
-    return `VR: ${frames} frames, ${poses} with a head position, ${eyes} eyes drawn at ${Math.round(100 * this.pace.scale)}% of ${this.layer.framebufferWidth}×${this.layer.framebufferHeight}. ${[...problems].join(' ')}`;
+    const { frames, poses, eyes, problems } = this.seen ?? {}; if (!this.seen) return 'VR: it ended before it began.';
+    return `VR ${VERSION}: ${frames} frames, ${poses} with a head position, ${eyes} eyes drawn at ${Math.round(100 * this.pace.scale)}% of ${this.layer.framebufferWidth}×${this.layer.framebufferHeight}. ${[...problems].join(' ') || 'No errors.'}`;
   }
   /// Does one part of a frame. If it fails the others still show, and the page says so afterwards.
   attempt(part) { try { part(); return true; } catch (problem) { console.error(problem); if (this.seen.problems.size < 5) this.seen.problems.add(`${problem.message}.`); return false; } }
@@ -75,11 +76,11 @@ export class Headset {
       if (panel.current !== page.entry || panel.note !== page.note) panel.show({ current: page.entry, note: page.note }); panel.refresh(pointer);
     });
     const world = (p) => add(add(p, scaled(this.home, -1)), HOME), viewer = world(at), { ready } = page;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.clearColor(0.06, 0.04, 0.12, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const eyes = pose.views.map((view) => ({ view, part: layer.getViewport(view) })).filter((e) => e.part?.width);
     if (ready) page.renderer.fit(Math.max(...eyes.map((e) => e.part.width)), Math.max(...eyes.map((e) => e.part.height)));   // once: a change of size would stall
     for (const { view, part } of eyes) {
-      const e = view.transform.matrix, p = view.projectionMatrix, target = { frame: layer.framebuffer, x: part.x, y: part.y, width: part.width, height: part.height };
+      const e = view.transform.matrix, p = view.projectionMatrix, target = { frame: layer.framebuffer, x: part.x, y: part.y, width: part.width, height: part.height, depth: Math.min(Math.max((p[14] - AWAY * p[10]) / AWAY, -1), 1) };   // the headset moves the picture by its depth
       const window = [(p[8] - 1) / p[0], (p[9] - 1) / p[5], 2 / p[0], 2 / p[5]];
       if (ready && this.attempt(() => page.renderer.draw(ready, page.motion.view(world(three(view.transform.position)), column(e, 0), column(e, 4), scaled(column(e, 8), -1), window, viewer), [part.width, part.height].map((x) => Math.max(Math.round(x * this.pace.scale), 16)), target, { time: page.clock, steps: STEPS }))) seen.eyes++;
       gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.viewport(part.x, part.y, part.width, part.height); this.attempt(() => panel.draw(p, view.transform.inverse.matrix));
