@@ -123,7 +123,7 @@ struct PreparedFormulaActivationTests {
         descriptor.vertexFunction = library.makeFunction(name: "v")
         descriptor.fragmentFunction = library.makeFunction(name: "f")
         descriptor.colorAttachments[0].pixelFormat = .rgba16Float
-        let pipeline = try await device.makeRenderPipelineState(descriptor: descriptor)
+        let pipeline = try device.buildPipeline(descriptor: descriptor)
         var a = FractalPrimitiveKind.sphere.formula
         a.metalSource += "\n// editable A"
         var b = a

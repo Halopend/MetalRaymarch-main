@@ -32,6 +32,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      # Browsers keep a file for ten minutes. A new address for every version keeps old and new code from mixing.
+      - name: Put the version behind the scripts' addresses
+        run: |
+          sed -i -E "s#(from '\.\.?/[^']+\.js)'#\1?v=${GITHUB_SHA::7}'#g; s#(import\('\.\.?/[^']+\.js)'#\1?v=${GITHUB_SHA::7}'#g" WebExport/out/gallery.js WebExport/out/vr/*.js WebExport/out/vr/webgpu/*.js
+          sed -i -E "s#(<script type=\"module\" src=\"[^\"]+\.js)\"#\1?v=${GITHUB_SHA::7}\"#" WebExport/out/index.html WebExport/out/vr/index.html WebExport/out/vr/webgl2/index.html WebExport/out/vr/webgpu/index.html
+          sed -i -E "s#(<link rel=\"stylesheet\" href=\"[^\"]+\.css)\"#\1?v=${GITHUB_SHA::7}\"#" WebExport/out/vr/index.html WebExport/out/vr/webgl2/index.html WebExport/out/vr/webgpu/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

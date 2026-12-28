@@ -46,17 +46,74 @@ hold the headset's frame rate, up to 1; the panel's Quality section sets it in t
 `?xrtest` (no fractal: left eye red, right eye green, to check drawing reaches the headset).
 After a session the page shows a short report (frames, poses, layer and viewports, errors).
 
+## The scene reader, in the browser and in VR
+
+`out/vr/` shows every scene in `Threshold/Examples`, without an export. The page asks GitHub
+what is in that folder on `main`, so a scene is there once it is pushed. It reads the scene file and
+the `.threshfx` files the scene uses, turns their Metal into GLSL in the page, and draws with WebGL 2.
+It does not use three.js, and no code names a scene.
+
+- `repo.js`: finds the files. `?ref=BRANCH` reads another branch, tag or commit
+- `scene-file.js`, `effect-file.js`: read a scene and an effect, as the verified engine does
+- `metal.js`: translates Metal to GLSL
+- `shader.js`: writes a scene's shaders, after the engine's `Compiler.swift` and `ShaderLibrary.swift`
+- `still.js`: one picture of a scene, for the gallery
+- `renderer.js`: the passes. `page.js`, `xr.js`, `xr-panel.js`: the page and the headset
+- `engine-metal.js`: the engine's own Metal for transforms and effect inputs. Generated; after the engine changes, run
+  `python3 tools/copy_engine_metal.py` (`--check` only says whether it is up to date)
+
+`?embed` shows only the picture, for a page that frames it, and `?spin=0.1` turns the scene by itself until it is touched.
+
+Drag turns the scene, and scroll or pinch resizes it. In a headset, pinch or hold the trigger and move to turn it, use
+both hands to resize it, and pinch once away from the menu to hide or show the menu. The menu's Detail row sets how sharp
+the picture is: Auto keeps the headset's frame rate, and − and + set it by hand.
+
+Where the headset follows the fingers (the page asks for `hand-tracking`), a middle finger pinched to its thumb and
+moved changes the formula, as in the app: the left hand moves the formula's "… Min X, Y, Z" and the right hand its
+"… Max X, Y, Z". That is the Kleinian's Fold Min and Fold Max. Those numbers reach the shader each frame (`held0`,
+`held1`); every other number is still written into it. Resizing with both hands goes around the place between the
+two pinches, and Reset puts the numbers back.
+
+Ways of drawing that are still being compared have testing addresses of their own, each named for the drawing
+interface it uses. `out/vr/testing.html` lists them. `out/vr/webgl2/` is the same viewer with switches in its address
+(`?foveate=1`, `?flat=1`, `?steps=200`, `?smooth=0`, `?detail=0.5`) that act in VR. The published page, `out/vr/`,
+takes none of them. The VR menu shows the frame time beside Detail, so two addresses can be compared on a headset.
+
+A testing page also takes changes to a scene's own settings (`out/vr/overrides.js`: `steps=`, `hit=`, `iterations=`,
+`colors=`, `transforms=0`, `shadows=0`, `ao=0`, `glow=0`, `fog=0`, `filter=0`), and on a flat screen it says under the
+picture how long one picture takes at full detail. `testing.html` has a set of links that open Balanced with each one.
+
+`out/vr/webgpu/` draws the same passes with WebGPU (`webgpu/renderer.js`). `webgpu/wgsl.js` turns the GLSL that
+`shader.js` writes into WGSL in the page, with naga, the wgpu project's shader translator. `webgpu/glsl-to-wgsl.wasm`
+is naga's GLSL reader and WGSL writer, built from `tools/glsl-to-wgsl`:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cd WebExport/tools/glsl-to-wgsl && cargo build --release --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/glsl_to_wgsl.wasm ../../out/vr/webgpu/glsl-to-wgsl.wasm
+```
+
+In VR it asks the session for the `webgpu` feature and draws through `XRGPUBinding`.
+
+Not there: music, animations (`.threshanim`), Linear Rail motion, added objects, and the
+Difference of Gaussians outline. The page says what a scene has that it does not show.
+To try it locally: `python3 -m http.server -d out`, then open `http://localhost:8000/vr/`. VR needs https or localhost.
+
 ## The GitHub Pages site
 
 `out/` is published by `.github/workflows/web-export-pages.yml` on every push to `main`.
 
-    python3 build_site.py            # re-export every scene in site.json, rewrite the list in out/index.html
-    python3 build_site.py --thumbs   # also capture out/media/scenes/*.jpg (needs Node + Playwright)
+The front page (`out/index.html` and `out/gallery.js`) uses the scene reader above. The live scene is
+`vr/?embed`, and the gallery is the examples folder, so a pushed scene needs no change here. The scenes offered
+under the headline are named in `data-scenes`.
 
-To add a scene, add an entry to `site.json` (slug, scene path, blurb, optional title and
-spin) and run `build_site.py --thumbs`. The rest of `out/index.html` (hero, app screenshots
-in `out/media/app/`, copy) is edited by hand; only the block between the
-`scenes:begin` / `scenes:end` comments is generated.
+    node tools/capture_stills.mjs    # draw the missing gallery pictures into out/media/stills (needs Node + Playwright)
+
+A gallery picture is named after its scene file's git hash. The page draws a picture itself for a scene that is
+new or has changed, so running this is optional; it only spares visitors the work.
+
+The older three.js pages are still there but not linked: `python3 build_site.py` exports the scenes in `site.json` again,
+and `--thumbs` captures `out/media/scenes/*.jpg`.
 
 ## WebGPU (WGSL) export, experimental
 

@@ -1,0 +1,107 @@
+// The page: the list of scenes, the picture, and what a mouse, a finger or a key does to it.
+import { Library } from './repo.js';
+import { Motion, Pace } from './motion.js';
+import { Headset, canEnter } from './xr.js';
+import * as overrides from './overrides.js';
+
+const $ = (id) => document.getElementById(id), canvas = $('picture'), options = new URLSearchParams(location.search);
+const api = document.body.dataset.api ?? 'webgl2';   // what the page draws with: webgpu/ says otherwise
+const isEmbedded = options.has('embed'), spin = Number(options.get('spin')) || 0;   // only the picture, for a page that frames it; and turning by itself, in radians a second
+const EYE = [0, 0, 3], HALF = Math.tan(Math.PI / 6);   // the app's camera: 60 degrees high
+
+const page = {
+  motion: new Motion(), pace: new Pace(), scenes: [], entry: null, ready: null, note: '', clock: 0, isPaused: matchMedia('(prefers-reduced-motion: reduce)').matches, turnNumber: 0,
+  /// Moves the colors on. A scene's own time stands still while it is not looked at.
+  tick(now) {
+    const by = this.isPaused ? 0 : Math.min(Math.max(now - last, 0), 100) / 1000; last = now;
+    if (this.ready?.isMoving) this.clock += by; if (isSpinning() && !headset?.session) this.motion.rotate(spin * by, [0, 1, 0]);
+  },
+  say(text) { this.note = text; $('note').textContent = text; },
+  /// Loads a scene and shows it once its shader is ready. Until then the one before goes on.
+  async open(entry) {
+    if (!entry || entry === this.entry) return; const number = ++this.turnNumber, isLatest = () => number === this.turnNumber; this.entry = entry; mark(); this.say('Loading…');
+    try {
+      const scene = await this.library.scene(entry); if (!isLatest()) return; this.say('Preparing its shader…'); await new Promise((next) => setTimeout(next, 30));   // so that the words show
+      const ready = await this.renderer.prepare(scene); if (!isLatest()) return this.renderer.forget(ready);
+      if (this.ready) this.renderer.forget(this.ready); this.ready = ready; this.clock = 0; this.motion.reset(scene.position); this.pace.rest(); $('pause').hidden = !ready.isMoving && !spin; document.body.classList.add('drawn');
+      this.say(scene.missing.length ? `Not shown here: ${scene.missing.join(', ')}.` : ''); redraw(); if (overrides.isTesting && !isEmbedded) timed(isLatest);
+    } catch (problem) { if (!isLatest()) return; console.error(problem); if (this.ready) this.renderer.forget(this.ready); this.ready = null; redraw(); this.say(problem.message.split('\n')[0]); }
+  },
+};
+
+// ── The list ──
+function list() {
+  const box = $('scenes'), folders = Map.groupBy ? Map.groupBy(page.scenes, (s) => s.folder) : page.scenes.reduce((m, s) => m.set(s.folder, [...(m.get(s.folder) ?? []), s]), new Map());
+  box.replaceChildren(...[...folders].sort(([a], [b]) => (b === 'Scenes') - (a === 'Scenes') || a.localeCompare(b)).map(([folder, scenes]) => {
+    const part = document.createElement('section'), title = document.createElement('h2'), rows = document.createElement('ul'); title.textContent = folder || 'Examples';
+    rows.append(...scenes.map((s) => { const row = document.createElement('li'), link = document.createElement('a'); link.href = address(s); link.textContent = s.name; s.link = link; row.append(link); return row; })); part.append(title, rows); return part;
+  }));
+  page.scenes = [...box.querySelectorAll('a')].map((a) => page.scenes.find((s) => s.link === a));   // in the order they are shown
+}
+const address = (s) => `#${s.id.split('/').map(encodeURIComponent).join('/')}`;
+function mark() { for (const s of page.scenes) if (s === page.entry) { s.link.setAttribute('aria-current', 'true'); s.link.scrollIntoView({ block: 'nearest' }); } else s.link.removeAttribute('aria-current'); $('title').textContent = page.entry.name; document.title = `${page.entry.name} · Threshold`; if (location.hash !== address(page.entry)) history.replaceState(null, '', address(page.entry)); }
+function follow() { let id; try { id = decodeURIComponent(location.hash.slice(1)); } catch { id = ''; } const found = page.scenes.find((s) => s.id === id); if (id && !found) page.say('That scene is not in the examples folder.'); page.open(found ?? (page.entry ? null : page.scenes[0])); }
+
+// ── The picture. It is drawn again only when something in it changed ──
+let isAsked = false, isDirty = false, last = 0, settled = 0, isSeen = true, isTouched = false;
+const isSpinning = () => !!spin && !isTouched && !!page.ready;
+function redraw() { isDirty = true; clearTimeout(settled); ask(); }
+function ask() { if (!isAsked && !headset?.session) { isAsked = true; requestAnimationFrame(draw); } }
+function draw(now) {
+  isAsked = false; if (headset?.session || document.hidden || !isSeen) return; const { ready, pace } = page, isMoving = (!!ready?.isMoving || isSpinning()) && !page.isPaused;
+  if (now - last < 200) pace.frame(now); else pace.rest(); page.tick(now);
+  if (isDirty || isMoving) { isDirty = false; paint(pace.scale); settled = setTimeout(() => { if (!isMoving) paint(Math.min(1, 2 * pace.scale)); }, 250); ask(); }
+}
+function paint(scale) {
+  if (headset?.session) return;
+  const { renderer, ready } = page, sharp = Math.min(devicePixelRatio || 1, 2), width = Math.max(Math.round(canvas.clientWidth * sharp), 1), height = Math.max(Math.round(canvas.clientHeight * sharp), 1);
+  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+  if (!ready) return renderer.blank();
+  const h = HALF, w = h * width / height; renderer.draw(ready, page.motion.view(EYE, [1, 0, 0], [0, 1, 0], [0, 0, -1], [-w, -h, 2 * w, 2 * h]), [width, height].map((x) => Math.max(Math.round(x * scale), 16)), renderer.onto(width, height), { time: page.clock, ...(overrides.steps ? { steps: overrides.steps } : {}) });
+}
+
+/// On a testing page: how long one picture takes at full detail, whatever the screen's own pace. It is said under the picture.
+async function timed(isLatest) {
+  await new Promise((next) => setTimeout(next, 400)); const { renderer } = page, count = 8, said = page.note; if (!isLatest() || !page.ready || headset?.session) return;
+  paint(1); await renderer.settle(); const from = performance.now(); for (let k = 0; k < count; k++) { paint(1); await renderer.settle(); }
+  const each = (performance.now() - from) / count; if (isLatest() && page.note === said) page.say(`${each < 10 ? each.toFixed(1) : Math.round(each)} ms a picture at ${canvas.width}×${canvas.height}, ${renderer.name}${overrides.isChanged ? ', with the changes in the address' : ''}. ${said}`.trim());
+}
+
+// ── Mouse, touch and keys ──
+const fingers = new Map();
+function turn(x, y) { page.motion.rotate(x, [0, 1, 0]); page.motion.rotate(y, [1, 0, 0]); redraw(); }
+canvas.addEventListener('pointerdown', (e) => { isTouched = true; canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); });
+for (const name of ['pointerup', 'pointercancel']) canvas.addEventListener(name, (e) => fingers.delete(e.pointerId));
+canvas.addEventListener('pointermove', (e) => {
+  const from = fingers.get(e.pointerId); if (!from) return; const others = [...fingers].filter(([id]) => id !== e.pointerId).map(([, p]) => p), to = [e.clientX, e.clientY];
+  if (others.length) { const [o] = others, before = Math.hypot(from[0] - o[0], from[1] - o[1]), after = Math.hypot(to[0] - o[0], to[1] - o[1]); if (before > 5 && after > 5) page.motion.zoom(after / before); redraw(); } else turn((to[0] - from[0]) * 0.006, (to[1] - from[1]) * 0.006);
+  fingers.set(e.pointerId, to);
+});
+if (!isEmbedded) canvas.addEventListener('wheel', (e) => { e.preventDefault(); page.motion.zoom(Math.exp(-e.deltaY * (e.deltaMode ? 0.03 : 0.0015))); redraw(); }, { passive: false });
+const KEYS = { ArrowLeft: () => turn(-0.08, 0), ArrowRight: () => turn(0.08, 0), ArrowUp: () => turn(0, -0.08), ArrowDown: () => turn(0, 0.08), '+': () => page.motion.zoom(1.08), '=': () => page.motion.zoom(1.08), '-': () => page.motion.zoom(1 / 1.08), 0: () => page.motion.reset(), ' ': () => pause() };
+canvas.addEventListener('keydown', (e) => { const act = !e.ctrlKey && !e.metaKey && !e.altKey && KEYS[e.key]; if (act) { e.preventDefault(); act(); redraw(); } });
+function pause() { page.isPaused = !page.isPaused; showPause(); redraw(); }
+function showPause() { $('pause').textContent = page.isPaused ? 'Play' : 'Pause'; }
+$('pause').addEventListener('click', pause); $('reset').addEventListener('click', () => { page.motion.reset(); redraw(); });
+$('menu').addEventListener('click', () => { const isOpen = document.body.classList.toggle('closed'); $('menu').setAttribute('aria-expanded', String(!isOpen)); });
+new IntersectionObserver(([e]) => { isSeen = e.isIntersecting; if (isSeen && page.renderer) redraw(); }).observe(canvas);   // scrolled away in the page that frames it, it rests
+new ResizeObserver(() => page.renderer && redraw()).observe(canvas); addEventListener('hashchange', follow);
+// The testing page's variants: each link keeps the scene, and the one in use is marked.
+const variants = () => { for (const a of document.querySelectorAll('#variants a[href^="?"], #variants a[href="./"]')) { const u = new URL(a.getAttribute('href').split('#')[0], location.href); u.hash = location.hash; a.href = u.href; a.toggleAttribute('aria-current', u.search === location.search); } };
+variants(); addEventListener('hashchange', variants); document.addEventListener('visibilitychange', () => redraw());
+
+// ── The headset ──
+let headset = null;
+async function offerHeadset() {
+  const button = $('enter'), refresh = async () => { button.disabled = !await canEnter(page.renderer); button.title = !button.disabled ? '' : navigator.xr && !page.renderer.canWear ? `This browser does not draw VR with ${page.renderer.name} yet` : 'Open this page in the browser of a headset'; };
+  await refresh(); navigator.xr?.addEventListener?.('devicechange', refresh);
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try { headset ??= new Headset(page); await headset.enter((report) => { button.disabled = false; if (report) page.say(report); page.pace.rest(); redraw(); }); } catch (problem) { console.error(problem); page.say(`The headset did not start: ${problem.message}`); button.disabled = false; redraw(); }
+  });
+}
+
+try {
+  document.body.classList.toggle('embed', isEmbedded); showPause(); const { Renderer } = await (api === 'webgpu' ? import('./webgpu/renderer.js') : import('./renderer.js'));
+  page.renderer = await Renderer.open(canvas); page.renderer.lost = () => { page.ready = null; page.say('The graphics device was lost. Reload the page to go on.'); }; offerHeadset(); page.say('Reading the examples folder…'); page.library = await Library.open(options.get('ref') || 'main'); page.scenes = page.library.scenes; list(); $('count').textContent = `${page.scenes.length} scenes${page.library.isOld ? ', as of the last visit' : ''}`; follow();
+} catch (problem) { console.error(problem); page.say(problem.message); }

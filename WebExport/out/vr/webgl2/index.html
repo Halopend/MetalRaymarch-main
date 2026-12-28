@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Threshold scenes with WebGL 2: testing</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="Every scene in Threshold's examples folder, drawn from its own file in the browser or in a VR headset.">
+<link rel="icon" type="image/png" href="../../media/favicon-64.png">
+<link rel="stylesheet" href="../page.css">
+</head>
+<body>
+<header>
+  <button id="menu" aria-expanded="true" aria-controls="list">Scenes</button>
+  <a class="brand" href="../../">Threshold</a>
+  <h1 id="title"></h1>
+  <div class="actions">
+    <button id="pause" hidden></button>
+    <button id="reset">Reset view</button>
+    <button id="enter" disabled>Enter VR</button>
+  </div>
+</header>
+<nav id="list" aria-label="Scenes">
+  <p id="count"></p>
+  <p id="variants">Testing, WebGL 2. In VR:
+    <a href="./">as published</a>,
+    <a href="?foveate=1">sharp middle</a>,
+    <a href="?flat=1">one eye for both</a>,
+    <a href="?steps=200">200 steps</a>,
+    <a href="?smooth=0">no smoothing</a>,
+    <a href="?detail=0.5">detail 50%</a>,
+    <a href="?foveate=1&amp;smooth=0">sharp middle, no smoothing</a>,
+    <a href="?filter=0">no Convolution or Edge Detection</a>.
+    <a href="../testing.html">All testing addresses</a>
+  </p>
+  <div id="scenes"></div>
+</nav>
+<main>
+  <canvas id="picture" tabindex="0" role="img" aria-label="The scene. Arrow keys turn it, plus and minus resize it."></canvas>
+  <p id="note" role="status"></p>
+</main>
+<noscript>This page draws with JavaScript and WebGL 2.</noscript>
+<script type="module" src="../page.js"></script>
+</body>
+</html>
