@@ -46,6 +46,28 @@ hold the headset's frame rate, up to 1; the panel's Quality section sets it in t
 `?xrtest` (no fractal: left eye red, right eye green, to check drawing reaches the headset).
 After a session the page shows a short report (frames, poses, layer and viewports, errors).
 
+## The scene reader, in the browser and in VR
+
+`out/vr/` shows every scene in `Threshold/Examples`, without an export. The page asks GitHub
+what is in that folder on `main`, so a scene is there once it is pushed. It reads the scene file and
+the `.threshfx` files the scene uses, turns their Metal into GLSL in the page, and draws with WebGL 2.
+It does not use three.js, and no code names a scene.
+
+- `repo.js`: finds the files. `?ref=BRANCH` reads another branch, tag or commit
+- `scene-file.js`, `effect-file.js`: read a scene and an effect, as the verified engine does
+- `metal.js`: translates Metal to GLSL
+- `shader.js`: writes a scene's shaders, after the engine's `Compiler.swift` and `ShaderLibrary.swift`
+- `renderer.js`: the passes. `page.js`, `xr.js`, `xr-panel.js`: the page and the headset
+- `engine-metal.js`: the engine's own Metal for transforms and effect inputs. Generated; after the engine changes, run
+  `python3 tools/copy_engine_metal.py` (`--check` only says whether it is up to date)
+
+Drag turns the scene, and scroll or pinch resizes it. In a headset, pinch or hold the trigger and move to turn it, use
+both hands to resize it, and pinch once away from the menu to hide or show the menu.
+
+Not there: music, animations (`.threshanim`), Linear Rail motion, added objects, and the
+Difference of Gaussians outline. The page says what a scene has that it does not show.
+To try it locally: `python3 -m http.server -d out`, then open `http://localhost:8000/vr/`. VR needs https or localhost.
+
 ## The GitHub Pages site
 
 `out/` is published by `.github/workflows/web-export-pages.yml` on every push to `main`.

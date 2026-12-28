@@ -1,0 +1,68 @@
+// Finds the scenes and effects on GitHub. Nothing here names a scene: what is in the examples
+// folder is what the page shows, so a new file is there as soon as it is pushed.
+import { EffectFile } from './effect-file.js';
+import { readScene, unpack } from './scene-file.js';
+
+const APP = 'Halopend/MetalRaymarch-main', ENGINE = 'Halopend/Threshold-engine', EXAMPLES = 'Threshold/Examples/';
+const raw = (repository, version, path) => `https://raw.githubusercontent.com/${repository}/${version}/${path.split('/').map(encodeURIComponent).join('/')}`;
+
+const kept = {
+  get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* a private window keeps nothing */ } },
+};
+
+/// Everything in a repository at a version: { version, files: [path], links: { path: version } }.
+async function tree(repository, version) {
+  const key = `threshold-vr:${repository}@${version}`, isFixed = /^[0-9a-f]{40}$/.test(version), last = kept.get(key);
+  if (isFixed && last) return last;
+  let problem;
+  try {
+    const answer = await fetch(`https://api.github.com/repos/${repository}/git/trees/${encodeURIComponent(version)}?recursive=1`, { headers: { accept: 'application/vnd.github+json' }, cache: 'no-cache' });
+    if (answer.ok) {
+      const body = await answer.json();
+      const found = { version, files: body.tree.filter((e) => e.type === 'blob' && /\.thresh(x|fx)?$/.test(e.path)).map((e) => e.path), links: Object.fromEntries(body.tree.filter((e) => e.type === 'commit').map((e) => [e.path, e.sha])) };
+      kept.set(key, found); return found;
+    }
+    problem = answer.status === 403 || answer.status === 429 ? 'GitHub answers only 60 questions an hour from one address, and they are used up. Try again later.' : `GitHub answered ${answer.status}.`;
+  } catch { problem = 'GitHub cannot be reached.'; }
+  if (last) return { ...last, isOld: true };   // what it said last time
+  throw new Error(problem);
+}
+
+async function read(url, how) {
+  const answer = await fetch(url); if (!answer.ok) throw new Error(`GitHub has no ${decodeURIComponent(url.split('/').pop())} (${answer.status}).`); return answer[how]();
+}
+
+/// The name a file's own name says, without the tag the app puts behind it.
+const title = (path) => path.split('/').pop().replace(/\.[^.]*$/, '').replace(/_[0-9A-F]{8}$/, '').replace(/_/g, ' ');
+
+export class Library {
+  /// - Parameter version: a branch, a tag or a commit of the app's repository.
+  static async open(version) {
+    const made = new Library(), app = await tree(APP, version), engine = await tree(ENGINE, app.links.Engine ?? 'main');
+    made.isOld = !!app.isOld;
+    made.scenes = app.files.filter((p) => p.startsWith(EXAMPLES) && /\.threshx?$/.test(p)).map((path) => {
+      const id = path.slice(EXAMPLES.length); return { id, folder: id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '', name: title(path), url: raw(APP, version, path) };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+    made.effectAddresses = [...engine.files.filter((p) => p.startsWith('Formulas/')).map((p) => raw(ENGINE, engine.version, p)), ...app.files.filter((p) => p.startsWith(EXAMPLES)).map((p) => raw(APP, version, p))].filter((u) => u.endsWith('.threshfx'));
+    return made;
+  }
+  /// Every effect file there is. A scene says which by its id, and only the files know theirs.
+  effects() {
+    return this.reading ??= Promise.allSettled(this.effectAddresses.map(async (url) => new EffectFile(await read(url, 'json')))).then((all) => {
+      const failed = all.filter((r) => r.status === 'rejected'); if (failed.length) { this.reading = null; console.warn('Some effect files could not be read', failed.map((r) => r.reason.message)); }
+      return all.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+    });
+  }
+  /// The file a scene means. Its own copy, where it carries one, comes before the one in the repository.
+  async effect(wanted) {
+    if (wanted.source ?? wanted.metalSource) return new EffectFile(wanted);
+    const all = (await this.effects()).filter((f) => f.kind === wanted.kind);
+    return all.find((f) => f.id === wanted.id) ?? all.find((f) => wanted.name && f.name === wanted.name) ?? null;
+  }
+  /// A scene, read, with the formulas its own may call.
+  async scene(entry) {
+    const scene = await readScene(await unpack(await read(entry.url, 'arrayBuffer')), (wanted) => this.effect(wanted));
+    return { ...scene, helpers: scene.formula ? await this.effects() : [] };
+  }
+}

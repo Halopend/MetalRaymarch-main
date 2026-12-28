@@ -1,0 +1,79 @@
+// A scene around the wearer of a headset. Each eye is drawn from its own place and with its own projection.
+//
+// Pinch or hold the trigger and move to turn the scene, use both hands to resize it, and pinch once away
+// from the menu to hide or show it. The app does the same.
+import { Pace } from './motion.js';
+import { Panel } from './xr-panel.js';
+import { add, cross, dot, scaled } from './scene-file.js';
+
+const three = (p) => [p.x, p.y, p.z], column = (m, k) => [m[k], m[k + 1], m[k + 2]];
+const STEPS = 400, HOME = [0, 0, 3];   // the wearer begins where the app's camera is, one unit a metre
+
+export const canEnter = async () => !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr').catch(() => false);
+
+export class Headset {
+  /// - Parameter page: { renderer, motion, scenes, open(entry), tick(now) }, and `ready`, `entry` and `clock`: the scene being drawn and its time.
+  constructor(page) {
+    this.page = page; this.gl = page.renderer.gl; this.hands = new Map();
+    this.panel = new Panel(this.gl, (what, scene) => { if (what === 'open') page.open(scene); else if (what === 'reset') page.motion.reset(); else if (what === 'hide') this.panel.isShown = false; else this.session?.end(); });
+  }
+  async enter(ended) {
+    // Asked for first: a headset only allows it right after a press.
+    const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local', 'hand-tracking'] }); this.session = session;
+    session.addEventListener('end', () => { this.session = null; this.hands.clear(); this.page.motion.reset(); ended(); });
+    try {
+      await this.gl.makeXRCompatible(); const layer = new XRWebGLLayer(session, this.gl, { antialias: false, depth: false, stencil: false, alpha: false });
+      session.updateRenderState({ baseLayer: layer, depthNear: 0.05, depthFar: 1000 }); this.space = await session.requestReferenceSpace('local').catch(() => session.requestReferenceSpace('viewer'));
+    } catch (problem) { await session.end(); throw problem; }
+    this.pace = new Pace(0.5, 0.2, 1000 / (session.frameRate || 90)); this.home = null; this.page.motion.reset(); this.panel.show({ isShown: true, scenes: this.page.scenes, current: this.page.entry }); this.panel.turnToCurrent();
+    session.addEventListener('selectstart', (e) => this.begin(e)); session.addEventListener('selectend', (e) => this.finish(e)); session.addEventListener('inputsourceschange', (e) => { for (const s of e.removed) this.hands.delete(s); });
+    session.requestAnimationFrame((now, frame) => this.draw(now, frame));
+  }
+  /// Where an input is and points, or null while the headset does not know.
+  read(source, frame) {
+    const ray = frame.getPose(source.targetRaySpace, this.space); if (!ray) return null; const grip = source.gripSpace && frame.getPose(source.gripSpace, this.space), m = ray.transform.matrix;
+    return { origin: three(ray.transform.position), way: scaled(column(m, 8), -1), hand: grip ? three(grip.transform.position) : null };
+  }
+  begin({ inputSource, frame }) {
+    const at = this.read(inputSource, frame), on = at && this.panel.meets(at.origin, at.way); if (on) return this.panel.press(on);
+    this.hands.set(inputSource, { last: at, since: performance.now(), way: 0 });
+  }
+  finish({ inputSource }) {
+    const hand = this.hands.get(inputSource); if (!hand) return; const isAlone = this.hands.size === 1; this.hands.delete(inputSource);
+    if (isAlone && !hand.isPair && hand.way < 0.04 && performance.now() - hand.since < 350) { this.panel.show({ isShown: !this.panel.isShown }); if (this.panel.isShown && this.head) this.panel.place(this.head.at, this.head.forward); }
+  }
+  move(frame) {
+    const { motion } = this.page, all = [...this.hands].map(([source, hand]) => ({ hand, now: this.read(source, frame) })).filter((h) => h.now), { right, up } = this.head;
+    const [a, b] = all, spread = (p, q) => p?.hand && q?.hand ? Math.hypot(...add(p.hand, scaled(q.hand, -1))) : null;
+    if (b) {
+      a.hand.isPair = b.hand.isPair = true; const before = spread(a.hand.last, b.hand.last), after = spread(a.now, b.now); if (before > 0.01 && after > 0.01) motion.zoom(Math.min(Math.max(after / before, 0.8), 1.25));
+    } else if (a?.hand.last) {
+      // By how far the hand moved, or by where it points where only that is known.
+      const { last } = a.hand, byHand = last.hand && a.now.hand, change = byHand ? add(a.now.hand, scaled(last.hand, -1)) : add(a.now.way, scaled(last.way, -1)), by = byHand ? 3 : 2, x = dot(change, right), y = dot(change, up);
+      motion.rotate(by * x, up); motion.rotate(-by * y, right); a.hand.way += Math.hypot(x, y);
+    }
+    for (const h of all) h.hand.last = h.now;
+    for (const { gamepad } of this.session.inputSources) if (gamepad?.axes.length >= 4) {   // a thumbstick turns and resizes too
+      const [, , x, y] = gamepad.axes; if (Math.abs(x) > 0.15) motion.rotate(0.02 * x, up); if (Math.abs(y) > 0.15) motion.zoom(Math.exp(-0.015 * y));
+    }
+  }
+  draw(now, frame) {
+    const { session, page, panel, gl } = this; if (!session) return; session.requestAnimationFrame((n, f) => this.draw(n, f));
+    const pose = frame.getViewerPose(this.space), layer = session.renderState.baseLayer; if (!pose || !layer) return;
+    const m = pose.transform.matrix, at = three(pose.transform.position), forward = scaled(column(m, 8), -1); this.home ??= at; this.head = { at, forward, right: column(m, 0), up: column(m, 4) };
+    if (!panel.middle || this.isNew !== session) { panel.place(at, forward); this.isNew = session; }
+    this.move(frame); this.pace.frame(now); page.tick(now);
+    let pointer = null; for (const s of session.inputSources) { const i = s.targetRayMode === 'gaze' ? null : this.read(s, frame); pointer ??= i && panel.meets(i.origin, i.way); }
+    if (panel.current !== page.entry || panel.note !== page.note) panel.show({ current: page.entry, note: page.note }); panel.refresh(pointer);
+    const world = (p) => add(add(p, scaled(this.home, -1)), HOME), viewer = world(at), { ready } = page;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    const eyes = pose.views.map((view) => ({ view, part: layer.getViewport(view) })).filter((e) => e.part?.width);
+    if (ready) page.renderer.fit(Math.max(...eyes.map((e) => e.part.width)), Math.max(...eyes.map((e) => e.part.height)));   // once: a change of size would stall
+    for (const { view, part } of eyes) {
+      const e = view.transform.matrix, p = view.projectionMatrix, target = { frame: layer.framebuffer, x: part.x, y: part.y, width: part.width, height: part.height };
+      const window = [(p[8] - 1) / p[0], (p[9] - 1) / p[5], 2 / p[0], 2 / p[5]];
+      if (ready) page.renderer.draw(ready, page.motion.view(world(three(view.transform.position)), column(e, 0), column(e, 4), scaled(column(e, 8), -1), window, viewer), [part.width, part.height].map((x) => Math.max(Math.round(x * this.pace.scale), 16)), target, { time: page.clock, steps: STEPS });
+      gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.viewport(part.x, part.y, part.width, part.height); panel.draw(p, view.transform.inverse.matrix);
+    }
+  }
+}
