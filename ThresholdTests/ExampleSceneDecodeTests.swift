@@ -155,6 +155,8 @@ struct ExampleSceneDecodeTests {
         #expect(preset.sceneState?.audioReactive == audio)
         let source = try CustomShaderCompiler.synthesizeSource(fractal: de, spaceWarp: nil)
         #expect(source.contains("float DE_Kleinian_Dist("))
+        // The look depends on this formula letting rays through the kaleidoscope's cuts. Do not correct it.
+        #expect(de.sourceHash == "7bc69761fb53457c0a515869fc02e2abc881524493ba0f5f24c77a68c50967f4")
     }
 
     @Test("Only an untouched Clowning Around seed adopts the embedded formula")
@@ -189,14 +191,14 @@ struct ExampleSceneDecodeTests {
         #expect(PresetManager.upgradingClowningAround(old, from: bundled) == nil)
     }
 
-    @Test("A saved Clowning Around with the first formula takes the corrected one and keeps its values")
-    func clowningAroundFormulaFix() throws {
+    @Test("A saved Clowning Around with the joined formula takes the original back and keeps its values")
+    func clowningAroundFormulaRestored() throws {
         let bundled = try clowningAround()
         var saved = bundled
         saved.updatedAt = saved.createdAt.addingTimeInterval(100)
         saved.formulaParamValues?[0] = -0.5
-        saved.embeddedFormula?.metalSource = try String(contentsOf: Self.examplesDir.appendingPathComponent("../../ThresholdTests/Fixtures/ClowningAroundFirst.metal.txt"), encoding: .utf8)
-        #expect(saved.embeddedFormula?.sourceHash == PresetManager.firstClowningAroundHash)
+        saved.embeddedFormula?.metalSource = try String(contentsOf: Self.examplesDir.appendingPathComponent("../../ThresholdTests/Fixtures/ClowningAroundJoined.metal.txt"), encoding: .utf8)
+        #expect(saved.embeddedFormula?.sourceHash == PresetManager.joinedClowningAroundHash)
         let updated = try #require(PresetManager.upgradingClowningAround(saved, from: bundled))
         #expect(updated.embeddedFormula?.metalSource == bundled.embeddedFormula?.metalSource)
         #expect(updated.formulaParamValues == saved.formulaParamValues)

@@ -39,6 +39,15 @@ struct EngineShadersTests {
         #expect(drawn > 40); #expect(missing.isEmpty, "\(missing.count) of \(drawn): \(missing.sorted().joined(separator: ", "))")
     }
 
+    @Test("Clowning Around is left to the Standard Engine, whose steps make its look")
+    func clowningAround() throws {
+        let scenes = PresetManager.bundledPresetsForBenchmark(), clowning = try #require(scenes.first { $0.name == "Clowning Around" }), dancing = try #require(scenes.first { $0.name == "Dancing Math" })
+        #expect(!EngineTrial.mayDraw(Self.snapshot(clowning)))
+        #expect(EngineTrial.mayDraw(Self.snapshot(dancing)))
+        // So the scene waits for that engine's shader before it opens.
+        #expect(!EngineTrial.canRead(clowning.embeddedFormula, .standard))
+    }
+
     @Test("Every surface effect of the app is there for any scene, also with one of its atmospheres")
     func effects() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { return }

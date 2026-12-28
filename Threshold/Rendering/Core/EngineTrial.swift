@@ -168,12 +168,12 @@ final class EngineTrial: @unchecked Sendable {
             }
         }
     }
-    /// Whether it can read a scene's formula and effects, before anything is compiled. Without a formula the fractal is the app's own.
+    /// Whether it can read a scene's formula and effects, and is meant to, before anything is compiled. Without a formula the fractal is the app's own.
     static func canRead(_ formula: EmbeddedFormula?, _ surface: SurfaceEffectConfig) -> Bool {
         let effects = EngineEffects(surface)
         do {
             if let formula, !formula.isBundledConstructionPrimitive {
-                guard formula.effectKind == .fractal else { return false }
+                guard formula.effectKind == .fractal, !drawnByStepping.contains(formula.id) else { return false }
                 _ = try FormulaFile(data: EngineEffects.file(formula, kind: "fractal"), helpers: helpers)
             }
             if let surface = effects.surface { _ = try SurfaceFile(data: EngineEffects.file(surface, kind: "surface")) }
@@ -331,8 +331,13 @@ final class EngineTrial: @unchecked Sendable {
         }
     }
 
+    /// Formulas whose look is made by the other renderer's own steps. Clowning Around's rays slip through the cuts of
+    /// its kaleidoscope on purpose, and where they come out depends on every step. This engine's steps give noise there.
+    static let drawnByStepping: Set<String> = ["com.puppypower.threshold.clowningAround"]
+
     /// Whether the engine probably draws this scene, known before the frame's uniforms are.
     static func mayDraw(_ settings: RenderSettingsSnapshot) -> Bool {
+        if let formula = settings.formulaDefinition, drawnByStepping.contains(formula.id) { return false }
         let isOwn = settings.fractalType == .custom ? settings.formulaDefinition?.effectKind == .fractal
             : (names[settings.fractalType] != nil || settings.fractalType == .constructionPrimitive) && (settings.shaderBinding == nil || settings.surfaceEffect.needsCustomLibrary && settings.formulaDefinition == nil)
         return isOwn && settings.scenePrimitives.isEmpty && TransformStep.chain(steps(settings)).missing == 0

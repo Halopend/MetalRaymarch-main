@@ -1,0 +1,102 @@
+// Clowning Around. Apply the original domain transforms once, before the
+// Kleinian loop. The fourth lane carries the distance divisor for both paths.
+// Let the marcher stop at the same octave boundaries as the live stack.
+#define THRESHOLD_CUSTOM_RADIAL_REPEAT float2(0.7255769968f, 0.0f)
+
+FORCE_INLINE float4 clowningAroundDomain(float3 p, bool across, thread float& bend, thread float& gap) {
+    // Scale Repeat, factor 2.0659227, phase zero.
+    const float2 repeatParams = THRESHOLD_CUSTOM_RADIAL_REPEAT;
+    const float repeatAmount = 0.15138534f;
+    float radius = length(p);
+    float octave = floor(log(max(radius, 1e-10f)) / repeatParams.x - repeatParams.y);
+    float scale = exp(-(octave + repeatParams.y) * repeatParams.x);
+    float divisor = max(mix(1.0f, scale, repeatAmount), 1e-3f);
+    if (radius >= 1e-10f) p = mix(p, p * scale, repeatAmount);
+
+    // Legacy eight-way Kaleidoscope about Y. Keep the signed wrap at
+    // each edge: the Kleinian cross-section depends on the sign of z.
+    const float segment = 0.39269906282f; // original packed Float.pi / 8
+    float r = length(p.xz);
+    float angle = r == 0.0f ? 0.0f : atan2(p.z, p.x);
+    float a = fmod(fabs(angle) + segment, 2.0f * segment) - segment;
+    gap = r * sin(segment - fabs(a));   // to the edge of the wedge
+    if (across) a -= a < 0.0f ? -2.0f * segment : 2.0f * segment;   // as the next wedge sees it
+    float c;
+    float s = sincos(a, c);
+    p.xz = float2(c, s) * r;
+
+    // Single Box Fold on all three axes.
+    const float3 limit = float3(1.938062f);
+    p = clamp(p, -limit, limit) * 2.0f - p;
+
+    // Sphere Inversion about the origin, radius 2.2428055.
+    float factor = clamp(5.03017664f / max(dot(p, p), 1e-6f), 0.05f, 20.0f);
+    float inversion = mix(1.0f, factor, 0.80227697f);
+    // The inversion stretches more further in: a step of d / (divisor + bend * d) allows for it.
+    bend = factor < 20.0f ? divisor / max(length(p), 1e-3f) : 0.0f;
+    return float4(p * inversion, divisor * inversion);
+}
+
+// The domain jumps at the edge of each wedge, `gap` away, and a surface may stand
+// right in that cut. So a step longer than the gap looks at the shape beyond the
+// edge as well, and is never longer than both allow. Inside the shape the cut is
+// the surface whenever the other side is empty.
+FORCE_INLINE bool clowningAroundLooks(float step, float gap) { return step > gap || step < 0.0f; }
+FORCE_INLINE float clowningAroundJoined(float step, float other, float gap) {
+    if (step < 0.0f) return other > 0.0f ? max(step, -gap) : step;
+    return min(step, max(gap, other));
+}
+
+FORCE_INLINE float DE_ClowningAround(float3 pos, FormulaParams fp, float3x3 rot,
+                                     int iterations, int colorIterations,
+                                     thread OrbitData& orbit) {
+    float bend, gap;
+    float4 domain = clowningAroundDomain(pos, false, bend, gap);
+    float d = DE_Kleinian(domain.xyz, fp, rot, iterations, colorIterations, orbit);
+    float step = d / (domain.w + bend * max(d, 0.0f));
+    if (!clowningAroundLooks(step, gap)) return step;
+    OrbitData other;
+    domain = clowningAroundDomain(pos, true, bend, gap);
+    d = DE_Kleinian(domain.xyz, fp, rot, iterations, colorIterations, other);
+    float joined = clowningAroundJoined(step, d / (domain.w + bend * max(d, 0.0f)), gap);
+    if (joined < step) orbit = other;
+    return joined;
+}
+
+FORCE_INLINE float DE_ClowningAround_Dist(float3 pos, FormulaParams fp, float3x3 rot,
+                                          int iterations) {
+    float bend, gap;
+    float4 domain = clowningAroundDomain(pos, false, bend, gap);
+    float d = DE_Kleinian_Dist(domain.xyz, fp, rot, iterations);
+    float step = d / (domain.w + bend * max(d, 0.0f));
+    if (!clowningAroundLooks(step, gap)) return step;
+    domain = clowningAroundDomain(pos, true, bend, gap);
+    d = DE_Kleinian_Dist(domain.xyz, fp, rot, iterations);
+    return clowningAroundJoined(step, d / (domain.w + bend * max(d, 0.0f)), gap);
+}
+
+// Keep the original Kleinian lighting. Difference reduced, unscaled probes
+// against the full-iteration hit in the same folded coordinates. In the cut
+// between two wedges that shape has no surface, so the joined one is probed.
+FORCE_INLINE float clowningAroundProbe(float3 pos, FormulaParams fp, int iterations) {
+    float bend, gap;
+    return DE_Kleinian_Dist(clowningAroundDomain(pos, false, bend, gap).xyz, fp, fp.rotMatrix1, iterations);
+}
+
+#define THRESHOLD_CUSTOM_NORMAL_GRADIENT clowningAroundGradient
+FORCE_INLINE float3 clowningAroundGradient(float3 pos, FormulaParams fp, int iterations,
+                                           float e, float hitDistance) {
+    float bend, gap;
+    float4 domain = clowningAroundDomain(pos, false, bend, gap);
+    // The hit's distance, with its step length taken back.
+    float center = hitDistance * domain.w / max(1.0f - bend * max(hitDistance, 0.0f), 0.1f);
+    if (gap < 4.0f * e) {
+        float3x3 none = fp.rotMatrix1;
+        return float3(DE_ClowningAround_Dist(pos + float3(e, 0, 0), fp, none, iterations) - DE_ClowningAround_Dist(pos - float3(e, 0, 0), fp, none, iterations),
+                      DE_ClowningAround_Dist(pos + float3(0, e, 0), fp, none, iterations) - DE_ClowningAround_Dist(pos - float3(0, e, 0), fp, none, iterations),
+                      DE_ClowningAround_Dist(pos + float3(0, 0, e), fp, none, iterations) - DE_ClowningAround_Dist(pos - float3(0, 0, e), fp, none, iterations));
+    }
+    return float3(clowningAroundProbe(pos + float3(e, 0, 0), fp, iterations),
+                  clowningAroundProbe(pos + float3(0, e, 0), fp, iterations),
+                  clowningAroundProbe(pos + float3(0, 0, e), fp, iterations)) - center;
+}
