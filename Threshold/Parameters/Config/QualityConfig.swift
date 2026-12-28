@@ -67,8 +67,7 @@ enum BoundToSpaceMode: Int, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// User-facing render-detail budgets. The iPhone tiers are derived from the
-/// platform ceiling so changing the device's maximum shifts every tier with it.
+/// User-facing render-detail budgets. iPhone and iPad have two more tiers below Low.
 enum DetailBudgetPreset: String, CaseIterable, Identifiable, Sendable {
     case minimum
     case veryLow
@@ -109,24 +108,13 @@ enum DetailBudgetPreset: String, CaseIterable, Identifiable, Sendable {
     }
 
     var scale: Float {
-        let ceiling = QualityConfig.maximumResolutionScale
         switch self {
         case .minimum: return QualityConfig.minimumResolutionScale
-        case .veryLow: return ceiling * 0.4
+        case .veryLow: return 0.20
         case .low: return QualityConfig.lowPresetResolutionScale
-        case .medium:
-            #if os(iOS)
-            return ceiling * (2.0 / 3.0)
-            #else
-            return 0.50
-            #endif
-        case .high:
-            #if os(iOS)
-            return ceiling * (5.0 / 6.0)
-            #else
-            return 0.75
-            #endif
-        case .full: return ceiling
+        case .medium: return 0.50
+        case .high: return 0.75
+        case .full: return QualityConfig.maximumResolutionScale
         }
     }
 }
@@ -141,11 +129,12 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// Fresh-install input scale. The Mac starts at 50%: with Temporal
     /// anti-aliasing that had the lowest error for its GPU time (Dec 2026,
     /// against a 4x supersampled frame), and at 33% near-horizontal edges
-    /// stepped while the camera turned. The iOS renderer allows a smaller
-    /// budget and starts at 25%.
+    /// stepped while the camera turned. iPhone and iPad start at full
+    /// resolution, with no upscaling (Yean's choice, Dec 2026). An installed
+    /// app keeps its saved scale.
     static var defaultResolutionScale: Float {
         #if os(iOS)
-        0.25
+        1.0
         #else
         0.50
         #endif
@@ -171,15 +160,9 @@ struct QualityConfig: Codable, Equatable, Sendable {
         #endif
     }
 
-    /// Maximum detail budget for this platform. The iPhone renderer caps its
-    /// render input at half-size; other platforms retain their full-resolution top.
-    static var maximumResolutionScale: Float {
-        #if os(iOS)
-        0.50
-        #else
-        1.0
-        #endif
-    }
+    /// Full resolution: every display pixel is rendered and nothing is
+    /// upscaled. iPhone and iPad stopped at half size until Dec 2026.
+    static let maximumResolutionScale: Float = 1.0
 
     static var halfResolutionScale: Float { maximumResolutionScale / 2 }
 
@@ -188,8 +171,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
         (48...52).contains(displayedResolutionPercent(scale)) ? halfResolutionScale : scale
     }
 
-    /// Display resolution as a percentage of the platform's available budget.
-    /// On iPhone a 0.50 render scale is the full 100% detail budget.
+    /// Display resolution as a percentage of full resolution.
     static func displayedResolutionPercent(_ scale: Float) -> Int {
         guard scale.isFinite, maximumResolutionScale > 0 else { return 0 }
         let relativeScale = min(1, max(0, scale / maximumResolutionScale))

@@ -499,8 +499,10 @@ final class MetalFXModeSetting {
         }
         /// Temporal at 50% had the lowest error for its GPU time on the
         /// owner's M1 Pro (Dec 2026 comparison against a 4x supersampled frame).
+        /// iPhone and iPad start at full resolution, where there is nothing to
+        /// upscale and Edge AA is what runs.
         static var defaultMethod: Method {
-            #if os(iOS) && !canImport(MetalFX)
+            #if os(iOS)
             .edge
             #else
             .temporal
