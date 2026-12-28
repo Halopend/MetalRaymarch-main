@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fly through the Kleinian map</title>
+<meta name="description" content="Three of the numbers behind a Kleinian fractal as a space you move through by hand, with the cliffs as glowing walls. On a flat screen or in a VR headset.">
+<link rel="icon" type="image/png" href="../media/favicon-64.png">
+<style>
+:root{color-scheme:dark;--bg:#0c0d10;--ink:#f1f1ee;--dim:#a4a7ae;--line:#2b2e35;--field:#1a1c21;--x:#ff7a66;--y:#5fd98a;--z:#6fb0ff}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1400px;margin:auto;padding:16px}h1{font-size:32px;line-height:1.05;margin:0 0 6px;font-weight:650}p{margin:0;color:var(--dim);max-width:70ch}
+.back a{color:#ff8aab;display:inline-block;padding:8px 0}
+#stage{position:relative;height:min(62svh,760px);min-height:300px;margin:14px 0;border-radius:10px;overflow:hidden;background:#07070b}#view{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+button,select{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 13px;cursor:pointer}button:hover,select:hover{border-color:#5a5f6b}button:disabled{opacity:.45;cursor:default}
+#enter{background:#ff5a8a;border-color:#ff5a8a;color:#16060c;font-weight:600}:focus-visible{outline:2px solid #45d6b5;outline-offset:2px}
+.s{display:grid;grid-template-columns:130px minmax(0,1fr) 56px;gap:10px;align-items:center;max-width:720px}.s input{width:100%;height:44px;margin:0;accent-color:var(--c)}.s label{color:var(--c)}.s output{text-align:right;font-variant-numeric:tabular-nums}
+#say{min-height:1.45em;color:var(--ink);margin-bottom:12px}.how{display:grid;gap:8px 30px;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));border-top:1px solid var(--line);margin-top:16px;padding-top:16px;font-size:15px}
+</style></head><body><main>
+<p class="back"><a href="../#experiments">Experiments</a></p>
+<h1>Fly through the map</h1><p>Three of the eight numbers become a block of space. Move the ball through it and the fractal in the window follows. The glowing walls are cliffs, where a small move changes the shape a lot.</p>
+<div id="stage"><canvas id="view" aria-label="The fractal in a window, beside a block with glowing walls and a ball. Drag the ball to move, or drag the block to turn it. The sliders below do the same."></canvas></div>
+<div class="row"><button id="enter" disabled>Enter VR</button><select id="scene" aria-label="Start from a scene"></select><select id="set" aria-label="Which three numbers"></select><button id="home">Back to the scene</button><button id="copy">Copy numbers</button></div>
+<p id="say" role="status"></p><div id="sliders"></div>
+<div class="how"><p>In a headset, pinch and move your hand to move the ball. The window and the block stay where they are, so you never move yourself.</p><p>Pinch with both hands to carry the block, and pull them apart to make it larger. You can put your head inside it. Pinch while looking at a button to press it.</p><p>The other five numbers stay where the scene has them. Scenes that use space transforms are left out, and colors show distance, not the scene's own colors.</p></div>
+</main><script>
+const SCENES=[{"n":"Blinky (Dusty Remix)","p":[-0.00416,-1.38912,-1.90006,3.0,0.8036,0.89335,1.40295,1.56124],"q":[-0.348637,-0.455596,0.494186,0.653196],"o":[1.73083,0.38261,-4.39986],"s":2.53618,"b":1.8,"k":0},{"n":"Klienian","p":[-1.482,2.0,-0.60195,2.96643,1.237,2.0,2.0,4.0],"q":[0.358999,-0.366607,-0.600528,0.613258],"o":[0.0,0.0,0.0],"s":1.11072,"b":2.5,"k":0},{"n":"A Space Ring Odyssey","p":[-0.03958,-0.06266,-0.20707,0.69,-1.02015,-0.95994,1.00542,0.84],"q":[-0.1,-0.105843,-0.069198,0.986919],"o":[0.48285,2.53621,-1.11082],"s":2.12596,"b":1.6496,"k":0},{"n":"Blooming Blue","p":[-0.44889,-0.71276,-1.41295,3.0,1.79307,1.93837,-0.0099,1.56124],"q":[0.007757,-0.713318,0.000547,0.700797],"o":[0.3625,12.95634,-7.34692],"s":3.31964,"b":1.6496,"k":0},{"n":"Buggy Groove","p":[0.51699,-0.1913,-1.39787,3.0,1.78211,1.86939,0.07376,1.60707],"q":[-0.161565,0.694159,0.178925,-0.678252],"o":[0.24406,-4.62038,-3.24558],"s":4.52249,"b":1.6496,"k":0},{"n":"Crystal Palace","p":[-0.48409,-0.1913,-1.39787,3.0,1.78211,-0.48179,0.10999,1.56124],"q":[-0.64258,-0.191471,0.704482,0.232669],"o":[0.10291,-4.62038,2.08931],"s":1.63953,"b":1.6496,"k":0},{"n":"Flowers","p":[-0.25763,-0.33708,-1.1894,3.0,1.95326,1.06604,-0.68723,1.56124],"q":[0.980358,0.037431,0.06245,-0.183294],"o":[2.03897,-38.00143,-45.78923],"s":78.42899,"b":1.8,"k":0},{"n":"Kettle","p":[0.36445,0.32462,1.01496,2.99951,-1.32042,-1.11816,1.16543,3.99986],"q":[-0.374256,-0.304382,0.679569,0.552694],"o":[1.74315,0.46784,-3.19505],"s":1.81304,"b":0.9181,"k":1},{"n":"Ladybug Two","p":[2.0,-1.30632,-1.99608,3.0,1.8708,1.19151,-0.02994,1.56124],"q":[-0.350502,-0.558651,0.38206,0.64737],"o":[-0.52163,1.34128,-4.8806],"s":0.815,"b":1.8,"k":1},{"n":"Pace Yourself","p":[-0.22258,-0.1913,-1.39787,3.0,1.78211,0.34978,0.07376,1.56124],"q":[-0.661506,-0.193375,0.689223,0.22358],"o":[0.10291,-4.62038,2.08931],"s":1.63953,"b":1.6496,"k":0},{"n":"Skeleton Accordian","p":[0.17705,0.18193,-1.84052,3.0,1.78211,0.34978,0.07376,1.56124],"q":[-0.719248,-0.092857,0.679978,0.108115],"o":[-0.03251,-4.62038,-4.54523],"s":1.63953,"b":1.6496,"k":0},{"n":"Wings","p":[-0.27632,-0.1913,-1.39787,3.0,1.78211,0.44587,0.07376,1.56124],"q":[0.099681,0.705708,-0.077752,-0.697133],"o":[0.10291,-4.62038,-6.06997],"s":1.53816,"b":1.6496,"k":0}];
+
+{
+const $=i=>document.getElementById(i),LONG=['Fold Min X','Fold Min Y','Fold Min Z','Sphere Fold','Fold Max X','Fold Max Y','Fold Max Z','Cylinder Radius'],LO=[-2,-2,-2,.01,-2,-2,-2,.01],HI=[2,2,2,3,2,2,2,4];
+const SETS=[['Fold Max X, Y, Z',[4,5,6]],['Fold Min X, Y, Z',[0,1,2]],['Sphere, Cylinder, Fold Max Z',[3,7,6]]],TINT=[[1,.48,.4],[.37,.85,.54],[.44,.69,1]],N=40,F=6;
+const clamp=(x,a=0,b=1)=>Math.min(Math.max(x,a),b),toU=p=>p.map((v,i)=>(v-LO[i])/(HI[i]-LO[i])),toP=u=>u.map((v,i)=>LO[i]+v*(HI[i]-LO[i]));
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]],sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],mul=(a,k)=>[a[0]*k,a[1]*k,a[2]*k],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],len=a=>Math.hypot(...a),unit=a=>mul(a,1/(len(a)||1));
+const about=(k,t)=>{const[x,y,z]=unit(k),c=Math.cos(t),s=Math.sin(t),d=1-c;return v=>add(add(mul(v,c),mul(cross([x,y,z],v),s)),mul([x,y,z],dot([x,y,z],v)*d));};
+const S={scene:SCENES.find(s=>s.n==='A Space Ring Odyssey'),set:0,u:null,aim:null};S.u=toU(S.scene.p);S.aim=[...S.u];
+const axes=()=>SETS[S.set][1];
+
+// ── Shaders. de() is the formula, from Threshold/Formulas/Kleinian/Kleinian.h ──
+const HEAD=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;precision highp sampler3D;
+`,DE=HEAD+`float de(vec3 q,vec3 a,vec3 b,float sph,float cr,int n,bool skip){
+  bool guard=!skip&&any(greaterThan(a,b));float w=1.,inv=1.,near=1e20;
+  for(int i=0;i<n;i++){q=2.*min(max(q,a),b)-q;float r=dot(q,q);
+    if(guard){near=min(near,r*inv*inv);inv*=min(max(r,1e-6)/sph,1.);}
+    float k=max(sph/max(r,1e-6),1.);q*=k;w*=k;}
+  float r2=dot(q.xy,q.xy),r=sqrt(r2),d=.7*max(r-cr,r*q.z*inversesqrt(max(r2+q.z*q.z,1e-12)))/max(w,1e-6);
+  return guard?min(d,.5*sqrt(near)):d;}
+uniform vec3 eye;uniform mat3 turn;uniform float size,bubble;uniform bool skip;uniform float base[8];
+`;
+const FULL=`#version 300 es
+void main(){gl_Position=vec4(vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.,0,1);}`;
+const TILES=DE+`uniform ivec3 ax;uniform int slice;uniform float lo[8],hi[8];out vec4 o;const int N=${N},F=${F};
+void main(){ivec2 g=ivec2(gl_FragCoord.xy),T=ivec2(3*F,2*F),c=g/T,s=g-c*T,f=s/F;vec2 uv=(vec2(s-f*F)+.5)/float(F)*2.-1.;int face=f.y*3+f.x;float p[8];
+  for(int i=0;i<8;i++){p[i]=base[i];if(i==ax.x)p[i]=mix(lo[i],hi[i],(float(c.x)+.5)/float(N));if(i==ax.y)p[i]=mix(lo[i],hi[i],(float(c.y)+.5)/float(N));if(i==ax.z)p[i]=mix(lo[i],hi[i],(float(slice)+.5)/float(N));}
+  vec3 d=face==0?vec3(uv,-1):face==1?vec3(1,uv.y,uv.x):face==2?vec3(-uv.x,uv.y,1):face==3?vec3(-1,uv.y,-uv.x):face==4?vec3(uv.x,1,uv.y):vec3(uv.x,-1,-uv.y);
+  vec3 rd=turn*normalize(d),a=vec3(p[0],p[1],p[2]),b=vec3(p[4],p[5],p[6]);float t=bubble,e;bool hit=false;
+  for(int i=0;i<110&&t<40.;i++){e=de(eye+t/size*rd,a,b,p[3],p[7],8,skip)*size;if(e<.03*t){hit=true;break;}t+=e;}o=vec4(hit?bubble/t:0.,0,0,1);}`;
+const DIFF=HEAD+`uniform sampler2D here,next;out vec4 o;const int N=${N},F=${F};
+void main(){ivec2 c=ivec2(gl_FragCoord.xy),T=ivec2(3*F,2*F),dx=ivec2(c.x+1<N?1:-1,0),dy=ivec2(0,c.y+1<N?1:-1);vec3 s=vec3(0);
+  for(int j=0;j<T.y;j++)for(int i=0;i<T.x;i++){ivec2 q=c*T+ivec2(i,j);float v=texelFetch(here,q,0).r;s+=abs(v-vec3(texelFetch(here,q+dx*T,0).r,texelFetch(here,q+dy*T,0).r,texelFetch(next,q,0).r));}
+  o=vec4(length(s/float(T.x*T.y)/.35*float(N))/30.,0,0,1);}`;
+// Flat pieces in the room: a corner is middle + x·across + y·upwards
+const PIECE=`#version 300 es
+uniform mat4 projection,look;uniform vec3 middle,across,upwards;uniform float grow;out vec2 uv;out vec3 at;
+void main(){vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1);uv=vec2(c.x,1.-c.y);at=middle+((c.x-.5)*across+(c.y-.5)*upwards)*grow;gl_Position=projection*look*vec4(at,1);}`;
+const WINDOW=DE+`uniform vec3 from,head,base0,base1,base2;uniform float px;in vec2 uv;in vec3 at;out vec4 o;
+void main(){vec3 d=normalize(at-from),rd=turn*vec3(dot(d,base0),dot(d,base1),dot(d,base2)),w=from-head;float k=dot(w,d),t=max(-k+sqrt(max(k*k-dot(w,w)+bubble*bubble,0.)),0.),first=t,e;
+  vec3 a=vec3(base[0],base[1],base[2]),b=vec3(base[4],base[5],base[6]);bool hit=false;
+  for(int i=0;i<220&&t<60.;i++){e=de(eye+t/size*rd,a,b,base[3],base[7],12,skip)*size;if(e<.5*px*t){hit=true;break;}t+=e;}
+  vec3 c=vec3(.012,.012,.018);
+  if(hit){vec3 q=eye+t/size*rd,n;float h=.7*px*t/size;const vec2 j=vec2(1,-1);
+    n=normalize(j.xyy*de(q+j.xyy*h,a,b,base[3],base[7],12,skip)+j.yyx*de(q+j.yyx*h,a,b,base[3],base[7],12,skip)+j.yxy*de(q+j.yxy*h,a,b,base[3],base[7],12,skip)+j.xxx*de(q+j.xxx*h,a,b,base[3],base[7],12,skip)+1e-12);
+    if(t<=first*1.001)n=-rd;vec3 L=turn*normalize(vec3(.4,.65,.7));float v=pow((.16+.84*max(dot(n,L),0.)+.12*max(-dot(n,L),0.))*exp(-(t-first)/16.),.75);
+    c=mix(vec3(.03,.01,.09),vec3(.45,.09,.42),smoothstep(0.,.35,v));c=mix(c,vec3(.95,.36,.30),smoothstep(.3,.65,v));c=mix(c,vec3(1.,.86,.62),smoothstep(.62,1.,v));}
+  o=vec4(pow(c,vec3(1./1.35)),1);}`;
+// The block, drawn on the inside of its far sides so that a head can be in it
+const BOX=`#version 300 es
+uniform mat4 projection,look;uniform vec3 middle;uniform mat3 stand;uniform float wide;out vec3 q;
+void main(){int f=gl_VertexID/6,v=gl_VertexID%6;v=v<3?v:v==3?2:v==4?1:3;vec2 c=vec2(v&1,v>>1)-.5;float s=f<3?.5:-.5;if(s<0.)c.x=-c.x;int k=f%3;q=k==0?vec3(s,c):k==1?vec3(c.y,s,c.x):vec3(c,s);gl_Position=projection*look*vec4(middle+stand*(q*wide),1);}`;
+const FOG=HEAD+`uniform sampler3D rate;uniform vec3 from,ball;in vec3 q;out vec4 o;
+void main(){vec3 d=q-from;float far=length(d);d/=far;vec3 i=1./(d+vec3(equal(d,vec3(0)))*1e-6),a=(-.5-from)*i,b=(.5-from)*i,lo=min(a,b);float near=max(max(max(lo.x,lo.y),lo.z),0.);
+  float h=max(far-near,0.)/56.,t=near+h*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec3 c=vec3(0);float left=1.;
+  for(int k=0;k<56;k++){vec3 p=from+d*t;float v=texture(rate,p+.5).r,s=smoothstep(.12,.9,v),m=1.-exp(-h*(s*s*22.+v*.15));vec3 g=mix(vec3(.06,.26,.6),vec3(.3,.62,1.),smoothstep(.1,.5,v));g=mix(g,vec3(1),smoothstep(.5,1.,v));c+=left*m*g;left*=1.-m;t+=h;if(left<.02)break;}
+  o=vec4(c,1.-left);}`;
+const COPY=HEAD+`uniform sampler2D x;uniform vec4 port;uniform vec2 used;out vec4 o;void main(){o=texture(x,(gl_FragCoord.xy-port.xy)/port.zw*used);}`;
+const SHEET=HEAD+`uniform sampler2D x;in vec2 uv;in vec3 at;out vec4 o;void main(){o=texture(x,uv);if(o.a<.02)discard;}`;
+const PLAIN=HEAD+`uniform vec4 tint;in vec2 uv;in vec3 at;out vec4 o;void main(){o=tint;}`;
+const BALL=HEAD+`uniform sampler3D rate;uniform vec3 ball;in vec2 uv;in vec3 at;out vec4 o;void main(){vec2 p=uv*2.-1.;float r=dot(p,p);if(r>1.)discard;float v=texture(rate,ball).r;vec3 n=vec3(p.x,-p.y,sqrt(1.-r));o=vec4(mix(vec3(1.,.42,.3),vec3(1),smoothstep(.3,.9,v))*(.55+.45*max(dot(n,normalize(vec3(.3,.7,.6))),0.)),1);if(r>.8)o.rgb*=.25;}`;
+
+const canvas=$('view'),gl=canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'high-performance',xrCompatible:!!navigator.xr});
+if(!gl||!gl.getExtension('EXT_color_buffer_float'))$('say').textContent='This browser cannot draw the map: it needs WebGL 2 with float textures.';
+else{
+const program=(v,f)=>{const p=gl.createProgram();for(const[k,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(k);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h);}gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));const at={};return{p,at:k=>at[k]??=gl.getUniformLocation(p,k)};};
+const G={tiles:program(FULL,TILES),diff:program(FULL,DIFF),window:program(PIECE,WINDOW),show:program(PIECE,COPY),fog:program(BOX,FOG),fogShow:program(BOX,COPY),sheet:program(PIECE,SHEET),plain:program(PIECE,PLAIN),ball:program(PIECE,BALL)};
+const empty=gl.createVertexArray();gl.bindVertexArray(empty);
+const texture=(format,w,h,filter)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,format,w,h);for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,filter],[gl.TEXTURE_MAG_FILTER,filter],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);const b=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,b);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,b,w,h};};
+const TW=N*3*F,TH=N*2*F,pair=[texture(gl.R16F,TW,TH,gl.NEAREST),texture(gl.R16F,TW,TH,gl.NEAREST)];
+const rate=gl.createTexture();gl.bindTexture(gl.TEXTURE_3D,rate);gl.texStorage3D(gl.TEXTURE_3D,1,gl.R8,N,N,N);for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_R,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_3D,k,v);const layer=gl.createFramebuffer();
+let rooms=null;const room=(w,h)=>{if(rooms&&rooms[0].w>=w&&rooms[0].h>=h)return rooms;const W=Math.max(w,rooms?.[0].w??0),H=Math.max(h,rooms?.[0].h??0);for(const r of rooms??[]){gl.deleteTexture(r.t);gl.deleteFramebuffer(r.b);}return rooms=[0,1].map(()=>texture(gl.RGBA8,W,H,gl.LINEAR));};
+
+// ── Where the scene's viewer stands ──
+const rows=([x,y,z,w])=>[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w),2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w),2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)];
+function common(g,off,p){const s=S.scene,m=rows(s.q),v=sub(add(off,[0,0,3]),s.o);gl.useProgram(g.p);gl.uniform3fv(g.at('eye'),[0,1,2].map(i=>(m[i]*v[0]+m[i+3]*v[1]+m[i+6]*v[2])/s.s));gl.uniformMatrix3fv(g.at('turn'),false,m);gl.uniform1f(g.at('size'),s.s);gl.uniform1f(g.at('bubble'),s.b);gl.uniform1i(g.at('skip'),s.k);gl.uniform1fv(g.at('base'),p);}
+
+// ── The walls: how much the shape changes from each of 40×40×40 settings to its neighbours, a share each frame ──
+const walls={key:'',slice:0,y:0,budget:120000};
+function build(){const key=S.scene.n+S.set;if(walls.key!==key){walls.key=key;walls.slice=0;walls.y=0;walls.made=false;walls.p=[...S.scene.p];for(let z=0;z<N;z++){gl.bindFramebuffer(gl.FRAMEBUFFER,layer);gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,rate,0,z);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);}}
+  if(walls.made)return false;const h=Math.min(Math.max(4,Math.floor(walls.budget/TW)),TH-walls.y),into=pair[walls.slice%2];for(const k of[gl.BLEND,gl.DEPTH_TEST,gl.CULL_FACE])gl.disable(k);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,into.b);gl.viewport(0,0,TW,TH);gl.enable(gl.SCISSOR_TEST);gl.scissor(0,walls.y,TW,h);const g=G.tiles;common(g,[0,0,0],walls.p);gl.uniform3i(g.at('ax'),...axes());gl.uniform1i(g.at('slice'),walls.slice);gl.uniform1fv(g.at('lo'),LO);gl.uniform1fv(g.at('hi'),HI);gl.drawArrays(gl.TRIANGLES,0,3);gl.disable(gl.SCISSOR_TEST);walls.y+=h;
+  if(walls.y>=TH){walls.y=0;if(walls.slice){const put=(z,here,next)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,layer);gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,rate,0,z);gl.viewport(0,0,N,N);gl.useProgram(G.diff.p);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,next.t);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,here.t);gl.uniform1i(G.diff.at('here'),0);gl.uniform1i(G.diff.at('next'),1);gl.drawArrays(gl.TRIANGLES,0,3);};
+      const before=pair[(walls.slice+1)%2];put(walls.slice-1,before,into);if(walls.slice===N-1)put(N-1,into,before);}walls.slice++;if(walls.slice===N)walls.made=true;}
+  return true;}
+
+// ── What stands in the room ──
+const R={window:null,block:null,panel:null};
+const facing=(middle,head)=>{const f=unit(sub(middle,head)),r=unit(cross(f,[0,1,0]));return{f,r,u:cross(r,f)};};
+function arrange(head,forward,flat,aspect=1.6){const f=unit([forward[0],0,forward[2]]),r=cross(f,[0,1,0]),spot=(x,y,z)=>add(add(add(head,mul(r,x)),[0,y,0]),mul(f,z)),tall=flat&&aspect<1.05;
+  const w=flat?tall?[0,.4,1.6]:[-.56,0,1.6]:[-.62,-.02,1.2],b=flat?tall?[0,-.4,1.5]:[.66,0,1.5]:[.34,-.16,.78],m=spot(...w);R.window={m,...facing(m,head),w:flat?tall?.98:1.12:1.15,h:flat?tall?.7:.92:.86,head};
+  const turn=about([0,1,0],flat?-.5:-.35),tilt=about(r,flat?.35:.2),c=v=>tilt(turn(v));R.block={m:spot(...b),x:c(r),y:c([0,1,0]),z:c(mul(f,-1)),w:flat?tall?.46:.56:.42};
+  const q=spot(-.16,-.6,.85);R.panel={m:q,...facing(q,head),w:.5,h:.25};}
+const inBlock=v=>{const b=R.block,d=sub(v,b.m);return[dot(d,b.x)/b.w,dot(d,b.y)/b.w,dot(d,b.z)/b.w];},outBlock=q=>add(R.block.m,mul(add(add(mul(R.block.x,q[0]),mul(R.block.y,q[1])),mul(R.block.z,q[2])),R.block.w));
+const ballAt=()=>outBlock(axes().map(i=>S.u[i]-.5));
+function nudge(change){const b=R.block,d=[b.x,b.y,b.z].map(k=>dot(change,k)/b.w);axes().forEach((i,k)=>S.aim[i]=clamp(S.aim[i]+d[k]));}
+
+// The panel in the headset
+const PW=1000,PH=500,sheet=Object.assign(document.createElement('canvas'),{width:PW,height:PH}),pen=sheet.getContext('2d'),paper=gl.createTexture();let sheetKey='';const BUTTONS=[['set','Other numbers',20,370,300],['scene','Next scene',340,370,250],['home','Reset',610,370,170],['exit','Exit',800,370,180]];
+gl.bindTexture(gl.TEXTURE_2D,paper);for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+function paintSheet(over){const p=toP(S.u),key=[S.scene.n,over,walls.made?1:walls.slice>>2,...axes().map(i=>p[i].toFixed(2))].join();if(key===sheetKey)return;sheetKey=key;pen.clearRect(0,0,PW,PH);const box=(x,y,w,h,c)=>{pen.beginPath();pen.roundRect(x,y,w,h,22);pen.fillStyle=c;pen.fill();},say=(t,x,y,s,c,a='left')=>{pen.font=`600 ${s}px system-ui,sans-serif`;pen.textAlign=a;pen.textBaseline='middle';pen.fillStyle=c;pen.fillText(t,x,y);};
+  box(0,0,PW,PH,'#101116');say(S.scene.n,36,52,44,'#f1f1ee');say(walls.made?'':`Finding the cliffs, ${Math.round(100*walls.slice/N)}%`,964,52,30,'#a4a7ae','right');
+  axes().forEach((i,k)=>{const c=['#ff7a66','#5fd98a','#6fb0ff'][k],y=130+k*70;say(LONG[i],36,y,38,c);box(400,y-6,430,12,'#2b2e35');box(400,y-6,Math.max(12,430*S.u[i]),12,c);say(p[i].toFixed(2),964,y,38,'#f1f1ee','right');});
+  for(const[id,t,x,y,w]of BUTTONS){box(x,y,w,104,over===id?'#4a4e5a':'#262932');say(t,x+w/2,y+54,36,'#f1f1ee','center');}
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,paper);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,sheet);}
+function onPanel(from,way){const p=R.panel,s=dot(way,p.f);if(s<=1e-4)return null;const t=dot(sub(p.m,from),p.f)/s;if(t<0)return null;const d=sub(add(from,mul(way,t)),p.m),x=(dot(d,p.r)/p.w+.5)*PW,y=(.5-dot(d,p.u)/p.h)*PH;if(x<0||x>PW||y<0||y>PH)return null;return BUTTONS.find(b=>x>=b[2]&&x<=b[2]+b[4]&&y>=b[3]&&y<=b[3]+104)?.[0]??'panel';}
+function press(id){if(id==='exit')session?.end();else if(id==='home')S.aim=toU(S.scene.p);else if(id==='set')choose(S.scene,(S.set+1)%SETS.length);else if(id==='scene')choose(SCENES[(SCENES.indexOf(S.scene)+1)%SCENES.length],S.set);}
+
+// ── One eye ──
+function piece(g,m,x,y,grow=1){gl.uniform3fv(g.at('middle'),m);gl.uniform3fv(g.at('across'),x);gl.uniform3fv(g.at('upwards'),y);gl.uniform1f(g.at('grow'),grow);}
+function drawEye(E,scale,inVR){   // E: {P, V, at, head, frame, x, y, w, h}
+  const w=Math.max(8,Math.round(E.w*scale)),h=Math.max(8,Math.round(E.h*scale)),[a,b]=room(w,h),used=[w/a.w,h/a.h],W=R.window,B=R.block;gl.bindVertexArray(empty);gl.activeTexture(gl.TEXTURE0);
+  const see=g=>{gl.useProgram(g.p);gl.uniformMatrix4fv(g.at('projection'),false,E.P);gl.uniformMatrix4fv(g.at('look'),false,E.V);};for(const k of[gl.BLEND,gl.DEPTH_TEST,gl.CULL_FACE,gl.SCISSOR_TEST])gl.disable(k);
+  // The window: looking through it is looking straight ahead from where the scene has its viewer
+  gl.bindFramebuffer(gl.FRAMEBUFFER,a.b);gl.viewport(0,0,w,h);const off=sub(E.at,W.head),local=v=>[dot(v,W.r),dot(v,W.u),-dot(v,W.f)];common(G.window,local(off),toP(S.u));see(G.window);const s=S.scene,n=G.window;
+  gl.uniform3fv(n.at('from'),E.at);gl.uniform3fv(n.at('head'),E.head);gl.uniform3fv(n.at('base0'),W.r);gl.uniform3fv(n.at('base1'),W.u);gl.uniform3fv(n.at('base2'),mul(W.f,-1));gl.uniform1f(n.at('px'),2/(E.P[5]*h));piece(n,W.m,mul(W.r,W.w),mul(W.u,W.h),1.04);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  const box=g=>{gl.uniform3fv(g.at('middle'),B.m);gl.uniformMatrix3fv(g.at('stand'),false,[...B.x,...B.y,...B.z]);gl.uniform1f(g.at('wide'),B.w);};
+  gl.bindFramebuffer(gl.FRAMEBUFFER,b.b);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);see(G.fog);box(G.fog);gl.uniform3fv(G.fog.at('from'),inBlock(E.at));gl.bindTexture(gl.TEXTURE_3D,rate);gl.uniform1i(G.fog.at('rate'),0);gl.drawArrays(gl.TRIANGLES,0,36);gl.disable(gl.CULL_FACE);
+  // Into the eye's own picture, with depth
+  gl.bindFramebuffer(gl.FRAMEBUFFER,E.frame);gl.viewport(E.x,E.y,E.w,E.h);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(true);
+  const flat=(tint,m,x,y)=>{see(G.plain);gl.uniform4fv(G.plain.at('tint'),tint);piece(G.plain,m,x,y);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);},port=[E.x,E.y,E.w,E.h];
+  see(G.show);piece(G.show,W.m,mul(W.r,W.w),mul(W.u,W.h));gl.bindTexture(gl.TEXTURE_2D,a.t);gl.uniform4fv(G.show.at('port'),port);gl.uniform2fv(G.show.at('used'),used);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  const edge=.008,grey=[.24,.25,.3,1];for(const k of[-.5,.5]){flat(grey,add(W.m,mul(W.u,k*(W.h+edge))),mul(W.r,W.w+2*edge),mul(W.u,edge));flat(grey,add(W.m,mul(W.r,k*(W.w+edge))),mul(W.r,edge),mul(W.u,W.h));}
+  const line=(p,q,tint,thick)=>{const d=sub(q,p),mid=mul(add(p,q),.5),side=unit(cross(d,sub(E.at,mid)));flat(tint,mid,d,mul(side,thick));},A=[B.x,B.y,B.z],u=axes().map(i=>S.u[i]-.5),thin=B.w*.0045;
+  for(let k=0;k<3;k++)for(const i of[-.5,.5])for(const j of[-.5,.5]){const p=[0,0,0],q=[0,0,0];p[k]=-.5;q[k]=.5;p[(k+1)%3]=q[(k+1)%3]=i;p[(k+2)%3]=q[(k+2)%3]=j;const own=i<0&&j<0;line(outBlock(p),outBlock(q),own?[...TINT[k],1]:[.2,.21,.25,1],own?thin*1.6:thin);}
+  for(let k=0;k<3;k++){const p=[...u],q=[...u];p[k]=-.5;line(outBlock(p),outBlock(q),[...TINT[k],1],thin);}
+  const c=outBlock(u),out=unit(sub(E.at,c)),x=unit(cross(Math.abs(out[1])>.95?[1,0,0]:[0,1,0],out)),y=cross(out,x),z=B.w*.055;see(G.ball);piece(G.ball,c,mul(x,z),mul(y,z));gl.bindTexture(gl.TEXTURE_3D,rate);gl.uniform1i(G.ball.at('rate'),0);gl.uniform3fv(G.ball.at('ball'),u.map(v=>v+.5));gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  // The glow lies over everything within the block, and does not hide the ball
+  gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);see(G.fogShow);box(G.fogShow);gl.bindTexture(gl.TEXTURE_2D,b.t);gl.uniform4fv(G.fogShow.at('port'),port);gl.uniform2fv(G.fogShow.at('used'),used);gl.drawArrays(gl.TRIANGLES,0,36);gl.disable(gl.CULL_FACE);
+  see(G.ball);piece(G.ball,c,mul(x,z*.72),mul(y,z*.72));gl.bindTexture(gl.TEXTURE_3D,rate);gl.disable(gl.BLEND);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  if(inVR){gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.ALWAYS);see(G.sheet);const p=R.panel;piece(G.sheet,p.m,mul(p.r,p.w),mul(p.u,p.h));gl.uniform1i(G.sheet.at('x'),0);gl.bindTexture(gl.TEXTURE_2D,paper);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disable(gl.DEPTH_TEST);}}
+
+// ── The page ──
+let version=0;function sliders(){$('sliders').innerHTML=axes().map((i,k)=>`<div class="s" style="--c:var(--${'xyz'[k]})"><label for="p${k}">${LONG[i]}</label><input type="range" id="p${k}" min="${LO[i]}" max="${HI[i]}" step="0.001"><output id="v${k}" for="p${k}"></output></div>`).join('');axes().forEach((i,k)=>{$('p'+k).oninput=e=>{S.aim[i]=S.u[i]=(+e.target.value-LO[i])/(HI[i]-LO[i]);version++;};});}
+function choose(s,set){S.scene=s;S.set=set;S.aim=toU(s.p);S.u=[...S.aim];$('scene').value=s.n;$('set').value=set;sliders();version++;}
+$('scene').innerHTML=SCENES.map(s=>`<option>${s.n}</option>`).join('');$('set').innerHTML=SETS.map((s,i)=>`<option value="${i}">${s[0]}</option>`).join('');$('scene').onchange=e=>choose(SCENES.find(s=>s.n===e.target.value),S.set);$('set').onchange=e=>choose(S.scene,+e.target.value);$('home').onclick=()=>{S.aim=toU(S.scene.p);};
+$('copy').onclick=async e=>{const b=e.currentTarget,t=LONG.map((n,i)=>`${n}: ${toP(S.u)[i].toFixed(4)}`).join('\n');try{await navigator.clipboard.writeText(t);b.textContent='Copied';}catch{b.textContent='Could not copy';}setTimeout(()=>b.textContent='Copy numbers',1500);};
+function settle(){let far=0;S.u=S.u.map((v,i)=>{const d=S.aim[i]-v;far=Math.max(far,Math.abs(d));return Math.abs(d)<1e-5?S.aim[i]:v+d*.3;});if(far>0)version++;const p=toP(S.u);axes().forEach((i,k)=>{const e=$('p'+k);if(document.activeElement!==e||far>0)e.value=p[i];$('v'+k).textContent=p[i].toFixed(2);});}
+const lens=()=>{const w=canvas.clientWidth||1,h=canvas.clientHeight||1,a=w/h,half=a<1.05?Math.max(.62/a,.92)/1.6:Math.max(1.3/a,.56)/1.6;return{w,h,a,half};};
+function flatView(){const{a,half}=lens(),n=.05,f=100;return{P:[1/(half*a),0,0,0,0,1/half,0,0,0,0,(f+n)/(n-f),-1,0,0,2*f*n/(n-f),0],V:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],at:[0,0,0],head:[0,0,0]};}
+const project=v=>{const{w,h,a,half}=lens();return[w/2*(1+v[0]/(-v[2]*half*a)),h/2*(1-v[1]/(-v[2]*half))];};let grab=null;
+canvas.onpointerdown=e=>{const r=canvas.getBoundingClientRect(),p=project(ballAt());canvas.setPointerCapture(e.pointerId);grab={x:e.clientX,y:e.clientY,ball:Math.hypot(e.clientX-r.left-p[0],e.clientY-r.top-p[1])<(e.pointerType==='touch'?40:26)};};canvas.onpointerup=canvas.onpointercancel=()=>grab=null;
+canvas.onpointermove=e=>{if(!grab)return;const dx=e.clientX-grab.x,dy=e.clientY-grab.y,{h,half}=lens();grab.x=e.clientX;grab.y=e.clientY;if(grab.ball){const k=2*half*-ballAt()[2]/h;nudge([dx*k,-dy*k,0]);}else{const t=about([0,1,0],dx*.008),q=about([1,0,0],dy*.008),b=R.block;for(const k of['x','y','z'])b[k]=q(t(b[k]));}version++;};
+let last=0,scale=.6,drawn=-1,sharp=false,flatA=0;
+function page(now){if(session)return;requestAnimationFrame(page);const dt=Math.min(now-last,200);last=now;settle();const{w,h,a}=lens(),d=Math.min(devicePixelRatio||1,2),W=Math.round(w*d),H=Math.round(h*d);if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;version++;}
+  if(!R.block||(a<1.05)!==(flatA<1.05)){arrange([0,0,0],[0,0,-1],true,a);version++;}flatA=a;const grew=build();if(dt>34)walls.budget=Math.max(20000,walls.budget*.7);else if(dt<19)walls.budget=Math.min(3e6,walls.budget*1.2);$('say').textContent=walls.made?ended:`Finding the cliffs, ${Math.round(100*walls.slice/N)}%`;
+  const moved=drawn!==version||grew&&walls.y===0;if(!moved&&sharp)return;if(moved){if(dt>34)scale=Math.max(.2,scale*.85);else if(dt<19)scale=Math.min(1,scale*1.05);}
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.clearColor(.027,.027,.043,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);drawEye({...flatView(),frame:null,x:0,y:0,w:W,h:H},moved?scale:1,false);sharp=!moved;drawn=version;}
+
+// ── The headset. The session, layer and depth are set up as in ../vr/xr.js and renderer.js, which are known to work on Vision Pro. ──
+let session=null,ended='',space=null,hands=new Map(),seen=null;const three=p=>[p.x,p.y,p.z],column=(m,k)=>[m[k],m[k+1],m[k+2]];
+const read=(s,frame)=>{const ray=frame.getPose(s.targetRaySpace,space);if(!ray)return null;const g=s.gripSpace&&frame.getPose(s.gripSpace,space),m=ray.transform.matrix;return{from:three(ray.transform.position),way:mul(column(m,8),-1),hand:g?three(g.transform.position):null};};
+const PACE={scale:.4,mean:0,frames:0};
+async function enter(){const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['hand-tracking']});session=s;seen={frames:0,poses:0,eyes:0,pinches:0,from:0,to:0,problems:new Set()};hands.clear();
+  s.addEventListener('end',()=>{session=null;hands.clear();R.block=null;const n=seen;ended=`VR: ${n.poses} frames at ${n.poses>1?((n.to-n.from)/(n.poses-1)).toFixed(1):0} ms each, ${n.eyes} eyes drawn at ${Math.round(100*PACE.scale)}% detail, ${n.pinches} pinches. ${[...n.problems].join(' ')}`;version++;requestAnimationFrame(page);});
+  try{await gl.makeXRCompatible();const made=new XRWebGLLayer(s,gl);s.updateRenderState({baseLayer:made,depthNear:.05,depthFar:1000});space=await s.requestReferenceSpace('local').catch(()=>s.requestReferenceSpace('viewer'));
+    let placed=false,before=0;const period=1000/(s.frameRate||90);Object.assign(PACE,{mean:period,frames:0});
+    s.addEventListener('selectstart',e=>{const at=read(e.inputSource,e.frame);if(!at)return;seen.pinches++;const on=placed&&onPanel(at.from,at.way);if(on)return press(on);hands.set(e.inputSource,{last:at});});s.addEventListener('selectend',e=>hands.delete(e.inputSource));s.addEventListener('inputsourceschange',e=>{for(const x of e.removed)hands.delete(x);});
+    const attempt=f=>{try{f();}catch(x){console.error(x);if(seen.problems.size<4)seen.problems.add(x.message+'.');}};
+    const draw=(now,frame)=>{if(session!==s)return;s.requestAnimationFrame(draw);seen.frames++;const pose=frame.getViewerPose(space);if(!pose)return;seen.poses++;seen.from||=now;seen.to=now;const m=pose.transform.matrix,head=three(pose.transform.position);
+      if(!placed){arrange(head,mul(column(m,8),-1),false);placed=true;}
+      const took=now-before;before=now;if(took>0&&took<500){PACE.mean+=(took-PACE.mean)*.1;if(++PACE.frames>=20){if(PACE.mean>1.2*period)PACE.scale=Math.max(.2,PACE.scale*.88);else if(PACE.mean<1.08*period)PACE.scale=Math.min(1,PACE.scale+.03);PACE.frames=0;}}
+      attempt(()=>move(frame,head));attempt(()=>{let over=null;for(const x of s.inputSources)if(x.targetRayMode!=='gaze'){const i=read(x,frame);over??=i&&onPanel(i.from,i.way);}paintSheet(over);});settle();walls.budget=PACE.mean>1.2*period?20000:60000;attempt(build);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,made.framebuffer);gl.clearColor(.02,.02,.035,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      for(const v of pose.views){const q=made.getViewport(v);if(q?.width)attempt(()=>{drawEye({P:v.projectionMatrix,V:v.transform.inverse.matrix,at:three(v.transform.position),head,frame:made.framebuffer,x:q.x,y:q.y,w:q.width,h:q.height},PACE.scale,true);seen.eyes++;});}
+      if(seen.frames%90===1){const e=gl.getError();if(e)seen.problems.add(`WebGL error ${e}.`);}};s.requestAnimationFrame(draw);
+  }catch(x){await s.end();throw x;}}
+function move(frame,head){const all=[...hands].map(([s,h])=>({h,now:read(s,frame)})).filter(x=>x.now),[a,b]=all,B=R.block;
+  if(b&&a.now.hand&&b.now.hand&&a.h.last.hand&&b.h.last.hand){   // both hands carry, resize and turn the block
+    const p=a.h.last.hand,q=b.h.last.hand,P=a.now.hand,Q=b.now.hand,was=sub(q,p),is=sub(Q,P),k=len(was)>.02?clamp(len(is)/len(was),.8,1.25):1,w=clamp(B.w*k,.15,4),turn=about([0,1,0],Math.atan2(was[2],was[0])-Math.atan2(is[2],is[0])),mid=mul(add(p,q),.5);
+    B.m=add(mul(add(P,Q),.5),mul(turn(sub(B.m,mid)),w/B.w));B.w=w;for(const x of['x','y','z'])B[x]=turn(B[x]);
+  }else if(a&&!b){const l=a.h.last,n=a.now;nudge(l.hand&&n.hand?sub(n.hand,l.hand):mul(sub(n.way,l.way),.6));}
+  for(const x of all)x.h.last=x.now;}
+if(navigator.xr)navigator.xr.isSessionSupported('immersive-vr').then(y=>{$('enter').disabled=!y;if(!y)$('enter').title='No headset found';}).catch(()=>{});
+$('enter').onclick=()=>enter().catch(x=>{ended='VR did not start: '+x.message;session=null;requestAnimationFrame(page);});
+new ResizeObserver(()=>version++).observe(canvas);window.fly={S,R,walls,PACE,arrange,project,ballAt,seen:()=>seen,inVR:()=>!!session,gl};
+choose(S.scene,0);requestAnimationFrame(page);
+}}
+</script></body></html>
