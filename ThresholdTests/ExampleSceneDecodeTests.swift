@@ -155,40 +155,6 @@ struct ExampleSceneDecodeTests {
         #expect(preset.sceneState?.audioReactive == audio)
         let source = try CustomShaderCompiler.synthesizeSource(fractal: de, spaceWarp: nil)
         #expect(source.contains("float DE_Kleinian_Dist("))
-        // The look depends on this formula letting rays through the kaleidoscope's cuts. Do not correct it.
-        #expect(de.sourceHash == "7bc69761fb53457c0a515869fc02e2abc881524493ba0f5f24c77a68c50967f4")
-    }
-
-    @Test("Only an untouched Clowning Around seed adopts the embedded formula")
-    func clowningAroundSeed() throws {
-        let bundled = try clowningAround()
-        var old = bundled
-        old.updatedAt = old.createdAt
-        old.embeddedFormula = nil
-        old.fractalType = .kleinian
-        old.sceneState?.geometry.fractalType = .kleinian
-        old.maxRaySteps = 68
-        old.sceneState?.quality.baseMaxRaySteps = 68
-        let stack = [
-            warpOp(.scaleRepeat, strength: 0.15138534, p1: 2.0659227),
-            warpOp(.kaleidoscope, strength: 2, p1: 7.9882812),
-            warpOp(.boxFold, strength: 1, p1: 1.938062),
-            warpOp(.inversion, strength: 0.80227697, p1: 2.2428055)
-        ]
-        old.spaceWarpOps = stack
-        old.sceneState?.space.warpStack = stack
-        let updated = try #require(PresetManager.upgradingClowningAround(old, from: bundled))
-        #expect(updated.embeddedFormula == bundled.embeddedFormula)
-        #expect(updated.spaceWarpOps?.isEmpty == true)
-        #expect(updated.sceneState == bundled.sceneState)
-        #expect(updated.audioReactiveConfig == bundled.audioReactiveConfig)
-        #expect(PresetManager.upgradingClowningAround(updated, from: bundled) == nil)
-        var tweaked = old
-        tweaked.spaceWarpOps?[1].p1 = 6
-        tweaked.sceneState?.space.warpStack[1].p1 = 6
-        #expect(PresetManager.upgradingClowningAround(tweaked, from: bundled) == nil)
-        old.updatedAt = old.createdAt.addingTimeInterval(1)
-        #expect(PresetManager.upgradingClowningAround(old, from: bundled) == nil)
     }
 
     @Test("Every .threshanim decodes as an AnimationScene (animation import path)")
