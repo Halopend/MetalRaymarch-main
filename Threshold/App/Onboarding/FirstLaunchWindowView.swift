@@ -643,7 +643,11 @@ struct FirstLaunchWindowView: View {
         #if os(iOS)
         dismiss()
         #else
+        #if os(visionOS)
+        openWindow(id: appModel.menuWindowID, value: AppModel.menuWindowValue)
+        #else
         openWindow(id: appModel.menuWindowID)
+        #endif
         dismissWindow(id: AppModel.onboardingWindowID)
         #endif
     }
