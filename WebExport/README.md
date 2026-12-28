@@ -103,7 +103,8 @@ To try it locally: `python3 -m http.server -d out`, then open `http://localhost:
 on `webgl2/` and then `webgpu/` with `?perf=1`, which draws every frame at the screen's own resolution and full detail,
 waits for the graphics device to finish each one, and reports pictures a second and the time to draw one. In VR,
 `?perf=1` holds Detail at 100%. `?seconds=N` on the test page sets how long each stack runs, and any other switch in
-its address goes to both stacks.
+its address goes to both stacks. Its Enter VR buttons run one stack each in a headset (WebGL 2 without edge smoothing,
+to match WebGPU) and list each session when it ends.
 
 The two stacks are kept doing the same work, so that a test compares the stacks and nothing else: the passes come
 from one `shader.js`, and the headset's pacing, sharp middle and other switches from one `xr.js`. A speed-up goes into

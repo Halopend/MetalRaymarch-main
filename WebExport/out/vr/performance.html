@@ -36,6 +36,10 @@
   <button data-stack="webgpu">Run WebGPU</button>
   <button id="stop" disabled>Stop</button>
 </div>
+<div class="row">
+  <button class="vr" data-wear="webgl2" disabled>Enter VR with WebGL 2</button>
+  <button class="vr" data-wear="webgpu" disabled>Enter VR with WebGPU</button>
+</div>
 <p id="live" role="status">Not running.</p>
 <iframe id="stage" title="The scene being timed" allow="xr-spatial-tracking; fullscreen"></iframe>
 
@@ -46,8 +50,16 @@
 </table></div>
 <p>The first two seconds of a run are left out: the shader is still being made ready then. The picture here is as large as this frame, so make the window larger for more pixels, or use the whole window below.</p>
 
-<h2>The whole window, and VR</h2>
-<p>These open the same test filling the window, with the numbers in its corner. Enter VR there to run it in a headset: every pixel of the headset is drawn, Detail stays at 100%, and the menu shows the frame time. The older three.js pages have no export of this scene, so they are not part of the test.</p>
+<h2>In the headset</h2>
+<p>Enter VR runs one stack in the headset, with every pixel of the headset drawn and Detail held at 100%. Leave VR when you have seen enough, and the session is listed here; then enter with the other stack. A headset session cannot change stacks by itself, so each needs its own press. If the stack is not in the frame yet, the first press gets it ready and the page asks for a second. WebGL 2 runs without the browser's edge smoothing here, because a WebGPU layer never has it; <code>?smooth=1</code> in this page's address gives it back.</p>
+<div class="scroll"><table>
+  <thead><tr><th scope="col">Stack</th><th scope="col">Scene</th><th scope="col">Pixels, both eyes</th><th scope="col">Frames a second</th><th scope="col">ms from frame to frame</th><th scope="col">Detail</th><th scope="col">Seconds</th></tr></thead>
+  <tbody id="worn"><tr><td colspan="7">No headset session yet.</td></tr></tbody>
+</table></div>
+<p>A headset shows frames at its own rate, so the time from frame to frame cannot fall below that; a stack that keeps the rate shows the same number as the other.</p>
+
+<h2>The whole window</h2>
+<p>These open the same test filling the window, with the numbers in its corner. Enter VR there works too, and the menu shows the frame time. The older three.js pages have no export of this scene, so they are not part of the test.</p>
 <p><a id="whole-webgl2" href="webgl2/?perf=1">WebGL 2, whole window</a> · <a id="whole-webgpu" href="webgpu/?perf=1">WebGPU, whole window</a> · <a href="testing.html">All testing addresses</a></p>
 
 <script type="module">
@@ -56,9 +68,11 @@ import { Library } from './repo.js';
 const $ = (id) => document.getElementById(id), stage = $('stage'), NAMES = { webgl2: 'WebGL 2', webgpu: 'WebGPU' }, WARM = 2000, asked = new URLSearchParams(location.search), LONG = 1000 * Math.min(Math.max(Number(asked.get('seconds')) || 10, 2), 120);
 // Any other switch in this page's address goes to both stacks, so that they are compared doing the same work.
 asked.delete('seconds'); asked.delete('perf'); asked.delete('embed'); const SWITCHES = `${asked}` ? `&${asked}` : '';
-let run = null, isHalted = false, said = '';   // { stack, samples, began, ends(result) }
+// In a headset WebGL 2 is asked for a picture without edge smoothing, which a WebGPU layer never has.
+const OWN = { webgl2: asked.has('smooth') ? '' : '&smooth=0', webgpu: '' };
+let run = null, isHalted = false, said = '', turn = 0;   // { stack, samples, began, ends(result) }
 
-const address = (stack, isFramed) => `${stack}/?perf=1${SWITCHES}${isFramed ? '&embed' : ''}#${$('scene').value.split('/').map(encodeURIComponent).join('/')}`;
+const address = (stack, isFramed) => `${stack}/?perf=1${SWITCHES}${OWN[stack]}${isFramed ? '&embed' : ''}#${$('scene').value.split('/').map(encodeURIComponent).join('/')}`;
 function links() { for (const stack of Object.keys(NAMES)) $(`whole-${stack}`).href = address(stack, false); }
 $('scene').addEventListener('change', links); links();
 
@@ -83,12 +97,31 @@ addEventListener('message', (e) => {
   if (e.origin !== location.origin || e.source !== stage.contentWindow || e.data?.kind !== 'threshold-speed' || !run) return;
   const s = e.data, now = performance.now(); run.began ||= now;
   $('live').textContent = `${s.stack}: ${s.perSecond.toFixed(1)} pictures a second, ${s.draw.toFixed(1)} ms to draw one, at ${s.width}×${s.height}`;
+  run.canWear = s.canWear; if (run.wants) { const wanted = run.wants; run.wants = false; if (!s.canWear) $('live').textContent = `${s.stack} cannot draw VR in this browser.`; else if (navigator.userActivation?.isActive) wear(); else { run.isAsking = true; } }
+  if (run.isAsking) $('live').textContent = `${s.stack} is ready. Press Enter VR with ${s.stack} once more.`;
   if (now - run.began < WARM) return; run.samples.push(s); if (run.long && run.samples.length >= run.long / 500) finish();
 });
-function busy(is) { for (const b of document.querySelectorAll('button')) b.disabled = b.id === 'stop' ? !is : is; $('scene').disabled = is; }
+function busy(is) { for (const b of document.querySelectorAll('button:not(.vr)')) b.disabled = b.id === 'stop' ? !is : is; $('scene').disabled = is; offer(); }
+// ── The headset. The stack in the frame enters it; this page only presses its button and lists what it says afterwards ──
+let canWear = false;
+function offer() { for (const b of document.querySelectorAll('.vr')) b.disabled = !canWear || !!run?.long; }
+function wear() { if (!run) return; run.isAsking = false; $('live').textContent = `${NAMES[run.stack]}: entering VR…`; stage.contentWindow.postMessage({ kind: 'threshold-enter-vr' }, location.origin); }
+for (const b of document.querySelectorAll('.vr')) b.addEventListener('click', () => {
+  const stack = b.dataset.wear; if (run?.stack === stack && run.began) return run.canWear ? wear() : void ($('live').textContent = `${NAMES[stack]} cannot draw VR in this browser.`);
+  if (run) { isHalted = true; finish(); } start([stack], 0); run.wants = true;
+});
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || e.source !== stage.contentWindow || e.data?.kind !== 'threshold-vr') return; const s = e.data;
+  if (s.failed || !s.frames) { $('live').textContent = `${s.stack}: the headset did not start. ${s.failed ?? s.said ?? ''}`; return; }
+  const row = document.createElement('tr'), cells = [s.stack, s.scene, `${s.width}×${s.height}`, s.interval ? (1000 / s.interval).toFixed(1) : '', s.interval.toFixed(1), `${Math.round(100 * s.detail)}%`, s.seconds.toFixed(0)];
+  cells.forEach((text) => { const cell = document.createElement('td'); cell.textContent = text; row.append(cell); });
+  if ($('worn').firstElementChild?.children.length === 1) $('worn').replaceChildren(); $('worn').append(row); $('live').textContent = `${s.stack}: the headset session is listed below.${s.problems ? ` ${s.problems}` : ''}`;
+});
+navigator.xr?.isSessionSupported?.('immersive-vr').then((can) => { canWear = can; offer(); }).catch(() => {});
 async function start(stacks, long) {
-  isHalted = false; said = '';
-  for (const stack of stacks) { await time(stack, long); if (isHalted) break; }
+  isHalted = false; said = ''; const mine = ++turn;
+  for (const stack of stacks) { await time(stack, long); if (isHalted || mine !== turn) break; }
+  if (mine !== turn) return;   // another run began meanwhile
   busy(false); $('live').textContent = said || (isHalted ? 'Stopped.' : 'Done.');
 }
 // Each stack runs twice, the second time in the other order: whatever else the computer is doing then weighs on both alike.
