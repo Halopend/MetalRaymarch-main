@@ -67,6 +67,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>LSSupportsGameMode</key>
+	<true/>
 	<key>NSUbiquitousContainers</key>
 	<dict>
 		<key>iCloud.com.puppypower.Threshold</key>
