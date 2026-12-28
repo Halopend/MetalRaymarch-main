@@ -57,8 +57,20 @@ struct FramePacingTracker: Sendable {
     private static let absoluteHitchThresholdMs = 33.3
 
     private var presentations = RecentFrameRate()
-    /// The rendered ones among them. The FPS readout counts only these.
+    /// The rendered ones among them.
     private var renderedPresentations = RecentFrameRate()
+    /// Whether the FPS readout counts generated frames. On the Mac it counts
+    /// every frame that reaches the screen, as it did before iPhone and iPad
+    /// got interpolation: counting rendered frames only halved the readout of
+    /// an unchanged scene (82 read 41) and looked like a slowdown. iPhone and
+    /// iPad count rendered frames, with "×2" beside the render path.
+    var fpsCountsGeneratedFrames: Bool = {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
+    }()
     private var completions = RecentFrameRate()
     /// Rolling window in arrival order (a ring once full) plus the same samples
     /// kept sorted, so the per-frame median and the percentile snapshot are
@@ -146,7 +158,7 @@ struct FramePacingTracker: Sendable {
         }
 
         return FramePacingSnapshot(
-            fps: renderedPresentations.fps,
+            fps: (fpsCountsGeneratedFrames ? presentations : renderedPresentations).fps,
             frameGapP95Ms: percentile(sortedGapsMs, 0.95),
             frameGapP99Ms: percentile(sortedGapsMs, 0.99),
             maximumFrameGapMs: max(maximumOverride ?? 0, sortedGapsMs.last ?? 0),

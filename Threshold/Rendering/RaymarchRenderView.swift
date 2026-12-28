@@ -1650,7 +1650,7 @@ final class ViewportRenderer {
             } else if interpolationMemoryDenied {
                 interpolationStatus = .lowMemory
                 interpolationGovernor.reset()
-            } else if !passesReady || motionPipelineState == nil || isLiveResizing {
+            } else if !passesReady || motionPipelineState == nil {
                 interpolationStatus = .standby
             } else if temporalPass == nil, !FrameInterpolationGovernor.runsOffTemporal {
                 if MetalFXModeSetting.renderMode != .temporal || resolutionScale >= 0.985 {
@@ -1664,6 +1664,8 @@ final class ViewportRenderer {
                     // Temporal returns in a moment, the decision stands.
                     interpolationStatus = .standby
                 }
+            } else if isLiveResizing {
+                interpolationStatus = .standby
             } else {
                 // It runs only where it shows more frames than rendering
                 // without it; see FrameInterpolationGovernor.
@@ -2138,7 +2140,12 @@ final class ViewportRenderer {
                                      learnsCuts: Bool) -> MTLCommandBuffer? {
         let interval = min(max(frameMs / 1000.0, 1.0 / 240.0), 1.0)
         // A pause is not motion to fill in.
-        let cut = interpolationCut || interval > 0.25
+        // On the Mac every reset of the temporal history is a cut too, as it
+        // was before iPhone and iPad got interpolation: a shape that music
+        // moves by more than temporalHistoryDriftLimit is shown alone.
+        let historyReset = temporalMotion != nil && !FrameInterpolationGovernor.runsOffTemporal
+            && temporalUpscaler.lastEncodeDidReset
+        let cut = interpolationCut || historyReset || interval > 0.25
         interpolationCut = false
         guard let target else {
             if learnsCuts { interpolatedPairShare += ((cut ? 0 : 1) - interpolatedPairShare) * 0.05 }
