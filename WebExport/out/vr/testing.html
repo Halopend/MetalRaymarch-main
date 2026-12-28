@@ -50,6 +50,7 @@
   <li><a href="webgl2/?steps=200">webgl2/?steps=200</a>: each ray takes at most 200 steps, not 400. Any number from 16 to 2000.</li>
   <li><a href="webgl2/?smooth=0">webgl2/?smooth=0</a>: asks the headset for a picture without edge smoothing. WebGPU never smooths a headset's picture, so this is the like-for-like WebGL 2 address when comparing the two in VR.</li>
   <li><a href="webgl2/?depth=0">webgl2/?depth=0</a>: gives the headset a picture without depth, as <code>webgpu/?depth=0</code> does.</li>
+  <li><a href="webgl2/?at=1.5#Animations/Shades.threshanim">webgl2/?at=1.5</a> (<a href="webgpu/?at=1.5#Animations/Shades.threshanim">WebGPU</a>): holds an animation still, here half way between its second and third keyframes.</li>
   <li><a href="webgl2/?detail=0.5">webgl2/?detail=0.5</a>: starts with Detail fixed at 50%. Any number from 0.1 to 1.</li>
   <li><a href="webgl2/?filter=0">webgl2/?filter=0</a>: leaves out the scene's Convolution and Edge Detection, on a flat screen too. If a scene is as slow without them, they are not what slows it.</li>
   <li><a href="webgl2/?foveate=1&amp;smooth=0">webgl2/?foveate=1&amp;smooth=0</a>: sharp middle, no smoothing.</li>
