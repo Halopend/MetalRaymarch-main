@@ -34,6 +34,11 @@
   canvas:active { cursor: grabbing; }
   canvas:focus-visible { outline-offset: -3px; }
   #note { position: absolute; left: 1rem; right: 1rem; bottom: max(1rem, env(safe-area-inset-bottom)); margin: 0; pointer-events: none; text-shadow: 0 1px 4px #000, 0 0 2px #000; }
+  .embed { display: block; background: transparent; }
+  .embed header, .embed nav, .embed #note { display: none; }
+  .embed main { height: 100%; }
+  .embed canvas { background: transparent; opacity: 0; transition: opacity .6s; touch-action: pan-y; }
+  .embed.drawn canvas { opacity: 1; }
   @media (max-width: 700px) {
     body, body.closed { grid-template: auto 1fr minmax(0, 34dvh) / 1fr; }
     body.closed { grid-template-rows: auto 1fr 0; }

@@ -5,12 +5,16 @@ import { Renderer } from './renderer.js';
 import { Headset, canEnter } from './xr.js';
 
 const $ = (id) => document.getElementById(id), canvas = $('picture'), options = new URLSearchParams(location.search);
+const isEmbedded = options.has('embed'), spin = Number(options.get('spin')) || 0;   // only the picture, for a page that frames it; and turning by itself, in radians a second
 const EYE = [0, 0, 3], HALF = Math.tan(Math.PI / 6);   // the app's camera: 60 degrees high
 
 const page = {
   motion: new Motion(), pace: new Pace(), scenes: [], entry: null, ready: null, note: '', clock: 0, isPaused: matchMedia('(prefers-reduced-motion: reduce)').matches, turnNumber: 0,
   /// Moves the colors on. A scene's own time stands still while it is not looked at.
-  tick(now) { if (this.ready?.isMoving && !this.isPaused) this.clock += Math.min(Math.max(now - last, 0), 100) / 1000; last = now; },
+  tick(now) {
+    const by = this.isPaused ? 0 : Math.min(Math.max(now - last, 0), 100) / 1000; last = now;
+    if (this.ready?.isMoving) this.clock += by; if (isSpinning() && !headset?.session) this.motion.rotate(spin * by, [0, 1, 0]);
+  },
   say(text) { this.note = text; $('note').textContent = text; },
   /// Loads a scene and shows it once its shader is ready. Until then the one before goes on.
   async open(entry) {
@@ -18,7 +22,7 @@ const page = {
     try {
       const scene = await this.library.scene(entry); if (!isLatest()) return; this.say('Preparing its shader…'); await new Promise((next) => setTimeout(next, 30));   // so that the words show
       const ready = await this.renderer.prepare(scene); if (!isLatest()) return this.renderer.forget(ready);
-      if (this.ready) this.renderer.forget(this.ready); this.ready = ready; this.clock = 0; this.motion.reset(scene.position); this.pace.rest(); $('pause').hidden = !ready.isMoving;
+      if (this.ready) this.renderer.forget(this.ready); this.ready = ready; this.clock = 0; this.motion.reset(scene.position); this.pace.rest(); $('pause').hidden = !ready.isMoving && !spin; document.body.classList.add('drawn');
       this.say(scene.missing.length ? `Not shown here: ${scene.missing.join(', ')}.` : ''); redraw();
     } catch (problem) { if (!isLatest()) return; console.error(problem); if (this.ready) this.renderer.forget(this.ready); this.ready = null; redraw(); this.say(problem.message.split('\n')[0]); }
   },
@@ -38,11 +42,12 @@ function mark() { for (const s of page.scenes) if (s === page.entry) { s.link.se
 function follow() { let id; try { id = decodeURIComponent(location.hash.slice(1)); } catch { id = ''; } const found = page.scenes.find((s) => s.id === id); if (id && !found) page.say('That scene is not in the examples folder.'); page.open(found ?? (page.entry ? null : page.scenes[0])); }
 
 // ── The picture. It is drawn again only when something in it changed ──
-let isAsked = false, isDirty = false, last = 0, settled = 0;
+let isAsked = false, isDirty = false, last = 0, settled = 0, isSeen = true, isTouched = false;
+const isSpinning = () => !!spin && !isTouched && !!page.ready;
 function redraw() { isDirty = true; clearTimeout(settled); ask(); }
 function ask() { if (!isAsked && !headset?.session) { isAsked = true; requestAnimationFrame(draw); } }
 function draw(now) {
-  isAsked = false; if (headset?.session || document.hidden) return; const { ready, pace } = page, isMoving = !!ready?.isMoving && !page.isPaused;
+  isAsked = false; if (headset?.session || document.hidden || !isSeen) return; const { ready, pace } = page, isMoving = (!!ready?.isMoving || isSpinning()) && !page.isPaused;
   if (now - last < 200) pace.frame(now); else pace.rest(); page.tick(now);
   if (isDirty || isMoving) { isDirty = false; paint(pace.scale); settled = setTimeout(() => { if (!isMoving) paint(Math.min(1, 2 * pace.scale)); }, 250); ask(); }
 }
@@ -57,20 +62,21 @@ function paint(scale) {
 // ── Mouse, touch and keys ──
 const fingers = new Map();
 function turn(x, y) { page.motion.rotate(x, [0, 1, 0]); page.motion.rotate(y, [1, 0, 0]); redraw(); }
-canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); });
+canvas.addEventListener('pointerdown', (e) => { isTouched = true; canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); });
 for (const name of ['pointerup', 'pointercancel']) canvas.addEventListener(name, (e) => fingers.delete(e.pointerId));
 canvas.addEventListener('pointermove', (e) => {
   const from = fingers.get(e.pointerId); if (!from) return; const others = [...fingers].filter(([id]) => id !== e.pointerId).map(([, p]) => p), to = [e.clientX, e.clientY];
   if (others.length) { const [o] = others, before = Math.hypot(from[0] - o[0], from[1] - o[1]), after = Math.hypot(to[0] - o[0], to[1] - o[1]); if (before > 5 && after > 5) page.motion.zoom(after / before); redraw(); } else turn((to[0] - from[0]) * 0.006, (to[1] - from[1]) * 0.006);
   fingers.set(e.pointerId, to);
 });
-canvas.addEventListener('wheel', (e) => { e.preventDefault(); page.motion.zoom(Math.exp(-e.deltaY * (e.deltaMode ? 0.03 : 0.0015))); redraw(); }, { passive: false });
+if (!isEmbedded) canvas.addEventListener('wheel', (e) => { e.preventDefault(); page.motion.zoom(Math.exp(-e.deltaY * (e.deltaMode ? 0.03 : 0.0015))); redraw(); }, { passive: false });
 const KEYS = { ArrowLeft: () => turn(-0.08, 0), ArrowRight: () => turn(0.08, 0), ArrowUp: () => turn(0, -0.08), ArrowDown: () => turn(0, 0.08), '+': () => page.motion.zoom(1.08), '=': () => page.motion.zoom(1.08), '-': () => page.motion.zoom(1 / 1.08), 0: () => page.motion.reset(), ' ': () => pause() };
 canvas.addEventListener('keydown', (e) => { const act = !e.ctrlKey && !e.metaKey && !e.altKey && KEYS[e.key]; if (act) { e.preventDefault(); act(); redraw(); } });
 function pause() { page.isPaused = !page.isPaused; showPause(); redraw(); }
-function showPause() { $('pause').textContent = page.isPaused ? 'Play colors' : 'Pause colors'; }
+function showPause() { $('pause').textContent = page.isPaused ? 'Play' : 'Pause'; }
 $('pause').addEventListener('click', pause); $('reset').addEventListener('click', () => { page.motion.reset(); redraw(); });
 $('menu').addEventListener('click', () => { const isOpen = document.body.classList.toggle('closed'); $('menu').setAttribute('aria-expanded', String(!isOpen)); });
+new IntersectionObserver(([e]) => { isSeen = e.isIntersecting; if (isSeen && page.renderer) redraw(); }).observe(canvas);   // scrolled away in the page that frames it, it rests
 new ResizeObserver(() => page.renderer && redraw()).observe(canvas); addEventListener('hashchange', follow); document.addEventListener('visibilitychange', () => redraw());
 
 // ── The headset ──
@@ -85,7 +91,7 @@ async function offerHeadset() {
 }
 
 try {
-  showPause(); const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: true, xrCompatible: !!navigator.xr });
+  document.body.classList.toggle('embed', isEmbedded); showPause(); const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: true, xrCompatible: !!navigator.xr });
   if (!gl) throw new Error('This browser has no WebGL 2, which the page draws with.');
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); page.ready = null; page.say('The graphics device was lost. Reload the page to go on.'); });
   page.renderer = new Renderer(gl); offerHeadset(); page.say('Reading the examples folder…'); page.library = await Library.open(options.get('ref') || 'main'); page.scenes = page.library.scenes; list(); $('count').textContent = `${page.scenes.length} scenes${page.library.isOld ? ', as of the last visit' : ''}`; follow();

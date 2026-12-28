@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Threshold · fractals you can step inside</title>
-<meta name="description" content="Threshold is a real-time fractal explorer for Mac, iPhone, iPad and Apple Vision Pro. This page also shows an experiment: a few Threshold scenes running in a web browser.">
-<meta name="claude:search" content="Threshold showcase: App screenshots of the Threshold fractal explorer and an experimental, unsupported three.js (WebGL) export of a few scenes.">
+<meta name="description" content="Threshold is a real-time fractal explorer for Mac, iPhone, iPad and Apple Vision Pro. Its example scenes also run here, in a web browser or a VR headset.">
+<meta name="claude:search" content="Threshold showcase: App screenshots of the Threshold fractal explorer, and its example scenes drawn live in the browser with WebGL 2, also in VR.">
 <link rel="icon" type="image/png" href="media/favicon-64.png">
 <link rel="apple-touch-icon" href="media/apple-touch-icon.png">
 <meta property="og:title" content="Threshold · fractals you can step inside">
@@ -33,13 +33,13 @@
 
   /* Hero: a live scene behind the headline */
   .hero { position: relative; height: min(88vh, 860px); min-height: 540px; overflow: hidden; background: #000; }
-  .hero iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .hero > img, .hero iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; }
   .hero .shade { position: absolute; inset: 0; pointer-events: none;
                  background: linear-gradient(180deg, rgba(7,7,11,.55) 0%, rgba(7,7,11,0) 22%, rgba(7,7,11,0) 50%, rgba(7,7,11,.92) 100%); }
   .hero .copy { position: absolute; left: 0; right: 0; bottom: 2.5rem; pointer-events: none; }
   .hero .copy > .wrap > * { pointer-events: auto; }
   .appicon { display: block; width: 84px; height: 84px; margin: 0 0 1rem; filter: drop-shadow(0 6px 18px rgba(0,0,0,.6)); }
-  @media (max-width: 560px) { .appicon { width: 60px; height: 60px; } }
+  @media (max-width: 560px) { .appicon { display: none; } }
   .eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: .75rem; color: var(--accent); font-weight: 600; margin: 0 0 .6rem; }
   h1 { font-size: clamp(2.3rem, 5.5vw, 4.2rem); line-height: 1.04; margin: 0 0 .9rem; letter-spacing: -.02em; max-width: 14ch; }
   .lede { color: #cfcbe0; max-width: 40rem; margin: 0 0 1.4rem; font-size: 1.08rem; }
@@ -78,21 +78,17 @@
   .platforms li { border: 1px solid var(--line); border-radius: 999px; padding: .2rem .8rem; font-size: .85rem; color: var(--dim); }
 
   /* Scenes */
-  .scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.25rem; }
-  .scene { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; }
-  .scene .thumb { position: relative; padding: 0; border: 0; background: #000; cursor: pointer; display: block; }
-  .scene .thumb img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
-  .scene .play { position: absolute; left: .75rem; bottom: .75rem; font-size: .8rem; font-weight: 600; padding: .25rem .65rem; border-radius: 999px;
+  .scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 1.25rem; }
+  #gallery h3 { margin: 2rem 0 .9rem; font-size: 1.1rem; }
+  .scene { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .scene button { position: relative; display: block; width: 100%; padding: 0; border: 0; background: #000; cursor: pointer; }
+  .scene img { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
+  .scene button span { position: absolute; left: .75rem; bottom: .75rem; color: var(--text); font-weight: 600; font-size: .8rem; padding: .25rem .65rem; border-radius: 999px;
                  background: rgba(0,0,0,.6); border: 1px solid rgba(255,255,255,.25); opacity: 0; transition: opacity .2s; }
-  .scene .thumb:hover .play, .scene .thumb:focus-visible .play { opacity: 1; }
-  .scene h3 { margin: 1rem 1.1rem .25rem; font-size: 1.15rem; }
-  .scene p { margin: 0 1.1rem .8rem; color: var(--dim); font-size: .93rem; flex: 1; }
-  .tags { list-style: none; display: flex; flex-wrap: wrap; gap: .35rem; margin: 0 1.1rem 1rem; padding: 0; }
-  .tags li { font-size: .74rem; padding: .1rem .5rem; border-radius: 6px; background: #1b1a26; color: #c4bfd8; }
-  .links { display: flex; border-top: 1px solid var(--line); }
-  .links a { flex: 1; text-align: center; padding: .7rem; text-decoration: none; font-size: .9rem; font-weight: 600; }
-  .links a + a { border-left: 1px solid var(--line); color: var(--dim); font-weight: 500; }
-  .links a:hover { background: #181722; color: var(--text); }
+  .scene button:hover span, .scene button:focus-visible span { opacity: 1; }
+  .scene > a { display: flex; justify-content: space-between; gap: 1rem; padding: .75rem 1rem; text-decoration: none; font-weight: 600; }
+  .scene > a span { color: var(--dim); font-weight: 500; font-size: .9rem; }
+  .scene > a:hover { background: #181722; }
 
   /* How it works */
   .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; counter-reset: step; }
@@ -130,8 +126,8 @@
     <a class="brand" href="#top"><img src="media/icon-256.png" alt="" width="30" height="30">Threshold<span>.</span></a>
     <nav aria-label="Sections">
       <a href="#app">The app</a>
-      <a href="#scenes">Web experiment</a>
-      <a href="vr/">All scenes in VR</a>
+      <a href="#scenes">Scenes</a>
+      <a href="vr/">Viewer and VR</a>
       <a href="#how">How it works</a>
       <a class="store" href="https://apps.apple.com/app/threshold/id6760161413">App Store</a>
     </nav>
@@ -140,24 +136,25 @@
 
 <main id="top">
   <div class="hero">
-    <iframe id="stage" src="Blackout.html?embed" title="Live fractal scene: Blackout" loading="eager" allow="autoplay"></iframe>
+    <img id="still" alt="" hidden>
+    <iframe id="stage" title="Live fractal scene"></iframe>
     <div class="shade"></div>
-    <p class="hint">Experimental web export · drag to turn</p>
+    <p class="hint">Drawn live in your browser · drag to turn</p>
     <div class="copy">
       <div class="wrap">
         <img class="appicon" src="media/icon-256.png" alt="Threshold app icon" width="84" height="84">
         <p class="eyebrow">Real-time fractal explorer</p>
         <h1>Fractals you can step inside.</h1>
-        <p class="lede">Threshold raymarches 3D fractals live on Mac, iPhone, iPad and Apple Vision Pro, and moves them to your music. The scene behind this text is an experiment: a Threshold scene exported to run in a web browser.</p>
+        <p class="lede">Threshold raymarches 3D fractals live on Mac, iPhone, iPad and Apple Vision Pro, and moves them to your music. The scene behind this text is one of its example files, drawn live in your browser.</p>
         <div class="actions">
           <a class="btn primary" href="https://apps.apple.com/app/threshold/id6760161413">Get Threshold on the App Store</a>
-          <a class="btn" id="openFull" href="Blackout.html">Open the web experiment</a>
+          <a class="btn" id="openFull" href="vr/">Open this scene, also in VR</a>
           <a class="btn" href="#scenes">Browse scenes</a>
-          <a class="btn" href="vr/">All example scenes, also in VR</a>
         </div>
         <div class="now" role="group" aria-label="Scene shown above">
           <span>Showing:</span>
-          <span id="chips"></span>
+          <!-- Names of scenes to offer here. One that is no longer in the examples folder is left out. -->
+          <span id="chips" data-scenes="Mandala, The Eye, Colours melting, Dancing Math, Blackout, Menger Sponge"></span>
         </div>
       </div>
     </div>
@@ -182,75 +179,22 @@
 
   <section id="scenes">
     <div class="wrap">
-      <p class="eyebrow">Experimental · not an app feature</p>
-      <h2>A web experiment</h2>
-      <p class="sub">A look at what might be possible: a few Threshold scenes converted to three.js (WebGL) shaders by an experimental exporter. This is not part of the app and is not supported. Only some scenes and effects convert, they may look different from the app, and they may not run well, or at all, on every browser or device. Drag to turn, scroll to zoom, and try the sliders.</p>
-      <div class="scenes">
-      <!-- scenes:begin (written by build_site.py) -->
-      <article class="scene" data-slug="Blackout">
-        <button class="thumb" type="button" data-preview="Blackout" aria-label="Preview Blackout above">
-          <img src="media/scenes/Blackout.jpg" alt="Blackout, rendered in the browser" loading="lazy" width="640" height="360">
-          <span class="play">Preview live</span>
-        </button>
-        <h3>Blackout</h3>
-        <p>A Coxeter-folded Kleinian lattice turning slowly on its axis. Auto-rotate is on in this web version; drag to take over.</p>
-        <ul class="tags"><li>Kleinian</li><li>Coxeter</li><li>Sphere Inversion</li><li>music-reactive</li><li>auto-rotate</li></ul>
-        <div class="links"><a href="Blackout.html">Open full screen</a></div>
-      </article>
-      <article class="scene" data-slug="Fountain_A">
-        <button class="thumb" type="button" data-preview="Fountain_A" aria-label="Preview Fountain A above">
-          <img src="media/scenes/Fountain_A.jpg" alt="Fountain A, rendered in the browser" loading="lazy" width="640" height="360">
-          <span class="play">Preview live</span>
-        </button>
-        <h3>Fountain A</h3>
-        <p>Rings of spheres inside rings, tiled and folded so the pattern keeps opening outward.</p>
-        <ul class="tags"><li>Kleinian</li><li>Coxeter</li><li>Sphere Inversion</li><li>Offset Fold</li><li>Tiling</li><li>music-reactive</li></ul>
-        <div class="links"><a href="Fountain_A.html">Open full screen</a></div>
-      </article>
-      <article class="scene" data-slug="Teaser">
-        <button class="thumb" type="button" data-preview="Teaser" aria-label="Preview Teaser above">
-          <img src="media/scenes/Teaser.jpg" alt="Teaser, rendered in the browser" loading="lazy" width="640" height="360">
-          <span class="play">Preview live</span>
-        </button>
-        <h3>Teaser</h3>
-        <p>A dense crown of Kleinian buds around a quiet centre, pulsing with the beat.</p>
-        <ul class="tags"><li>Kleinian</li><li>Coxeter</li><li>Sphere Inversion</li><li>Offset Fold</li><li>Tiling</li><li>music-reactive</li></ul>
-        <div class="links"><a href="Teaser.html">Open full screen</a></div>
-      </article>
-      <article class="scene" data-slug="Lost_in_the_woods">
-        <button class="thumb" type="button" data-preview="Lost_in_the_woods" aria-label="Preview Lost in the woods above">
-          <img src="media/scenes/Lost_in_the_woods.jpg" alt="Lost in the woods, rendered in the browser" loading="lazy" width="640" height="360">
-          <span class="play">Preview live</span>
-        </button>
-        <h3>Lost in the woods</h3>
-        <p>A clearing ringed by fractal thickets. Zoom in and the trees keep branching.</p>
-        <ul class="tags"><li>Kleinian</li><li>Coxeter</li><li>Sphere Inversion</li><li>Offset Fold</li><li>Tiling</li><li>music-reactive</li></ul>
-        <div class="links"><a href="Lost_in_the_woods.html">Open full screen</a></div>
-      </article>
-      <article class="scene" data-slug="Crash_Course">
-        <button class="thumb" type="button" data-preview="Crash_Course" aria-label="Preview Crash Course above">
-          <img src="media/scenes/Crash_Course.jpg" alt="Crash Course, rendered in the browser" loading="lazy" width="640" height="360">
-          <span class="play">Preview live</span>
-        </button>
-        <h3>Crash Course</h3>
-        <p>Up close to a Kleinian limit-set wall. The first scene tried in the web exporter.</p>
-        <ul class="tags"><li>Kleinian</li><li>Coxeter</li><li>Sphere Inversion</li><li>Offset Fold</li><li>music-reactive</li></ul>
-        <div class="links"><a href="Crash_Course.html">Open full screen</a></div>
-      </article>
-      <!-- scenes:end -->
-      </div>
+      <p class="eyebrow">In the browser and in VR</p>
+      <h2>Every example scene</h2>
+      <p class="sub">These are the scenes in the app's examples folder on GitHub, drawn from the same files the app opens. A new scene appears here once it is pushed. Pick one to see it live above, or open it in the viewer, where a headset can step inside. This web version is experimental: it has no music or animations, and some scenes look different from the app.</p>
+      <div id="gallery" role="status"><p class="sub">Reading the examples folder…</p></div>
     </div>
   </section>
 
   <section id="how">
     <div class="wrap">
-      <p class="eyebrow">Behind the experiment</p>
-      <h2>How the exporter works</h2>
-      <p class="sub">A prototype, and a partial one. It does at export time what the Metal renderer does with function constants: it keeps only the code a scene uses and writes every fixed value in as a literal.</p>
+      <p class="eyebrow">Behind the page</p>
+      <h2>How a scene gets here</h2>
+      <p class="sub">Nothing is exported ahead of time. Your browser reads the scene file and builds a renderer for it, following the app's own engine.</p>
       <div class="steps">
-        <div class="step"><h3>Read the scene</h3><p>A <code>.thresh</code> file holds the formula, the transform stack, colour and lighting, and the music mappings.</p></div>
-        <div class="step"><h3>Write a shader</h3><p>The exporter writes a GLSL raymarcher for that one scene. So far it covers only a handful of formulas, transforms and effects.</p></div>
-        <div class="step"><h3>Share one viewer</h3><p>Every page loads the same small viewer for the panel, the music response and the camera, so the experiment can change in one place.</p></div>
+        <div class="step"><h3>Read the scene</h3><p>A <code>.thresh</code> file holds the formula, the transform stack, the colors and the lighting. The page reads it straight from GitHub.</p></div>
+        <div class="step"><h3>Write a shader</h3><p>The formulas and effects are written in Metal, for Apple devices. The page translates them to GLSL, which browsers run, and keeps only what the scene uses.</p></div>
+        <div class="step"><h3>March the rays</h3><p>Your graphics chip follows a ray for every pixel. The same code draws the scene above, the viewer and both eyes in a headset.</p></div>
       </div>
     </div>
   </section>
@@ -258,8 +202,8 @@
 
 <footer>
   <div class="wrap">
-    <span class="foot-brand"><img src="media/icon-256.png" alt="" width="22" height="22">Threshold · <a href="https://apps.apple.com/app/threshold/id6760161413">App Store</a> · experimental web export</span>
-    <span>The web scenes are an unsupported experiment, shown to explore what is possible. They are not part of the Threshold app.</span>
+    <span class="foot-brand"><img src="media/icon-256.png" alt="" width="22" height="22">Threshold · <a href="https://apps.apple.com/app/threshold/id6760161413">App Store</a></span>
+    <span>The web scenes are experimental and may look different from the Threshold app.</span>
   </div>
 </footer>
 
@@ -269,30 +213,8 @@
   <p></p>
 </dialog>
 
+<script type="module" src="gallery.js"></script>
 <script>
-  // Hero: swap the live scene. Only one scene runs at a time; the cards below are stills.
-  const stage = document.getElementById('stage');
-  const openFull = document.getElementById('openFull');
-  const chips = document.getElementById('chips');
-  const scenes = [...document.querySelectorAll('.scene')].map((el) => ({ slug: el.dataset.slug, title: el.querySelector('h3').textContent }));
-  function show(slug, scroll) {
-    const s = scenes.find((x) => x.slug === slug);
-    if (!s) return;
-    stage.src = `${slug}.html?embed`;
-    stage.title = `Live fractal scene: ${s.title}`;
-    openFull.href = `${slug}.html`;
-    chips.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.slug === slug)));
-    if (scroll) document.getElementById('top').scrollIntoView();
-  }
-  scenes.forEach((s, i) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'chip'; b.dataset.slug = s.slug; b.textContent = s.title;
-    b.setAttribute('aria-pressed', String(i === 0));
-    b.addEventListener('click', () => show(s.slug, false));
-    chips.append(b, ' ');
-  });
-  document.querySelectorAll('[data-preview]').forEach((b) => b.addEventListener('click', () => show(b.dataset.preview, true)));
-
   // Lightbox for the app screenshots.
   const box = document.getElementById('lightbox');
   document.querySelectorAll('[data-full]').forEach((b) => b.addEventListener('click', () => {

@@ -57,9 +57,12 @@ It does not use three.js, and no code names a scene.
 - `scene-file.js`, `effect-file.js`: read a scene and an effect, as the verified engine does
 - `metal.js`: translates Metal to GLSL
 - `shader.js`: writes a scene's shaders, after the engine's `Compiler.swift` and `ShaderLibrary.swift`
+- `still.js`: one picture of a scene, for the gallery
 - `renderer.js`: the passes. `page.js`, `xr.js`, `xr-panel.js`: the page and the headset
 - `engine-metal.js`: the engine's own Metal for transforms and effect inputs. Generated; after the engine changes, run
   `python3 tools/copy_engine_metal.py` (`--check` only says whether it is up to date)
+
+`?embed` shows only the picture, for a page that frames it, and `?spin=0.1` turns the scene by itself until it is touched.
 
 Drag turns the scene, and scroll or pinch resizes it. In a headset, pinch or hold the trigger and move to turn it, use
 both hands to resize it, and pinch once away from the menu to hide or show the menu.
@@ -72,13 +75,17 @@ To try it locally: `python3 -m http.server -d out`, then open `http://localhost:
 
 `out/` is published by `.github/workflows/web-export-pages.yml` on every push to `main`.
 
-    python3 build_site.py            # re-export every scene in site.json, rewrite the list in out/index.html
-    python3 build_site.py --thumbs   # also capture out/media/scenes/*.jpg (needs Node + Playwright)
+The front page (`out/index.html` and `out/gallery.js`) uses the scene reader above. The live scene is
+`vr/?embed`, and the gallery is the examples folder, so a pushed scene needs no change here. The scenes offered
+under the headline are named in `data-scenes`.
 
-To add a scene, add an entry to `site.json` (slug, scene path, blurb, optional title and
-spin) and run `build_site.py --thumbs`. The rest of `out/index.html` (hero, app screenshots
-in `out/media/app/`, copy) is edited by hand; only the block between the
-`scenes:begin` / `scenes:end` comments is generated.
+    node tools/capture_stills.mjs    # draw the missing gallery pictures into out/media/stills (needs Node + Playwright)
+
+A gallery picture is named after its scene file's git hash. The page draws a picture itself for a scene that is
+new or has changed, so running this is optional; it only spares visitors the work.
+
+The older three.js pages are still there but not linked: `python3 build_site.py` exports the scenes in `site.json` again,
+and `--thumbs` captures `out/media/scenes/*.jpg`.
 
 ## WebGPU (WGSL) export, experimental
 
