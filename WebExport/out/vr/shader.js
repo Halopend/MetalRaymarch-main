@@ -4,10 +4,10 @@
 //
 // Everything about a scene is written into its shader as numbers, as in the engine's locked scenes. Only
 // the view and the time are uniforms.
-import { EFFECT_INPUTS, FORMULA_SUPPORT, SHARED, TRANSFORMS } from './engine-metal.js';
-import { withHelpers } from './effect-file.js';
-import { SUPPORT, Translation, literal } from './metal.js';
-import { length, looksAcross, packed, scaled, turned, usesStart } from './scene-file.js';
+import { EFFECT_INPUTS, FORMULA_SUPPORT, SHARED, TRANSFORMS } from './engine-metal.js?v=';
+import { withHelpers } from './effect-file.js?v=';
+import { SUPPORT, Translation, literal } from './metal.js?v=';
+import { length, looksAcross, packed, scaled, turned, usesStart } from './scene-file.js?v=';
 
 /// Numbers, as Metal and as GLSL.
 const n = (x) => literal(x).replace(/[()]/g, '') + 'f', float3 = (v) => `float3(${v.map(n).join(', ')})`;

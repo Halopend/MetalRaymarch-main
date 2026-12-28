@@ -1,5 +1,5 @@
 // The menu inside a headset, where the page cannot be seen: a picture of a canvas on a rectangle in the room.
-import { add, cross, dot, scaled } from './scene-file.js';
+import { add, cross, dot, scaled } from './scene-file.js?v=';
 
 const WIDTH = 900, HEIGHT = 816, WIDE = 0.75, HIGH = WIDE * HEIGHT / WIDTH, ROW = 78, TOP = 118, PAGE = 6;
 export class Panel {

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Threshold scene viewer: performance test</title>
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="../media/favicon-64.png">
+<style>
+  :root { color-scheme: dark; --line: #24222f; --dim: #a19db2; --accent: #ff5a8a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 1rem max(1rem, env(safe-area-inset-left)) 3rem; background: #07070b; color: #ecebf3; font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  h1 { font-size: 1.3rem; margin: 0 0 .25rem; } h2 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
+  p { margin: .25rem 0 .75rem; color: #cfcbe0; max-width: 60rem; } a { color: #ff8aab; }
+  .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .75rem 0; }
+  button, select { font: inherit; font-weight: 600; color: inherit; background: #111019; border: 1px solid var(--line); border-radius: 999px; padding: .4rem 1rem; min-height: 2.6rem; }
+  button { cursor: pointer; } button:hover:enabled { border-color: var(--dim); } button:disabled { color: var(--dim); cursor: default; }
+  #both { background: var(--accent); border-color: var(--accent); color: #16060c; }
+  select { border-radius: 10px; max-width: 100%; }
+  :focus-visible { outline: 2px solid #8f7cf7; outline-offset: 2px; }
+  iframe { display: block; width: 100%; height: min(70vh, 56.25vw); border: 1px solid var(--line); border-radius: 12px; background: #000; }
+  #live { font: 600 1.05rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 1.5rem; color: #ecebf3; }
+  .scroll { overflow-x: auto; } table { border-collapse: collapse; min-width: 34rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: .4rem .8rem; border-bottom: 1px solid var(--line); } th:first-child, td:first-child { text-align: left; } th { color: var(--dim); font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Scene viewer: performance test</h1>
+<p>One scene, drawn by each web stack in turn at this screen's own resolution and full detail, with nothing lowered to keep the pace. Every frame is waited for, so the time to draw is the graphics device's own. Pictures a second cannot pass the screen's refresh rate; the time to draw one can show more room than that.</p>
+
+<div class="row">
+  <label for="scene">Scene</label>
+  <select id="scene"><option value="Scenes/A_Space_Ring_Odyssey_43F8F97E.thresh">A Space Ring Odyssey</option></select>
+  <button id="both">Run both, 10 seconds each</button>
+  <button data-stack="webgl2">Run WebGL 2</button>
+  <button data-stack="webgpu">Run WebGPU</button>
+  <button id="stop" disabled>Stop</button>
+</div>
+<p id="live" role="status">Not running.</p>
+<iframe id="stage" title="The scene being timed" allow="xr-spatial-tracking; fullscreen"></iframe>
+
+<h2>Results</h2>
+<div class="scroll"><table>
+  <thead><tr><th scope="col">Stack</th><th scope="col">Scene</th><th scope="col">Pixels</th><th scope="col">Pictures a second</th><th scope="col">ms to draw one</th><th scope="col">Slowest frame, ms</th><th scope="col">Seconds</th></tr></thead>
+  <tbody id="results"><tr><td colspan="7">Nothing has run yet.</td></tr></tbody>
+</table></div>
+<p>The first two seconds of a run are left out: the shader is still being made ready then. The picture here is as large as this frame, so make the window larger for more pixels, or use the whole window below.</p>
+
+<h2>The whole window, and VR</h2>
+<p>These open the same test filling the window, with the numbers in its corner. Enter VR there to run it in a headset: every pixel of the headset is drawn, Detail stays at 100%, and the menu shows the frame time. The older three.js pages have no export of this scene, so they are not part of the test.</p>
+<p><a id="whole-webgl2" href="webgl2/?perf=1">WebGL 2, whole window</a> · <a id="whole-webgpu" href="webgpu/?perf=1">WebGPU, whole window</a> · <a href="testing.html">All testing addresses</a></p>
+
+<script type="module">
+import { Library } from './repo.js';
+
+const $ = (id) => document.getElementById(id), stage = $('stage'), NAMES = { webgl2: 'WebGL 2', webgpu: 'WebGPU' }, WARM = 2000, LONG = 1000 * Math.min(Math.max(Number(new URLSearchParams(location.search).get('seconds')) || 10, 2), 120);
+let run = null, isHalted = false, said = '';   // { stack, samples, began, ends(result) }
+
+const address = (stack, isFramed) => `${stack}/?perf=1${isFramed ? '&embed' : ''}#${$('scene').value.split('/').map(encodeURIComponent).join('/')}`;
+function links() { for (const stack of Object.keys(NAMES)) $(`whole-${stack}`).href = address(stack, false); }
+$('scene').addEventListener('change', links); links();
+
+/// Runs one stack until `long` milliseconds of samples are in, or for ever when there is no limit.
+function time(stack, long) {
+  return new Promise((ends) => {
+    run = { stack, samples: [], began: 0, long, ends }; stage.src = 'about:blank';
+    setTimeout(() => { if (run?.stack === stack) stage.src = address(stack, true); }, 50); $('live').textContent = `${NAMES[stack]}: getting the scene ready…`; busy(true);
+  });
+}
+function finish() {
+  const done = run; run = null; stage.src = 'about:blank'; if (!done) return; const kept = done.samples;
+  if (kept.length) {
+    const mean = (pick) => kept.reduce((a, s) => a + pick(s), 0) / kept.length, last = kept.at(-1), row = document.createElement('tr');
+    const cells = [last.stack, last.scene, `${last.width}×${last.height}`, mean((s) => s.perSecond).toFixed(1), mean((s) => s.draw).toFixed(1), Math.max(...kept.map((s) => s.worst)).toFixed(0), (kept.length / 2).toFixed(0)];
+    cells.forEach((text, k) => { const cell = document.createElement('td'); cell.textContent = text; row.append(cell); });
+    if ($('results').firstElementChild?.children.length === 1) $('results').replaceChildren(); $('results').append(row);
+  }
+  done.ends(kept.length > 0);
+}
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || e.source !== stage.contentWindow || e.data?.kind !== 'threshold-speed' || !run) return;
+  const s = e.data, now = performance.now(); run.began ||= now;
+  $('live').textContent = `${s.stack}: ${s.perSecond.toFixed(1)} pictures a second, ${s.draw.toFixed(1)} ms to draw one, at ${s.width}×${s.height}`;
+  if (now - run.began < WARM) return; run.samples.push(s); if (run.long && run.samples.length >= run.long / 500) finish();
+});
+function busy(is) { for (const b of document.querySelectorAll('button')) b.disabled = b.id === 'stop' ? !is : is; $('scene').disabled = is; }
+async function start(stacks, long) {
+  isHalted = false; said = '';
+  for (const stack of stacks) { await time(stack, long); if (isHalted) break; }
+  busy(false); $('live').textContent = said || (isHalted ? 'Stopped.' : 'Done.');
+}
+$('both').addEventListener('click', () => start(['webgl2', 'webgpu'], LONG));
+for (const b of document.querySelectorAll('[data-stack]')) b.addEventListener('click', () => start([b.dataset.stack], 0));
+$('stop').addEventListener('click', () => { isHalted = true; finish(); });
+// A stack that this browser lacks says so in its own page and sends nothing: give up on it after a while.
+setInterval(() => { if (run && !run.began && performance.now() - (run.asked ??= performance.now()) > 45000) { said = `${NAMES[run.stack]} did not start in this browser.`; finish(); } }, 1000);
+
+// Every scene in the examples folder can be timed.
+try {
+  const library = await Library.open('main'), chosen = $('scene').value;
+  $('scene').replaceChildren(...library.scenes.slice().sort((a, b) => a.name.localeCompare(b.name)).map((s) => Object.assign(document.createElement('option'), { value: s.id, textContent: s.name })));
+  if ([...$('scene').options].some((o) => o.value === chosen)) $('scene').value = chosen; links();
+} catch (problem) { console.error(problem); }
+</script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 // One picture of a scene, as the app's camera first sees it. The gallery and tools/capture_stills.mjs use it.
-import { Renderer } from './renderer.js';
+import { Renderer } from './renderer.js?v=';
 
 const HALF = Math.tan(Math.PI / 6);
 let canvas, renderer, before = Promise.resolve();

@@ -1,8 +1,8 @@
 // Finds the scenes and effects on GitHub. Nothing here names a scene: what is in the examples
 // folder is what the page shows, so a new file is there as soon as it is pushed.
-import { EffectFile } from './effect-file.js';
-import { readScene, unpack } from './scene-file.js';
-import { change } from './overrides.js';
+import { EffectFile } from './effect-file.js?v=';
+import { readScene, unpack } from './scene-file.js?v=';
+import { change } from './overrides.js?v=';
 
 const APP = 'Halopend/MetalRaymarch-main', ENGINE = 'Halopend/Threshold-engine', EXAMPLES = 'Threshold/Examples/';
 const raw = (repository, version, path) => `https://raw.githubusercontent.com/${repository}/${version}/${path.split('/').map(encodeURIComponent).join('/')}`;

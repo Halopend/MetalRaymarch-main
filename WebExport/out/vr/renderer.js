@@ -3,7 +3,7 @@
 // Three passes, as in the engine: a sixteenth and then a quarter of the pixels each way find how far whole
 // blocks of rays are clear, and the last one follows every ray from there. Its picture may have fewer
 // pixels than the display. The app's filters go over it, and it is enlarged at the end.
-import { shadersFor } from './shader.js';
+import { shadersFor } from './shader.js?v=';
 
 const VERTEX = `#version 300 es
 void main() { gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1); }`;

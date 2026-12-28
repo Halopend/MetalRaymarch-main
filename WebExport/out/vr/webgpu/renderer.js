@@ -3,8 +3,8 @@
 // The same passes as the WebGL 2 renderer, from the same shaders, which wgsl.js turns into WGSL: a sixteenth and
 // then a quarter of the pixels each way find how far whole blocks of rays are clear, the last one follows every
 // ray from there, the app's filters go over its picture, and it is enlarged at the end.
-import { shadersFor } from '../shader.js';
-import { translate } from './wgsl.js';
+import { shadersFor } from '../shader.js?v=';
+import { translate } from './wgsl.js?v=';
 
 const BLOCKS = [16, 4], NUMBERS = 'rg32float', COLORS = 'rgba8unorm-srgb', DEPTH = 'depth24plus';
 const SLOT = 256, SLOTS = 128;   // every pass of a frame has its own numbers, one slot each

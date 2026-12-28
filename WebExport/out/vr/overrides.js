@@ -14,6 +14,8 @@
 export const isTesting = typeof location !== 'undefined' && /\/(webgl2|webgpu)\/(index\.html)?$/.test(location.pathname), asked = new URLSearchParams(isTesting ? location.search : '');
 const number = (name, low, high) => { const x = asked.has(name) ? Number(asked.get(name)) : NaN; return Number.isFinite(x) ? Math.min(Math.max(x, low), high) : null; }, isOff = (name) => asked.get(name) === '0';
 
+/// `perf=1`: the page draws every frame at the screen's own resolution and full detail, and says how fast. performance.html runs it.
+export const isMeasured = asked.get('perf') === '1';
 /// The most steps a ray takes, or null for the viewer's own limit.
 export const steps = number('steps', 16, 2000);
 export const isChanged = ['steps', 'hit', 'iterations', 'colors', 'transforms', 'shadows', 'ao', 'glow', 'fog', 'filter'].some((name) => asked.has(name));
