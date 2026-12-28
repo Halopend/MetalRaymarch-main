@@ -32,12 +32,13 @@ fi
 rm -rf "$WORK/sources"
 "$WORK/tool-$STAMP" "$ROOT" "$WORK/sources"
 
-# A file is named after its source, so one that is there already is up to date.
+# A file is named after its source, so one that is there already is up to date. Each path goes in as an argument: xargs -I refuses
+# ones over 255 bytes, as those under Xcode's own build folder are.
 export SDK TARGET WORK
-find "$WORK/sources" -name '*.metal' -print0 | xargs -0 -P "$(sysctl -n hw.ncpu)" -I{} bash -c '
+find "$WORK/sources" -name '*.metal' -print0 | xargs -0 -P "$(sysctl -n hw.ncpu)" -n 1 bash -c '
     set -euo pipefail; name="$(basename "$1" .metal)"; done="$WORK/compiled-$SDK/$name.metallib"
     [[ -f "$done" ]] && exit 0
-    env -u SDKROOT xcrun --sdk macosx metal -w -target "$TARGET" "$1" -o "$done.new" && mv "$done.new" "$done"' _ {}
+    env -u SDKROOT xcrun --sdk macosx metal -w -target "$TARGET" "$1" -o "$done.new" && mv "$done.new" "$done"' _
 
 # One file for the app, since the sandbox wants every output by name: a line for each shader with its hash and length, an empty line,
 # then the shaders in the same order.
