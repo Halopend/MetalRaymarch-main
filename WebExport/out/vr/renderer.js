@@ -60,8 +60,8 @@ export class Renderer {
     this.clear = BLOCKS.map((b, k) => make(this.clear?.[k], gl.RG32F, Math.ceil(this.width / b), Math.ceil(this.height / b), gl.NEAREST)); [this.drawn, this.filtered] = [this.drawn, this.filtered].map((old) => make(old, gl.SRGB8_ALPHA8, this.width, this.height, gl.LINEAR));
   }
 
-  /// - Parameter view: { eye, right, up, forward, window: [left, bottom, width, height] one unit ahead, viewer, away, metre }, in the scene's
-  ///   space. `metre` is how many of the scene's units one metre of the wearer is, and `away` how far the eye is from the viewer's middle.
+  /// - Parameter view: { eye, right, up, forward, window: [left, bottom, width, height] one unit ahead, viewer, away, metre, span }, in the scene's
+  ///   space. `span` is half the whole view's size where `window` is only a part of it. `metre` is how many of the scene's units one metre of the wearer is, and `away` how far the eye is from the viewer's middle.
   /// - Parameter size: the picture's width and height in pixels.
   /// - Parameter target: { frame, x, y, width, height }, where it goes, and for a headset `depth`, which says from -1 to 1 how far away it takes the picture to be.
   draw(ready, view, size, target, { time = 0, steps = 1000 } = {}) {
@@ -71,7 +71,7 @@ export class Renderer {
     const use = ({ program, at }) => {
       gl.useProgram(program);
       for (const name of ['eye', 'right', 'up', 'forward']) if (at[name]) gl.uniform3fv(at[name], view[name]);
-      gl.uniform4fv(at.window ?? null, view.window); gl.uniform2f(at.size ?? null, width, height); gl.uniform2f(at.span ?? null, view.window[2] / 2, view.window[3] / 2);
+      gl.uniform4fv(at.window ?? null, view.window); gl.uniform2f(at.size ?? null, width, height); gl.uniform2f(at.span ?? null, ...(view.span ?? [view.window[2] / 2, view.window[3] / 2]));
       gl.uniform1f(at.far ?? null, scene.far * Math.max(m, 1)); gl.uniform1f(at.time ?? null, time); gl.uniform1f(at.turned ?? null, turn(v.offset + v.cycling * time)); gl.uniform2f(at.hue ?? null, Math.cos(hue), Math.sin(hue));
       gl.uniform1i(at.most ?? null, steps); gl.uniform4f(at.viewer ?? null, ...view.viewer, 0); gl.uniform4f(at.clearing ?? null, radius, c?.squareness ?? 0, fade, c?.strength ?? 0); gl.uniform1f(at.reach ?? null, reach * reach);
       return at;
@@ -91,6 +91,13 @@ export class Renderer {
     }
     const { program, at } = this.enlarge; gl.useProgram(program); gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame); gl.bindTexture(gl.TEXTURE_2D, picture.texture); gl.viewport(target.x, target.y, target.width, target.height);
     gl.uniform2f(at.part, width, height); gl.uniform2f(at.whole, this.width, this.height); gl.uniform1f(at.depth, target.depth ?? 0);
+    if (target.depth !== undefined) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); }
+    gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.DEPTH_TEST); gl.bindTexture(gl.TEXTURE_2D, null); this.last = { picture, width, height };
+  }
+  /// Shows the picture just drawn once more, somewhere else.
+  again(target) {
+    const { gl } = this, { program, at } = this.enlarge, { picture, width, height } = this.last; gl.useProgram(program); gl.bindVertexArray(this.empty); gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, picture.texture);
+    gl.viewport(target.x, target.y, target.width, target.height); gl.uniform2f(at.part, width, height); gl.uniform2f(at.whole, this.width, this.height); gl.uniform1f(at.depth, target.depth ?? 0);
     if (target.depth !== undefined) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); }
     gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.DEPTH_TEST); gl.bindTexture(gl.TEXTURE_2D, null);
   }

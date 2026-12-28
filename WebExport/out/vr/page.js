@@ -77,7 +77,10 @@ function showPause() { $('pause').textContent = page.isPaused ? 'Play' : 'Pause'
 $('pause').addEventListener('click', pause); $('reset').addEventListener('click', () => { page.motion.reset(); redraw(); });
 $('menu').addEventListener('click', () => { const isOpen = document.body.classList.toggle('closed'); $('menu').setAttribute('aria-expanded', String(!isOpen)); });
 new IntersectionObserver(([e]) => { isSeen = e.isIntersecting; if (isSeen && page.renderer) redraw(); }).observe(canvas);   // scrolled away in the page that frames it, it rests
-new ResizeObserver(() => page.renderer && redraw()).observe(canvas); addEventListener('hashchange', follow); document.addEventListener('visibilitychange', () => redraw());
+new ResizeObserver(() => page.renderer && redraw()).observe(canvas); addEventListener('hashchange', follow);
+// The testing page's variants: each link keeps the scene, and the one in use is marked.
+const variants = () => { for (const a of document.querySelectorAll('#variants a[href^="?"], #variants a[href="./"]')) { const u = new URL(a.getAttribute('href').split('#')[0], location.href); u.hash = location.hash; a.href = u.href; a.toggleAttribute('aria-current', u.search === location.search); } };
+variants(); addEventListener('hashchange', variants); document.addEventListener('visibilitychange', () => redraw());
 
 // ── The headset ──
 let headset = null;

@@ -68,6 +68,11 @@ Drag turns the scene, and scroll or pinch resizes it. In a headset, pinch or hol
 both hands to resize it, and pinch once away from the menu to hide or show the menu. The menu's Detail row sets how sharp
 the picture is: Auto keeps the headset's frame rate, and − and + set it by hand.
 
+Ways of drawing that are still being compared have testing addresses of their own, each named for the drawing
+interface it uses. `out/vr/testing.html` lists them. `out/vr/webgl2/` is the same viewer with switches in its address
+(`?foveate=1`, `?flat=1`, `?steps=200`, `?smooth=0`, `?detail=0.5`) that act in VR. The published page, `out/vr/`,
+takes none of them. The VR menu shows the frame time beside Detail, so two addresses can be compared on a headset.
+
 Not there: music, animations (`.threshanim`), Linear Rail motion, added objects, and the
 Difference of Gaussians outline. The page says what a scene has that it does not show.
 To try it locally: `python3 -m http.server -d out`, then open `http://localhost:8000/vr/`. VR needs https or localhost.
