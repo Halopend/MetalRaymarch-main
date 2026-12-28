@@ -135,10 +135,21 @@ struct FrameInterpolationGovernorTests {
         #expect(!fresh.engaged)
     }
 
+    @Test("Where frames come no faster than 60 a second without it, a quick scene gains on a 120 Hz screen only")
+    func plainFrameFloor() {
+        let floor = 1000.0 / 60
+        func gain(refreshMs: Double, floorMs: Double) -> Double {
+            FrameInterpolationGovernor.gain(sceneMs: 7, interpolationMs: 2, refreshMs: refreshMs, plainFrameFloorMs: floorMs)
+        }
+        #expect(gain(refreshMs: 1000.0 / 120, floorMs: 0) < 1)
+        #expect(gain(refreshMs: 1000.0 / 120, floorMs: floor) > FrameInterpolationGovernor.engageGain)
+        #expect(gain(refreshMs: floor, floorMs: floor) < 1)
+    }
+
     @Test("Only the states with a reason show a note")
     func notes() {
         for status in [FrameInterpolationStatus.off, .active, .standby] { #expect(status.note == nil) }
-        for status in [FrameInterpolationStatus.needsTemporal, .convolution, .gainsTooLittle, .tooSlow, .filterLayers, .unavailable] {
+        for status in [FrameInterpolationStatus.gainsTooLittle, .tooSlow, .filterLayers, .unavailable, .lowMemory] {
             #expect(status.note != nil)
         }
     }

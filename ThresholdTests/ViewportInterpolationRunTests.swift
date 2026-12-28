@@ -12,10 +12,11 @@ import Testing
        .enabled(if: ProcessInfo.processInfo.environment["THRESHOLD_FI_LOG"] == "1"))
 @MainActor
 struct ViewportInterpolationRunTests {
-    @Test("Generated frames are shown on Temporal, and turning them off frees their textures",
-          .timeLimit(.minutes(2)))
-    func interpolates() async throws {
-        let path = "Temporal"
+    @Test("Generated frames are shown on every path, and turning them off frees their textures",
+          .timeLimit(.minutes(2)),
+          arguments: [("Temporal", .temporal, 0.5), ("Spatial", .edge, 0.5), ("Direct", .edge, 1), ("Direct", .off, 1)]
+              as [(String, MetalFXModeSetting.Method, Float)])
+    func interpolates(path: String, method: MetalFXModeSetting.Method, scale: Float) async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let appModel = AppModel()
         let layer = CAMetalLayer()
@@ -37,9 +38,9 @@ struct ViewportInterpolationRunTests {
             MetalFXModeSetting.renderFrameInterpolation = savedInterpolation
             appModel.renderSettings.resolutionScale = savedScale
         }
-        MetalFXModeSetting.renderMethod = .temporal
+        MetalFXModeSetting.renderMethod = method
         MetalFXModeSetting.renderFrameInterpolation = true
-        appModel.renderSettings.resolutionScale = 0.5
+        appModel.renderSettings.resolutionScale = scale
 
         func draw(until done: () -> Bool, seconds: Double) async -> Bool {
             let deadline = CACurrentMediaTime() + seconds
@@ -51,18 +52,17 @@ struct ViewportInterpolationRunTests {
             return false
         }
         let metrics = appModel.renderMetrics
-        let started = await draw(until: { metrics.upscalerPath == path + " ×2" }, seconds: 60)
+        let started = await draw(until: { metrics.upscalerPath == path && metrics.frameInterpolationStatus == .active }, seconds: 60)
         #expect(started, "path \(metrics.upscalerPath), status \(metrics.frameInterpolationStatus)")
-        #expect(metrics.frameInterpolationStatus == .active)
         // Long enough for pairs to be presented, one after another.
         _ = await draw(until: { false }, seconds: 4)
-        #expect(metrics.upscalerPath == path + " ×2")
+        #expect(metrics.upscalerPath == path && metrics.frameInterpolationStatus == .active)
+        #expect(metrics.upscalerReadout.contains("×2"))
         #expect(renderer.interpolationHoldsTextures)
 
         MetalFXModeSetting.renderFrameInterpolation = false
-        let stopped = await draw(until: { metrics.upscalerPath == path }, seconds: 10)
+        let stopped = await draw(until: { metrics.frameInterpolationStatus == .off }, seconds: 10)
         #expect(stopped, "path \(metrics.upscalerPath)")
-        #expect(metrics.frameInterpolationStatus == .off)
         #expect(!renderer.interpolationHoldsTextures)
     }
 }

@@ -53,7 +53,9 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
         let interpolator: MTLFXFrameInterpolator?
         /// This frame's and the previous frame's image, swapped every frame.
         let colors: [MTLTexture]
-        let output: MTLTexture
+        /// The generated images, swapped too: one may still wait for the
+        /// screen while the next is made.
+        let outputs: [MTLTexture]
         /// Reprojection only: the nearest surface's motion per 8x8 block.
         var tiles: MTLTexture?
     }
@@ -196,6 +198,7 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
                 reset: Bool) -> Frame? {
         guard let pass = active?.pass else { return nil }
         let color = pass.colors[colorIndex]
+        let output = pass.outputs[colorIndex]
         let previous = pass.colors[1 - colorIndex]
         let interpolates = hasHistory && !reset
         hasHistory = true
@@ -212,9 +215,9 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
                   let tile = tilePipeline.pipeline(device: device, format: Engine.tileFormat),
                   Self.encodeReprojection(commandBuffer: commandBuffer, tilePipeline: tile, warpPipeline: warp,
                                           current: color, previous: previous, motion: motion, depth: depth,
-                                          tiles: tiles, output: pass.output, jitterPixels: jitterPixels, back: back)
+                                          tiles: tiles, output: output, jitterPixels: jitterPixels, back: back)
             else { return Frame(interpolated: nil, color: color) }
-            return Frame(interpolated: pass.output, color: color)
+            return Frame(interpolated: output, color: color)
         }
 
         // The effect may keep its history only when its previous encode saw
@@ -227,7 +230,7 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
         effect.prevColorTexture = previous
         effect.depthTexture = depth
         effect.motionTexture = motion
-        effect.outputTexture = pass.output
+        effect.outputTexture = output
         // Motion is stored as a UV delta; scale it to render pixels, as the
         // temporal upscaler does.
         effect.motionVectorScaleX = Float(depth.width)
@@ -240,7 +243,7 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
         effect.nearPlane = nearPlane
         effect.farPlane = farPlane
         effect.encode(commandBuffer: commandBuffer)
-        return Frame(interpolated: restarts ? nil : pass.output, color: color)
+        return Frame(interpolated: restarts ? nil : output, color: color)
     }
 
     /// The two reprojection passes: the per-block nearest motion, then the
@@ -350,9 +353,10 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
             guard let first = texture(usage, "Frame Interpolation Color 0"),
                   let second = texture(usage, "Frame Interpolation Color 1"),
                   let output = texture(usage, "Frame Interpolation Output"),
+                  let secondOutput = texture(usage, "Frame Interpolation Output"),
                   let tiles = Self.makeTileTexture(device: device, motionWidth: key.inW, motionHeight: key.inH)
             else { return nil }
-            return Pass(interpolator: nil, colors: [first, second], output: output, tiles: tiles)
+            return Pass(interpolator: nil, colors: [first, second], outputs: [output, secondOutput], tiles: tiles)
         }
 
         let descriptor = MTLFXFrameInterpolatorDescriptor()
@@ -376,9 +380,10 @@ final class ViewportFrameInterpolator: @unchecked Sendable {
         let colorUsage = made.colorTextureUsage.union([.renderTarget, .shaderRead])
         guard let first = texture(colorUsage, "Frame Interpolation Color 0"),
               let second = texture(colorUsage, "Frame Interpolation Color 1"),
-              let output = texture(made.outputTextureUsage.union(.shaderRead), "Frame Interpolation Output")
+              let output = texture(made.outputTextureUsage.union(.shaderRead), "Frame Interpolation Output"),
+              let secondOutput = texture(made.outputTextureUsage.union(.shaderRead), "Frame Interpolation Output")
         else { return nil }
-        return Pass(interpolator: made, colors: [first, second], output: output)
+        return Pass(interpolator: made, colors: [first, second], outputs: [output, secondOutput])
     }
 }
 #endif
