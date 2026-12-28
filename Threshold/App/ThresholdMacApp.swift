@@ -19,6 +19,9 @@ struct ThresholdMacApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        #if DEBUG
+        MetalPerformanceHUD.enable()
+        #endif
         // Headless offscreen perf sweep (THRESHOLD_BENCHMARK=1). Launched from
         // init because background benchmark runs do not materialize a window.
         if BenchmarkMode.isActive {

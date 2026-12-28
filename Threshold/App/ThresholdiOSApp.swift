@@ -8,6 +8,12 @@ struct ThresholdiOSApp: App {
     @State private var appModel = AppModel()
     @Environment(\.scenePhase) private var scenePhase
 
+    #if DEBUG
+    init() {
+        MetalPerformanceHUD.enable()
+    }
+    #endif
+
     var body: some Scene {
         WindowGroup {
             ThresholdiOSRootView()
