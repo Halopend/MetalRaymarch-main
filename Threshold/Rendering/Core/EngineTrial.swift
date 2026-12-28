@@ -129,15 +129,26 @@ final class EngineTrial: @unchecked Sendable {
         }
         formulas = try Self.names.mapValues { try FormulaFile(contentsOf: file($0)) }
         fog = try AtmosphereFile(contentsOf: file("Fog")); glow = try AtmosphereFile(contentsOf: file("Glow")); cel = try SurfaceFile(contentsOf: file("Cel Shading"))
-        node = Node(.solid(Solid(.cube))); renderer = try VerifiedEngine.Renderer(device: device) { try? Self.precompiled($0).flatMap(device.makeLibrary(URL:)) }
+        node = Node(.solid(Solid(.cube))); renderer = try VerifiedEngine.Renderer(device: device) { try? Self.precompiled($0).flatMap { try device.makeLibrary(data: $0) } }
     }
 
     /// The compiled shader that came with the app for exactly this source: those of its own formulas and scenes do
     /// (Scripts/precompile_engine_shaders.sh). Others are compiled here.
-    static func precompiled(_ source: String) -> URL? {
-        let name = SHA256.hash(data: Data(source.utf8)).map { String(format: "%02x", $0) }.joined()
-        return Bundle.main.url(forResource: name, withExtension: "metallib", subdirectory: "VerifiedEngine/Shaders")
+    static func precompiled(_ source: String) -> DispatchData? {
+        guard let place = shaders.places[SHA256.hash(data: Data(source.utf8)).map({ String(format: "%02x", $0) }).joined()] else { return nil }
+        return shaders.pack[place].withUnsafeBytes { DispatchData(bytes: $0) }
     }
+    /// The file they are in: a line for each with its hash and length, an empty line, then the shaders in the same order.
+    private static let shaders: (pack: Data, places: [String: Range<Int>]) = {
+        guard let url = Bundle.main.url(forResource: "Shaders", withExtension: "pack", subdirectory: "VerifiedEngine"), let pack = try? Data(contentsOf: url, options: .mappedIfSafe),
+              let end = pack.firstRange(of: Data("\n\n".utf8)) else { return (Data(), [:]) }
+        var places: [String: Range<Int>] = [:], next = end.upperBound
+        for line in String(decoding: pack[..<end.lowerBound], as: UTF8.self).split(separator: "\n") {
+            let words = line.split(separator: " "); guard words.count == 2, let length = Int(words[1]), length > 0, next + length <= pack.count else { return (Data(), [:]) }
+            places[String(words[0])] = next..<next + length; next += length
+        }
+        return (pack, places)
+    }()
 
     /// The files this scene brings that were not read yet.
     func unread(_ settings: RenderSettingsSnapshot) -> [Wanted] {
