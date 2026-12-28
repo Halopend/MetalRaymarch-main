@@ -283,7 +283,7 @@ struct PrimitiveRepeatTests {
             let library = try await device.makeLibrary(source: source, options: nil)
             self.library = library
             func pipeline(_ name: String) async throws -> MTLComputePipelineState {
-                try await device.makeComputePipelineState(
+                try await device.buildPipeline(
                     function: library.makeFunction(name: name, constantValues: MTLFunctionConstantValues()))
             }
             repeated = try await pipeline("probeRepeat")
@@ -310,7 +310,7 @@ struct PrimitiveRepeatTests {
             ShaderParameterLayout.apply(ShaderParameterLayout.capture(uniforms).enumerated().map {
                 fields.contains($0.offset) ? $0.element : nil
             }, to: constants)
-            return try await device.makeComputePipelineState(
+            return try await device.buildPipeline(
                 function: library.makeFunction(name: "probeRepeat", constantValues: constants))
         }
 

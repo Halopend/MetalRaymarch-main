@@ -54,7 +54,7 @@ struct FragmentSpecializationTests {
             return bits
         }, to: constants)
         let function = try await library.makeFunction(name: "readParameterBake", constantValues: constants)
-        let pipeline = try await device.makeComputePipelineState(function: function)
+        let pipeline = try device.buildPipeline(function: function)
         let output = try #require(device.makeBuffer(length: 20 * MemoryLayout<Float>.stride, options: .storageModeShared))
 
         for driving: Float in [11, 17] {
@@ -212,7 +212,7 @@ struct FragmentSpecializationTests {
                     descriptor.fragmentFunction = function
                     descriptor.colorAttachments[0].pixelFormat = .rgba32Float
                     descriptor.colorAttachments[1].pixelFormat = .r32Float
-                    let pipeline = try await device.makeRenderPipelineState(descriptor: descriptor)
+                    let pipeline = try device.buildPipeline(descriptor: descriptor)
                     func texture(_ format: MTLPixelFormat) throws -> MTLTexture {
                         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: 16, height: 16, mipmapped: false)
                         descriptor.textureType = .type2DArray

@@ -186,7 +186,7 @@ struct SurfaceEffectTests {
         }
         """
         let library = try await device.makeLibrary(source: source, options: nil)
-        let pipeline = try await device.makeComputePipelineState(function: #require(library.makeFunction(name: "checkSurface")))
+        let pipeline = try device.buildPipeline(function: #require(library.makeFunction(name: "checkSurface")))
         let buffer = try #require(device.makeBuffer(length: MemoryLayout<SIMD4<Float>>.stride * 6, options: .storageModeShared))
         let queue = try #require(device.makeCommandQueue())
         let command = try #require(queue.makeCommandBuffer())

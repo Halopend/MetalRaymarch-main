@@ -118,7 +118,7 @@ struct GodRaysTests {
         descriptor.vertexFunction = library.makeFunction(name: "fillVertex")
         descriptor.fragmentFunction = library.makeFunction(name: "fillFragment")
         descriptor.depthAttachmentPixelFormat = .depth32Float
-        let pipeline = try await device.makeRenderPipelineState(descriptor: descriptor)
+        let pipeline = try device.buildPipeline(descriptor: descriptor)
         let stencil = MTLDepthStencilDescriptor()
         stencil.depthCompareFunction = .always
         stencil.isDepthWriteEnabled = true

@@ -157,7 +157,7 @@ struct FoldSeamTests {
         descriptor.fragmentFunction = function
         descriptor.colorAttachments[0].pixelFormat = .rgba32Float
         descriptor.colorAttachments[1].pixelFormat = .r32Float
-        let pipeline = try await device.makeRenderPipelineState(descriptor: descriptor)
+        let pipeline = try device.buildPipeline(descriptor: descriptor)
         func texture(_ format: MTLPixelFormat) throws -> MTLTexture {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: 32, height: 32, mipmapped: false)
             descriptor.storageMode = .shared

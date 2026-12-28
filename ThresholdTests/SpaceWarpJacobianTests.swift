@@ -165,7 +165,7 @@ struct SpaceWarpJacobianTests {
 
         func pipeline(_ name: String) async throws -> MTLComputePipelineState {
             let function = try await library.makeFunction(name: name, constantValues: MTLFunctionConstantValues())
-            return try await device.makeComputePipelineState(function: function)
+            return try device.buildPipeline(function: function)
         }
 
         func run<T>(_ pipeline: MTLComputePipelineState, count: Int, output: Int, of type: T.Type,
