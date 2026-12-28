@@ -37,7 +37,9 @@
   .hero .shade { position: absolute; inset: 0; pointer-events: none;
                  background: linear-gradient(180deg, rgba(7,7,11,.55) 0%, rgba(7,7,11,0) 22%, rgba(7,7,11,0) 50%, rgba(7,7,11,.92) 100%); }
   .hero .copy { position: absolute; left: 0; right: 0; bottom: 2.5rem; pointer-events: none; }
-  .hero .copy > .wrap > * { pointer-events: auto; }
+  /* Only what can be pressed takes the pointer. A drag that begins on the words turns the scene behind them, and selects nothing. */
+  .hero .copy { -webkit-user-select: none; user-select: none; }
+  .hero .copy a, .hero .copy button { pointer-events: auto; }
   .appicon { display: block; width: 84px; height: 84px; margin: 0 0 1rem; filter: drop-shadow(0 6px 18px rgba(0,0,0,.6)); }
   @media (max-width: 560px) { .appicon { display: none; } }
   .eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: .75rem; color: var(--accent); font-weight: 600; margin: 0 0 .6rem; }
