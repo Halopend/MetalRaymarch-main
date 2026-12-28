@@ -26,12 +26,12 @@
 </head>
 <body>
 <h1>Scene viewer: performance test</h1>
-<p>One scene, drawn by each web stack in turn at this screen's own resolution and full detail, with nothing lowered to keep the pace. Every frame is waited for, so the time to draw is the graphics device's own. Pictures a second cannot pass the screen's refresh rate; the time to draw one can show more room than that.</p>
+<p>One scene, drawn by each web stack in turn at this screen's own resolution and full detail, with nothing lowered to keep the pace. Every frame is waited for, so the time to draw is the graphics device's own. Other work on the computer changes it a great deal, so compare runs made one after the other, and close other pages that draw. Pictures a second cannot pass the screen's refresh rate; the time to draw one can show more room than that.</p>
 
 <div class="row">
   <label for="scene">Scene</label>
   <select id="scene"><option value="Scenes/A_Space_Ring_Odyssey_43F8F97E.thresh">A Space Ring Odyssey</option></select>
-  <button id="both">Run both, 10 seconds each</button>
+  <button id="both">Run both, twice each</button>
   <button data-stack="webgl2">Run WebGL 2</button>
   <button data-stack="webgpu">Run WebGPU</button>
   <button id="stop" disabled>Stop</button>
@@ -41,7 +41,7 @@
 
 <h2>Results</h2>
 <div class="scroll"><table>
-  <thead><tr><th scope="col">Stack</th><th scope="col">Scene</th><th scope="col">Pixels</th><th scope="col">Pictures a second</th><th scope="col">ms to draw one</th><th scope="col">Slowest frame, ms</th><th scope="col">Seconds</th></tr></thead>
+  <thead><tr><th scope="col">Stack</th><th scope="col">Scene</th><th scope="col">Pixels</th><th scope="col">Pictures a second</th><th scope="col">ms to draw one (middle value)</th><th scope="col">Slowest frame, ms</th><th scope="col">Seconds</th></tr></thead>
   <tbody id="results"><tr><td colspan="7">Nothing has run yet.</td></tr></tbody>
 </table></div>
 <p>The first two seconds of a run are left out: the shader is still being made ready then. The picture here is as large as this frame, so make the window larger for more pixels, or use the whole window below.</p>
@@ -53,10 +53,12 @@
 <script type="module">
 import { Library } from './repo.js';
 
-const $ = (id) => document.getElementById(id), stage = $('stage'), NAMES = { webgl2: 'WebGL 2', webgpu: 'WebGPU' }, WARM = 2000, LONG = 1000 * Math.min(Math.max(Number(new URLSearchParams(location.search).get('seconds')) || 10, 2), 120);
+const $ = (id) => document.getElementById(id), stage = $('stage'), NAMES = { webgl2: 'WebGL 2', webgpu: 'WebGPU' }, WARM = 2000, asked = new URLSearchParams(location.search), LONG = 1000 * Math.min(Math.max(Number(asked.get('seconds')) || 10, 2), 120);
+// Any other switch in this page's address goes to both stacks, so that they are compared doing the same work.
+asked.delete('seconds'); asked.delete('perf'); asked.delete('embed'); const SWITCHES = `${asked}` ? `&${asked}` : '';
 let run = null, isHalted = false, said = '';   // { stack, samples, began, ends(result) }
 
-const address = (stack, isFramed) => `${stack}/?perf=1${isFramed ? '&embed' : ''}#${$('scene').value.split('/').map(encodeURIComponent).join('/')}`;
+const address = (stack, isFramed) => `${stack}/?perf=1${SWITCHES}${isFramed ? '&embed' : ''}#${$('scene').value.split('/').map(encodeURIComponent).join('/')}`;
 function links() { for (const stack of Object.keys(NAMES)) $(`whole-${stack}`).href = address(stack, false); }
 $('scene').addEventListener('change', links); links();
 
@@ -70,8 +72,8 @@ function time(stack, long) {
 function finish() {
   const done = run; run = null; stage.src = 'about:blank'; if (!done) return; const kept = done.samples;
   if (kept.length) {
-    const mean = (pick) => kept.reduce((a, s) => a + pick(s), 0) / kept.length, last = kept.at(-1), row = document.createElement('tr');
-    const cells = [last.stack, last.scene, `${last.width}×${last.height}`, mean((s) => s.perSecond).toFixed(1), mean((s) => s.draw).toFixed(1), Math.max(...kept.map((s) => s.worst)).toFixed(0), (kept.length / 2).toFixed(0)];
+    const mean = (pick) => kept.reduce((a, s) => a + pick(s), 0) / kept.length, middle = (pick) => kept.map(pick).sort((a, b) => a - b)[kept.length >> 1], last = kept.at(-1), row = document.createElement('tr');
+    const cells = [last.stack, last.scene, `${last.width}×${last.height}`, mean((s) => s.perSecond).toFixed(1), middle((s) => s.draw).toFixed(1), Math.max(...kept.map((s) => s.worst)).toFixed(0), (kept.length / 2).toFixed(0)];
     cells.forEach((text, k) => { const cell = document.createElement('td'); cell.textContent = text; row.append(cell); });
     if ($('results').firstElementChild?.children.length === 1) $('results').replaceChildren(); $('results').append(row);
   }
@@ -89,7 +91,8 @@ async function start(stacks, long) {
   for (const stack of stacks) { await time(stack, long); if (isHalted) break; }
   busy(false); $('live').textContent = said || (isHalted ? 'Stopped.' : 'Done.');
 }
-$('both').addEventListener('click', () => start(['webgl2', 'webgpu'], LONG));
+// Each stack runs twice, the second time in the other order: whatever else the computer is doing then weighs on both alike.
+$('both').addEventListener('click', () => start(['webgl2', 'webgpu', 'webgpu', 'webgl2'], LONG / 2));
 for (const b of document.querySelectorAll('[data-stack]')) b.addEventListener('click', () => start([b.dataset.stack], 0));
 $('stop').addEventListener('click', () => { isHalted = true; finish(); });
 // A stack that this browser lacks says so in its own page and sends nothing: give up on it after a while.

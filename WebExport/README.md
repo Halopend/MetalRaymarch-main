@@ -102,7 +102,13 @@ To try it locally: `python3 -m http.server -d out`, then open `http://localhost:
 `out/vr/performance.html` is the performance test. It runs one scene (A Space Ring Odyssey unless another is chosen)
 on `webgl2/` and then `webgpu/` with `?perf=1`, which draws every frame at the screen's own resolution and full detail,
 waits for the graphics device to finish each one, and reports pictures a second and the time to draw one. In VR,
-`?perf=1` holds Detail at 100%. `?seconds=N` on the test page sets how long each stack runs.
+`?perf=1` holds Detail at 100%. `?seconds=N` on the test page sets how long each stack runs, and any other switch in
+its address goes to both stacks.
+
+The two stacks are kept doing the same work, so that a test compares the stacks and nothing else: the passes come
+from one `shader.js`, and the headset's pacing, sharp middle and other switches from one `xr.js`. A speed-up goes into
+both renderers in the same change. One difference cannot be closed: in VR a WebGL 2 layer has the browser's edge
+smoothing unless `?smooth=0` asks otherwise, and a WebGPU layer never has it.
 
 ## The GitHub Pages site
 

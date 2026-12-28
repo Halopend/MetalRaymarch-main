@@ -116,10 +116,10 @@ export class Renderer {
   async settle() { const { gl } = this; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }
   blank() { const { gl } = this; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
 
-  /// Joins a headset's session. `isRough` asks for a picture without smoothed edges.
+  /// Joins a headset's session. `isRough` asks for a picture without smoothed edges, `isShallow` for one without depth.
   /// - Returns: { width, height, begin(), target(view), end(), problem() }: a frame begins, each eye has a place to draw, the frame ends.
-  async wear(session, { isRough = false } = {}) {
-    const { gl } = this; await gl.makeXRCompatible(); const layer = new XRWebGLLayer(session, gl, isRough ? { antialias: false } : {});   // with the depth and smoothing the browser chooses: other settings gave an empty view on Vision Pro
+  async wear(session, { isRough = false, isShallow = false } = {}) {
+    const { gl } = this; await gl.makeXRCompatible(); const layer = new XRWebGLLayer(session, gl, { ...(isRough ? { antialias: false } : {}), ...(isShallow ? { depth: false } : {}) });   // with the depth and smoothing the browser chooses: other settings gave an empty view on Vision Pro
     session.updateRenderState({ baseLayer: layer, depthNear: 0.05, depthFar: 1000 });
     return {
       get width() { return layer.framebufferWidth; }, get height() { return layer.framebufferHeight; },
