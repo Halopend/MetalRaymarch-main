@@ -9,7 +9,7 @@ const VERTEX = `#version 300 es
 void main() { gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1); }`;
 // Where a pixel is comes from the triangle, not from gl_FragCoord: a headset may space its pixels unevenly.
 const SPREAD = `#version 300 es
-out vec2 across; void main() { gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1); across = gl_Position.xy * 0.5 + 0.5; }`;
+uniform float depth; out vec2 across; void main() { gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, depth, 1); across = gl_Position.xy * 0.5 + 0.5; }`;
 const ENLARGE = `#version 300 es
 precision highp float; uniform sampler2D picture; uniform vec2 part, whole; in vec2 across; out vec4 shown;
 void main() { vec2 at = across * part; vec3 c = texture(picture, clamp(at, vec2(0.5), part - 0.5) / whole).rgb;
@@ -63,7 +63,7 @@ export class Renderer {
   /// - Parameter view: { eye, right, up, forward, window: [left, bottom, width, height] one unit ahead, viewer, away, metre }, in the scene's
   ///   space. `metre` is how many of the scene's units one metre of the wearer is, and `away` how far the eye is from the viewer's middle.
   /// - Parameter size: the picture's width and height in pixels.
-  /// - Parameter target: { frame, x, y, width, height }, where it goes.
+  /// - Parameter target: { frame, x, y, width, height }, where it goes, and for a headset `depth`, which says from -1 to 1 how far away it takes the picture to be.
   draw(ready, view, size, target, { time = 0, steps = 1000 } = {}) {
     const { gl } = this, { scene } = ready, [width, height] = size, v = scene.palette, turn = (x) => x - Math.trunc(x); this.fit(width, height);
     const c = scene.clearing, m = view.metre, radius = c ? c.radius * m : 0, fade = c ? Math.max(c.fade * m, 1e-4) : 0, reach = radius * (c?.squareness > 0 ? Math.sqrt(3) : 1) + 2 * fade, hue = turn(v.hueSpeed * time) * 2 * Math.PI;
@@ -90,7 +90,8 @@ export class Renderer {
       gl.uniform2f(ready.filter.at.size, width, height); gl.uniform2f(ready.filter.at.whole ?? null, this.width, this.height); gl.drawArrays(gl.TRIANGLES, 0, 3); picture = this.filtered;
     }
     const { program, at } = this.enlarge; gl.useProgram(program); gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame); gl.bindTexture(gl.TEXTURE_2D, picture.texture); gl.viewport(target.x, target.y, target.width, target.height);
-    gl.uniform2f(at.part, width, height); gl.uniform2f(at.whole, this.width, this.height); gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.uniform2f(at.part, width, height); gl.uniform2f(at.whole, this.width, this.height); gl.uniform1f(at.depth, target.depth ?? 0);
+    if (target.depth !== undefined) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); }
+    gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.DEPTH_TEST); gl.bindTexture(gl.TEXTURE_2D, null);
   }
 }

@@ -91,7 +91,7 @@ async function offerHeadset() {
 }
 
 try {
-  document.body.classList.toggle('embed', isEmbedded); showPause(); const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: true, xrCompatible: !!navigator.xr });
+  document.body.classList.toggle('embed', isEmbedded); showPause(); const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', xrCompatible: !!navigator.xr });
   if (!gl) throw new Error('This browser has no WebGL 2, which the page draws with.');
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); page.ready = null; page.say('The graphics device was lost. Reload the page to go on.'); });
   page.renderer = new Renderer(gl); offerHeadset(); page.say('Reading the examples folder…'); page.library = await Library.open(options.get('ref') || 'main'); page.scenes = page.library.scenes; list(); $('count').textContent = `${page.scenes.length} scenes${page.library.isOld ? ', as of the last visit' : ''}`; follow();

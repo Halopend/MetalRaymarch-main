@@ -59,7 +59,7 @@ export class Panel {
   /// Draws it over an eye's finished picture. The eye's viewport is still set.
   draw(projection, view) {
     if (!this.isShown || !this.middle) return; const { gl } = this; gl.useProgram(this.program); gl.bindVertexArray(this.empty); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniformMatrix4fv(this.at.projection, false, projection); gl.uniformMatrix4fv(this.at.view, false, view);
-    gl.uniform3fv(this.at.middle, this.middle); gl.uniform3fv(this.at.across, scaled(this.right, WIDE)); gl.uniform3fv(this.at.upwards, scaled(this.up, HIGH)); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniformMatrix4fv(this.at.projection, false, projection); gl.uniformMatrix4fv(this.at.view, false, view);
+    gl.uniform3fv(this.at.middle, this.middle); gl.uniform3fv(this.at.across, scaled(this.right, WIDE)); gl.uniform3fv(this.at.upwards, scaled(this.up, HIGH)); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
   }
 }
