@@ -11,16 +11,16 @@ const kept = {
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* a private window keeps nothing */ } },
 };
 
-/// Everything in a repository at a version: { version, files: [path], links: { path: version } }.
+/// Everything in a repository at a version: { version, files: [{ path, sha }], links: { path: version } }.
 async function tree(repository, version) {
-  const key = `threshold-vr:${repository}@${version}`, isFixed = /^[0-9a-f]{40}$/.test(version), last = kept.get(key);
-  if (isFixed && last) return last;
+  const key = `threshold-files:${repository}@${version}`, isFixed = /^[0-9a-f]{40}$/.test(version), last = kept.get(key);
+  if (last && (isFixed || Math.abs(Date.now() - last.at) < 60000)) return last;   // the front page and the viewer in it ask at once
   let problem;
   try {
     const answer = await fetch(`https://api.github.com/repos/${repository}/git/trees/${encodeURIComponent(version)}?recursive=1`, { headers: { accept: 'application/vnd.github+json' }, cache: 'no-cache' });
     if (answer.ok) {
       const body = await answer.json();
-      const found = { version, files: body.tree.filter((e) => e.type === 'blob' && /\.thresh(x|fx)?$/.test(e.path)).map((e) => e.path), links: Object.fromEntries(body.tree.filter((e) => e.type === 'commit').map((e) => [e.path, e.sha])) };
+      const found = { version, at: Date.now(), files: body.tree.filter((e) => e.type === 'blob' && /\.thresh(x|fx)?$/.test(e.path)).map(({ path, sha }) => ({ path, sha })), links: Object.fromEntries(body.tree.filter((e) => e.type === 'commit').map((e) => [e.path, e.sha])) };
       kept.set(key, found); return found;
     }
     problem = answer.status === 403 || answer.status === 429 ? 'GitHub answers only 60 questions an hour from one address, and they are used up. Try again later.' : `GitHub answered ${answer.status}.`;
@@ -41,10 +41,10 @@ export class Library {
   static async open(version) {
     const made = new Library(), app = await tree(APP, version), engine = await tree(ENGINE, app.links.Engine ?? 'main');
     made.isOld = !!app.isOld;
-    made.scenes = app.files.filter((p) => p.startsWith(EXAMPLES) && /\.threshx?$/.test(p)).map((path) => {
-      const id = path.slice(EXAMPLES.length); return { id, folder: id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '', name: title(path), url: raw(APP, version, path) };
+    made.scenes = app.files.filter(({ path }) => path.startsWith(EXAMPLES) && /\.threshx?$/.test(path)).map(({ path, sha }) => {
+      const id = path.slice(EXAMPLES.length); return { id, folder: id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '', name: title(path), sha, url: raw(APP, version, path) };
     }).sort((a, b) => a.name.localeCompare(b.name));
-    made.effectAddresses = [...engine.files.filter((p) => p.startsWith('Formulas/')).map((p) => raw(ENGINE, engine.version, p)), ...app.files.filter((p) => p.startsWith(EXAMPLES)).map((p) => raw(APP, version, p))].filter((u) => u.endsWith('.threshfx'));
+    made.effectAddresses = [...engine.files.filter(({ path }) => path.startsWith('Formulas/')).map(({ path: p }) => raw(ENGINE, engine.version, p)), ...app.files.filter(({ path }) => path.startsWith(EXAMPLES)).map(({ path: p }) => raw(APP, version, p))].filter((u) => u.endsWith('.threshfx'));
     return made;
   }
   /// Every effect file there is. A scene says which by its id, and only the files know theirs.
