@@ -338,22 +338,11 @@ class PresetManager {
         if landed.changed { presets = landed.presets }
     }
 
-    nonisolated static let joinedClowningAroundHash = "ae4de0faaf05248f5978250322972531c4aaf2a6baaac0d309e5214a1d8cf1b3"
-
     /// The original seed used the old signed Kaleidoscope wrap. Only replace
     /// that stack on untouched copies. A user save advances updatedAt.
     nonisolated static func upgradingClowningAround(
         _ stored: FractalPreset, from bundled: FractalPreset
     ) -> FractalPreset? {
-        // For a day the scene shipped a formula that joined the kaleidoscope's
-        // wedges, which took away its look: rays are meant to slip through the cuts.
-        // A copy that has it, saved or not, takes the original back and keeps the rest.
-        if stored.id == bundled.id, let formula = bundled.embeddedFormula,
-           stored.embeddedFormula?.sourceHash == joinedClowningAroundHash {
-            var updated = stored
-            updated.embeddedFormula?.metalSource = formula.metalSource
-            return updated
-        }
         guard stored.id == bundled.id, stored.createdAt == bundled.createdAt,
               stored.updatedAt == stored.createdAt, stored.embeddedFormula == nil,
               stored.fractalType == .kleinian, stored.sceneState?.geometry.fractalType == .kleinian,

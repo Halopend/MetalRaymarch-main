@@ -191,22 +191,6 @@ struct ExampleSceneDecodeTests {
         #expect(PresetManager.upgradingClowningAround(old, from: bundled) == nil)
     }
 
-    @Test("A saved Clowning Around with the joined formula takes the original back and keeps its values")
-    func clowningAroundFormulaRestored() throws {
-        let bundled = try clowningAround()
-        var saved = bundled
-        saved.updatedAt = saved.createdAt.addingTimeInterval(100)
-        saved.formulaParamValues?[0] = -0.5
-        saved.embeddedFormula?.metalSource = try String(contentsOf: Self.examplesDir.appendingPathComponent("../../ThresholdTests/Fixtures/ClowningAroundJoined.metal.txt"), encoding: .utf8)
-        #expect(saved.embeddedFormula?.sourceHash == PresetManager.joinedClowningAroundHash)
-        let updated = try #require(PresetManager.upgradingClowningAround(saved, from: bundled))
-        #expect(updated.embeddedFormula?.metalSource == bundled.embeddedFormula?.metalSource)
-        #expect(updated.formulaParamValues == saved.formulaParamValues)
-        #expect(PresetManager.upgradingClowningAround(updated, from: bundled) == nil)
-        saved.embeddedFormula?.metalSource += "// mine"
-        #expect(PresetManager.upgradingClowningAround(saved, from: bundled) == nil)
-    }
-
     @Test("Every .threshanim decodes as an AnimationScene (animation import path)")
     func threshanimsDecode() throws {
         let decoder = Self.iso8601Decoder()
