@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Threshold scene viewer: testing addresses</title>
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="../media/favicon-64.png">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0 auto; max-width: 46rem; padding: 1.5rem 1rem 3rem; background: #07070b; color: #ecebf3; font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  h1 { font-size: 1.4rem; } h2 { font-size: 1.1rem; margin-top: 2rem; }
+  a { color: #ff8aab; } code { color: #c9c3ff; overflow-wrap: anywhere; }
+  li { margin: .5rem 0; } p, li { color: #cfcbe0; }
+</style>
+</head>
+<body>
+<h1>Scene viewer: testing addresses</h1>
+<p>The published viewer is <a href="./">vr/</a>. It takes none of the switches below. Each testing address names the drawing interface it uses, and draws the same scenes from the same files.</p>
+<p>To compare two of them on a headset: open one, pick a scene, enter VR, and read the frame time beside Detail in the menu. After leaving VR the line under the picture gives the same number. Then do the same at the other address. Set Detail by hand to the same value in both, or the automatic setting hides the difference.</p>
+
+<h2>WebGL 2</h2>
+<p>Works wherever the published viewer works. The switches act in VR only, and can be combined with <code>&amp;</code>.</p>
+<ul>
+  <li><a href="webgl2/">webgl2/</a>: as published.</li>
+  <li><a href="webgl2/?foveate=1">webgl2/?foveate=1</a>: sharp middle. The half of each eye's view straight ahead is drawn at the chosen detail and the rest at half of it. The sharp part does not follow the eyes.</li>
+  <li><a href="webgl2/?flat=1">webgl2/?flat=1</a>: one eye for both. The scene is drawn once and shown to both eyes, so it looks flat. It shows what half the drawing work would feel like.</li>
+  <li><a href="webgl2/?steps=200">webgl2/?steps=200</a>: each ray takes at most 200 steps, not 400. Any number from 16 to 2000.</li>
+  <li><a href="webgl2/?smooth=0">webgl2/?smooth=0</a>: asks the headset for a picture without edge smoothing.</li>
+  <li><a href="webgl2/?detail=0.5">webgl2/?detail=0.5</a>: starts with Detail fixed at 50%. Any number from 0.1 to 1.</li>
+  <li><a href="webgl2/?foveate=1&amp;smooth=0">webgl2/?foveate=1&amp;smooth=0</a>: sharp middle, no smoothing.</li>
+</ul>
+<p>A scene's address goes at the end as before, for example <code>webgl2/?foveate=1#Threshold/Resources/Examples/Fractals/Kettle.thresh</code>. The links on the testing page keep the scene you have open.</p>
+<h2>WebGPU</h2>
+<p>The same scenes and the same drawing steps, through WebGPU. The page turns each scene's shader into WGSL with naga, the wgpu project's shader translator, before the first picture, so a scene takes a moment longer to appear. On a flat screen it needs a browser with WebGPU: Safari 26, Chrome or Edge. In VR it also needs WebGPU for headsets, which Safari on Vision Pro has from visionOS 26.2. Where a browser lacks it, the page still draws, and Enter VR stays off.</p>
+<ul>
+  <li><a href="webgpu/">webgpu/</a>: as it is.</li>
+  <li><a href="webgpu/?depth=0">webgpu/?depth=0</a>: gives the headset a picture without depth. Try it if the view is empty or swims.</li>
+  <li><a href="webgpu/?foveate=1">webgpu/?foveate=1</a>, <a href="webgpu/?flat=1">webgpu/?flat=1</a>, <a href="webgpu/?steps=200">webgpu/?steps=200</a>, <a href="webgpu/?detail=0.5">webgpu/?detail=0.5</a>: as for WebGL 2.</li>
+</ul>
+<p>This first WebGPU page does the same work as the WebGL 2 one, so a difference in frame time between them is what the interface itself costs or saves. Sharing rays between pixels in a compute pass, which only WebGPU can do, is not in it yet.</p>
+</body>
+</html>

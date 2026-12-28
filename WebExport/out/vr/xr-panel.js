@@ -2,23 +2,12 @@
 import { add, cross, dot, scaled } from './scene-file.js';
 
 const WIDTH = 900, HEIGHT = 816, WIDE = 0.75, HIGH = WIDE * HEIGHT / WIDTH, ROW = 78, TOP = 118, PAGE = 6;
-const VERTEX = `#version 300 es
-uniform mat4 projection, view; uniform vec3 middle, across, upwards; out vec2 at;
-void main() { vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1); at = vec2(c.x, 1.0 - c.y); gl_Position = projection * view * vec4(middle + (c.x - 0.5) * across + (c.y - 0.5) * upwards, 1); }`;
-const FRAGMENT = `#version 300 es
-precision highp float; uniform sampler2D picture; in vec2 at; out vec4 shown; void main() { shown = texture(picture, at); }`;
-
 export class Panel {
   /// - Parameter act: called with 'open' and a scene, or 'reset', 'hide', 'exit', 'finer', 'coarser' and 'auto'.
-  constructor(gl, act) {
-    this.gl = gl; this.act = act; this.canvas = Object.assign(document.createElement('canvas'), { width: WIDTH, height: HEIGHT }); this.pen = this.canvas.getContext('2d');
+  /// - Parameter sheet: the renderer's part in it, { load(canvas), show(target, projection, view, middle, across, upwards) }.
+  constructor(sheet, act) {
+    this.sheet = sheet; this.act = act; this.canvas = Object.assign(document.createElement('canvas'), { width: WIDTH, height: HEIGHT }); this.pen = this.canvas.getContext('2d');
     this.scenes = []; this.current = null; this.note = ''; this.detail = ''; this.isAuto = true; this.page = 0; this.isShown = true; this.hover = null; this.buttons = []; this.pointer = null; this.isStale = true;
-    const program = this.program = gl.createProgram();
-    for (const [kind, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) { const s = gl.createShader(kind); gl.shaderSource(s, source); gl.compileShader(s); gl.attachShader(program, s); }
-    gl.linkProgram(program); if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`The menu's shader does not compile: ${gl.getProgramInfoLog(program)}`);
-    this.at = Object.fromEntries(['projection', 'view', 'middle', 'across', 'upwards'].map((n) => [n, gl.getUniformLocation(program, n)]));
-    this.empty = gl.createVertexArray(); this.texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   }
   /// Puts it within reach, a little below where the wearer looks, facing them.
   place(head, forward) {
@@ -54,13 +43,9 @@ export class Panel {
   }
   /// Sends the picture to the graphics device, once for both eyes.
   refresh(pointer) {
-    const { gl } = this; if (!this.isShown) return; this.point(pointer); if (pointer || this.pointer) { this.pointer = pointer; this.isStale = true; } if (!this.isStale) return;
-    this.paint(); gl.bindTexture(gl.TEXTURE_2D, this.texture); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.canvas); gl.bindTexture(gl.TEXTURE_2D, null);
+    if (!this.isShown) return; this.point(pointer); if (pointer || this.pointer) { this.pointer = pointer; this.isStale = true; } if (!this.isStale) return;
+    this.paint(); this.sheet.load(this.canvas);
   }
-  /// Draws it over an eye's finished picture. The eye's viewport is still set.
-  draw(projection, view) {
-    if (!this.isShown || !this.middle) return; const { gl } = this; gl.useProgram(this.program); gl.bindVertexArray(this.empty); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniformMatrix4fv(this.at.projection, false, projection); gl.uniformMatrix4fv(this.at.view, false, view);
-    gl.uniform3fv(this.at.middle, this.middle); gl.uniform3fv(this.at.across, scaled(this.right, WIDE)); gl.uniform3fv(this.at.upwards, scaled(this.up, HIGH)); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-  }
+  /// Draws it over an eye's finished picture.
+  draw(target, projection, view) { if (this.isShown && this.middle) this.sheet.show(target, projection, view, this.middle, scaled(this.right, WIDE), scaled(this.up, HIGH)); }
 }
