@@ -34,12 +34,22 @@
   /* Hero: a live scene behind the headline */
   .hero { position: relative; height: min(88vh, 860px); min-height: 540px; overflow: hidden; background: #000; }
   .hero > img, .hero iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; }
+  /* Only in the joke that frames this page in itself (gallery.js): the frame becomes a smaller window. */
+  .hero.inside .window { position: absolute; inset: 0; display: flex; flex-direction: column; transform: scale(.74); transform-origin: 92% 22%; overflow: hidden;
+                          background: #1c1b26; border: 1px solid rgba(255,255,255,.3); border-radius: 12px; box-shadow: 0 18px 60px rgba(0,0,0,.7); }
+  .hero.inside .window .bar { flex: none; display: flex; align-items: center; gap: .45rem; height: 2.4rem; padding: 0 .8rem; background: #2a2836; border-bottom: 1px solid rgba(0,0,0,.5); }
+  .hero.inside .window .bar i { width: .72rem; height: .72rem; border-radius: 50%; background: #ff5f57; }
+  .hero.inside .window .bar i:nth-child(2) { background: #febc2e; } .hero.inside .window .bar i:nth-child(3) { background: #28c840; }
+  .hero.inside .window .bar span { flex: 1; min-width: 0; margin-left: .6rem; padding: .2rem .8rem; border-radius: 999px; background: #16151e; color: var(--dim); font-size: .78rem;
+                                   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hero.inside .window iframe { position: static; flex: 1; min-height: 0; height: auto; }
+  .hero.inside > img { display: none; }
   .hero .shade { position: absolute; inset: 0; pointer-events: none;
                  background: linear-gradient(180deg, rgba(7,7,11,.55) 0%, rgba(7,7,11,0) 22%, rgba(7,7,11,0) 50%, rgba(7,7,11,.92) 100%); }
   .hero .copy { position: absolute; left: 0; right: 0; bottom: 2.5rem; pointer-events: none; }
   /* Only what can be pressed takes the pointer. A drag that begins on the words turns the scene behind them, and selects nothing. */
   .hero .copy { -webkit-user-select: none; user-select: none; }
-  .hero .copy a, .hero .copy button { pointer-events: auto; }
+  .hero .copy a, .hero .copy button, .hero .copy .appicon { pointer-events: auto; }
   .appicon { display: block; width: 84px; height: 84px; margin: 0 0 1rem; filter: drop-shadow(0 6px 18px rgba(0,0,0,.6)); }
   @media (max-width: 560px) { .appicon { display: none; } }
   .eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: .75rem; color: var(--accent); font-weight: 600; margin: 0 0 .6rem; }

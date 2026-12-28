@@ -6,6 +6,33 @@ const $ = (id) => document.getElementById(id), element = (tag, set, ...inside) =
 const place = (s) => `#${s.id.split('/').map(encodeURIComponent).join('/')}`, stage = $('stage'), drawn = new Map();
 let library, shown;
 
+// ── A joke, kept out of the way: the site inside itself ──
+// With `?recursion` in the address, or after three quick presses on the app's icon, the hero frames this page again and not the viewer,
+// to DEEPEST levels. The last level frames the viewer as usual, so only one scene is ever drawn. Each level is tinted, and shows through
+// less by the same step: level d lets 1 − d × STEP of its own picture through. It sits under the tints of the levels above it, so its own
+// tint only has to make up the difference.
+const DEEPEST = 4, STEP = 0.15, asked = new URLSearchParams(location.search);
+const depth = parent === window ? 0 : Math.min(Math.max(Math.round(Number(asked.get('within')) || 0), 0), DEEPEST), isInside = depth > 0 || asked.has('recursion');
+if (depth > 0) {
+  const tint = element('div', { ariaHidden: 'true' }); Object.assign(tint.style, { position: 'fixed', inset: 0, zIndex: 1000, pointerEvents: 'none', background: `rgba(255, 90, 138, ${STEP / (1 - (depth - 1) * STEP)})` }); document.body.append(tint);
+}
+// In the joke the frame is a browser's window, with its buttons and the address it shows.
+let bar = null;
+if (isInside) {
+  document.querySelector('.hero').classList.add('inside'); bar = element('span', {});
+  const window_ = element('div', { className: 'window' }, element('div', { className: 'bar', ariaHidden: 'true' }, element('i', {}), element('i', {}), element('i', {}), bar)); stage.before(window_); window_.append(stage);
+}
+if (isInside) document.querySelector('.hint').textContent = depth < DEEPEST ? `Threshold, inside Threshold · level ${depth + 1} of ${DEEPEST + 1}` : 'The bottom. Drag to turn';
+{
+  let presses = 0, last = 0;
+  document.querySelector('.appicon').addEventListener('click', (e) => {
+    presses = e.timeStamp - last < 600 ? presses + 1 : 1; last = e.timeStamp; if (presses < 3) return;
+    const address = new URL(location.href); if (address.searchParams.has('recursion')) address.searchParams.delete('recursion'); else address.searchParams.set('recursion', ''); location.assign(address);
+  });
+}
+/// What the hero frames for a scene: the viewer, or this page one level further in.
+const framed = (s) => isInside && depth < DEEPEST ? `./?within=${depth + 1}&scene=${encodeURIComponent(s.id)}` : `vr/?embed&spin=0.12${place(s)}`;
+
 /// A scene's picture: the one saved for this version of its file, or else one drawn here.
 const saved = (s) => drawn.get(s) ?? `media/stills/${s.sha}.jpg`;
 async function draw(s, image) {
@@ -28,7 +55,9 @@ function show(s, { isChosen = false } = {}) {
   if (isChosen && named(location.href) !== s) history.pushState(null, '', addressOf(s));
   if (s === shown) return; shown = s; $('still').src = saved(s); $('still').hidden = false; stage.title = `Live fractal scene: ${s.name}`; $('openFull').href = `vr/${place(s)}`;
   // The frame's address is replaced, so that it adds no steps of its own to Back. Its whole address is given: a bare `#…` would be read against this page's, and load this page inside itself.
-  if (stage.src) { const to = new URL(stage.contentWindow.location.href); to.hash = place(s); stage.contentWindow.location.replace(to); } else stage.src = `vr/?embed&spin=0.12${place(s)}`;
+  if (bar) { const to = new URL(framed(s), location.href); bar.textContent = decodeURIComponent(`${to.host}${to.pathname}${to.search}${to.hash}`); }
+  if (!stage.src) stage.src = framed(s); else if (isInside && depth < DEEPEST) stage.contentWindow.location.replace(new URL(framed(s), location.href));
+  else { const to = new URL(stage.contentWindow.location.href); to.hash = place(s); stage.contentWindow.location.replace(to); }
   for (const chip of $('chips').children) chip.setAttribute('aria-pressed', String(chip.textContent === s.name));
 }
 $('still').addEventListener('error', () => { $('still').hidden = true; }); $('still').addEventListener('load', () => { $('still').hidden = false; });
