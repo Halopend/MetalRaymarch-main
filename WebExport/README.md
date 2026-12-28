@@ -79,6 +79,10 @@ interface it uses. `out/vr/testing.html` lists them. `out/vr/webgl2/` is the sam
 (`?foveate=1`, `?flat=1`, `?steps=200`, `?smooth=0`, `?detail=0.5`) that act in VR. The published page, `out/vr/`,
 takes none of them. The VR menu shows the frame time beside Detail, so two addresses can be compared on a headset.
 
+`out/vr/kleinian-map.html`, linked from the same list, is a page of its own: a live map of which Kleinian settings are
+calm and which change the shape quickly, with the formula written out in its shader. After a change to `Kleinian.h`,
+change `de()` there too. Its scene list is a copy of the examples' numbers, not read from GitHub.
+
 A testing page also takes changes to a scene's own settings (`out/vr/overrides.js`: `steps=`, `hit=`, `iterations=`,
 `colors=`, `transforms=0`, `shadows=0`, `ao=0`, `glow=0`, `fog=0`, `filter=0`), and on a flat screen it says under the
 picture how long one picture takes at full detail. `testing.html` has a set of links that open Balanced with each one.
