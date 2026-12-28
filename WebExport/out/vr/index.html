@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Threshold scenes in the browser and in VR</title>
+<meta name="description" content="Every scene in Threshold's examples folder, drawn from its own file in the browser or in a VR headset.">
+<link rel="icon" type="image/png" href="../media/favicon-64.png">
+<style>
+  :root { color-scheme: dark; --bg: #07070b; --panel: #111019; --line: #24222f; --text: #ecebf3; --dim: #a19db2; --accent: #ff5a8a; --accent2: #8f7cf7; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: grid; grid-template: auto 1fr / 270px 1fr; background: var(--bg); color: var(--text); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; overflow: hidden; }
+  body.closed { grid-template-columns: 0 1fr; }
+  header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; padding: .6rem max(.9rem, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+  h1 { font-size: 1.05rem; margin: 0; overflow-wrap: anywhere; }
+  .brand { color: var(--dim); text-decoration: none; }
+  .brand:hover { color: var(--text); }
+  .actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: .5rem; }
+  button { font: inherit; font-weight: 600; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: .35rem .95rem; min-height: 2.4rem; cursor: pointer; }
+  button:hover:enabled { border-color: var(--dim); }
+  #enter:enabled { background: var(--accent); border-color: var(--accent); color: #16060c; }
+  button:disabled { color: var(--dim); cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+  nav { overflow: hidden auto; border-right: 1px solid var(--line); padding: .75rem 0 1.5rem; }
+  .closed nav { display: none; }
+  nav p, nav h2 { margin: 0; padding: 0 1rem; color: var(--dim); font-size: .85rem; }
+  nav h2 { padding-top: 1rem; font-weight: 600; }
+  nav ul { list-style: none; margin: .25rem 0 0; padding: 0 .5rem; }
+  nav a { display: block; padding: .4rem .5rem; border-radius: 8px; color: inherit; text-decoration: none; }
+  nav a:hover { background: var(--panel); }
+  nav a[aria-current] { background: rgba(255, 90, 138, .2); }
+  main { position: relative; min-width: 0; grid-column: 2; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  canvas:focus-visible { outline-offset: -3px; }
+  #note { position: absolute; left: 1rem; right: 1rem; bottom: max(1rem, env(safe-area-inset-bottom)); margin: 0; pointer-events: none; text-shadow: 0 1px 4px #000, 0 0 2px #000; }
+  @media (max-width: 700px) {
+    body, body.closed { grid-template: auto 1fr minmax(0, 34dvh) / 1fr; }
+    body.closed { grid-template-rows: auto 1fr 0; }
+    main { grid-column: 1; grid-row: 2; } nav { grid-row: 3; border-right: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <button id="menu" aria-expanded="true" aria-controls="list">Scenes</button>
+  <a class="brand" href="../">Threshold</a>
+  <h1 id="title"></h1>
+  <div class="actions">
+    <button id="pause" hidden></button>
+    <button id="reset">Reset view</button>
+    <button id="enter" disabled>Enter VR</button>
+  </div>
+</header>
+<nav id="list" aria-label="Scenes">
+  <p id="count"></p>
+  <div id="scenes"></div>
+</nav>
+<main>
+  <canvas id="picture" tabindex="0" role="img" aria-label="The scene. Arrow keys turn it, plus and minus resize it."></canvas>
+  <p id="note" role="status"></p>
+</main>
+<noscript>This page draws with JavaScript and WebGL 2.</noscript>
+<script type="module" src="page.js"></script>
+</body>
+</html>
