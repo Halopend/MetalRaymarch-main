@@ -17,9 +17,7 @@ extension AppModel {
         guard !renderSettings.hasPreparedShader(for: formula, surface: surface), let prepare = prepareSurfaceEffectHandler else { return }
         awaitsStandardShader = true
         standardShaderTask = Task { @MainActor [weak self] in
-            // The new scene's own small programs go first. The status is still the last scene's for a moment.
-            let limit = ContinuousClock.now + .seconds(10)
-            repeat { try? await Task.sleep(for: .milliseconds(300)) } while !Task.isCancelled && ContinuousClock.now < limit && EngineTrialSwitch.shared.enabled && EngineTrialSwitch.shared.status == .preparing
+            await self?.verifiedEngineGoesFirst()
             guard !Task.isCancelled else { return }
             var failure: (any Error)?
             do { try await prepare(formula, surface) } catch { failure = error }
@@ -30,6 +28,13 @@ extension AppModel {
                 errorReporter.report(.preset(.importFailed(String(localized: "Failed to compile custom shader: \(failure.localizedDescription)"))))
             }
         }
+    }
+
+    /// Waits while the Verified Engine compiles the small programs that the picture waits for, at most ten seconds. Its status is
+    /// still the last scene's for a moment.
+    func verifiedEngineGoesFirst() async {
+        let limit = ContinuousClock.now + .seconds(10), engine = EngineTrialSwitch.shared
+        repeat { try? await Task.sleep(for: .milliseconds(300)) } while !Task.isCancelled && ContinuousClock.now < limit && engine.enabled && (engine.status == .preparing || shaderStatus.isBuilding)
     }
 
     /// The Standard Engine has to draw a scene whose shader nobody asked for any more.

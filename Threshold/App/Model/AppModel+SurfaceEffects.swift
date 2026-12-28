@@ -8,7 +8,9 @@ extension AppModel {
     /// failure message.
     func chooseSurfaceEffect(_ config: SurfaceEffectConfig, for kind: EffectKind) {
         effectSelectionTask?.cancel()
-        if EngineTrialSwitch.shared.enabled, EngineTrialSwitch.shared.status.isDrawing {
+        // Also while it gets ready: the scene may be open already, and the pick must not wait for the other engine then.
+        let engine = EngineTrialSwitch.shared
+        if engine.enabled, engine.status.isDrawing || engine.status == .preparing && EngineTrial.canRead(activeEmbeddedFormula, config) {
             return applySurfaceEffectNow(config, for: kind)
         }
         let selection = EffectSelection(kind: kind)
@@ -30,7 +32,7 @@ extension AppModel {
         }
     }
 
-    /// The Verified Engine draws, and gets the effect ready by itself. The Standard Engine's shader, which can take a
+    /// The Verified Engine draws, or is about to, and gets the effect ready by itself. The Standard Engine's shader, which can take a
     /// minute, compiles in the background for when it draws again. If that fails, the scene goes back to what it had.
     private func applySurfaceEffectNow(_ config: SurfaceEffectConfig, for kind: EffectKind) {
         func fail(_ error: any Error) {
@@ -45,6 +47,8 @@ extension AppModel {
         apply(config)
         guard let prepare = prepareSurfaceEffectHandler else { return }
         effectSelectionTask = Task { @MainActor in
+            await verifiedEngineGoesFirst()
+            guard !Task.isCancelled else { return }
             do { try await prepare(formula, config) }
             catch {
                 guard !Task.isCancelled, !(error is CancellationError),
