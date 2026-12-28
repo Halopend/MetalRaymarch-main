@@ -16,6 +16,8 @@ const number = (name, low, high) => { const x = asked.has(name) ? Number(asked.g
 
 /// `perf=1`: the page draws every frame at the screen's own resolution and full detail, and says how fast. performance.html runs it.
 export const isMeasured = asked.get('perf') === '1';
+/// `at=2.5`: an animation stands still half way from its third keyframe to the one after, to look at one spot of it.
+export const at = isTesting && asked.has('at') && Number(asked.get('at')) >= 0 ? Number(asked.get('at')) : null;
 /// The most steps a ray takes, or null for the viewer's own limit.
 export const steps = number('steps', 16, 2000);
 export const isChanged = ['steps', 'hit', 'iterations', 'colors', 'transforms', 'shadows', 'ao', 'glow', 'fog', 'filter'].some((name) => asked.has(name));

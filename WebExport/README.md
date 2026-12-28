@@ -95,7 +95,15 @@ cp target/wasm32-unknown-unknown/release/glsl_to_wgsl.wasm ../../out/vr/webgpu/g
 
 In VR it asks the session for the `webgpu` feature and draws through `XRGPUBinding`.
 
-Not there: music, animations (`.threshanim`), Linear Rail motion, added objects, and the
+Animations (`.threshanim`) in the examples folder are listed with the scenes and play on both
+stacks, flat and in a headset. The way from one keyframe to the next is one shader: the two
+keyframes' shaders with `mix(a, b, morph)` written wherever a number differs (`out/vr/blend.js`),
+so shapes, colors, glow and fog all move together and nothing switches half way. Timing, easing,
+looping and ping-pong follow the app (`out/vr/animation-file.js`). Followed in straight pieces:
+the Smooth (Spline) path. A testing page takes `?at=2.5` to hold an animation half way between
+its third and fourth keyframes.
+
+Not there: music, Linear Rail motion, added objects, and the
 Difference of Gaussians outline. The page says what a scene has that it does not show.
 To try it locally: `python3 -m http.server -d out`, then open `http://localhost:8000/vr/`. VR needs https or localhost.
 

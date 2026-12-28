@@ -1,6 +1,9 @@
 // The page: the list of scenes, the picture, and what a mouse, a finger or a key does to it.
 import { Library } from './repo.js?v=';
-import { Motion, Pace } from './motion.js?v=';
+import { Motion, Pace, leading } from './motion.js?v=';
+import { Playhead, blended, standing } from './animation-file.js?v=';
+import { between } from './blend.js?v=';
+import { shadersFor } from './shader.js?v=';
 import { Headset, canEnter } from './xr.js?v=';
 import * as overrides from './overrides.js?v=';
 
@@ -14,20 +17,52 @@ const page = {
   /// Moves the colors on. A scene's own time stands still while it is not looked at.
   tick(now) {
     const by = this.isPaused ? 0 : Math.min(Math.max(now - last, 0), 100) / 1000; last = now;
-    if (this.ready?.isMoving) this.clock += by; if (isSpinning() && !headset?.session) this.motion.rotate(spin * by, [0, 1, 0]);
+    if (this.ready?.isMoving) this.clock += by; this.playing?.move(by); if (isSpinning() && !headset?.session) this.motion.rotate(spin * by, [0, 1, 0]);
   },
   say(text) { this.note = text; $('note').textContent = text; },
   /// Loads a scene and shows it once its shader is ready. Until then the one before goes on.
   async open(entry) {
     if (!entry || entry === this.entry) return; const number = ++this.turnNumber, isLatest = () => number === this.turnNumber; this.entry = entry; mark(); this.say('Loading…');
     try {
-      const scene = await this.library.scene(entry); if (!isLatest()) return; this.say('Preparing its shader…'); await new Promise((next) => setTimeout(next, 30));   // so that the words show
-      const ready = await this.renderer.prepare(scene); if (!isLatest()) return this.renderer.forget(ready);
-      if (this.ready) this.renderer.forget(this.ready); this.ready = ready; this.clock = 0; this.motion.reset(scene.position); this.pace.rest(); $('pause').hidden = !ready.isMoving && !spin; document.body.classList.add('drawn');
-      this.say(scene.missing.length ? `Not shown here: ${scene.missing.join(', ')}.` : ''); redraw(); if (overrides.isMeasured) measure(); else if (overrides.isTesting && !isEmbedded) timed(isLatest);
-    } catch (problem) { if (!isLatest()) return; console.error(problem); if (this.ready) this.renderer.forget(this.ready); this.ready = null; redraw(); this.say(problem.message.split('\n')[0]); }
+      const playing = entry.isAnimation ? new Playing(await this.library.animation(entry)) : null, scene = playing ? playing.animation.keyframes[0].scene : await this.library.scene(entry);
+      if (!isLatest()) return; this.say('Preparing its shader…'); await new Promise((next) => setTimeout(next, 30));   // so that the words show
+      const ready = playing ? await playing.begin() : await this.renderer.prepare(scene); if (!isLatest()) return playing ? playing.forget() : this.renderer.forget(ready);
+      if (this.playing) this.playing.forget(); else if (this.ready) this.renderer.forget(this.ready); this.playing = playing; this.motion.lead = null; this.ready = ready; playing?.move(0); this.clock = 0; this.motion.reset(scene.position); this.pace.rest(); $('pause').hidden = !ready.isMoving && !spin; document.body.classList.add('drawn');
+      const lost = playing ? playing.animation.missing : scene.missing; this.say(lost.length ? `Not shown here: ${lost.join(', ')}.` : ''); redraw(); if (overrides.isMeasured) measure(); else if (overrides.isTesting && !isEmbedded) timed(isLatest);
+    } catch (problem) { if (!isLatest()) return; console.error(problem); if (this.playing) this.playing.forget(); else if (this.ready) this.renderer.forget(this.ready); this.playing = null; this.motion.lead = null; this.ready = null; redraw(); this.say(problem.message.split('\n')[0]); }
   },
 };
+
+// ── An animation ──
+/// Plays an animation: scenes in a row, and a shader for each way from one to the next, which is made a little before it is needed.
+class Playing {
+  constructor(animation) { this.animation = animation; this.head = new Playhead(animation); this.ways = new Map(); this.cycled = 0; this.hued = 0; }
+  /// The shader between two keyframes. Where their shaders differ in more than numbers it is the first one's, and the second comes at once at the end.
+  way(from, to) {
+    const key = `${from}>${to}`; let way = this.ways.get(key); if (way) return way;
+    const frames = this.animation.keyframes, a = frames[from].scene, b = frames[to].scene, own = shadersFor(a), other = from === to ? own : shadersFor(b);
+    const blocks = between(own.blocks, other.blocks), picture = between(own.picture, other.picture), filter = between(own.filter, other.filter), isBlended = picture !== null && (blocks !== null || !own.blocks) && (filter !== null || !own.filter);
+    way = { isBlended, ready: null }; this.ways.set(key, way);
+    way.made = page.renderer.prepare(a, isBlended ? { blocks, picture, filter, isMoving: true } : { ...own, isMoving: true }).then((ready) => { if (this.isGone) page.renderer.forget(ready); else way.ready = ready; }, (problem) => { console.error(problem); way.failed = problem; });
+    return way;
+  }
+  /// A testing page's `?at=` holds the animation at one moment.
+  pin() { const frames = this.animation.keyframes, head = this.head; if (overrides.at === null) return false; head.from = Math.min(Math.trunc(overrides.at), frames.length - 1); const next = head.next(head.from, head.isForward); head.elapsed = next ? (overrides.at % 1) * head.seconds(head.from, next.to) : 0; return true; }
+  async begin() { this.pin(); const { from, to } = this.head.place, way = this.way(from, to); await way.made; if (way.failed) throw way.failed; return way.ready; }
+  forget() { this.isGone = true; for (const way of this.ways.values()) if (way.ready) page.renderer.forget(way.ready); this.ways.clear(); }
+  /// Moves on by some seconds and sets what is drawn: the shader of the way it is on, the numbers between its two scenes, and the view.
+  move(by) {
+    const frames = this.animation.keyframes, head = this.head;
+    if (!this.pin()) head.advance(by, (from, to) => !!this.way(from, to).ready);
+    const { from, to, along } = this.head.place, way = this.way(from, to), next = this.head.next(to, this.head.isForward); if (next) this.way(to, next.to);   // the way after this one, made meanwhile
+    if (!way.ready) return; const t = way.isBlended ? along : 0, scene = blended(frames[from].scene, frames[to].scene, t), v = scene.palette;
+    // The colors' turning is added up, because its speed changes along the way.
+    this.cycled += v.cycling * by; this.hued += v.hueSpeed * by; scene.palette = { ...v, cycled: this.cycled, hued: this.hued };
+    // The shader moves the scene in a straight line between its two places. The app turns it round, so the view makes up the difference.
+    page.motion.lead = leading(scene.rows, standing(frames[from].pose, frames[to].pose, along)); page.motion.middle = blended(frames[from].pose.position, frames[to].pose.position, along);
+    page.ready = { ...way.ready, scene, morph: t, isMoving: true };
+  }
+}
 
 // ── The list ──
 function list() {
