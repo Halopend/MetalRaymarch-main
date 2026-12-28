@@ -278,8 +278,11 @@ struct FrameWarpShaderTests {
         })
         print(String(format: "🧪 frameWarp %dx%d: GPU %.2f ms smooth, %.2f ms all edges on ", width, height, smooth, busy) + rig.device.name)
         // MTLFXFrameInterpolator took 15 ms at this size on an M1 Pro.
-        #expect(smooth < 5)
-        #expect(busy < 10)
+        // The limits are for a real Mac: 2.4 and 3.0 ms on an M1 Pro. GitHub's
+        // virtual GPU takes twice as long, 4.9 to 5.2 and 5.9 to 6.9 ms.
+        let slowdown = rig.device.name.localizedCaseInsensitiveContains("paravirtual") ? 2.0 : 1.0
+        #expect(smooth < 5 * slowdown)
+        #expect(busy < 10 * slowdown)
     }
 }
 #endif

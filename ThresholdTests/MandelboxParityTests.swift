@@ -5,26 +5,6 @@ import Testing
 
 @Suite("Portable Mandelbox parity", .serialized)
 struct MandelboxParityTests {
-    /// What the app compiles in for a scene without placed primitives or tracked
-    /// hands: `warpOps` is its transform stack, `type` its one fractal type. A
-    /// shader left without these holds every transform and fractal type, and
-    /// GitHub's virtual GPU can no longer build one that large.
-    private func sceneConstants(warpOps: [SpaceWarpOpValue], type: FractalModelType? = nil) -> MTLFunctionConstantValues {
-        let constants = MTLFunctionConstantValues()
-        var absent = false
-        constants.setConstantValue(&absent, type: .bool, index: FunctionConstantIndex.hasHandField.rawValue)
-        constants.setConstantValue(&absent, type: .bool, index: FunctionConstantIndex.hasScenePrimitives.rawValue)
-        var hasWarp = !warpOps.isEmpty
-        constants.setConstantValue(&hasWarp, type: .bool, index: FunctionConstantIndex.hasSpaceWarp.rawValue)
-        var mask = spaceWarpTypeMask(warpOps)
-        constants.setConstantValue(&mask, type: .int, index: FunctionConstantIndex.warpTypeMask.rawValue)
-        if let type {
-            var value = Int32(type.rawValue)
-            constants.setConstantValue(&value, type: .int, index: FunctionConstantIndex.fractalType.rawValue)
-        }
-        return constants
-    }
-
     private func transformedSphereProbe(count: Int, body: String) async throws -> [SIMD4<Float>] {
         let ops = warpGroup([
             warpOp(.boxFold, p1: 1),
@@ -48,7 +28,7 @@ struct MandelboxParityTests {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let library = try await device.makeLibrary(source: source, options: nil)
         let function = try await library.makeFunction(name: "checkSphere",
-                                                      constantValues: sceneConstants(warpOps: ops, type: .constructionPrimitive))
+                                                      constantValues: .scene(warpOps: ops, type: .constructionPrimitive))
         let pipeline = try device.buildPipeline(function: function)
         let output = try #require(device.makeBuffer(length: count * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared))
         let queue = try #require(device.makeCommandQueue())
@@ -168,7 +148,7 @@ struct MandelboxParityTests {
         """
         let library = try await device.makeLibrary(source: source, options: nil)
         let function = try await library.makeFunction(name: "compareMandelbox",
-                                                      constantValues: sceneConstants(warpOps: []))
+                                                      constantValues: .scene(warpOps: []))
         let pipeline = try device.buildPipeline(function: function)
         let count = 512
         let output = try #require(device.makeBuffer(length: count * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared))
