@@ -31,5 +31,13 @@
   <li><a href="webgl2/?foveate=1&amp;smooth=0">webgl2/?foveate=1&amp;smooth=0</a>: sharp middle, no smoothing.</li>
 </ul>
 <p>A scene's address goes at the end as before, for example <code>webgl2/?foveate=1#Threshold/Resources/Examples/Fractals/Kettle.thresh</code>. The links on the testing page keep the scene you have open.</p>
+<h2>WebGPU</h2>
+<p>The same scenes and the same drawing steps, through WebGPU. The page turns each scene's shader into WGSL with naga, the wgpu project's shader translator, before the first picture, so a scene takes a moment longer to appear. On a flat screen it needs a browser with WebGPU: Safari 26, Chrome or Edge. In VR it also needs WebGPU for headsets, which Safari on Vision Pro has from visionOS 26.2. Where a browser lacks it, the page still draws, and Enter VR stays off.</p>
+<ul>
+  <li><a href="webgpu/">webgpu/</a>: as it is.</li>
+  <li><a href="webgpu/?depth=0">webgpu/?depth=0</a>: gives the headset a picture without depth. Try it if the view is empty or swims.</li>
+  <li><a href="webgpu/?foveate=1">webgpu/?foveate=1</a>, <a href="webgpu/?flat=1">webgpu/?flat=1</a>, <a href="webgpu/?steps=200">webgpu/?steps=200</a>, <a href="webgpu/?detail=0.5">webgpu/?detail=0.5</a>: as for WebGL 2.</li>
+</ul>
+<p>This first WebGPU page does the same work as the WebGL 2 one, so a difference in frame time between them is what the interface itself costs or saves. Sharing rays between pixels in a compute pass, which only WebGPU can do, is not in it yet.</p>
 </body>
 </html>

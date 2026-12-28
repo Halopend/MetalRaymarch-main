@@ -8,28 +8,27 @@ import { add, cross, dot, scaled } from './scene-file.js';
 
 const three = (p) => [p.x, p.y, p.z], column = (m, k) => [m[k], m[k + 1], m[k + 2]];
 const VERSION = new URL(import.meta.url).searchParams.get('v') ?? 'local';   // the commit, which the site's workflow puts behind every address
-// Ways of drawing to compare on a headset, chosen in the address of the testing page, webgl2/ (testing.html lists them). The published page takes none of them:
+// Ways of drawing to compare on a headset, chosen in the address of a testing page, webgl2/ or webgpu/ (testing.html lists them). The published page takes none of them:
 // ?foveate=1 draws the middle of each eye's view sharply and the rest at half the detail, ?flat=1 draws one eye and shows it to both,
-// ?steps=200 follows each ray for fewer steps, ?smooth=0 asks for a layer without antialiasing, ?detail=0.5 fixes the detail.
-const isTesting = /\/webgl2\/(index\.html)?$/.test(location.pathname), asked = new URLSearchParams(isTesting ? location.search : ''), number = (name) => asked.has(name) && Number.isFinite(Number(asked.get(name))) ? Number(asked.get(name)) : null;
-const TRY = { foveate: number('foveate') > 0, flat: number('flat') > 0, steps: number('steps'), isRough: number('smooth') === 0, detail: number('detail') };
+// ?steps=200 follows each ray for fewer steps, ?smooth=0 asks for a picture without smoothed edges (WebGL 2), ?depth=0 for one without depth (WebGPU), ?detail=0.5 fixes the detail.
+const isTesting = /\/(webgl2|webgpu)\/(index\.html)?$/.test(location.pathname), asked = new URLSearchParams(isTesting ? location.search : ''), number = (name) => asked.has(name) && Number.isFinite(Number(asked.get(name))) ? Number(asked.get(name)) : null;
+const TRY = { foveate: number('foveate') > 0, flat: number('flat') > 0, steps: number('steps'), isRough: number('smooth') === 0, isShallow: number('depth') === 0, detail: number('detail') };
 const STEPS = Math.min(Math.max(Math.round(TRY.steps ?? 400), 16), 2000), AWAY = 2, MIDDLE = 0.5, HOME = [0, 0, 3];   // the wearer begins where the app's camera is, one unit a metre
 
-export const canEnter = async () => !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr').catch(() => false);
+export const canEnter = async (renderer) => !!navigator.xr && renderer.canWear && await navigator.xr.isSessionSupported('immersive-vr').catch(() => false);
 
 export class Headset {
   /// - Parameter page: { renderer, motion, scenes, open(entry), tick(now) }, and `ready`, `entry` and `clock`: the scene being drawn and its time.
   constructor(page) {
-    this.page = page; this.gl = page.renderer.gl; this.hands = new Map(); if (TRY.detail) this.detail = Math.min(Math.max(TRY.detail, 0.1), 1);
-    this.panel = new Panel(this.gl, (what, scene) => { if (what === 'open') page.open(scene); else if (what === 'reset') page.motion.reset(); else if (what === 'hide') this.panel.isShown = false; else if (what === 'finer') this.sharpen(0.1); else if (what === 'coarser') this.sharpen(-0.1); else if (what === 'auto') this.detail = null; else this.session?.end(); });
+    this.page = page; this.hands = new Map(); if (TRY.detail) this.detail = Math.min(Math.max(TRY.detail, 0.1), 1);
+    this.panel = new Panel(page.renderer.sheet(), (what, scene) => { if (what === 'open') page.open(scene); else if (what === 'reset') page.motion.reset(); else if (what === 'hide') this.panel.isShown = false; else if (what === 'finer') this.sharpen(0.1); else if (what === 'coarser') this.sharpen(-0.1); else if (what === 'auto') this.detail = null; else this.session?.end(); });
   }
   async enter(ended) {
     // Asked for first: a headset only allows it right after a press.
-    const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local'] }); this.session = session;
+    const session = await navigator.xr.requestSession('immersive-vr', this.page.renderer.session); this.session = session;
     session.addEventListener('end', () => { this.session = null; this.hands.clear(); this.page.motion.reset(); ended(this.report()); });
     try {
-      await this.gl.makeXRCompatible(); const layer = this.layer = new XRWebGLLayer(session, this.gl, TRY.isRough ? { antialias: false } : {});   // with the depth and smoothing the browser chooses: other settings gave an empty view on Vision Pro
-      session.updateRenderState({ baseLayer: layer, depthNear: 0.05, depthFar: 1000 }); this.space = await session.requestReferenceSpace('local').catch(() => session.requestReferenceSpace('viewer'));
+      this.worn = await this.page.renderer.wear(session, TRY); this.space = await session.requestReferenceSpace('local').catch(() => session.requestReferenceSpace('viewer'));
     } catch (problem) { await session.end(); throw problem; }
     this.seen = { frames: 0, poses: 0, eyes: 0, problems: new Set() }; this.before = 0; this.took = 0; this.shownTime = ''; this.pace = new Pace(this.detail ?? 0.3, 0.2, 1000 / (session.frameRate || 90)); this.home = null; this.page.motion.reset(); this.panel.show({ isShown: true, scenes: this.page.scenes, current: this.page.entry }); this.panel.turnToCurrent();
     session.addEventListener('selectstart', (e) => this.begin(e)); session.addEventListener('selectend', (e) => this.finish(e)); session.addEventListener('inputsourceschange', (e) => { for (const s of e.removed) this.hands.delete(s); });
@@ -40,7 +39,7 @@ export class Headset {
   /// What happened while the page could not be seen. A headset gives no other way to tell.
   report() {
     const { frames, poses, eyes, problems } = this.seen ?? {}; if (!this.seen) return 'VR: it ended before it began.';
-    return `VR ${VERSION}: ${frames} frames, ${poses} with a head position, ${eyes} eyes drawn at ${Math.round(100 * this.pace.scale)}%, ${this.took.toFixed(1)} ms a frame, of ${this.layer.framebufferWidth}×${this.layer.framebufferHeight}. ${[...problems].join(' ') || 'No errors.'}`;
+    return `VR ${VERSION}, ${this.page.renderer.name}: ${frames} frames, ${poses} with a head position, ${eyes} eyes drawn at ${Math.round(100 * this.pace.scale)}%, ${this.took.toFixed(1)} ms a frame, of ${this.worn.width}×${this.worn.height}. ${[...problems].join(' ') || 'No errors.'}`;
   }
   /// Does one part of a frame. If it fails the others still show, and the page says so afterwards.
   attempt(part) { try { part(); return true; } catch (problem) { console.error(problem); if (this.seen.problems.size < 5) this.seen.problems.add(`${problem.message}.`); return false; } }
@@ -73,8 +72,8 @@ export class Headset {
     }
   }
   draw(now, frame) {
-    const { session, page, panel, gl } = this; if (!session) return; session.requestAnimationFrame((n, f) => this.draw(n, f));
-    const pose = frame.getViewerPose(this.space), { layer, seen } = this; seen.frames++; if (!pose) return; seen.poses++;
+    const { session, page, panel, worn } = this; if (!session) return; session.requestAnimationFrame((n, f) => this.draw(n, f));
+    const pose = frame.getViewerPose(this.space), { seen } = this; seen.frames++; if (!pose) return; seen.poses++;
     const m = pose.transform.matrix, at = three(pose.transform.position), forward = scaled(column(m, 8), -1); this.home ??= at; this.head = { at, forward, right: column(m, 0), up: column(m, 4) };
     if (!panel.middle || this.isNew !== session) { panel.place(at, forward); this.isNew = session; }
     if (this.before && now - this.before < 500) this.took += (now - this.before - this.took) * (this.took ? 0.05 : 1); this.before = now; if (seen.frames % 45 === 0) this.shownTime = this.took ? `${this.took.toFixed(0)} ms` : '';
@@ -85,11 +84,11 @@ export class Headset {
       if (panel.current !== page.entry || panel.note !== page.note || panel.detail !== detail || panel.isAuto !== isAuto) panel.show({ current: page.entry, note: page.note, detail, isAuto }); panel.refresh(pointer);
     });
     const world = (p) => add(add(p, scaled(this.home, -1)), HOME), viewer = world(at), { ready } = page;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.clearColor(0.06, 0.04, 0.12, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const eyes = pose.views.map((view) => ({ view, part: layer.getViewport(view) })).filter((e) => e.part?.width);
+    if (!this.attempt(() => worn.begin())) return;
+    let eyes = []; this.attempt(() => { eyes = pose.views.map((view) => ({ view, part: worn.target(view) })).filter((e) => e.part); });
     if (ready) page.renderer.fit(Math.max(...eyes.map((e) => e.part.width)), Math.max(...eyes.map((e) => e.part.height)));   // once: a change of size would stall
     for (const { view, part } of eyes) {
-      const e = view.transform.matrix, p = view.projectionMatrix, target = { frame: layer.framebuffer, x: part.x, y: part.y, width: part.width, height: part.height, depth: Math.min(Math.max((p[14] - AWAY * p[10]) / AWAY, -1), 1) };   // the headset moves the picture by its depth
+      const e = view.transform.matrix, p = view.projectionMatrix, target = { ...part, depth: Math.min(Math.max((p[14] - AWAY * p[10]) / AWAY, -1), 1) };   // the headset moves the picture by its depth
       const window = [(p[8] - 1) / p[0], (p[9] - 1) / p[5], 2 / p[0], 2 / p[5]], scale = this.pace.scale, isRepeat = TRY.flat && view !== eyes[0].view;
       const paint = (window, target, scale, span) => page.renderer.draw(ready, { ...page.motion.view(world(three(view.transform.position)), column(e, 0), column(e, 4), scaled(column(e, 8), -1), window, viewer), span }, [target.width, target.height].map((x) => Math.max(Math.round(x * scale), 16)), target, { time: page.clock, steps: STEPS });
       if (ready && this.attempt(() => {
@@ -99,10 +98,10 @@ export class Headset {
         const span = [window[2] / 2, window[3] / 2], across = (k, size) => { const from = Math.round(Math.min(Math.max((-MIDDLE * span[k] - window[k]) / window[k + 2], 0), 1) * size), to = Math.round(Math.min(Math.max((MIDDLE * span[k] - window[k]) / window[k + 2], 0), 1) * size); return [from, to - from]; };
         const [x, width] = across(0, part.width), [y, height] = across(1, part.height);
         paint(window, target, scale / 2, span);
-        if (width > 16 && height > 16) paint([window[0] + x / part.width * window[2], window[1] + y / part.height * window[3], width / part.width * window[2], height / part.height * window[3]], { ...target, x: part.x + x, y: part.y + y, width, height }, scale, span);
+        if (width > 16 && height > 16) paint([window[0] + x / part.width * window[2], window[1] + y / part.height * window[3], width / part.width * window[2], height / part.height * window[3]], { ...target, x: part.x + x, y: part.isDownward ? part.y + part.height - y - height : part.y + y, width, height }, scale, span);
       })) seen.eyes++;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.viewport(part.x, part.y, part.width, part.height); this.attempt(() => panel.draw(p, view.transform.inverse.matrix));
+      this.attempt(() => panel.draw(target, p, view.transform.inverse.matrix));
     }
-    if (seen.frames % 90 === 1) { const code = gl.getError(); if (code) seen.problems.add(`WebGL error ${code}.`); }
+    this.attempt(() => worn.end()); if (seen.frames % 90 === 1) { const problem = worn.problem(); if (problem) seen.problems.add(problem); }
   }
 }

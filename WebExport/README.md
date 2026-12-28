@@ -73,6 +73,18 @@ interface it uses. `out/vr/testing.html` lists them. `out/vr/webgl2/` is the sam
 (`?foveate=1`, `?flat=1`, `?steps=200`, `?smooth=0`, `?detail=0.5`) that act in VR. The published page, `out/vr/`,
 takes none of them. The VR menu shows the frame time beside Detail, so two addresses can be compared on a headset.
 
+`out/vr/webgpu/` draws the same passes with WebGPU (`webgpu/renderer.js`). `webgpu/wgsl.js` turns the GLSL that
+`shader.js` writes into WGSL in the page, with naga, the wgpu project's shader translator. `webgpu/glsl-to-wgsl.wasm`
+is naga's GLSL reader and WGSL writer, built from `tools/glsl-to-wgsl`:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cd WebExport/tools/glsl-to-wgsl && cargo build --release --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/glsl_to_wgsl.wasm ../../out/vr/webgpu/glsl-to-wgsl.wasm
+```
+
+In VR it asks the session for the `webgpu` feature and draws through `XRGPUBinding`.
+
 Not there: music, animations (`.threshanim`), Linear Rail motion, added objects, and the
 Difference of Gaussians outline. The page says what a scene has that it does not show.
 To try it locally: `python3 -m http.server -d out`, then open `http://localhost:8000/vr/`. VR needs https or localhost.

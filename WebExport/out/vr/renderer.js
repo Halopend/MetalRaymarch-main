@@ -15,8 +15,24 @@ precision highp float; uniform sampler2D picture; uniform vec2 part, whole; in v
 void main() { vec2 at = across * part; vec3 c = texture(picture, clamp(at, vec2(0.5), part - 0.5) / whole).rgb;
   shown = vec4(mix(1.055 * pow(max(c, 1e-6), vec3(1.0 / 2.4)) - 0.055, 12.92 * c, lessThanEqual(c, vec3(0.0031308))), 1); }`;
 const BLOCKS = [16, 4];
+// The headset's menu: a picture on a rectangle in the room.
+const SHEET = `#version 300 es
+uniform mat4 projection, view; uniform vec3 middle, across, upwards; out vec2 at;
+void main() { vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1); at = vec2(c.x, 1.0 - c.y); gl_Position = projection * view * vec4(middle + (c.x - 0.5) * across + (c.y - 0.5) * upwards, 1); }`;
+const SHOWN = `#version 300 es
+precision highp float; uniform sampler2D picture; in vec2 at; out vec4 shown; void main() { shown = texture(picture, at); }`;
 
 export class Renderer {
+  /// A renderer for a page's canvas.
+  static async open(canvas) {
+    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', xrCompatible: !!navigator.xr });
+    if (!gl) throw new Error('This browser has no WebGL 2, which the page draws with.');
+    const renderer = new Renderer(gl); canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); renderer.lost?.(); }); return renderer;
+  }
+  /// What a headset's session is asked for, and whether this browser can give it.
+  get session() { return { optionalFeatures: ['local'] }; }
+  get canWear() { return true; }
+  get name() { return 'WebGL 2'; }
   /// - Parameter gl: a WebGL 2 context.
   constructor(gl) {
     this.gl = gl;
@@ -93,6 +109,35 @@ export class Renderer {
     gl.uniform2f(at.part, width, height); gl.uniform2f(at.whole, this.width, this.height); gl.uniform1f(at.depth, target.depth ?? 0);
     if (target.depth !== undefined) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); }
     gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.DEPTH_TEST); gl.bindTexture(gl.TEXTURE_2D, null); this.last = { picture, width, height };
+  }
+  /// The page's canvas as a place to draw, and the same emptied.
+  onto(width, height) { return { frame: null, x: 0, y: 0, width, height }; }
+  blank() { const { gl } = this; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+
+  /// Joins a headset's session. `isRough` asks for a picture without smoothed edges.
+  /// - Returns: { width, height, begin(), target(view), end(), problem() }: a frame begins, each eye has a place to draw, the frame ends.
+  async wear(session, { isRough = false } = {}) {
+    const { gl } = this; await gl.makeXRCompatible(); const layer = new XRWebGLLayer(session, gl, isRough ? { antialias: false } : {});   // with the depth and smoothing the browser chooses: other settings gave an empty view on Vision Pro
+    session.updateRenderState({ baseLayer: layer, depthNear: 0.05, depthFar: 1000 });
+    return {
+      get width() { return layer.framebufferWidth; }, get height() { return layer.framebufferHeight; },
+      begin() { gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.clearColor(0.06, 0.04, 0.12, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); },
+      target(view) { const part = layer.getViewport(view); return part?.width ? { frame: layer.framebuffer, x: part.x, y: part.y, width: part.width, height: part.height } : null; },
+      end() {}, problem() { const code = gl.getError(); return code ? `WebGL error ${code}.` : null; },
+    };
+  }
+  /// The headset's menu as this renderer draws it.
+  sheet() {
+    const { gl } = this, { program, at } = this.locate(this.link(this.begin(SHOWN, SHEET))), texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texture);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    return {
+      load: (canvas) => { gl.bindTexture(gl.TEXTURE_2D, texture); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas); gl.bindTexture(gl.TEXTURE_2D, null); },
+      show: (target, projection, view, middle, across, upwards) => {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame); gl.viewport(target.x, target.y, target.width, target.height); gl.useProgram(program); gl.bindVertexArray(this.empty); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.uniformMatrix4fv(at.projection, false, projection); gl.uniformMatrix4fv(at.view, false, view);
+        gl.uniform3fv(at.middle, middle); gl.uniform3fv(at.across, across); gl.uniform3fv(at.upwards, upwards); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+      },
+    };
   }
   /// Shows the picture just drawn once more, somewhere else.
   again(target) {

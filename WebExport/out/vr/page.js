@@ -1,10 +1,10 @@
 // The page: the list of scenes, the picture, and what a mouse, a finger or a key does to it.
 import { Library } from './repo.js';
 import { Motion, Pace } from './motion.js';
-import { Renderer } from './renderer.js';
 import { Headset, canEnter } from './xr.js';
 
 const $ = (id) => document.getElementById(id), canvas = $('picture'), options = new URLSearchParams(location.search);
+const api = document.body.dataset.api ?? 'webgl2';   // what the page draws with: webgpu/ says otherwise
 const isEmbedded = options.has('embed'), spin = Number(options.get('spin')) || 0;   // only the picture, for a page that frames it; and turning by itself, in radians a second
 const EYE = [0, 0, 3], HALF = Math.tan(Math.PI / 6);   // the app's camera: 60 degrees high
 
@@ -53,10 +53,10 @@ function draw(now) {
 }
 function paint(scale) {
   if (headset?.session) return;
-  const { renderer, ready } = page, { gl } = renderer, sharp = Math.min(devicePixelRatio || 1, 2), width = Math.max(Math.round(canvas.clientWidth * sharp), 1), height = Math.max(Math.round(canvas.clientHeight * sharp), 1);
+  const { renderer, ready } = page, sharp = Math.min(devicePixelRatio || 1, 2), width = Math.max(Math.round(canvas.clientWidth * sharp), 1), height = Math.max(Math.round(canvas.clientHeight * sharp), 1);
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-  if (!ready) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }
-  const h = HALF, w = h * width / height; renderer.draw(ready, page.motion.view(EYE, [1, 0, 0], [0, 1, 0], [0, 0, -1], [-w, -h, 2 * w, 2 * h]), [width, height].map((x) => Math.max(Math.round(x * scale), 16)), { frame: null, x: 0, y: 0, width, height }, { time: page.clock });
+  if (!ready) return renderer.blank();
+  const h = HALF, w = h * width / height; renderer.draw(ready, page.motion.view(EYE, [1, 0, 0], [0, 1, 0], [0, 0, -1], [-w, -h, 2 * w, 2 * h]), [width, height].map((x) => Math.max(Math.round(x * scale), 16)), renderer.onto(width, height), { time: page.clock });
 }
 
 // ── Mouse, touch and keys ──
@@ -85,7 +85,7 @@ variants(); addEventListener('hashchange', variants); document.addEventListener(
 // ── The headset ──
 let headset = null;
 async function offerHeadset() {
-  const button = $('enter'), refresh = async () => { button.disabled = !await canEnter(); button.title = button.disabled ? 'Open this page in the browser of a headset' : ''; };
+  const button = $('enter'), refresh = async () => { button.disabled = !await canEnter(page.renderer); button.title = !button.disabled ? '' : navigator.xr && !page.renderer.canWear ? `This browser does not draw VR with ${page.renderer.name} yet` : 'Open this page in the browser of a headset'; };
   await refresh(); navigator.xr?.addEventListener?.('devicechange', refresh);
   button.addEventListener('click', async () => {
     button.disabled = true;
@@ -94,8 +94,6 @@ async function offerHeadset() {
 }
 
 try {
-  document.body.classList.toggle('embed', isEmbedded); showPause(); const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', xrCompatible: !!navigator.xr });
-  if (!gl) throw new Error('This browser has no WebGL 2, which the page draws with.');
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); page.ready = null; page.say('The graphics device was lost. Reload the page to go on.'); });
-  page.renderer = new Renderer(gl); offerHeadset(); page.say('Reading the examples folder…'); page.library = await Library.open(options.get('ref') || 'main'); page.scenes = page.library.scenes; list(); $('count').textContent = `${page.scenes.length} scenes${page.library.isOld ? ', as of the last visit' : ''}`; follow();
+  document.body.classList.toggle('embed', isEmbedded); showPause(); const { Renderer } = await (api === 'webgpu' ? import('./webgpu/renderer.js') : import('./renderer.js'));
+  page.renderer = await Renderer.open(canvas); page.renderer.lost = () => { page.ready = null; page.say('The graphics device was lost. Reload the page to go on.'); }; offerHeadset(); page.say('Reading the examples folder…'); page.library = await Library.open(options.get('ref') || 'main'); page.scenes = page.library.scenes; list(); $('count').textContent = `${page.scenes.length} scenes${page.library.isOld ? ', as of the last visit' : ''}`; follow();
 } catch (problem) { console.error(problem); page.say(problem.message); }
