@@ -52,6 +52,9 @@
 //                                          forward on a fixed-rate loop.
 //    THRESHOLD_BENCHMARK_LOOPS=2           complete animation loops to measure.
 //    THRESHOLD_BENCHMARK_ANIMATION_FPS=60  fixed timeline updates per second.
+//    THRESHOLD_BENCHMARK_ANIMATION_PNG_EVERY=30
+//                                          write every 30th frame of the first loop
+//                                          into THRESHOLD_BENCHMARK_PNG_DIR.
 //    THRESHOLD_BENCHMARK_FREEZE_INTRINSICS=1
 //                                          hold the first keyframe's fractal
 //                                          geometry while other lanes animate.
@@ -795,6 +798,7 @@ enum MacBenchmarkHarness {
             + "duration=\(String(format: "%.3f", loopDuration))s "
             + "framesPerLoop=\(framesPerLoop) size=\(cfg.width)x\(cfg.height)")
 
+        let pictureEvery = Int(env["THRESHOLD_BENCHMARK_ANIMATION_PNG_EVERY"] ?? "") ?? 0
         var records: [AnimationLoopRecord] = []
         for loopIndex in 1...loopCount {
             var gpu: [Double] = []
@@ -803,7 +807,7 @@ enum MacBenchmarkHarness {
             var stepCount = 0
             var measured = 0
 
-            for _ in 0..<framesPerLoop {
+            for frame in 0..<framesPerLoop {
                 manager.update(deltaTime: 1.0 / timelineFPS)
                 guard let metric = renderer.renderBenchmarkFrame(
                     appModel: appModel, width: cfg.width, height: cfg.height
@@ -811,6 +815,11 @@ enum MacBenchmarkHarness {
                 measured += 1
                 if metric.gpuMs > 0 {
                     gpu.append(metric.gpuMs)
+                }
+                if loopIndex == 1, pictureEvery > 0, frame % pictureEvery == 0, let dir = cfg.pngDir,
+                   let picture = await renderer.captureBenchmarkBytes(appModel: appModel, width: cfg.width, height: cfg.height, waitForLiterals: false) {
+                    _ = writePNG(bytes: picture.bytes, width: cfg.width, height: cfg.height, bytesPerRow: picture.bytesPerRow,
+                                 to: (dir as NSString).appendingPathComponent(String(format: "frame%05d.png", frame)))
                 }
                 cpuSum += metric.cpuEncodeMs
                 if metric.avgSteps > 0 {

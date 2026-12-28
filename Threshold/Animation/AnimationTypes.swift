@@ -209,6 +209,10 @@ struct AnimationKeyframe: Codable, Identifiable, Equatable, Sendable {
     var colorSchemeHighlights: Float?
     var lightingSoftness: Float?
     var gradientPreset: GradientPreset?
+    /// The gradient's own colors: for one that is no preset, and between two keyframes whose gradients differ.
+    var gradientStops: [GradientStop]?
+    var colorMix: Float?
+    var aoStrength: Float?
 
     // Optional per-keyframe music reactive settings (live audio reaction controls)
     var musicReactiveConfig: AudioReactiveConfig?
@@ -325,6 +329,18 @@ struct AnimationKeyframe: Codable, Identifiable, Equatable, Sendable {
         if settings.audioReactiveConfig != music { settings.audioReactiveConfig = music }
     }
 
+    fileprivate var shownGradientStops: [GradientStop]? { gradientPreset.map { $0.makeGradient().stops } ?? gradientStops }
+
+    /// Where this keyframe's coloring sits between the orbit trap (0) and the iterations (1), for the mappings that lie there.
+    fileprivate var trapToIterations: Float? {
+        switch colorMappingMode {
+        case .orbitTrap: 0
+        case .iterations: 1
+        case .blended: colorMix
+        default: nil
+        }
+    }
+
     // Backward-compatible coding support: old scenes may not contain detail transform keys.
     enum CodingKeys: String, CodingKey {
         case id, name, duration
@@ -344,6 +360,7 @@ struct AnimationKeyframe: Codable, Identifiable, Equatable, Sendable {
         case colorSchemeVibrance, colorSchemeCurve, colorSchemeShadows, colorSchemeHighlights
         case lightingSoftness
         case gradientPreset = "gradientPreset"
+        case gradientStops, colorMix, aoStrength
         case musicReactiveConfig
         case formulaParamValues
         case easingType, bezierHandle
@@ -400,6 +417,9 @@ struct AnimationKeyframe: Codable, Identifiable, Equatable, Sendable {
         self.colorSchemeHighlights = try c.decodeIfPresent(Float.self, forKey: .colorSchemeHighlights)
         self.lightingSoftness = try c.decodeIfPresent(Float.self, forKey: .lightingSoftness)
         self.gradientPreset = try c.decodeIfPresent(GradientPreset.self, forKey: .gradientPreset)
+        self.gradientStops = try c.decodeIfPresent([GradientStop].self, forKey: .gradientStops)
+        self.colorMix = try c.decodeIfPresent(Float.self, forKey: .colorMix)
+        self.aoStrength = try c.decodeIfPresent(Float.self, forKey: .aoStrength)
         self.musicReactiveConfig = try c.decodeIfPresent(AudioReactiveConfig.self, forKey: .musicReactiveConfig)
         self.formulaParamValues = try c.decodeIfPresent([Float].self, forKey: .formulaParamValues)
 
@@ -1060,9 +1080,11 @@ private struct KeyframeChannel: Sendable {
     }
 
     private init(capture: @escaping @Sendable (inout AnimationKeyframe, SceneState) -> Void,
-                 sample: @escaping @Sendable (inout AnimationKeyframe, AnimationKeyframe, AnimationKeyframe, Float) -> Void) {
+                 sample: @escaping @Sendable (inout AnimationKeyframe, AnimationKeyframe, AnimationKeyframe, Float) -> Void,
+                 apply: @escaping @Sendable (AnimationKeyframe, RenderSettings, AnimationKeyframe?) -> Void = { _, _, _ in }) {
         self.capture = capture
         self.sample = sample
+        self.apply = apply
     }
 
     static let all: [Self] = [
@@ -1100,8 +1122,37 @@ private struct KeyframeChannel: Sendable {
         Self(\.gradientPreset, from: \.color.gradientState.gradientPreset, write: { preset, settings in
             if let preset, settings.gradientPreset != preset { settings.applyGradientPreset(preset) }
         }),
-        .optional(\.colorMappingMode, from: \.color.gradientState.gradient.mappingMode,
-                  writingTo: \RenderSettings.colorMappingMode),
+        // After the preset, which it takes the place of while two gradients blend.
+        Self(capture: { keyframe, state in
+            let gradient = state.color.gradientState
+            keyframe.gradientStops = gradient.gradientPreset == nil ? gradient.gradient.stops : nil
+        }, sample: { result, a, b, t in
+            guard t > 0, t < 1, a.gradientPreset == nil || a.gradientPreset != b.gradientPreset,
+                  let from = a.shownGradientStops, let to = b.shownGradientStops else {
+                result.gradientStops = t < 0.5 ? a.gradientStops : b.gradientStops
+                return
+            }
+            result.gradientPreset = nil
+            result.gradientStops = KeyframeLerp.lerpStops(from, to, t: t)
+        }, apply: { frame, settings, _ in
+            if frame.gradientPreset == nil, let stops = frame.gradientStops { settings.setAnimatedGradientStops(stops) }
+        }),
+        .optional(\.colorMix, from: \.color.colorMix, blend: KeyframeLerp.lerpOpt,
+                  writingTo: \RenderSettings.colorMix),
+        .optional(\.aoStrength, from: \.color.aoStrength, blend: KeyframeLerp.lerpOpt,
+                  writingTo: \RenderSettings.aoStrength),
+        // Orbit trap and iterations are the two ends of the blended mapping, so between two of the three only the mix moves.
+        Self(capture: { $0.colorMappingMode = $1.color.gradientState.gradient.mappingMode }, sample: { result, a, b, t in
+            guard t > 0, t < 1, a.colorMappingMode != b.colorMappingMode,
+                  let from = a.trapToIterations, let to = b.trapToIterations else {
+                result.colorMappingMode = t < 0.5 ? a.colorMappingMode : b.colorMappingMode
+                return
+            }
+            result.colorMappingMode = .blended
+            result.colorMix = from + (to - from) * t
+        }, apply: { frame, settings, _ in
+            if let mode = frame.colorMappingMode { settings.colorMappingMode = mode }
+        }),
         .optional(\.gradientRepeat, from: \.color.gradientState.gradient.repeatCount, blend: KeyframeLerp.lerpOpt,
                   writingTo: \RenderSettings.gradientRepeat),
         .optional(\.gradientOffset, from: \.color.gradientState.gradient.offset, blend: KeyframeLerp.lerpOpt,
@@ -1145,49 +1196,81 @@ private enum KeyframeLerp {
         return zip(a, b).map { $0 + ($1 - $0) * t }
     }
 
-    static func lerpHue(_ a: HueRotationEffect?, _ b: HueRotationEffect?, t: Float) -> HueRotationEffect? {
+    /// Pairs the stops in order. The shorter gradient repeats some of its own, so both ends keep their exact colors.
+    static func lerpStops(_ a: [GradientStop], _ b: [GradientStop], t: Float) -> [GradientStop] {
+        let count = max(a.count, b.count)
+        guard !a.isEmpty, !b.isEmpty, count > 1 else { return t < 0.5 ? a : b }
+        func stop(_ stops: [GradientStop], _ index: Int) -> GradientStop {
+            stops[Int((Float(index) * Float(stops.count - 1) / Float(count - 1)).rounded())]
+        }
+        return (0..<count).map { index in
+            let from = stop(a, index), to = stop(b, index)
+            return GradientStop(position: from.position + (to.position - from.position) * t,
+                                color: from.color + (to.color - from.color) * t)
+        }
+    }
+
+    /// An effect that only one side has fades in from nothing with that side's own settings, instead of switching on halfway.
+    private static func fade<Effect>(_ a: Effect?, _ b: Effect?, t: Float, enabled: WritableKeyPath<Effect, Bool>,
+                                     amount: WritableKeyPath<Effect, Float>, blend: (Effect, Effect) -> Effect) -> Effect? {
         guard let a, let b else { return t < 0.5 ? a : b }
-        return HueRotationEffect(enabled: t < 0.5 ? a.enabled : b.enabled,
-                                 speed: a.speed + (b.speed - a.speed) * t,
-                                 intensity: a.intensity + (b.intensity - a.intensity) * t)
+        if t <= 0 { return a }
+        if t >= 1 { return b }
+        guard a[keyPath: enabled] != b[keyPath: enabled] else { return blend(a, b) }
+        var shown = a[keyPath: enabled] ? a : b
+        shown[keyPath: amount] *= a[keyPath: enabled] ? 1 - t : t
+        return shown
+    }
+
+    static func lerpHue(_ a: HueRotationEffect?, _ b: HueRotationEffect?, t: Float) -> HueRotationEffect? {
+        fade(a, b, t: t, enabled: \.enabled, amount: \.intensity) { a, b in
+            HueRotationEffect(enabled: a.enabled,
+                              speed: a.speed + (b.speed - a.speed) * t,
+                              intensity: a.intensity + (b.intensity - a.intensity) * t)
+        }
     }
 
     static func lerpPulse(_ a: PulseEffect?, _ b: PulseEffect?, t: Float) -> PulseEffect? {
-        guard let a, let b else { return t < 0.5 ? a : b }
-        return PulseEffect(enabled: t < 0.5 ? a.enabled : b.enabled,
-                           speed: a.speed + (b.speed - a.speed) * t,
-                           amount: a.amount + (b.amount - a.amount) * t)
+        fade(a, b, t: t, enabled: \.enabled, amount: \.amount) { a, b in
+            PulseEffect(enabled: a.enabled,
+                        speed: a.speed + (b.speed - a.speed) * t,
+                        amount: a.amount + (b.amount - a.amount) * t)
+        }
     }
 
     static func lerpGlow(_ a: GlowEffect?, _ b: GlowEffect?, t: Float) -> GlowEffect? {
-        guard let a, let b else { return t < 0.5 ? a : b }
-        return GlowEffect(enabled: t < 0.5 ? a.enabled : b.enabled,
-                          intensity: a.intensity + (b.intensity - a.intensity) * t,
-                          color: a.color + (b.color - a.color) * t,
-                          fadesWithFog: t < 0.5 ? a.fadesWithFog : b.fadesWithFog)
+        fade(a, b, t: t, enabled: \.enabled, amount: \.intensity) { a, b in
+            GlowEffect(enabled: a.enabled,
+                       intensity: a.intensity + (b.intensity - a.intensity) * t,
+                       color: a.color + (b.color - a.color) * t,
+                       fadesWithFog: t < 0.5 ? a.fadesWithFog : b.fadesWithFog)
+        }
     }
 
     static func lerpBloom(_ a: BloomEffect?, _ b: BloomEffect?, t: Float) -> BloomEffect? {
-        guard let a, let b else { return t < 0.5 ? a : b }
-        return BloomEffect(enabled: t < 0.5 ? a.enabled : b.enabled,
-                           strength: a.strength + (b.strength - a.strength) * t,
-                           color: a.color + (b.color - a.color) * t)
+        fade(a, b, t: t, enabled: \.enabled, amount: \.strength) { a, b in
+            BloomEffect(enabled: a.enabled,
+                        strength: a.strength + (b.strength - a.strength) * t,
+                        color: a.color + (b.color - a.color) * t)
+        }
     }
 
     static func lerpFog(_ a: FogEffect?, _ b: FogEffect?, t: Float) -> FogEffect? {
-        guard let a, let b else { return t < 0.5 ? a : b }
-        return FogEffect(enabled: t < 0.5 ? a.enabled : b.enabled,
-                         intensity: a.intensity + (b.intensity - a.intensity) * t,
-                         color: a.color + (b.color - a.color) * t,
-                         hueRotateEnabled: t < 0.5 ? a.hueRotateEnabled : b.hueRotateEnabled,
-                         hueRotateSpeed: a.hueRotateSpeed + (b.hueRotateSpeed - a.hueRotateSpeed) * t)
+        fade(a, b, t: t, enabled: \.enabled, amount: \.intensity) { a, b in
+            FogEffect(enabled: a.enabled,
+                      intensity: a.intensity + (b.intensity - a.intensity) * t,
+                      color: a.color + (b.color - a.color) * t,
+                      hueRotateEnabled: t < 0.5 ? a.hueRotateEnabled : b.hueRotateEnabled,
+                      hueRotateSpeed: a.hueRotateSpeed + (b.hueRotateSpeed - a.hueRotateSpeed) * t)
+        }
     }
 
     static func lerpGradientCycle(_ a: GradientCycleEffect?, _ b: GradientCycleEffect?, t: Float) -> GradientCycleEffect? {
-        guard let a, let b else { return t < 0.5 ? a : b }
-        return GradientCycleEffect(enabled: t < 0.5 ? a.enabled : b.enabled,
-                                   speed: a.speed + (b.speed - a.speed) * t,
-                                   mirrorLoop: t < 0.5 ? a.mirrorLoop : b.mirrorLoop)
+        fade(a, b, t: t, enabled: \.enabled, amount: \.speed) { a, b in
+            GradientCycleEffect(enabled: a.enabled,
+                                speed: a.speed + (b.speed - a.speed) * t,
+                                mirrorLoop: t < 0.5 ? a.mirrorLoop : b.mirrorLoop)
+        }
     }
 }
 
