@@ -1,7 +1,7 @@
 // The menu inside a headset, where the page cannot be seen: a picture of a canvas on a rectangle in the room.
 import { add, cross, dot, scaled } from './scene-file.js';
 
-const WIDTH = 900, HEIGHT = 720, WIDE = 0.75, HIGH = WIDE * HEIGHT / WIDTH, ROW = 78, TOP = 118, PAGE = 6;
+const WIDTH = 900, HEIGHT = 816, WIDE = 0.75, HIGH = WIDE * HEIGHT / WIDTH, ROW = 78, TOP = 118, PAGE = 6;
 const VERTEX = `#version 300 es
 uniform mat4 projection, view; uniform vec3 middle, across, upwards; out vec2 at;
 void main() { vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1); at = vec2(c.x, 1.0 - c.y); gl_Position = projection * view * vec4(middle + (c.x - 0.5) * across + (c.y - 0.5) * upwards, 1); }`;
@@ -9,10 +9,10 @@ const FRAGMENT = `#version 300 es
 precision highp float; uniform sampler2D picture; in vec2 at; out vec4 shown; void main() { shown = texture(picture, at); }`;
 
 export class Panel {
-  /// - Parameter act: called with 'open' and a scene, or 'reset', 'hide' and 'exit'.
+  /// - Parameter act: called with 'open' and a scene, or 'reset', 'hide', 'exit', 'finer', 'coarser' and 'auto'.
   constructor(gl, act) {
     this.gl = gl; this.act = act; this.canvas = Object.assign(document.createElement('canvas'), { width: WIDTH, height: HEIGHT }); this.pen = this.canvas.getContext('2d');
-    this.scenes = []; this.current = null; this.note = ''; this.page = 0; this.isShown = true; this.hover = null; this.buttons = []; this.pointer = null; this.isStale = true;
+    this.scenes = []; this.current = null; this.note = ''; this.detail = ''; this.isAuto = true; this.page = 0; this.isShown = true; this.hover = null; this.buttons = []; this.pointer = null; this.isStale = true;
     const program = this.program = gl.createProgram();
     for (const [kind, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) { const s = gl.createShader(kind); gl.shaderSource(s, source); gl.compileShader(s); gl.attachShader(program, s); }
     gl.linkProgram(program); if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`The menu's shader does not compile: ${gl.getProgramInfoLog(program)}`);
@@ -48,6 +48,7 @@ export class Panel {
     box(0, 0, WIDTH, HEIGHT, '#0c0b12'); const pages = Math.max(Math.ceil(this.scenes.length / PAGE), 1);
     words(this.current?.name ?? 'Threshold', 32, 42, 38, '#ecebf3', WIDTH - 64); words(this.note, 32, 88, 25, '#a19db2', WIDTH - 64);
     this.scenes.slice(this.page * PAGE, (this.page + 1) * PAGE).forEach((s, i) => button(24, TOP + i * ROW, WIDTH - 48, ROW - 10, `open:${this.page * PAGE + i}`, s.name, s === this.current, 'left'));
+    const d = HEIGHT - 212; words(`Detail ${this.detail}`, 36, d + 41, 30, '#a19db2', 300); button(356, d, 120, 82, 'coarser', '−'); button(492, d, 120, 82, 'finer', '+'); button(628, d, 248, 82, 'auto', 'Auto', this.isAuto);
     const y = HEIGHT - 116, w = 162; button(24, y, 90, 92, 'earlier', '‹'); words(`${this.page + 1} / ${pages}`, 178, y + 46, 28, '#a19db2', 110, 'center'); button(242, y, 90, 92, 'later', '›'); button(356, y, w, 92, 'reset', 'Reset'); button(356 + w + 16, y, w, 92, 'hide', 'Hide'); button(356 + 2 * w + 32, y, w, 92, 'exit', 'Exit');
     if (this.pointer) { pen.beginPath(); pen.arc(this.pointer[0], this.pointer[1], 9, 0, 7); pen.fillStyle = '#fff'; pen.fill(); }
   }

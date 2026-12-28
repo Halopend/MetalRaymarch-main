@@ -1,7 +1,7 @@
 // A scene around the wearer of a headset. Each eye is drawn from its own place and with its own projection.
 //
 // Pinch or hold the trigger and move to turn the scene, use both hands to resize it, and pinch once away
-// from the menu to hide or show it. The app does the same.
+// from the menu to hide or show it. The app does the same. The menu's Detail row trades sharpness for speed.
 import { Pace } from './motion.js';
 import { Panel } from './xr-panel.js';
 import { add, cross, dot, scaled } from './scene-file.js';
@@ -16,7 +16,7 @@ export class Headset {
   /// - Parameter page: { renderer, motion, scenes, open(entry), tick(now) }, and `ready`, `entry` and `clock`: the scene being drawn and its time.
   constructor(page) {
     this.page = page; this.gl = page.renderer.gl; this.hands = new Map();
-    this.panel = new Panel(this.gl, (what, scene) => { if (what === 'open') page.open(scene); else if (what === 'reset') page.motion.reset(); else if (what === 'hide') this.panel.isShown = false; else this.session?.end(); });
+    this.panel = new Panel(this.gl, (what, scene) => { if (what === 'open') page.open(scene); else if (what === 'reset') page.motion.reset(); else if (what === 'hide') this.panel.isShown = false; else if (what === 'finer') this.sharpen(0.1); else if (what === 'coarser') this.sharpen(-0.1); else if (what === 'auto') this.detail = null; else this.session?.end(); });
   }
   async enter(ended) {
     // Asked for first: a headset only allows it right after a press.
@@ -26,10 +26,12 @@ export class Headset {
       await this.gl.makeXRCompatible(); const layer = this.layer = new XRWebGLLayer(session, this.gl);   // with the depth and smoothing the browser chooses: other settings gave an empty view on Vision Pro
       session.updateRenderState({ baseLayer: layer, depthNear: 0.05, depthFar: 1000 }); this.space = await session.requestReferenceSpace('local').catch(() => session.requestReferenceSpace('viewer'));
     } catch (problem) { await session.end(); throw problem; }
-    this.seen = { frames: 0, poses: 0, eyes: 0, problems: new Set() }; this.pace = new Pace(0.3, 0.2, 1000 / (session.frameRate || 90)); this.home = null; this.page.motion.reset(); this.panel.show({ isShown: true, scenes: this.page.scenes, current: this.page.entry }); this.panel.turnToCurrent();
+    this.seen = { frames: 0, poses: 0, eyes: 0, problems: new Set() }; this.pace = new Pace(this.detail ?? 0.3, 0.2, 1000 / (session.frameRate || 90)); this.home = null; this.page.motion.reset(); this.panel.show({ isShown: true, scenes: this.page.scenes, current: this.page.entry }); this.panel.turnToCurrent();
     session.addEventListener('selectstart', (e) => this.begin(e)); session.addEventListener('selectend', (e) => this.finish(e)); session.addEventListener('inputsourceschange', (e) => { for (const s of e.removed) this.hands.delete(s); });
     session.requestAnimationFrame((now, frame) => this.draw(now, frame));
   }
+  /// Sets by hand what part of the headset's pixels is drawn each way. Until then, and after Auto, the frame rate decides.
+  sharpen(by) { this.detail = Math.min(Math.max(Math.round((this.pace.scale + by) * 10) / 10, 0.2), 1); this.pace.scale = this.detail; }
   /// What happened while the page could not be seen. A headset gives no other way to tell.
   report() {
     const { frames, poses, eyes, problems } = this.seen ?? {}; if (!this.seen) return 'VR: it ended before it began.';
@@ -70,10 +72,11 @@ export class Headset {
     const pose = frame.getViewerPose(this.space), { layer, seen } = this; seen.frames++; if (!pose) return; seen.poses++;
     const m = pose.transform.matrix, at = three(pose.transform.position), forward = scaled(column(m, 8), -1); this.home ??= at; this.head = { at, forward, right: column(m, 0), up: column(m, 4) };
     if (!panel.middle || this.isNew !== session) { panel.place(at, forward); this.isNew = session; }
-    this.attempt(() => this.move(frame)); this.pace.frame(now); page.tick(now);
+    this.attempt(() => this.move(frame)); if (this.detail == null) this.pace.frame(now); page.tick(now);
     this.attempt(() => {
       let pointer = null; for (const s of session.inputSources) { const i = s.targetRayMode === 'gaze' ? null : this.read(s, frame); pointer ??= i && panel.meets(i.origin, i.way); }
-      if (panel.current !== page.entry || panel.note !== page.note) panel.show({ current: page.entry, note: page.note }); panel.refresh(pointer);
+      const detail = `${Math.round(100 * this.pace.scale)}%`, isAuto = this.detail == null;
+      if (panel.current !== page.entry || panel.note !== page.note || panel.detail !== detail || panel.isAuto !== isAuto) panel.show({ current: page.entry, note: page.note, detail, isAuto }); panel.refresh(pointer);
     });
     const world = (p) => add(add(p, scaled(this.home, -1)), HOME), viewer = world(at), { ready } = page;
     gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.clearColor(0.06, 0.04, 0.12, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
