@@ -31,6 +31,16 @@ import Foundation
             add(scene); scene.atmospheres = [fog, glow]; add(scene)
         }
         for formula in formulas { add(formula) }
+        // The look is a program of its own, the same for every shape: each surface with each atmosphere, for one that is picked in any scene.
+        let more = atmospheres.filter { $0.id != SceneFile.fogID && $0.id != SceneFile.glowID }.map { [$0.atmosphere()] }
+        for surface in [nil] + surfaces.map({ Optional($0.surface()) }) {
+            for air in [[]] + more {
+                for halo in [[], [glow]] {
+                    var scene = Scene(nodes: [Node(.solid(Solid(.cube)))]); scene.palette = Palette(); scene.surface = surface; scene.atmospheres = [fog] + halo + air
+                    sources.insert(Renderer.sources(for: scene)[2])
+                }
+            }
+        }
         let named = SceneFile.formulas(formulas)
         for url in try files("Threshold/Examples/Scenes", "thresh", "threshx") + files("Threshold/Examples/Mixed", "thresh") + files("Threshold/Examples/Music Presets", "thresh") {
             // What the engine's own reader leaves to the app.

@@ -8,8 +8,8 @@ import VerifiedEngine
 @Suite("Verified Engine, shaders that come with the app", .usesSharedStore, .serialized)
 @MainActor
 struct EngineShadersTests {
-    private static func snapshot(_ preset: FractalPreset) -> RenderSettingsSnapshot {
-        let settings = RenderSettings(); preset.resolved(in: EffectCatalog.current(library: [])).scene.apply(to: settings, includePerformance: false, resetEnvironment: true); return settings.snapshot()
+    private static func snapshot(_ preset: FractalPreset, _ change: (RenderSettings) -> Void = { _ in }) -> RenderSettingsSnapshot {
+        let settings = RenderSettings(); preset.resolved(in: EffectCatalog.current(library: [])).scene.apply(to: settings, includePerformance: false, resetEnvironment: true); change(settings); return settings.snapshot()
     }
     /// The app's scenes, and each of its formulas as it is picked from the list.
     private static func own() throws -> [FractalPreset] {
@@ -37,6 +37,26 @@ struct EngineShadersTests {
             }
         }
         #expect(drawn > 40); #expect(missing.isEmpty, "\(missing.count) of \(drawn): \(missing.sorted().joined(separator: ", "))")
+    }
+
+    @Test("Every surface effect of the app is there for any scene, also with one of its atmospheres")
+    func effects() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let trial = try EngineTrial(device: device), catalog = EffectCatalog.current(library: []), preset = try #require(PresetManager.bundledPresetsForBenchmark().first { $0.name == "Pseudo Knightyan" })
+        let surfaces = catalog.all(of: .surface), atmospheres = catalog.all(of: .atmosphere); var missing: [String] = []
+        #expect(surfaces.count >= 5 && atmospheres.count >= 4)
+        for glows in [false, true] {
+            for surface in [nil] + surfaces.map(Optional.some) {
+                for atmosphere in [nil] + atmospheres.map(Optional.some) {
+                    var config = SurfaceEffectConfig(effect: surface); config.atmospheres = atmosphere.map { [AtmosphereLayer(effect: $0)] } ?? []
+                    let settings = Self.snapshot(preset) { $0.surfaceEffect = config; $0.glowEffect = GlowEffect(enabled: glows, intensity: 1) }
+                    trial.keep(Dictionary(trial.unread(settings).map { ($0.key, trial.read($0)) }) { a, _ in a })
+                    let look = VerifiedEngine.Renderer.sources(for: try trial.scene(settings, nil, viewer: .zero, head: .unknown))[2]
+                    if EngineTrial.precompiled(look) == nil { missing.append("\(surface?.name ?? "Standard") with \(atmosphere?.name ?? "no atmosphere")\(glows ? " and glow" : "")") }
+                }
+            }
+        }
+        #expect(missing.isEmpty, "\(missing.count): \(missing.joined(separator: ", "))")
     }
 
     @Test("A shader that comes with the app draws the picture that one compiled on the device draws")
