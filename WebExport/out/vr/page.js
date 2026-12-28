@@ -2,10 +2,10 @@
 import { Library } from './repo.js';
 import { Motion, Pace } from './motion.js';
 import { Headset, canEnter } from './xr.js';
+import * as overrides from './overrides.js';
 
 const $ = (id) => document.getElementById(id), canvas = $('picture'), options = new URLSearchParams(location.search);
 const api = document.body.dataset.api ?? 'webgl2';   // what the page draws with: webgpu/ says otherwise
-const isBare = /\/(webgl2|webgpu)\/(index\.html)?$/.test(location.pathname) && options.get('filter') === '0';   // a testing page asked to leave out Convolution and Edge Detection, to see what they cost
 const isEmbedded = options.has('embed'), spin = Number(options.get('spin')) || 0;   // only the picture, for a page that frames it; and turning by itself, in radians a second
 const EYE = [0, 0, 3], HALF = Math.tan(Math.PI / 6);   // the app's camera: 60 degrees high
 
@@ -22,9 +22,9 @@ const page = {
     if (!entry || entry === this.entry) return; const number = ++this.turnNumber, isLatest = () => number === this.turnNumber; this.entry = entry; mark(); this.say('Loading…');
     try {
       const scene = await this.library.scene(entry); if (!isLatest()) return; this.say('Preparing its shader…'); await new Promise((next) => setTimeout(next, 30));   // so that the words show
-      const ready = await this.renderer.prepare(isBare ? { ...scene, kernel: null, outline: null } : scene); if (!isLatest()) return this.renderer.forget(ready);
+      const ready = await this.renderer.prepare(scene); if (!isLatest()) return this.renderer.forget(ready);
       if (this.ready) this.renderer.forget(this.ready); this.ready = ready; this.clock = 0; this.motion.reset(scene.position); this.pace.rest(); $('pause').hidden = !ready.isMoving && !spin; document.body.classList.add('drawn');
-      this.say(scene.missing.length ? `Not shown here: ${scene.missing.join(', ')}.` : ''); redraw();
+      this.say(scene.missing.length ? `Not shown here: ${scene.missing.join(', ')}.` : ''); redraw(); if (overrides.isTesting && !isEmbedded) timed(isLatest);
     } catch (problem) { if (!isLatest()) return; console.error(problem); if (this.ready) this.renderer.forget(this.ready); this.ready = null; redraw(); this.say(problem.message.split('\n')[0]); }
   },
 };
@@ -57,7 +57,14 @@ function paint(scale) {
   const { renderer, ready } = page, sharp = Math.min(devicePixelRatio || 1, 2), width = Math.max(Math.round(canvas.clientWidth * sharp), 1), height = Math.max(Math.round(canvas.clientHeight * sharp), 1);
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
   if (!ready) return renderer.blank();
-  const h = HALF, w = h * width / height; renderer.draw(ready, page.motion.view(EYE, [1, 0, 0], [0, 1, 0], [0, 0, -1], [-w, -h, 2 * w, 2 * h]), [width, height].map((x) => Math.max(Math.round(x * scale), 16)), renderer.onto(width, height), { time: page.clock });
+  const h = HALF, w = h * width / height; renderer.draw(ready, page.motion.view(EYE, [1, 0, 0], [0, 1, 0], [0, 0, -1], [-w, -h, 2 * w, 2 * h]), [width, height].map((x) => Math.max(Math.round(x * scale), 16)), renderer.onto(width, height), { time: page.clock, ...(overrides.steps ? { steps: overrides.steps } : {}) });
+}
+
+/// On a testing page: how long one picture takes at full detail, whatever the screen's own pace. It is said under the picture.
+async function timed(isLatest) {
+  await new Promise((next) => setTimeout(next, 400)); const { renderer } = page, count = 8, said = page.note; if (!isLatest() || !page.ready || headset?.session) return;
+  paint(1); await renderer.settle(); const from = performance.now(); for (let k = 0; k < count; k++) { paint(1); await renderer.settle(); }
+  const each = (performance.now() - from) / count; if (isLatest() && page.note === said) page.say(`${each < 10 ? each.toFixed(1) : Math.round(each)} ms a picture at ${canvas.width}×${canvas.height}, ${renderer.name}${overrides.isChanged ? ', with the changes in the address' : ''}. ${said}`.trim());
 }
 
 // ── Mouse, touch and keys ──

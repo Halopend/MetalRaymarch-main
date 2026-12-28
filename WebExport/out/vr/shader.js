@@ -204,7 +204,7 @@ void main() {
 }`;
 
   const orbitAt = march.entry('orbitAt'), edgeAt = march.entry('edgeAt'), extra = steps && { nextJump: march.entry('nextJump'), facing: march.entry('facing'), fewer: march.entry('fewerPasses') };
-  const corners = v.corners > 0 && (!surface || surface.file.readsOpenness), shadows = !surface || surface.file.readsShadows, levels = repeat ? repeat.frames.length : 1;
+  const corners = v.corners > 0 && (!surface || surface.file.readsOpenness), shadows = scene.castsShadows !== false && (!surface || surface.file.readsShadows), levels = repeat ? repeat.frames.length : 1;
   const light = surface?.file.sun ? turned(scene.rotation, surface.file.sun) : v.sun, towards = scaled(light, 1 / (length(light) || 1));
   const effect = (prefix, values, metal, entry) => { const t = new Translation({ prefix, outer: support, parameters: values }).add(metal); return [t.entry(entry), t]; };
   const [surfaceAt, surfaceText] = surface ? effect('l_', surface.values, surfaceMetal(surface, scene), 'surfaceAt') : [];

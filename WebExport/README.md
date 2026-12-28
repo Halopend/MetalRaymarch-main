@@ -79,6 +79,10 @@ interface it uses. `out/vr/testing.html` lists them. `out/vr/webgl2/` is the sam
 (`?foveate=1`, `?flat=1`, `?steps=200`, `?smooth=0`, `?detail=0.5`) that act in VR. The published page, `out/vr/`,
 takes none of them. The VR menu shows the frame time beside Detail, so two addresses can be compared on a headset.
 
+A testing page also takes changes to a scene's own settings (`out/vr/overrides.js`: `steps=`, `hit=`, `iterations=`,
+`colors=`, `transforms=0`, `shadows=0`, `ao=0`, `glow=0`, `fog=0`, `filter=0`), and on a flat screen it says under the
+picture how long one picture takes at full detail. `testing.html` has a set of links that open Balanced with each one.
+
 `out/vr/webgpu/` draws the same passes with WebGPU (`webgpu/renderer.js`). `webgpu/wgsl.js` turns the GLSL that
 `shader.js` writes into WGSL in the page, with naga, the wgpu project's shader translator. `webgpu/glsl-to-wgsl.wasm`
 is naga's GLSL reader and WGSL writer, built from `tools/glsl-to-wgsl`:

@@ -407,7 +407,7 @@ export async function readScene(body, effect) {
     formula, parameters: formula ? formula.values(given) : [], held: formula ? formula.held.map((h) => { const values = h.indices.map((k) => formula.values(given)[k]); return { ...h, values, aim: values, initial: values }; }) : [], iterations: Math.max(Math.trunc(body.fractalIterations ?? formula?.iterations ?? 8), 2), repeat, transforms: chain, tears: chain.some(tears) || !!formula?.tears,
     // A formula that says how its rays step gets the app's own steps, which its look was made with.
     steps: steps && { start: steps.start * Math.min(looseness, 1) * size, floor: steps.floor * looseness * size, slope: steps.slope * looseness, count: Math.trunc(body.maxRaySteps ?? 100) },
-    hitSize: body.sceneState?.quality?.hitDistance ?? 0.5, countedSteps: Math.max(body.maxRaySteps ?? 100, 1), nearnessFade: glow?.fadesWithFog ? density : 0,
+    hitSize: body.sceneState?.quality?.hitDistance ?? 0.5, castsShadows: body.withoutShadows !== true, countedSteps: Math.max(body.maxRaySteps ?? 100, 1), nearnessFade: glow?.fadesWithFog ? density : 0,
     rows: rows(undone(rotation), 1 / size).map((r) => [...r, -dot(r, position)]),
   };
 }

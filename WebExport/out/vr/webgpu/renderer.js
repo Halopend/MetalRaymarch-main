@@ -165,6 +165,8 @@ export class Renderer {
 
   /// The page's canvas as a place to draw, and the same emptied.
   onto(width, height) { return { view: this.context.getCurrentTexture().createView(), format: this.format, x: 0, y: 0, width, height, isNew: true }; }
+  /// Waits until what was drawn is really drawn, to time it.
+  settle() { return this.device.queue.onSubmittedWorkDone(); }
   blank() { this.commands((encoder) => encoder.beginRenderPass({ colorAttachments: [{ view: this.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] }).end()); }
 
   /// Joins a headset's session. `isShallow` asks for a picture without depth.
