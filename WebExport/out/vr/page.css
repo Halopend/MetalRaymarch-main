@@ -16,6 +16,7 @@ nav { overflow: hidden auto; border-right: 1px solid var(--line); padding: .75re
 .closed nav { display: none; }
 nav p, nav h2 { margin: 0; padding: 0 1rem; color: var(--dim); font-size: .85rem; }
 nav h2 { padding-top: 1rem; font-weight: 600; }
+nav #about { padding-top: .5rem; font-size: .78rem; line-height: 1.4; }
 nav ul { list-style: none; margin: .25rem 0 0; padding: 0 .5rem; }
 nav a { display: block; padding: .4rem .5rem; border-radius: 8px; color: inherit; text-decoration: none; }
 nav a:hover { background: var(--panel); }
