@@ -80,7 +80,7 @@ async function offerHeadset() {
   await refresh(); navigator.xr?.addEventListener?.('devicechange', refresh);
   button.addEventListener('click', async () => {
     button.disabled = true;
-    try { headset ??= new Headset(page); await headset.enter(() => { button.disabled = false; page.pace.rest(); redraw(); }); } catch (problem) { console.error(problem); page.say(`The headset did not start: ${problem.message}`); button.disabled = false; redraw(); }
+    try { headset ??= new Headset(page); await headset.enter((report) => { button.disabled = false; if (report) page.say(report); page.pace.rest(); redraw(); }); } catch (problem) { console.error(problem); page.say(`The headset did not start: ${problem.message}`); button.disabled = false; redraw(); }
   });
 }
 
