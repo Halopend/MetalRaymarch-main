@@ -109,6 +109,7 @@ private struct SceneContentImport: ViewModifier {
             } message: {
                 Text(errorMessage ?? "")
             }
+            .holdsControlsOpen(while: conflict != nil || errorMessage != nil)
     }
 
     private func save(_ formula: EmbeddedFormula, asCopy: Bool = false) {
