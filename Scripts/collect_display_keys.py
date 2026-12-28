@@ -25,6 +25,8 @@ import xcstrings_format  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "Threshold" / "Resources" / "Localizable.xcstrings"
 SOURCES = ROOT / "Threshold"
+# The free Quick Look app has a catalog of its own.
+CATALOG_FOLDERS = [SOURCES, ROOT / "ThresholdQuickLook"]
 # Languages every translatable entry must have. en-CA only holds spelling
 # differences, so it is not required.
 TRANSLATIONS = ["fr-CA"]
@@ -143,7 +145,7 @@ def check():
     strings = json.loads(CATALOG.read_text(encoding="utf-8"))["strings"]
     problems += [f"{CATALOG.name}: no entry for {key!r}"
                  for key in sorted(collect()) if key not in strings]
-    for catalog in sorted(SOURCES.rglob("*.xcstrings")):
+    for catalog in sorted(path for folder in CATALOG_FOLDERS for path in folder.rglob("*.xcstrings")):
         for key, entry in json.loads(catalog.read_text(encoding="utf-8"))["strings"].items():
             if entry.get("shouldTranslate", True) is False or entry.get("extractionState") == "stale":
                 continue

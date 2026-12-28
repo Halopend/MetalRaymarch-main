@@ -1,0 +1,116 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Done" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminé"
+          }
+        }
+      }
+    },
+    "Finder now shows a picture of each Threshold scene. Select a scene and press the space bar for a larger one, then drag to turn it and scroll to zoom. Animations and formulas show a card with their name." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le Finder affiche maintenant une image de chaque scène Threshold. Sélectionnez une scène et appuyez sur la barre d’espace pour l’agrandir, puis faites glisser pour la tourner et défiler pour zoomer. Les animations et les formules affichent une carte avec leur nom."
+          }
+        }
+      }
+    },
+    "Free software under the GNU General Public License, version 3." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logiciel libre sous la licence publique générale GNU, version 3."
+          }
+        }
+      }
+    },
+    "If you see no pictures" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si vous ne voyez aucune image"
+          }
+        }
+      }
+    },
+    "In System Settings, open General > Login Items & Extensions, then Quick Look, and turn on Threshold Preview and Threshold Thumbnails." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans Réglages Système, ouvrez Général > Éléments d’ouverture et extensions, puis Coup d’œil, et activez Threshold Preview et Threshold Thumbnails."
+          }
+        }
+      }
+    },
+    "Keep this app in the Applications folder. It does not have to stay open." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gardez cette app dans le dossier Applications. Elle n’a pas besoin de rester ouverte."
+          }
+        }
+      }
+    },
+    "License" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licence"
+          }
+        }
+      }
+    },
+    "Open System Settings" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir Réglages Système"
+          }
+        }
+      }
+    },
+    "Source Code" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code source"
+          }
+        }
+      }
+    },
+    "Threshold Quick Look" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coup d’œil Threshold"
+          }
+        }
+      }
+    },
+    "Threshold is installed on this Mac and already includes this. You can delete this app." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Threshold est installé sur ce Mac et comprend déjà cette fonction. Vous pouvez supprimer cette app."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -10,12 +10,13 @@
 #
 # Usage:
 #   Scripts/build.sh mac       # build ThresholdMac (all Swift + Metal) — fastest full compile check
+#   Scripts/build.sh quicklook # build the free Quick Look app (ThresholdQuickLook)
 #   Scripts/build.sh vision    # build the visionOS Threshold scheme (generic device)
 #   Scripts/build.sh ios       # build the iOS scheme (generic device)
 #   Scripts/build.sh test      # TRUSTWORTHY unit run: clean + serial (a green here is real)
 #   Scripts/build.sh testfast  # fast incremental tests — ⚠️ can run STALE, don't trust a pass
 #   Scripts/build.sh embeds    # generate an inspection copy under .build/Generated
-#   Scripts/build.sh all       # embeds + mac + iPadOS + vision + test
+#   Scripts/build.sh all       # embeds + mac + quicklook + iPadOS + vision + test
 #
 # Releases/App Store: Scripts/version.sh (show|check|bump|set|marketing) — ONE build number shared
 # by Mac + iOS + visionOS (QL appexes inherit it). Run `bump` BEFORE each Organizer upload; `check`
@@ -83,6 +84,7 @@ COMMON_FLAGS=(-project "$PROJECT" -configuration "$BUILD_CONFIGURATION" -derived
 TEST_FLAGS=(-parallel-testing-enabled NO)
 
 build_mac()      { xcodebuild build "${COMMON_FLAGS[@]}" -scheme ThresholdMac  -destination 'platform=macOS'; }
+build_quicklook() { xcodebuild build "${COMMON_FLAGS[@]}" -scheme ThresholdQuickLook -destination 'platform=macOS'; }
 build_vision()   { xcodebuild build "${COMMON_FLAGS[@]}" -scheme Threshold     -destination 'generic/platform=visionOS'; }
 build_ios()      { xcodebuild build "${COMMON_FLAGS[@]}" -scheme ThresholdiOS  -destination 'generic/platform=iOS'; }
 run_xcode_tests() {
@@ -104,11 +106,12 @@ regen_embeds()   { "$REPO_ROOT/Scripts/generate_metal_embeds.sh"; }
 
 case "${1:-mac}" in
     mac)      build_mac ;;
+    quicklook) build_quicklook ;;
     vision)   build_vision ;;
     ios)      build_ios ;;
     test)     run_tests ;;
     testfast) run_tests_fast ;;
     embeds)   regen_embeds ;;
-    all)      regen_embeds && build_mac && build_ios && build_vision && run_tests ;;
-    *) echo "Unknown command: $1 (expected: mac | vision | ios | test | testfast | embeds | all)" >&2; exit 2 ;;
+    all)      regen_embeds && build_mac && build_quicklook && build_ios && build_vision && run_tests ;;
+    *) echo "Unknown command: $1 (expected: mac | quicklook | vision | ios | test | testfast | embeds | all)" >&2; exit 2 ;;
 esac

@@ -65,6 +65,8 @@ jobs:
           path: ${{ runner.temp }}/ThresholdTests.xcresult
           if-no-files-found: ignore
           retention-days: 7
+      - name: Build the free Quick Look app
+        run: Scripts/build.sh quicklook
       - name: Build iOS
         run: Scripts/build.sh ios
       - name: Build visionOS

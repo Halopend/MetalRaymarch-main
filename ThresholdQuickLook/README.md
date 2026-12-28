@@ -31,6 +31,21 @@ The sandbox stops an extension from reading the app around it, so each brings wh
 `Shaders.pack` with the compiled shaders. The library's build makes that file once, for the extensions and the Mac app. A scene
 made of the app's own formulas and effects therefore compiles nothing. Another formula takes a second or two the first time.
 
+## The free app for people without Threshold
+
+`Threshold Quick Look.app` (the scheme `ThresholdQuickLook`, sources in `App`) holds the same two extensions, built from the same
+sources and the same library under identifiers of their own (`com.puppypower.ThresholdQuickLook`). Its window says what it does.
+
+- The document types are declared as imported, so that Threshold's own declarations win where both are installed. For the extensions
+  a build setting turns the word in the shared Info.plist files. The app has its own list, so **a change to the types goes in
+  `App/Info.plist` too**.
+- **A file that one of Threshold's extensions brings has to be added to the extension of the same kind here**, in its Copy Files phases.
+- The window's text and its French are in `App/Localizable.xcstrings`.
+
+```sh
+Scripts/build.sh quicklook
+```
+
 ## Tests
 
 `QuickLookTests` draws every bundled scene, and checks the cards and Post Processing. `EngineShadersTests` checks that no
