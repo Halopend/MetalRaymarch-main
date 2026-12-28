@@ -3,7 +3,7 @@ import Testing
 @testable import Threshold
 
 @MainActor
-@Suite("Shader compile status", .serialized)
+@Suite("Shader compile status", .serialized, .usesSharedStore)
 struct ShaderCompileStatusTests {
     private actor Gate {
         private var continuations: [CheckedContinuation<Void, Never>] = []
@@ -84,6 +84,22 @@ struct ShaderCompileStatusTests {
             await app.effectSelectionTask?.value
             #expect(app.renderSettings.surfaceEffect.effect == nil)
             #expect(app.effectSelection?.failure != nil)
+        }
+    }
+
+    @Test("While the Verified Engine gets ready, a pick does not wait for the Standard Engine's shader")
+    func appliesWhilePreparing() async throws {
+        let gate = Gate(), engine = EngineTrialSwitch.shared, before = (engine.enabled, engine.status)
+        defer { (engine.enabled, engine.status) = before }
+        try await withApp(prepare: { _, _ in await gate.wait() }) { app in
+            app.renderSettings.surfaceEffect = .standard
+            engine.enabled = true; engine.status = .preparing
+            app.chooseSurfaceEffect(.simple(), for: .surface)
+            #expect(app.renderSettings.surfaceEffect.effect != nil && !app.isCompilingEffectSelection)
+            // The other engine's compile comes after it.
+            #expect(await gate.arrivals == 0)
+            while await gate.arrivals == 0 { try await Task.sleep(for: .milliseconds(20)) }
+            await gate.open()
         }
     }
 

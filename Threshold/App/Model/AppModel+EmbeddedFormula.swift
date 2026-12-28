@@ -67,7 +67,7 @@ extension AppModel {
     /// `.deferred` when the renderer isn't up yet (caller must wait and retry),
     /// or `.failed` on validation / compile errors.
     @discardableResult
-    func installEmbeddedFormulaIfNeededAndWait(_ formula: EmbeddedFormula?, selectForRendering: Bool = false, surfaceEffect: SurfaceEffectConfig? = nil, isCancellable: Bool = true) async -> EmbeddedFormulaInstallResult {
+    func installEmbeddedFormulaIfNeededAndWait(_ formula: EmbeddedFormula?, selectForRendering: Bool = false, surfaceEffect: SurfaceEffectConfig? = nil, isCancellable: Bool = true, mayOpenEarly: Bool = false) async -> EmbeddedFormulaInstallResult {
         customSceneDiagnostic("🔬 [CSDiag] installEmbeddedFormulaIfNeededAndWait ENTRY formula=\(formula?.name ?? "nil") hash=\(formula?.shortHash ?? "nil") activeHash=\(activeEmbeddedFormulaHash ?? "nil") handlerReady=\(activateEmbeddedFormulaHandler != nil)")
         guard let formula else { return .ready }
         if formula.effectKind == .surface {
@@ -105,6 +105,15 @@ extension AppModel {
             publishEmbeddedFormula(formula)
             return formula.isBundledConstructionPrimitive ? .ready : .deferred
         }
+        // A new file waits for the compile, which tells whether it works.
+        let shownSurface = surfaceEffect ?? renderSettings.surfaceEffect
+        if mayOpenEarly, opensWithoutStandardShader(formula, shownSurface) {
+            compileStandardShaderLater(formula, shownSurface)
+            publishEmbeddedFormula(formula)
+            if selectForRendering { renderSettings.withSceneReplacement { renderSettings.selectFormulaShader(formula) } }
+            return .ready
+        }
+        cancelStandardShader()
         // The compile of the synthesized ~400 KB source runs for tens of
         // seconds on current Apple Silicon, and the scene-load path awaits it
         // — surface that so the tap doesn't read as dead (see
@@ -187,6 +196,7 @@ extension AppModel {
             return .invalid(error)
         }
         guard let handler = activateEmbeddedFormulaHandler else { return .rendererUnavailable }
+        cancelStandardShader()
         embeddedFormulaActivationGeneration &+= 1
         let generation = embeddedFormulaActivationGeneration
         do {
@@ -234,6 +244,7 @@ extension AppModel {
         // strength the warp set. (Harmless no-op for custom fractals.)
         let wasWarp = (activeEmbeddedFormula?.effectKind == .spaceWarp)
         FormulaCatalog.shared.unregisterEphemeral()
+        cancelStandardShader()
         activeEmbeddedFormula = nil
         activeEmbeddedFormulaHash = nil
         refreshMissingContent()

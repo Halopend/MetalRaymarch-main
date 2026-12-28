@@ -89,7 +89,8 @@ extension AppModel {
             }
             customSceneDiagnostic("🔬 [CSDiag] AppModel.loadStaticScene source=\(source) name='\(preset.name)' ft=\(preset.fractalType.rawValue) embeddedFormula=\(preset.embeddedFormula?.name ?? "nil")")
             if let formula = preset.embeddedFormula {
-                let installResult = await installEmbeddedFormulaIfNeededAndWait(formula, selectForRendering: false, surfaceEffect: preset.resolvedSurfaceEffect)
+                let installResult = await installEmbeddedFormulaIfNeededAndWait(formula, selectForRendering: false, surfaceEffect: preset.resolvedSurfaceEffect,
+                                                                               mayOpenEarly: Self.mayOpenEarly(options))
                 guard !Task.isCancelled, staticSceneLoadGeneration == generation else { return }
                 customSceneDiagnostic("🔬 [CSDiag] AppModel.loadStaticScene installEmbeddedFormula returned \(installResult)")
                 if installResult == .failed { return }
@@ -222,7 +223,8 @@ extension AppModel {
             // its own one-shot activation on `activeEmbeddedFormula`; the
             // activation is a no-op when hash + library already match.
             if let handler = self.activateEmbeddedFormulaHandler,
-               let formula = preset.embeddedFormula {
+               let formula = preset.embeddedFormula,
+               !self.opensWithoutStandardShader(formula, preset.resolvedSurfaceEffect) {
                 let compileStatusID = UUID()
                 self.customFormulaCompileStatus = .init(id: compileStatusID, stage: .formula(name: formula.name))
                 defer { if self.customFormulaCompileStatus?.id == compileStatusID { self.customFormulaCompileStatus = nil } }
@@ -267,6 +269,11 @@ extension AppModel {
         }
     }
 
+    /// A file from outside waits until its shader compiled: one that does not is not kept.
+    private static func mayOpenEarly(_ options: StaticSceneLoadOptions) -> Bool {
+        options.isDisjoint(with: [.saveToLibrary, .closeExternalSheet, .externalPreview])
+    }
+
     /// The shared tail of `loadStaticScene` and
     /// `queuePresetApplyAfterFormulaActivation`. Runs the eased preset
     /// transition, gesture overrides, and sheet/library/lastState cleanup
@@ -288,10 +295,14 @@ extension AppModel {
         // and external scenes.
         guard !Task.isCancelled,
               loadGeneration.map({ $0 == staticSceneLoadGeneration }) ?? true else { return false }
+        cancelStandardShader()
         if let prepare = prepareSurfaceEffectHandler {
             let surface = preset.resolvedSurfaceEffect
             do {
-                if surface.needsCustomLibrary {
+                if Self.mayOpenEarly(options), preset.embeddedFormula != nil || surface.needsCustomLibrary,
+                   opensWithoutStandardShader(preset.embeddedFormula, surface) {
+                    compileStandardShaderLater(preset.embeddedFormula, surface)
+                } else if surface.needsCustomLibrary {
                     try await runCancellableCompile(.effects(in: surface)) {
                         try await prepare(preset.embeddedFormula, surface)
                     }

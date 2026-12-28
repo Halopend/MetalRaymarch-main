@@ -99,8 +99,9 @@ extension Renderer {
     func prepareStartupFragmentPipeline(for frame: EvaluatedSceneFrame) -> Bool {
         let settings = frame.settings
         bindFrameShader(settings.shaderBinding)
-        if settings.fractalType == .custom, settings.shaderBinding == nil {
+        if settings.lacksShader {
             scheduleCustomLibrarySelfHeal()
+            appModel.shaderStatus = ShaderStatus(level: .compiling, isBuilding: true)
             return false
         }
         let (identity, structural) = structuralPipelines(for: frame)
@@ -116,6 +117,13 @@ extension Renderer {
     /// settles on the pipeline actually drawn. Nil: nothing can draw it yet.
     func selectFragmentPipeline(for frame: EvaluatedSceneFrame) -> MTLRenderPipelineState? {
         bindFrameShader(frame.settings.shaderBinding)
+        if frame.settings.lacksShader {
+            // The Verified Engine draws the scene without this pipeline. Nothing else can, until the shader is there.
+            if engineTrial.driver.takes(frame.settings) { resetPipelineFastPaths(); return prepareGenericFragmentPipeline() }
+            scheduleCustomLibrarySelfHeal()
+            appModel.shaderStatus = ShaderStatus(level: .compiling, isBuilding: true)
+            return nil
+        }
         let (identity, structural) = structuralPipelines(for: frame)
         selectedIdentity = identity
         selectedStructural = structural

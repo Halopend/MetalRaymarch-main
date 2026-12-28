@@ -659,6 +659,11 @@ class AppModel {
     // Embedded-formula activation handler (set by Renderer).
     // When non-nil, AppModel can ask the renderer to compile + install a custom
     // MTLLibrary for a `.threshfx` formula. Pass `nil` to detach.
+    @ObservationIgnored var standardShaderTask: Task<Void, Never>?
+    /// The Standard Engine's shader for the scene is on its way (see AppModel+StandardShader). Read by the render loop.
+    @ObservationIgnored nonisolated(unsafe) var awaitsStandardShader = false
+    /// It did not compile, and is not tried again for this scene.
+    @ObservationIgnored nonisolated(unsafe) var lacksStandardShaderForGood = false
     var prepareSurfaceEffectHandler: ((EmbeddedFormula?, SurfaceEffectConfig) async throws -> Void)?
     var activateEmbeddedFormulaHandler: ((EmbeddedFormula?) async throws -> Void)? {
         didSet {
@@ -667,8 +672,10 @@ class AppModel {
             let formula = activeEmbeddedFormula
             let rendererFormula = formula?.isBundledConstructionPrimitive == true ? nil : formula
             let queuedPreset = pendingPresetForActivation
+            let queuedSurface = queuedPreset?.resolvedSurfaceEffect ?? renderSettings.surfaceEffect
+            let opensNow = rendererFormula != nil && opensWithoutStandardShader(rendererFormula, queuedSurface)
             let autoCompileStatusID = UUID()
-            if let startupFormula = rendererFormula {
+            if !opensNow, let startupFormula = rendererFormula {
                 // The startup re-activation of the restored formula also
                 // compiles for tens of seconds on a fresh session — show it.
                 customFormulaCompileStatus = .init(
@@ -683,7 +690,7 @@ class AppModel {
                 // body for the whole duration of the compile.
                 defer { if customFormulaCompileStatus?.id == autoCompileStatusID { customFormulaCompileStatus = nil } }
                 do {
-                    try await handler(rendererFormula)
+                    if opensNow { compileStandardShaderLater(rendererFormula, queuedSurface) } else { try await handler(rendererFormula) }
                     guard generation == embeddedFormulaActivationGeneration else { return }
                     // If a preset was queued behind a deferred activation,
                     // apply it now. This is the late-binding path that

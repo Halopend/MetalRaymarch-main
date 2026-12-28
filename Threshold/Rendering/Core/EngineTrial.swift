@@ -72,6 +72,7 @@ final class EngineTrialSwitch {
 #if os(visionOS)
 @preconcurrency import CompositorServices
 #endif
+import CryptoKit
 import Metal
 import VerifiedEngine
 import simd
@@ -128,7 +129,14 @@ final class EngineTrial: @unchecked Sendable {
         }
         formulas = try Self.names.mapValues { try FormulaFile(contentsOf: file($0)) }
         fog = try AtmosphereFile(contentsOf: file("Fog")); glow = try AtmosphereFile(contentsOf: file("Glow")); cel = try SurfaceFile(contentsOf: file("Cel Shading"))
-        node = Node(.solid(Solid(.cube))); renderer = try VerifiedEngine.Renderer(device: device)
+        node = Node(.solid(Solid(.cube))); renderer = try VerifiedEngine.Renderer(device: device) { try? Self.precompiled($0).flatMap(device.makeLibrary(URL:)) }
+    }
+
+    /// The compiled shader that came with the app for exactly this source: those of its own formulas and scenes do
+    /// (Scripts/precompile_engine_shaders.sh). Others are compiled here.
+    static func precompiled(_ source: String) -> URL? {
+        let name = SHA256.hash(data: Data(source.utf8)).map { String(format: "%02x", $0) }.joined()
+        return Bundle.main.url(forResource: name, withExtension: "metallib", subdirectory: "VerifiedEngine/Shaders")
     }
 
     /// The files this scene brings that were not read yet.
@@ -148,6 +156,23 @@ final class EngineTrial: @unchecked Sendable {
             default: .atmosphere(try AtmosphereFile(data: data))
             }
         }
+    }
+    /// Whether it can read a scene's formula and effects, before anything is compiled. Without a formula the fractal is the app's own.
+    static func canRead(_ formula: EmbeddedFormula?, _ surface: SurfaceEffectConfig) -> Bool {
+        let effects = EngineEffects(surface)
+        do {
+            if let formula, !formula.isBundledConstructionPrimitive {
+                guard formula.effectKind == .fractal else { return false }
+                _ = try FormulaFile(data: EngineEffects.file(formula, kind: "fractal"), helpers: helpers)
+            }
+            if let surface = effects.surface { _ = try SurfaceFile(data: EngineEffects.file(surface, kind: "surface")) }
+            for atmosphere in effects.atmospheres { _ = try AtmosphereFile(data: EngineEffects.file(atmosphere, kind: "atmosphere")) }
+            return true
+        } catch { return false }
+    }
+    /// The app's own fractals, which a formula may call.
+    private static let helpers: [FormulaFile] = names.values.compactMap { name in
+        Bundle.main.url(forResource: name, withExtension: "threshfx", subdirectory: "VerifiedEngine").flatMap { try? FormulaFile(contentsOf: $0) }
     }
     func keep(_ read: [String: Result<File, any Error>]) { files.merge(read) { $1 } }
     private func file(_ effect: EmbeddedFormula, _ kind: String) throws -> File {
@@ -195,7 +220,7 @@ final class EngineTrial: @unchecked Sendable {
 
     /// The scene with the values of this frame, as the app's own shader gets them: sliders, music and lights are in them.
     /// What it compiles to does not depend on the uniforms, so without them it is good enough to get ready for.
-    private func scene(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>, head: HeadMirrors.Head) throws -> VerifiedEngine.Scene {
+    func scene(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>, head: HeadMirrors.Head) throws -> VerifiedEngine.Scene {
         func numbers(_ p: FormulaParams) -> [Int: Float] { Dictionary(uniqueKeysWithValues: (0..<16).map { ($0, FormulaCatalog.getParam(p, index: $0)) }) }
         var node = node; let near = Self.reach(u, viewer), far = baked.map { $0.far > near ? $0.far : near } ?? near, toBall = settings.sphereProjectionEnabled ? settings.sphereProjectionBlend : 0
         var chain = TransformStep.chain(Self.steps(settings)).transforms
@@ -424,9 +449,9 @@ final class EngineTrialDriver {
         return prepare(for: settings, u, head: head, bakeRequest: bakeRequest, device: device)
     }
 
-    /// Whether a Kaleidoscope layer should be left to the engine. Also while it gets ready, or the layer would come and go. Not once
-    /// it is known that the other renderer draws.
-    func takesMirrors(for settings: RenderSettingsSnapshot) -> Bool {
+    /// Whether the engine draws this scene, or gets ready to. Not once it is known that the other renderer draws. Then a Kaleidoscope
+    /// layer is left to it, and the other renderer's shader is not missed.
+    func takes(_ settings: RenderSettingsSnapshot) -> Bool {
         EngineTrialSwitch.isEnabled && published != .unavailable && published != .failed && EngineTrial.mayDraw(settings)
     }
 

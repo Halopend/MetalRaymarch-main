@@ -3003,6 +3003,7 @@ final class RenderSettings: @unchecked Sendable {
                 surfaceEffect: surfaceEffect,
                 formulaDefinition: selectedFormula,
                 shaderBinding: selectedShader,
+                lacksShader: requestedShaderHash != nil && selectedShader == nil,
                 linearRailWorldOffset: railOffset,
                 fractalIterations: _fractalIterations,
                 maxRaySteps: _maxRaySteps,

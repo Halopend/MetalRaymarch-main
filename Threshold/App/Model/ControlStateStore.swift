@@ -620,7 +620,7 @@ final class ControlStateStore {
     func pushCustomFormula(_ formula: EmbeddedFormula) {
         guard let appModel = _appModel else { return }
         Task { @MainActor in
-            let result = await appModel.installEmbeddedFormulaIfNeededAndWait(formula)
+            let result = await appModel.installEmbeddedFormulaIfNeededAndWait(formula, mayOpenEarly: true)
             guard result != .failed else { return }
             appModel.renderSettings.withSceneReplacement {
                 settings?.fractalType = .custom
