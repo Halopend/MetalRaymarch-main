@@ -27,7 +27,8 @@ function addressOf(s) {
 function show(s, { isChosen = false } = {}) {
   if (isChosen && named(location.href) !== s) history.pushState(null, '', addressOf(s));
   if (s === shown) return; shown = s; $('still').src = saved(s); $('still').hidden = false; stage.title = `Live fractal scene: ${s.name}`; $('openFull').href = `vr/${place(s)}`;
-  if (stage.src) stage.contentWindow.location.replace(place(s)); else   /* replaced: the frame adds no steps of its own to Back */ stage.src = `vr/?embed&spin=0.12${place(s)}`;
+  // The frame's address is replaced, so that it adds no steps of its own to Back. Its whole address is given: a bare `#…` would be read against this page's, and load this page inside itself.
+  if (stage.src) { const to = new URL(stage.contentWindow.location.href); to.hash = place(s); stage.contentWindow.location.replace(to); } else stage.src = `vr/?embed&spin=0.12${place(s)}`;
   for (const chip of $('chips').children) chip.setAttribute('aria-pressed', String(chip.textContent === s.name));
 }
 $('still').addEventListener('error', () => { $('still').hidden = true; }); $('still').addEventListener('load', () => { $('still').hidden = false; });
