@@ -90,8 +90,10 @@ struct EngineEffects: Sendable {
 
     /// An app effect as the file the engine reads.
     static func file(_ effect: EmbeddedFormula, kind: String) throws -> Data {
-        try JSONSerialization.data(withJSONObject: ["threshfx": 2, "effect": [
-            "kind": kind, "id": effect.id, "name": effect.name, "functionStem": effect.functionStem, "source": effect.metalSource, "dependencies": (effect.shaderContract?.dependencies ?? []).map(\.rawValue)]])
+        var body: [String: Any] = ["kind": kind, "id": effect.id, "name": effect.name, "functionStem": effect.functionStem, "source": effect.metalSource,
+                                   "dependencies": (effect.shaderContract?.dependencies ?? []).map(\.rawValue)]
+        if let march = effect.shaderContract?.marchProfile { body["marchProfile"] = ["startDistance": march.startDistance, "hitThresholdScale": march.hitThresholdScale] }
+        return try JSONSerialization.data(withJSONObject: ["threshfx": 2, "effect": body])
     }
 }
 
@@ -247,7 +249,12 @@ final class EngineTrial: @unchecked Sendable {
             guard let formula else { throw Missing() }
             // The app keeps a Mandelbox's numbers apart from other fractals'.
             if settings.fractalType == .mandelbox { values = [0: settings.minDistance, 1: settings.foldingLimit, 2: settings.sphereRadius, 3: settings.fractalScale, 4: toBall, 5: settings.sphereProjectionRadius] }
-            node.content = .formula(formula.formula(values, iterations: max(settings.fractalIterations, 2), turn: turn, container: far)); node.transforms = chain
+            var shape = formula.formula(values, iterations: max(settings.fractalIterations, 2), turn: turn, container: far)
+            // A formula that says how its rays step gets the app's own steps, which its look was made with.
+            if let u, var steps = shape.steps {
+                steps.start *= min(max(u.marchEpsilonScale, 1e-12), 1); steps.floor *= u.marchEpsilonScale; steps.cone = u.coneMarchScale; steps.count = Int(u.maxRaySteps); shape.steps = steps
+            }
+            node.content = .formula(shape); node.transforms = chain
         }
         var scene = VerifiedEngine.Scene(nodes: [node], clearing: Clearing(radius: 1))
         scene.mirrors = settings.headMirrors.map { HeadMirrors.mirrors($0, head: head, time: u?.time ?? 0) }

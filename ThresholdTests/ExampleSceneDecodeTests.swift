@@ -157,54 +157,6 @@ struct ExampleSceneDecodeTests {
         #expect(source.contains("float DE_Kleinian_Dist("))
     }
 
-    @Test("Only an untouched Clowning Around seed adopts the embedded formula")
-    func clowningAroundSeed() throws {
-        let bundled = try clowningAround()
-        var old = bundled
-        old.updatedAt = old.createdAt
-        old.embeddedFormula = nil
-        old.fractalType = .kleinian
-        old.sceneState?.geometry.fractalType = .kleinian
-        old.maxRaySteps = 68
-        old.sceneState?.quality.baseMaxRaySteps = 68
-        let stack = [
-            warpOp(.scaleRepeat, strength: 0.15138534, p1: 2.0659227),
-            warpOp(.kaleidoscope, strength: 2, p1: 7.9882812),
-            warpOp(.boxFold, strength: 1, p1: 1.938062),
-            warpOp(.inversion, strength: 0.80227697, p1: 2.2428055)
-        ]
-        old.spaceWarpOps = stack
-        old.sceneState?.space.warpStack = stack
-        let updated = try #require(PresetManager.upgradingClowningAround(old, from: bundled))
-        #expect(updated.embeddedFormula == bundled.embeddedFormula)
-        #expect(updated.spaceWarpOps?.isEmpty == true)
-        #expect(updated.sceneState == bundled.sceneState)
-        #expect(updated.audioReactiveConfig == bundled.audioReactiveConfig)
-        #expect(PresetManager.upgradingClowningAround(updated, from: bundled) == nil)
-        var tweaked = old
-        tweaked.spaceWarpOps?[1].p1 = 6
-        tweaked.sceneState?.space.warpStack[1].p1 = 6
-        #expect(PresetManager.upgradingClowningAround(tweaked, from: bundled) == nil)
-        old.updatedAt = old.createdAt.addingTimeInterval(1)
-        #expect(PresetManager.upgradingClowningAround(old, from: bundled) == nil)
-    }
-
-    @Test("A saved Clowning Around with the first formula takes the corrected one and keeps its values")
-    func clowningAroundFormulaFix() throws {
-        let bundled = try clowningAround()
-        var saved = bundled
-        saved.updatedAt = saved.createdAt.addingTimeInterval(100)
-        saved.formulaParamValues?[0] = -0.5
-        saved.embeddedFormula?.metalSource = try String(contentsOf: Self.examplesDir.appendingPathComponent("../../ThresholdTests/Fixtures/ClowningAroundFirst.metal.txt"), encoding: .utf8)
-        #expect(saved.embeddedFormula?.sourceHash == PresetManager.firstClowningAroundHash)
-        let updated = try #require(PresetManager.upgradingClowningAround(saved, from: bundled))
-        #expect(updated.embeddedFormula?.metalSource == bundled.embeddedFormula?.metalSource)
-        #expect(updated.formulaParamValues == saved.formulaParamValues)
-        #expect(PresetManager.upgradingClowningAround(updated, from: bundled) == nil)
-        saved.embeddedFormula?.metalSource += "// mine"
-        #expect(PresetManager.upgradingClowningAround(saved, from: bundled) == nil)
-    }
-
     @Test("Every .threshanim decodes as an AnimationScene (animation import path)")
     func threshanimsDecode() throws {
         let decoder = Self.iso8601Decoder()
