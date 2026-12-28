@@ -68,6 +68,12 @@ Drag turns the scene, and scroll or pinch resizes it. In a headset, pinch or hol
 both hands to resize it, and pinch once away from the menu to hide or show the menu. The menu's Detail row sets how sharp
 the picture is: Auto keeps the headset's frame rate, and − and + set it by hand.
 
+Where the headset follows the fingers (the page asks for `hand-tracking`), a middle finger pinched to its thumb and
+moved changes the formula, as in the app: the left hand moves the formula's "… Min X, Y, Z" and the right hand its
+"… Max X, Y, Z". That is the Kleinian's Fold Min and Fold Max. Those numbers reach the shader each frame (`held0`,
+`held1`); every other number is still written into it. Resizing with both hands goes around the place between the
+two pinches, and Reset puts the numbers back.
+
 Ways of drawing that are still being compared have testing addresses of their own, each named for the drawing
 interface it uses. `out/vr/testing.html` lists them. `out/vr/webgl2/` is the same viewer with switches in its address
 (`?foveate=1`, `?flat=1`, `?steps=200`, `?smooth=0`, `?detail=0.5`) that act in VR. The published page, `out/vr/`,

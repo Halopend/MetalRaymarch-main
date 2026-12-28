@@ -55,7 +55,7 @@ export class Renderer {
     device.lost.then((why) => { if (why.reason !== 'destroyed') renderer.lost?.(); }); device.addEventListener('uncapturederror', (e) => { console.error(e.error); renderer.problems.add(`WebGPU: ${e.error.message.split('\n')[0].slice(0, 200)}`); }); return renderer;
   }
   /// What a headset's session is asked for, and whether this browser can give it.
-  get session() { return { requiredFeatures: ['webgpu'], optionalFeatures: ['local'] }; }
+  get session() { return { requiredFeatures: ['webgpu'], optionalFeatures: ['local', 'hand-tracking'] }; }
   get canWear() { return typeof XRGPUBinding === 'function'; }
   get name() { return 'WebGPU'; }
 
@@ -143,7 +143,7 @@ export class Renderer {
     const c = scene.clearing, m = view.metre, radius = c ? c.radius * m : 0, fade = c ? Math.max(c.fade * m, 1e-4) : 0, reach = radius * (c?.squareness > 0 ? Math.sqrt(3) : 1) + 2 * fade, hue = turn(v.hueSpeed * time) * 2 * Math.PI;
     const seen = {
       eye: view.eye, right: view.right, up: view.up, forward: view.forward, window: view.window, size: [width, height], span: view.span ?? [view.window[2] / 2, view.window[3] / 2], far: scene.far * Math.max(m, 1), time,
-      turned: turn(v.offset + v.cycling * time), hue: [Math.cos(hue), Math.sin(hue)], most: steps, viewer: [...view.viewer, 0], clearing: [radius, c?.squareness ?? 0, fade, c?.strength ?? 0], reach: reach * reach,
+      turned: turn(v.offset + v.cycling * time), hue: [Math.cos(hue), Math.sin(hue)], most: steps, viewer: [...view.viewer, 0], clearing: [radius, c?.squareness ?? 0, fade, c?.strength ?? 0], reach: reach * reach, held0: scene.held?.[0]?.values, held1: scene.held?.[1]?.values,
     };
     this.commands((encoder) => {
       let coarser = 0;

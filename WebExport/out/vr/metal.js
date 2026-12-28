@@ -116,11 +116,12 @@ const isPointer = (t) => t === 'numbers';
 /// - Parameter options.prefix: goes before every name the source declares, so that two files never clash.
 /// - Parameter options.numbers: what a `constant float*` points into.
 /// - Parameter options.parameters: a file's 16 values, for `fp.params[i]`.
+/// - Parameter options.live: for the values that change while the scene is drawn, a Map from index to the GLSL that reads it.
 /// - Parameter options.outer: another translation whose functions and types this one may use.
 /// - Parameter options.globals: names from outside with their GLSL types. One of the type `numbers` is where the numbers begin.
 export class Translation {
-  constructor({ prefix = '', numbers = [], parameters = [], outer = null, globals = {} } = {}) {
-    this.prefix = prefix; this.numbers = numbers; this.parameters = parameters; this.outer = outer;
+  constructor({ prefix = '', numbers = [], parameters = [], live = null, outer = null, globals = {} } = {}) {
+    this.prefix = prefix; this.numbers = numbers; this.parameters = parameters; this.outer = outer; this.parameter = (k) => live?.get(k) ?? literal(parameters[k] ?? 0);
     this.structs = new Map(outer?.structs); this.functions = new Map([...(outer?.functions ?? [])].map(([k, v]) => [k, [...v]])); this.templates = new Map(outer?.templates);
     this.scopes = [new Map(Object.entries(globals).map(([name, type]) => [name, type === 'numbers' ? { type, place: 0 } : { type, code: name }]))];
     if (outer) for (const [k, v] of outer.scopes[0]) if (!this.scopes[0].has(k)) this.scopes[0].set(k, v);
@@ -414,7 +415,7 @@ export class Translation {
         e = name === 'params' ? { type: 'params', code: '' } : { type: field.type, code: `${e.code}.${field.code}` };
       } else if (this.accept('[')) {
         const i = this.expression(); this.expect(']');
-        if (e.type === 'params') e = i.value !== undefined ? { type: 'float', code: literal(this.parameters[i.value] ?? 0) } : { type: 'float', code: `float[16](${Array.from({ length: 16 }, (_, k) => literal(this.parameters[k] ?? 0)).join(', ')})[${i.code}]` };
+        if (e.type === 'params') e = i.value !== undefined ? { type: 'float', code: this.parameter(i.value) } : { type: 'float', code: `float[16](${Array.from({ length: 16 }, (_, k) => this.parameter(k)).join(', ')})[${i.code}]` };
         else if (e.type === 'numbers') { const v = this.numbers[e.place + this.constant(i)]; if (v === undefined) throw new Error('A number past the end'); e = { type: 'float', code: literal(v) }; }
         else {
           const array = /^(.*)\[\d*\]$/.exec(e.type), type = array ? array[1] : /^mat/.test(e.type) ? 'vec' + e.type[3] : size(e.type) ? base(e.type) : null;

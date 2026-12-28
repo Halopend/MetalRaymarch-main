@@ -132,7 +132,7 @@ const airMetal = (file, rows) => `${file.source}
 
 const VIEW = `
 uniform vec3 eye, right, up, forward; uniform vec4 window; uniform vec2 size, span; uniform float far, time, turned; uniform vec2 hue; uniform int most;
-uniform vec4 viewer, clearing; uniform float reach;
+uniform vec4 viewer, clearing; uniform float reach; uniform vec3 held0, held1;
 `;
 // The middle ray of a block of pixels, and how far from it the block's other rays are. (Aim)
 const AIM = `
@@ -175,8 +175,10 @@ ${outline ? `  vec2 p = gl_FragCoord.xy; float mask = edge(p);
 export function shadersFor(scene) {
   const { palette: v, surface, atmospheres, bounds, clearing, steps, repeat } = scene, unit = literal(scene.size), inverse = literal(1 / scene.size);
   const gathers = [0, 1, 3, 5].includes(v.mapping); scene = { ...scene, gathersPasses: gathers || surface?.file.readsOrbit ? Math.max(v.passes, 1) : 0 };
+  // The numbers a hand can move in a headset are read each frame. The others are written into the shader.
+  const live = new Map((scene.held ?? []).slice(0, 2).flatMap((h, k) => h.indices.map((index, j) => [index, `held${k}.${'xyz'[j]}`])));
   const support = new Translation({ prefix: 's_' }).add(FORMULA_SUPPORT + '\n' + EFFECT_INPUTS), { text, numbers } = marchMetal(scene);
-  const formula = scene.formula && new Translation({ prefix: 'f_', parameters: scene.parameters, outer: support, numbers }).add(formulaMetal({ ...scene.formula, source: withHelpers(scene.formula, scene.helpers) }, scene.iterations));
+  const formula = scene.formula && new Translation({ prefix: 'f_', parameters: scene.parameters, live, outer: support, numbers }).add(formulaMetal({ ...scene.formula, source: withHelpers(scene.formula, scene.helpers) }, scene.iterations));
   const march = new Translation({ prefix: 'm_', numbers, outer: formula ?? support, globals: { kNumbers: 'numbers' } }).add(text);
   const marchAll = march.entry('marchAll'), Frame = 'm_Frame';
   const written = () => [SUPPORT, support.glsl, formula?.glsl ?? '', march.glsl].join('\n');

@@ -2,6 +2,8 @@
 //
 // Pinch or hold the trigger and move to turn the scene, use both hands to resize it, and pinch once away
 // from the menu to hide or show it. The app does the same. The menu's Detail row trades sharpness for speed.
+// Where the headset follows the fingers, a middle finger pinched to its thumb and moved changes the formula:
+// the left hand its "Min" X, Y and Z and the right hand its "Max", which is what the app gives a Kleinian.
 import { Pace } from './motion.js';
 import { Panel } from './xr-panel.js';
 import { add, cross, dot, scaled } from './scene-file.js';
@@ -20,8 +22,8 @@ export const canEnter = async (renderer) => !!navigator.xr && renderer.canWear &
 export class Headset {
   /// - Parameter page: { renderer, motion, scenes, open(entry), tick(now) }, and `ready`, `entry` and `clock`: the scene being drawn and its time.
   constructor(page) {
-    this.page = page; this.hands = new Map(); if (TRY.detail) this.detail = Math.min(Math.max(TRY.detail, 0.1), 1);
-    this.panel = new Panel(page.renderer.sheet(), (what, scene) => { if (what === 'open') page.open(scene); else if (what === 'reset') page.motion.reset(); else if (what === 'hide') this.panel.isShown = false; else if (what === 'finer') this.sharpen(0.1); else if (what === 'coarser') this.sharpen(-0.1); else if (what === 'auto') this.detail = null; else this.session?.end(); });
+    this.page = page; this.hands = new Map(); this.pinches = {}; if (TRY.detail) this.detail = Math.min(Math.max(TRY.detail, 0.1), 1);
+    this.panel = new Panel(page.renderer.sheet(), (what, scene) => { if (what === 'open') page.open(scene); else if (what === 'reset') { page.motion.reset(); for (const h of page.ready?.scene.held ?? []) h.aim = h.initial; } else if (what === 'hide') this.panel.isShown = false; else if (what === 'finer') this.sharpen(0.1); else if (what === 'coarser') this.sharpen(-0.1); else if (what === 'auto') this.detail = null; else this.session?.end(); });
   }
   async enter(ended) {
     // Asked for first: a headset only allows it right after a press.
@@ -30,7 +32,7 @@ export class Headset {
     try {
       this.worn = await this.page.renderer.wear(session, TRY); this.space = await session.requestReferenceSpace('local').catch(() => session.requestReferenceSpace('viewer'));
     } catch (problem) { await session.end(); throw problem; }
-    this.seen = { frames: 0, poses: 0, eyes: 0, problems: new Set() }; this.before = 0; this.took = 0; this.shownTime = ''; this.pace = new Pace(this.detail ?? 0.3, 0.2, 1000 / (session.frameRate || 90)); this.home = null; this.page.motion.reset(); this.panel.show({ isShown: true, scenes: this.page.scenes, current: this.page.entry }); this.panel.turnToCurrent();
+    this.seen = { frames: 0, poses: 0, eyes: 0, hands: 0, pinches: 0, problems: new Set() }; this.pinches = {}; this.before = 0; this.took = 0; this.shownTime = ''; this.pace = new Pace(this.detail ?? 0.3, 0.2, 1000 / (session.frameRate || 90)); this.home = null; this.page.motion.reset(); this.panel.show({ isShown: true, scenes: this.page.scenes, current: this.page.entry }); this.panel.turnToCurrent();
     session.addEventListener('selectstart', (e) => this.begin(e)); session.addEventListener('selectend', (e) => this.finish(e)); session.addEventListener('inputsourceschange', (e) => { for (const s of e.removed) this.hands.delete(s); });
     session.requestAnimationFrame((now, frame) => this.draw(now, frame));
   }
@@ -38,8 +40,8 @@ export class Headset {
   sharpen(by) { this.detail = Math.min(Math.max(Math.round((this.pace.scale + by) * 10) / 10, 0.2), 1); this.pace.scale = this.detail; }
   /// What happened while the page could not be seen. A headset gives no other way to tell.
   report() {
-    const { frames, poses, eyes, problems } = this.seen ?? {}; if (!this.seen) return 'VR: it ended before it began.';
-    return `VR ${VERSION}, ${this.page.renderer.name}: ${frames} frames, ${poses} with a head position, ${eyes} eyes drawn at ${Math.round(100 * this.pace.scale)}%, ${this.took.toFixed(1)} ms a frame, of ${this.worn.width}×${this.worn.height}. ${[...problems].join(' ') || 'No errors.'}`;
+    const { frames, poses, eyes, hands, pinches, problems } = this.seen ?? {}; if (!this.seen) return 'VR: it ended before it began.';
+    return `VR ${VERSION}, ${this.page.renderer.name}: ${frames} frames, ${poses} with a head position, ${eyes} eyes drawn at ${Math.round(100 * this.pace.scale)}%, ${this.took.toFixed(1)} ms a frame, of ${this.worn.width}×${this.worn.height}. Fingers read ${hands} times, ${pinches} of them moving the formula. ${[...problems].join(' ') || 'No errors.'}`;
   }
   /// Does one part of a frame. If it fails the others still show, and the page says so afterwards.
   attempt(part) { try { part(); return true; } catch (problem) { console.error(problem); if (this.seen.problems.size < 5) this.seen.problems.add(`${problem.message}.`); return false; } }
@@ -50,6 +52,7 @@ export class Headset {
   }
   begin({ inputSource, frame }) {
     const at = this.read(inputSource, frame), on = at && this.panel.meets(at.origin, at.way); if (on) return this.panel.press(on);
+    if (this.pinches[inputSource.handedness]?.isOn) return;   // that hand is busy with the formula
     this.hands.set(inputSource, { last: at, since: performance.now(), way: 0 });
   }
   finish({ inputSource }) {
@@ -60,7 +63,9 @@ export class Headset {
     const { motion } = this.page, all = [...this.hands].map(([source, hand]) => ({ hand, now: this.read(source, frame) })).filter((h) => h.now), { right, up } = this.head;
     const [a, b] = all, spread = (p, q) => p?.hand && q?.hand ? Math.hypot(...add(p.hand, scaled(q.hand, -1))) : null;
     if (b) {
-      a.hand.isPair = b.hand.isPair = true; const before = spread(a.hand.last, b.hand.last), after = spread(a.now, b.now); if (before > 0.01 && after > 0.01) motion.zoom(Math.min(Math.max(after / before, 0.8), 1.25));
+      // Resized around the place between the two pinches, which stays in the hands.
+      a.hand.isPair = b.hand.isPair = true; const before = spread(a.hand.last, b.hand.last), after = spread(a.now, b.now), between = (p, q) => this.world(scaled(add(p.hand, q.hand), 0.5));
+      if (before > 0.01 && after > 0.01) motion.zoomAbout(Math.min(Math.max(after / before, 0.8), 1.25), between(a.hand.last, b.hand.last), between(a.now, b.now));
     } else if (a?.hand.last) {
       // By how far the hand moved, or by where it points where only that is known.
       const { last } = a.hand, byHand = last.hand && a.now.hand, change = byHand ? add(a.now.hand, scaled(last.hand, -1)) : add(a.now.way, scaled(last.way, -1)), by = byHand ? 3 : 2, x = dot(change, right), y = dot(change, up);
@@ -71,19 +76,38 @@ export class Headset {
       const [, , x, y] = gamepad.axes; if (Math.abs(x) > 0.15) motion.rotate(0.02 * x, up); if (Math.abs(y) > 0.15) motion.zoom(Math.exp(-0.015 * y));
     }
   }
+  /// From the room to where the scene is: the wearer begins where the app's camera is.
+  world(p) { return add(add(p, scaled(this.home, -1)), HOME); }
+  /// Each hand's middle finger, pinched to the thumb and moved, changes three of the formula's numbers. (The app's SingleHandDragGestureEngine)
+  fingers(frame) {
+    const held = this.page.ready?.scene.held ?? [], within = (x, low, high) => Math.min(Math.max(x, low), high);
+    for (const { hand, handedness } of this.session.inputSources) {
+      if (!hand || !frame.getJointPose) continue; const state = this.pinches[handedness] ??= { isOn: false, at: null };
+      const tip = (name) => { const joint = hand.get(name), pose = joint && frame.getJointPose(joint, this.space); return pose ? three(pose.transform.position) : null; };
+      const thumb = tip('thumb-tip'), index = tip('index-finger-tip'), middle = tip('middle-finger-tip'); if (!thumb || !middle) { state.isOn = false; continue; } this.seen.hands++;
+      const strength = (finger) => finger ? within(1 - (Math.hypot(...add(thumb, scaled(finger, -1))) - 0.02) / 0.03, 0, 1) : 0, pinch = strength(middle);
+      const isOn = state.isOn ? pinch >= 0.3 : pinch >= 0.7 && pinch - strength(index) >= 0.15, at = scaled(add(thumb, middle), 0.5), group = held.find((h) => h.hand === handedness);
+      if (isOn && state.isOn && group) {
+        const change = add(at, scaled(state.at, -1)), far = Math.hypot(...change), by = far && Math.min(far * 5, 0.15) / far * (group.high - group.low);
+        group.aim = group.aim.map((v, k) => within(v + change[k] * by, group.low, group.high)); this.seen.pinches++;
+      }
+      state.isOn = isOn; state.at = at;
+    }
+    for (const h of held) if (h.aim !== h.values) h.values = h.values.map((v, k) => Math.abs(h.aim[k] - v) < 1e-5 ? h.aim[k] : v + (h.aim[k] - v) * 0.3);   // eased, as the app eases a gesture
+  }
   draw(now, frame) {
     const { session, page, panel, worn } = this; if (!session) return; session.requestAnimationFrame((n, f) => this.draw(n, f));
     const pose = frame.getViewerPose(this.space), { seen } = this; seen.frames++; if (!pose) return; seen.poses++;
     const m = pose.transform.matrix, at = three(pose.transform.position), forward = scaled(column(m, 8), -1); this.home ??= at; this.head = { at, forward, right: column(m, 0), up: column(m, 4) };
     if (!panel.middle || this.isNew !== session) { panel.place(at, forward); this.isNew = session; }
     if (this.before && now - this.before < 500) this.took += (now - this.before - this.took) * (this.took ? 0.05 : 1); this.before = now; if (seen.frames % 45 === 0) this.shownTime = this.took ? `${this.took.toFixed(0)} ms` : '';
-    this.attempt(() => this.move(frame)); if (this.detail == null) this.pace.frame(now); page.tick(now);
+    this.attempt(() => this.move(frame)); this.attempt(() => this.fingers(frame)); if (this.detail == null) this.pace.frame(now); page.tick(now);
     this.attempt(() => {
       let pointer = null; for (const s of session.inputSources) { const i = s.targetRayMode === 'gaze' ? null : this.read(s, frame); pointer ??= i && panel.meets(i.origin, i.way); }
       const detail = `${Math.round(100 * this.pace.scale)}%  ${this.shownTime}`, isAuto = this.detail == null;
       if (panel.current !== page.entry || panel.note !== page.note || panel.detail !== detail || panel.isAuto !== isAuto) panel.show({ current: page.entry, note: page.note, detail, isAuto }); panel.refresh(pointer);
     });
-    const world = (p) => add(add(p, scaled(this.home, -1)), HOME), viewer = world(at), { ready } = page;
+    const world = (p) => this.world(p), viewer = world(at), { ready } = page;
     if (!this.attempt(() => worn.begin())) return;
     let eyes = []; this.attempt(() => { eyes = pose.views.map((view) => ({ view, part: worn.target(view) })).filter((e) => e.part); });
     if (ready) page.renderer.fit(Math.max(...eyes.map((e) => e.part.width)), Math.max(...eyes.map((e) => e.part.height)));   // once: a change of size would stall
