@@ -45,8 +45,6 @@ import Foundation
         for url in try files("Threshold/Examples/Scenes", "thresh", "threshx") + files("Threshold/Examples/Mixed", "thresh") + files("Threshold/Examples/Music Presets", "thresh") {
             // What the engine's own reader leaves to the app.
             var saved = try JSONSerialization.jsonObject(with: SceneFile.unpacked(Data(contentsOf: url))) as? [String: Any] ?? [:], known = named
-            // The Standard Engine draws this one: EngineTrial.drawnByStepping.
-            if (saved["embeddedFormula"] as? [String: Any])?["id"] as? String == "com.puppypower.threshold.clowningAround" { continue }
             if saved["fractalType"] as? String == "mandelboxSphereProjection" { saved["fractalType"] = "mandelbox" }
             if let brought = saved["embeddedFormula"] as? [String: Any], let name = brought["name"] as? String, brought["metalSource"] ?? brought["source"] != nil {
                 let formula = try FormulaFile(data: JSONSerialization.data(withJSONObject: ["threshfx": 2, "effect": brought]), helpers: own)

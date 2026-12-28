@@ -39,13 +39,14 @@ struct EngineShadersTests {
         #expect(drawn > 40); #expect(missing.isEmpty, "\(missing.count) of \(drawn): \(missing.sorted().joined(separator: ", "))")
     }
 
-    @Test("Clowning Around is left to the Standard Engine, whose steps make its look")
+    @Test("Clowning Around gets the steps its look is made with")
     func clowningAround() throws {
-        let scenes = PresetManager.bundledPresetsForBenchmark(), clowning = try #require(scenes.first { $0.name == "Clowning Around" }), dancing = try #require(scenes.first { $0.name == "Dancing Math" })
-        #expect(!EngineTrial.mayDraw(Self.snapshot(clowning)))
-        #expect(EngineTrial.mayDraw(Self.snapshot(dancing)))
-        // So the scene waits for that engine's shader before it opens.
-        #expect(!EngineTrial.canRead(clowning.embeddedFormula, .standard))
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let trial = try EngineTrial(device: device), preset = try #require(PresetManager.bundledPresetsForBenchmark().first { $0.name == "Clowning Around" }), settings = Self.snapshot(preset)
+        #expect(EngineTrial.mayDraw(settings))
+        trial.keep(Dictionary(trial.unread(settings).map { ($0.key, trial.read($0)) }) { a, _ in a })
+        guard case .formula(let formula) = try trial.scene(settings, nil, viewer: .zero, head: .unknown).nodes[0].content else { Issue.record("no formula"); return }
+        #expect(formula.steps?.start == 0.05); #expect(formula.facing != nil && formula.crossing != nil && formula.fewer != nil)
     }
 
     @Test("Every surface effect of the app is there for any scene, also with one of its atmospheres")
