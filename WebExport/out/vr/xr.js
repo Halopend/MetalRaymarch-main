@@ -19,16 +19,23 @@ export class Headset {
   }
   async enter(ended) {
     // Asked for first: a headset only allows it right after a press.
-    const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local', 'hand-tracking'] }); this.session = session;
-    session.addEventListener('end', () => { this.session = null; this.hands.clear(); this.page.motion.reset(); ended(); });
+    const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local'] }); this.session = session;
+    session.addEventListener('end', () => { this.session = null; this.hands.clear(); this.page.motion.reset(); ended(this.report()); });
     try {
-      await this.gl.makeXRCompatible(); const layer = new XRWebGLLayer(session, this.gl, { antialias: false, depth: false, stencil: false, alpha: false });
+      await this.gl.makeXRCompatible(); const layer = this.layer = new XRWebGLLayer(session, this.gl);   // with the depth and smoothing the browser chooses: other settings gave an empty view on Vision Pro
       session.updateRenderState({ baseLayer: layer, depthNear: 0.05, depthFar: 1000 }); this.space = await session.requestReferenceSpace('local').catch(() => session.requestReferenceSpace('viewer'));
     } catch (problem) { await session.end(); throw problem; }
-    this.pace = new Pace(0.5, 0.2, 1000 / (session.frameRate || 90)); this.home = null; this.page.motion.reset(); this.panel.show({ isShown: true, scenes: this.page.scenes, current: this.page.entry }); this.panel.turnToCurrent();
+    this.seen = { frames: 0, poses: 0, eyes: 0, problems: new Set() }; this.pace = new Pace(0.3, 0.2, 1000 / (session.frameRate || 90)); this.home = null; this.page.motion.reset(); this.panel.show({ isShown: true, scenes: this.page.scenes, current: this.page.entry }); this.panel.turnToCurrent();
     session.addEventListener('selectstart', (e) => this.begin(e)); session.addEventListener('selectend', (e) => this.finish(e)); session.addEventListener('inputsourceschange', (e) => { for (const s of e.removed) this.hands.delete(s); });
     session.requestAnimationFrame((now, frame) => this.draw(now, frame));
   }
+  /// What went wrong while the page could not be seen, or an empty text.
+  report() {
+    const { frames, poses, eyes, problems } = this.seen ?? {}; if (!frames || (eyes && !problems.size)) return '';
+    return `VR: ${frames} frames, ${poses} with a head position, ${eyes} eyes drawn at ${Math.round(100 * this.pace.scale)}% of ${this.layer.framebufferWidth}×${this.layer.framebufferHeight}. ${[...problems].join(' ')}`;
+  }
+  /// Does one part of a frame. If it fails the others still show, and the page says so afterwards.
+  attempt(part) { try { part(); return true; } catch (problem) { console.error(problem); if (this.seen.problems.size < 5) this.seen.problems.add(`${problem.message}.`); return false; } }
   /// Where an input is and points, or null while the headset does not know.
   read(source, frame) {
     const ray = frame.getPose(source.targetRaySpace, this.space); if (!ray) return null; const grip = source.gripSpace && frame.getPose(source.gripSpace, this.space), m = ray.transform.matrix;
@@ -59,21 +66,24 @@ export class Headset {
   }
   draw(now, frame) {
     const { session, page, panel, gl } = this; if (!session) return; session.requestAnimationFrame((n, f) => this.draw(n, f));
-    const pose = frame.getViewerPose(this.space), layer = session.renderState.baseLayer; if (!pose || !layer) return;
+    const pose = frame.getViewerPose(this.space), { layer, seen } = this; seen.frames++; if (!pose) return; seen.poses++;
     const m = pose.transform.matrix, at = three(pose.transform.position), forward = scaled(column(m, 8), -1); this.home ??= at; this.head = { at, forward, right: column(m, 0), up: column(m, 4) };
     if (!panel.middle || this.isNew !== session) { panel.place(at, forward); this.isNew = session; }
-    this.move(frame); this.pace.frame(now); page.tick(now);
-    let pointer = null; for (const s of session.inputSources) { const i = s.targetRayMode === 'gaze' ? null : this.read(s, frame); pointer ??= i && panel.meets(i.origin, i.way); }
-    if (panel.current !== page.entry || panel.note !== page.note) panel.show({ current: page.entry, note: page.note }); panel.refresh(pointer);
+    this.attempt(() => this.move(frame)); this.pace.frame(now); page.tick(now);
+    this.attempt(() => {
+      let pointer = null; for (const s of session.inputSources) { const i = s.targetRayMode === 'gaze' ? null : this.read(s, frame); pointer ??= i && panel.meets(i.origin, i.way); }
+      if (panel.current !== page.entry || panel.note !== page.note) panel.show({ current: page.entry, note: page.note }); panel.refresh(pointer);
+    });
     const world = (p) => add(add(p, scaled(this.home, -1)), HOME), viewer = world(at), { ready } = page;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const eyes = pose.views.map((view) => ({ view, part: layer.getViewport(view) })).filter((e) => e.part?.width);
     if (ready) page.renderer.fit(Math.max(...eyes.map((e) => e.part.width)), Math.max(...eyes.map((e) => e.part.height)));   // once: a change of size would stall
     for (const { view, part } of eyes) {
       const e = view.transform.matrix, p = view.projectionMatrix, target = { frame: layer.framebuffer, x: part.x, y: part.y, width: part.width, height: part.height };
       const window = [(p[8] - 1) / p[0], (p[9] - 1) / p[5], 2 / p[0], 2 / p[5]];
-      if (ready) page.renderer.draw(ready, page.motion.view(world(three(view.transform.position)), column(e, 0), column(e, 4), scaled(column(e, 8), -1), window, viewer), [part.width, part.height].map((x) => Math.max(Math.round(x * this.pace.scale), 16)), target, { time: page.clock, steps: STEPS });
-      gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.viewport(part.x, part.y, part.width, part.height); panel.draw(p, view.transform.inverse.matrix);
+      if (ready && this.attempt(() => page.renderer.draw(ready, page.motion.view(world(three(view.transform.position)), column(e, 0), column(e, 4), scaled(column(e, 8), -1), window, viewer), [part.width, part.height].map((x) => Math.max(Math.round(x * this.pace.scale), 16)), target, { time: page.clock, steps: STEPS }))) seen.eyes++;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.viewport(part.x, part.y, part.width, part.height); this.attempt(() => panel.draw(p, view.transform.inverse.matrix));
     }
+    if (seen.frames % 90 === 1) { const code = gl.getError(); if (code) seen.problems.add(`WebGL error ${code}.`); }
   }
 }

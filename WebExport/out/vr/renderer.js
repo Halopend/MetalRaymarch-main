@@ -7,9 +7,12 @@ import { shadersFor } from './shader.js';
 
 const VERTEX = `#version 300 es
 void main() { gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1); }`;
+// Where a pixel is comes from the triangle, not from gl_FragCoord: a headset may space its pixels unevenly.
+const SPREAD = `#version 300 es
+out vec2 across; void main() { gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1); across = gl_Position.xy * 0.5 + 0.5; }`;
 const ENLARGE = `#version 300 es
-precision highp float; uniform sampler2D picture; uniform vec4 target; uniform vec2 part, whole; out vec4 shown;
-void main() { vec2 at = (gl_FragCoord.xy - target.xy) / target.zw * part; vec3 c = texture(picture, clamp(at, vec2(0.5), part - 0.5) / whole).rgb;
+precision highp float; uniform sampler2D picture; uniform vec2 part, whole; in vec2 across; out vec4 shown;
+void main() { vec2 at = across * part; vec3 c = texture(picture, clamp(at, vec2(0.5), part - 0.5) / whole).rgb;
   shown = vec4(mix(1.055 * pow(max(c, 1e-6), vec3(1.0 / 2.4)) - 0.055, 12.92 * c, lessThanEqual(c, vec3(0.0031308))), 1); }`;
 const BLOCKS = [16, 4];
 
@@ -19,11 +22,11 @@ export class Renderer {
     this.gl = gl;
     if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('This device cannot draw into the number textures the page needs.');
     this.parallel = gl.getExtension('KHR_parallel_shader_compile'); this.empty = gl.createVertexArray(); this.width = this.height = 0;
-    this.enlarge = this.locate(this.link(this.begin(ENLARGE)));
+    this.enlarge = this.locate(this.link(this.begin(ENLARGE, SPREAD)));
   }
-  begin(fragment) {
+  begin(fragment, vertex = VERTEX) {
     const { gl } = this, program = gl.createProgram();
-    for (const [kind, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]]) { const shader = gl.createShader(kind); gl.shaderSource(shader, source); gl.compileShader(shader); gl.attachShader(program, shader); }
+    for (const [kind, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) { const shader = gl.createShader(kind); gl.shaderSource(shader, source); gl.compileShader(shader); gl.attachShader(program, shader); }
     gl.linkProgram(program); return program;
   }
   link(program) {
@@ -87,7 +90,7 @@ export class Renderer {
       gl.uniform2f(ready.filter.at.size, width, height); gl.uniform2f(ready.filter.at.whole ?? null, this.width, this.height); gl.drawArrays(gl.TRIANGLES, 0, 3); picture = this.filtered;
     }
     const { program, at } = this.enlarge; gl.useProgram(program); gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame); gl.bindTexture(gl.TEXTURE_2D, picture.texture); gl.viewport(target.x, target.y, target.width, target.height);
-    gl.uniform4f(at.target, target.x, target.y, target.width, target.height); gl.uniform2f(at.part, width, height); gl.uniform2f(at.whole, this.width, this.height); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.uniform2f(at.part, width, height); gl.uniform2f(at.whole, this.width, this.height); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 }
