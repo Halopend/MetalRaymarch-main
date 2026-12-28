@@ -1,8 +1,8 @@
 // The page: the list of scenes, the picture, and what a mouse, a finger or a key does to it.
-import { Library } from './repo.js';
-import { Motion, Pace } from './motion.js';
-import { Headset, canEnter } from './xr.js';
-import * as overrides from './overrides.js';
+import { Library } from './repo.js?v=';
+import { Motion, Pace } from './motion.js?v=';
+import { Headset, canEnter } from './xr.js?v=';
+import * as overrides from './overrides.js?v=';
 
 const $ = (id) => document.getElementById(id), canvas = $('picture'), options = new URLSearchParams(location.search);
 const api = document.body.dataset.api ?? 'webgl2';   // what the page draws with: webgpu/ says otherwise
@@ -24,7 +24,7 @@ const page = {
       const scene = await this.library.scene(entry); if (!isLatest()) return; this.say('Preparing its shader…'); await new Promise((next) => setTimeout(next, 30));   // so that the words show
       const ready = await this.renderer.prepare(scene); if (!isLatest()) return this.renderer.forget(ready);
       if (this.ready) this.renderer.forget(this.ready); this.ready = ready; this.clock = 0; this.motion.reset(scene.position); this.pace.rest(); $('pause').hidden = !ready.isMoving && !spin; document.body.classList.add('drawn');
-      this.say(scene.missing.length ? `Not shown here: ${scene.missing.join(', ')}.` : ''); redraw(); if (overrides.isTesting && !isEmbedded) timed(isLatest);
+      this.say(scene.missing.length ? `Not shown here: ${scene.missing.join(', ')}.` : ''); redraw(); if (overrides.isMeasured) measure(); else if (overrides.isTesting && !isEmbedded) timed(isLatest);
     } catch (problem) { if (!isLatest()) return; console.error(problem); if (this.ready) this.renderer.forget(this.ready); this.ready = null; redraw(); this.say(problem.message.split('\n')[0]); }
   },
 };
@@ -48,13 +48,13 @@ const isSpinning = () => !!spin && !isTouched && !!page.ready;
 function redraw() { isDirty = true; clearTimeout(settled); ask(); }
 function ask() { if (!isAsked && !headset?.session) { isAsked = true; requestAnimationFrame(draw); } }
 function draw(now) {
-  isAsked = false; if (headset?.session || document.hidden || !isSeen) return; const { ready, pace } = page, isMoving = (!!ready?.isMoving || isSpinning()) && !page.isPaused;
+  isAsked = false; if (headset?.session || document.hidden || !isSeen || overrides.isMeasured) return; const { ready, pace } = page, isMoving = (!!ready?.isMoving || isSpinning()) && !page.isPaused;
   if (now - last < 200) pace.frame(now); else pace.rest(); page.tick(now);
   if (isDirty || isMoving) { isDirty = false; paint(pace.scale); settled = setTimeout(() => { if (!isMoving) paint(Math.min(1, 2 * pace.scale)); }, 250); ask(); }
 }
 function paint(scale) {
   if (headset?.session) return;
-  const { renderer, ready } = page, sharp = Math.min(devicePixelRatio || 1, 2), width = Math.max(Math.round(canvas.clientWidth * sharp), 1), height = Math.max(Math.round(canvas.clientHeight * sharp), 1);
+  const { renderer, ready } = page, sharp = overrides.isMeasured ? devicePixelRatio || 1 : Math.min(devicePixelRatio || 1, 2), width = Math.max(Math.round(canvas.clientWidth * sharp), 1), height = Math.max(Math.round(canvas.clientHeight * sharp), 1);
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
   if (!ready) return renderer.blank();
   const h = HALF, w = h * width / height; renderer.draw(ready, page.motion.view(EYE, [1, 0, 0], [0, 1, 0], [0, 0, -1], [-w, -h, 2 * w, 2 * h]), [width, height].map((x) => Math.max(Math.round(x * scale), 16)), renderer.onto(width, height), { time: page.clock, ...(overrides.steps ? { steps: overrides.steps } : {}) });
@@ -65,6 +65,25 @@ async function timed(isLatest) {
   await new Promise((next) => setTimeout(next, 400)); const { renderer } = page, count = 8, said = page.note; if (!isLatest() || !page.ready || headset?.session) return;
   paint(1); await renderer.settle(); const from = performance.now(); for (let k = 0; k < count; k++) { paint(1); await renderer.settle(); }
   const each = (performance.now() - from) / count; if (isLatest() && page.note === said) page.say(`${each < 10 ? each.toFixed(1) : Math.round(each)} ms a picture at ${canvas.width}×${canvas.height}, ${renderer.name}${overrides.isChanged ? ', with the changes in the address' : ''}. ${said}`.trim());
+}
+
+/// A performance test: every frame is drawn at the screen's own resolution and full detail, and waited for.
+/// Twice a second the page says how many pictures a second came, how long each took to draw, and tells a page that frames it.
+let isMeasuring = false;
+async function measure() {
+  if (isMeasuring) return; isMeasuring = true;
+  const shown = Object.assign(document.createElement('p'), { id: 'speed' }); shown.setAttribute('role', 'status'); canvas.after(shown);
+  Object.assign(shown.style, { position: 'absolute', left: '1rem', top: '1rem', right: 'auto', maxWidth: 'calc(100% - 2rem)', margin: 0, padding: '.4rem .7rem', borderRadius: '8px', background: 'rgba(0, 0, 0, .7)', font: '600 1.05rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace', pointerEvents: 'none', whiteSpace: 'pre-wrap' });
+  let since = performance.now(), before = since, frames = 0, work = 0, worst = 0;
+  for (;;) {
+    const now = await new Promise((next) => requestAnimationFrame(next)); if (headset?.session || document.hidden || !page.ready) { since = before = performance.now(); frames = work = worst = 0; continue; }
+    page.tick(now); const from = performance.now(); paint(1); await page.renderer.settle(); const done = performance.now();
+    frames++; work += done - from; worst = Math.max(worst, done - before); before = done;
+    if (done - since < 500) continue;
+    const speed = { kind: 'threshold-speed', scene: page.entry?.name, stack: page.renderer.name, width: canvas.width, height: canvas.height, perSecond: 1000 * frames / (done - since), draw: work / frames, worst };
+    shown.textContent = `${speed.perSecond.toFixed(1)} pictures a second\n${speed.draw.toFixed(1)} ms to draw one, ${worst.toFixed(0)} ms the slowest\n${speed.width}×${speed.height}, ${speed.stack}`;
+    if (parent !== window) parent.postMessage(speed, location.origin); since = done; frames = work = worst = 0;
+  }
 }
 
 // ── Mouse, touch and keys ──
@@ -102,6 +121,6 @@ async function offerHeadset() {
 }
 
 try {
-  document.body.classList.toggle('embed', isEmbedded); showPause(); const { Renderer } = await (api === 'webgpu' ? import('./webgpu/renderer.js') : import('./renderer.js'));
+  document.body.classList.toggle('embed', isEmbedded); showPause(); const { Renderer } = await (api === 'webgpu' ? import('./webgpu/renderer.js?v=') : import('./renderer.js?v='));
   page.renderer = await Renderer.open(canvas); page.renderer.lost = () => { page.ready = null; page.say('The graphics device was lost. Reload the page to go on.'); }; offerHeadset(); page.say('Reading the examples folder…'); page.library = await Library.open(options.get('ref') || 'main'); page.scenes = page.library.scenes; list(); $('count').textContent = `${page.scenes.length} scenes${page.library.isOld ? ', as of the last visit' : ''}`; follow();
 } catch (problem) { console.error(problem); page.say(problem.message); }

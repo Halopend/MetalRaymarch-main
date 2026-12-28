@@ -1,6 +1,6 @@
 // The front page's scenes: the examples folder as a gallery, and one of them live behind the headline.
-import { Library } from './vr/repo.js';
-import { still } from './vr/still.js';
+import { Library } from './vr/repo.js?v=';
+import { still } from './vr/still.js?v=';
 
 const $ = (id) => document.getElementById(id), element = (tag, set, ...inside) => { const made = Object.assign(document.createElement(tag), set); made.append(...inside); return made; };
 const place = (s) => `#${s.id.split('/').map(encodeURIComponent).join('/')}`, stage = $('stage'), drawn = new Map();

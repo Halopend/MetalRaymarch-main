@@ -1,6 +1,6 @@
 // How a scene is turned, moved and resized. The scene itself stays where its file puts it, so its shader never
 // changes: the wearer, or the camera, goes around it the other way.
-import { add, combined, normalized, scaled, turned, turnOf, undone } from './scene-file.js';
+import { add, combined, normalized, scaled, turned, turnOf, undone } from './scene-file.js?v=';
 
 export class Motion {
   constructor() { this.reset([0, 0, 0]); }

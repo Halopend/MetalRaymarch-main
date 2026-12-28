@@ -4,9 +4,9 @@
 // from the menu to hide or show it. The app does the same. The menu's Detail row trades sharpness for speed.
 // Where the headset follows the fingers, a middle finger pinched to its thumb and moved changes the formula:
 // the left hand its "Min" X, Y and Z and the right hand its "Max", which is what the app gives a Kleinian.
-import { Pace } from './motion.js';
-import { Panel } from './xr-panel.js';
-import { add, cross, dot, scaled } from './scene-file.js';
+import { Pace } from './motion.js?v=';
+import { Panel } from './xr-panel.js?v=';
+import { add, cross, dot, scaled } from './scene-file.js?v=';
 
 const three = (p) => [p.x, p.y, p.z], column = (m, k) => [m[k], m[k + 1], m[k + 2]];
 const VERSION = new URL(import.meta.url).searchParams.get('v') ?? 'local';   // the commit, which the site's workflow puts behind every address
@@ -14,7 +14,7 @@ const VERSION = new URL(import.meta.url).searchParams.get('v') ?? 'local';   // 
 // ?foveate=1 draws the middle of each eye's view sharply and the rest at half the detail, ?flat=1 draws one eye and shows it to both,
 // ?steps=200 follows each ray for fewer steps, ?smooth=0 asks for a picture without smoothed edges (WebGL 2), ?depth=0 for one without depth (WebGPU), ?detail=0.5 fixes the detail.
 const isTesting = /\/(webgl2|webgpu)\/(index\.html)?$/.test(location.pathname), asked = new URLSearchParams(isTesting ? location.search : ''), number = (name) => asked.has(name) && Number.isFinite(Number(asked.get(name))) ? Number(asked.get(name)) : null;
-const TRY = { foveate: number('foveate') > 0, flat: number('flat') > 0, steps: number('steps'), isRough: number('smooth') === 0, isShallow: number('depth') === 0, detail: number('detail') };
+const TRY = { foveate: number('foveate') > 0, flat: number('flat') > 0, steps: number('steps'), isRough: number('smooth') === 0, isShallow: number('depth') === 0, detail: number('detail') ?? (asked.get('perf') === '1' ? 1 : null) };   // a performance test draws every pixel
 const STEPS = Math.min(Math.max(Math.round(TRY.steps ?? 400), 16), 2000), AWAY = 2, MIDDLE = 0.5, HOME = [0, 0, 3];   // the wearer begins where the app's camera is, one unit a metre
 
 export const canEnter = async (renderer) => !!navigator.xr && renderer.canWear && await navigator.xr.isSessionSupported('immersive-vr').catch(() => false);

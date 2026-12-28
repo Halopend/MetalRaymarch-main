@@ -99,6 +99,11 @@ Not there: music, animations (`.threshanim`), Linear Rail motion, added objects,
 Difference of Gaussians outline. The page says what a scene has that it does not show.
 To try it locally: `python3 -m http.server -d out`, then open `http://localhost:8000/vr/`. VR needs https or localhost.
 
+`out/vr/performance.html` is the performance test. It runs one scene (A Space Ring Odyssey unless another is chosen)
+on `webgl2/` and then `webgpu/` with `?perf=1`, which draws every frame at the screen's own resolution and full detail,
+waits for the graphics device to finish each one, and reports pictures a second and the time to draw one. In VR,
+`?perf=1` holds Detail at 100%. `?seconds=N` on the test page sets how long each stack runs.
+
 ## The GitHub Pages site
 
 `out/` is published by `.github/workflows/web-export-pages.yml` on every push to `main`.
