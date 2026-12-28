@@ -169,7 +169,8 @@ export class Renderer {
   settle() { return this.device.queue.onSubmittedWorkDone(); }
   blank() { this.commands((encoder) => encoder.beginRenderPass({ colorAttachments: [{ view: this.context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] }).end()); }
 
-  /// Joins a headset's session. `isShallow` asks for a picture without depth.
+  /// Joins a headset's session. `isShallow` asks for a picture without depth. There is no `isRough` here: a WebGPU layer's edges are never smoothed,
+  /// so this stack always does what `smooth=0` asks of WebGL 2.
   /// - Returns: { width, height, begin(), target(view), end(), problem() }, as ../renderer.js gives it.
   async wear(session, { isShallow = false } = {}) {
     const { device } = this, binding = new XRGPUBinding(session, device), format = binding.getPreferredColorFormat();

@@ -76,7 +76,8 @@ async function measure() {
   Object.assign(shown.style, { position: 'absolute', left: '1rem', top: '1rem', right: 'auto', maxWidth: 'calc(100% - 2rem)', margin: 0, padding: '.4rem .7rem', borderRadius: '8px', background: 'rgba(0, 0, 0, .7)', font: '600 1.05rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace', pointerEvents: 'none', whiteSpace: 'pre-wrap' });
   let since = performance.now(), before = since, frames = 0, work = 0, worst = 0;
   for (;;) {
-    const now = await new Promise((next) => requestAnimationFrame(next)); if (headset?.session || document.hidden || !page.ready) { since = before = performance.now(); frames = work = worst = 0; continue; }
+    // A page nobody sees gets a frame a second at most: it goes on by the clock then, and the time to draw stays true.
+    const now = await new Promise((next) => { let isGone = false; const go = (at) => { if (!isGone) { isGone = true; next(at); } }; requestAnimationFrame(go); setTimeout(() => go(performance.now()), 50); }); if (headset?.session || document.hidden || !page.ready) { since = before = performance.now(); frames = work = worst = 0; continue; }
     page.tick(now); const from = performance.now(); paint(1); await page.renderer.settle(); const done = performance.now();
     frames++; work += done - from; worst = Math.max(worst, done - before); before = done;
     if (done - since < 500) continue;
