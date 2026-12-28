@@ -2,6 +2,7 @@
 // folder is what the page shows, so a new file is there as soon as it is pushed.
 import { EffectFile } from './effect-file.js';
 import { readScene, unpack } from './scene-file.js';
+import { change } from './overrides.js';
 
 const APP = 'Halopend/MetalRaymarch-main', ENGINE = 'Halopend/Threshold-engine', EXAMPLES = 'Threshold/Examples/';
 const raw = (repository, version, path) => `https://raw.githubusercontent.com/${repository}/${version}/${path.split('/').map(encodeURIComponent).join('/')}`;
@@ -62,7 +63,7 @@ export class Library {
   }
   /// A scene, read, with the formulas its own may call.
   async scene(entry) {
-    const scene = await readScene(await unpack(await read(entry.url, 'arrayBuffer')), (wanted) => this.effect(wanted));
+    const scene = await readScene(change(await unpack(await read(entry.url, 'arrayBuffer'))), (wanted) => this.effect(wanted));
     return { ...scene, helpers: scene.formula ? await this.effects() : [] };
   }
 }

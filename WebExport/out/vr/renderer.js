@@ -112,6 +112,8 @@ export class Renderer {
   }
   /// The page's canvas as a place to draw, and the same emptied.
   onto(width, height) { return { frame: null, x: 0, y: 0, width, height }; }
+  /// Waits until what was drawn is really drawn, to time it.
+  async settle() { const { gl } = this; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }
   blank() { const { gl } = this; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
 
   /// Joins a headset's session. `isRough` asks for a picture without smoothed edges.

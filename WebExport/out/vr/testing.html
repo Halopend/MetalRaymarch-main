@@ -19,6 +19,25 @@
 <p>The published viewer is <a href="./">vr/</a>. It takes none of the switches below. Each testing address names the drawing interface it uses, and draws the same scenes from the same files.</p>
 <p>To compare two of them on a headset: open one, pick a scene, enter VR, and read the frame time beside Detail in the menu. After leaving VR the line under the picture gives the same number. Then do the same at the other address. Set Detail by hand to the same value in both, or the automatic setting hides the difference.</p>
 
+<h2>A scene's settings, one at a time: Balanced</h2>
+<p>These open Balanced with one of its costly settings changed from the address. On a flat screen, a testing page times the scene by itself: a moment after it appears, the line under the picture says how many milliseconds one picture takes at full detail. In VR, read the frame time beside Detail in the menu. The first link of each line uses WebGL 2.</p>
+<ul>
+  <li><a href="webgl2/#Scenes/Balanced_CC1AFEC0.thresh">as saved</a> (<a href="webgpu/#Scenes/Balanced_CC1AFEC0.thresh">WebGPU</a>): As saved.</li>
+  <li><a href="webgl2/?steps=184#Scenes/Balanced_CC1AFEC0.thresh">steps=184</a> (<a href="webgpu/?steps=184#Scenes/Balanced_CC1AFEC0.thresh">WebGPU</a>): At most 184 steps a ray, which is what the scene file asks for. The viewer otherwise allows 1000 on a flat screen and 400 in a headset.</li>
+  <li><a href="webgl2/?steps=88#Scenes/Balanced_CC1AFEC0.thresh">steps=88</a> (<a href="webgpu/?steps=88#Scenes/Balanced_CC1AFEC0.thresh">WebGPU</a>): At most 88 steps a ray.</li>
+  <li><a href="webgl2/?hit=1#Scenes/Balanced_CC1AFEC0.thresh">hit=1</a> (<a href="webgpu/?hit=1#Scenes/Balanced_CC1AFEC0.thresh">WebGPU</a>): Hit Distance 1: rays stop twice as far from a surface as the usual 0.5.</li>
+  <li><a href="webgl2/?hit=2#Scenes/Balanced_CC1AFEC0.thresh">hit=2</a> (<a href="webgpu/?hit=2#Scenes/Balanced_CC1AFEC0.thresh">WebGPU</a>): Hit Distance 2.</li>
+  <li><a href="webgl2/?iterations=4#Scenes/Balanced_CC1AFEC0.thresh">iterations=4</a> (<a href="webgpu/?iterations=4#Scenes/Balanced_CC1AFEC0.thresh">WebGPU</a>): 4 Iterations of the formula. The scene has 6.</li>
+  <li><a href="webgl2/?colors=4#Scenes/Balanced_CC1AFEC0.thresh">colors=4</a> (<a href="webgpu/?colors=4#Scenes/Balanced_CC1AFEC0.thresh">WebGPU</a>): 4 Color Iterations. The scene has 13.</li>
+  <li><a href="webgl2/?transforms=0#Scenes/Balanced_CC1AFEC0.thresh">transforms=0</a> (<a href="webgpu/?transforms=0#Scenes/Balanced_CC1AFEC0.thresh">WebGPU</a>): Without its two transformations. This changes the shape, so it only shows what they cost.</li>
+  <li><a href="webgl2/?shadows=0#Scenes/Balanced_CC1AFEC0.thresh">shadows=0</a> (<a href="webgpu/?shadows=0#Scenes/Balanced_CC1AFEC0.thresh">WebGPU</a>): Without shadow rays. Balanced's Simple surface casts none in the viewer, so nothing changes here. It does on scenes with other surfaces.</li>
+  <li><a href="webgl2/?ao=0#Scenes/Balanced_CC1AFEC0.thresh">ao=0</a> (<a href="webgpu/?ao=0#Scenes/Balanced_CC1AFEC0.thresh">WebGPU</a>): Without Ambient Occlusion. The same holds: Balanced's surface does not use it.</li>
+  <li><a href="webgl2/?glow=0#Scenes/Balanced_CC1AFEC0.thresh">glow=0</a> (<a href="webgpu/?glow=0#Scenes/Balanced_CC1AFEC0.thresh">WebGPU</a>): Without Glow.</li>
+  <li><a href="webgl2/?fog=0#Scenes/Balanced_CC1AFEC0.thresh">fog=0</a> (<a href="webgpu/?fog=0#Scenes/Balanced_CC1AFEC0.thresh">WebGPU</a>): Without Fog.</li>
+  <li><a href="webgl2/?filter=0#Scenes/Balanced_CC1AFEC0.thresh">filter=0</a> (<a href="webgpu/?filter=0#Scenes/Balanced_CC1AFEC0.thresh">WebGPU</a>): Without Convolution. Edge Detection is off in this scene.</li>
+  <li><a href="webgl2/?steps=88&amp;hit=2&amp;shadows=0&amp;ao=0&amp;glow=0&amp;filter=0#Scenes/Balanced_CC1AFEC0.thresh">steps=88 &amp; hit=2 &amp; shadows=0 &amp; ao=0 &amp; glow=0 &amp; filter=0</a> (<a href="webgpu/?steps=88&amp;hit=2&amp;shadows=0&amp;ao=0&amp;glow=0&amp;filter=0#Scenes/Balanced_CC1AFEC0.thresh">WebGPU</a>): All the changes that keep the shape, together.</li>
+</ul>
+<p>The same words work on any scene: put them between <code>webgl2/?</code> and the scene's own address, with <code>&amp;</code> between two of them. Any number can follow <code>steps=</code>, <code>hit=</code>, <code>iterations=</code> and <code>colors=</code>.</p>
 <h2>WebGL 2</h2>
 <p>Works wherever the published viewer works. The switches act in VR only, and can be combined with <code>&amp;</code>.</p>
 <ul>
