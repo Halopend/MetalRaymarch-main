@@ -556,11 +556,20 @@ final class MetalFXModeSetting {
     static let frameInterpolationHelp = String(localized: "Shows a generated frame between rendered frames for smoother motion. Delays the picture by a frame or more, uses more memory and battery, and pauses itself where it would not show more frames. Shapes that change between frames are cross-faded.")
 
     /// Render-thread mirror; written only from the main thread.
-    nonisolated(unsafe) static var renderFrameInterpolation =
-        UserDefaults.standard.bool(forKey: frameInterpolationKey)
+    nonisolated(unsafe) static var renderFrameInterpolation = frameInterpolationStartsOn(
+        stored: UserDefaults.standard.object(forKey: frameInterpolationKey) as? Bool,
+        environment: ProcessInfo.processInfo.environment)
+
+    /// On unless the person chose otherwise (Yean's choice, Dec 2026): an
+    /// install that never touched the switch gets it too. Tests and
+    /// benchmark runs measure the renderer without it unless they ask.
+    static func frameInterpolationStartsOn(stored: Bool?, environment: [String: String]) -> Bool {
+        if let stored { return stored }
+        return environment["XCTestConfigurationFilePath"] == nil && environment["THRESHOLD_BENCHMARK"] == nil
+    }
 
     /// Show a generated frame between each rendered pair (see
-    /// `ViewportFrameInterpolator`). Off by default: it trades a frame or more
+    /// `ViewportFrameInterpolator`). On by default; it trades a frame or more
     /// of delay for smoother motion.
     var frameInterpolation: Bool = MetalFXModeSetting.renderFrameInterpolation {
         didSet {
