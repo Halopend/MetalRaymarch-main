@@ -30,7 +30,7 @@ export class Renderer {
     const renderer = new Renderer(gl); canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); renderer.lost?.(); }); return renderer;
   }
   /// What a headset's session is asked for, and whether this browser can give it.
-  get session() { return { optionalFeatures: ['local'] }; }
+  get session() { return { optionalFeatures: ['local', 'hand-tracking'] }; }
   get canWear() { return true; }
   get name() { return 'WebGL 2'; }
   /// - Parameter gl: a WebGL 2 context.
@@ -89,7 +89,7 @@ export class Renderer {
       for (const name of ['eye', 'right', 'up', 'forward']) if (at[name]) gl.uniform3fv(at[name], view[name]);
       gl.uniform4fv(at.window ?? null, view.window); gl.uniform2f(at.size ?? null, width, height); gl.uniform2f(at.span ?? null, ...(view.span ?? [view.window[2] / 2, view.window[3] / 2]));
       gl.uniform1f(at.far ?? null, scene.far * Math.max(m, 1)); gl.uniform1f(at.time ?? null, time); gl.uniform1f(at.turned ?? null, turn(v.offset + v.cycling * time)); gl.uniform2f(at.hue ?? null, Math.cos(hue), Math.sin(hue));
-      gl.uniform1i(at.most ?? null, steps); gl.uniform4f(at.viewer ?? null, ...view.viewer, 0); gl.uniform4f(at.clearing ?? null, radius, c?.squareness ?? 0, fade, c?.strength ?? 0); gl.uniform1f(at.reach ?? null, reach * reach);
+      scene.held?.forEach((h, k) => gl.uniform3fv(at[`held${k}`] ?? null, h.values)); gl.uniform1i(at.most ?? null, steps); gl.uniform4f(at.viewer ?? null, ...view.viewer, 0); gl.uniform4f(at.clearing ?? null, radius, c?.squareness ?? 0, fade, c?.strength ?? 0); gl.uniform1f(at.reach ?? null, reach * reach);
       return at;
     };
     if (ready.blocks) {

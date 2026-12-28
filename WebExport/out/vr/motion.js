@@ -5,12 +5,17 @@ import { add, combined, normalized, scaled, turned, turnOf, undone } from './sce
 export class Motion {
   constructor() { this.reset([0, 0, 0]); }
   /// - Parameter middle: the scene's own middle, which turns and zooms go around.
-  reset(middle = this.middle) { this.middle = middle; this.turn = [0, 0, 0, 1]; this.scale = 1; }
+  reset(middle = this.middle) { this.middle = middle; this.turn = [0, 0, 0, 1]; this.scale = 1; this.shift = [0, 0, 0]; }
   /// Turns by an angle in radians around an axis as the viewer sees it.
   rotate(angle, axis) { this.turn = normalized(combined(turnOf(angle, axis), this.turn)); }
   zoom(by) { this.scale = Math.min(Math.max(this.scale * by, 0.02), 200); }
+  /// Resizes around a place the viewer holds, which may move: what was seen at `from` is seen at `to` afterwards. (The app's GrabZoomMapping)
+  zoomAbout(by, from, to = from) {
+    const scale = Math.min(Math.max(this.scale * by, 0.02), 200), held = add(add(from, scaled(this.middle, -1)), scaled(this.shift, -1));
+    this.shift = add(add(to, scaled(this.middle, -1)), scaled(held, -scale / this.scale)); this.scale = scale;
+  }
   /// From where the viewer is to the same place in the scene.
-  place(p) { return add(this.middle, scaled(turned(undone(this.turn), add(p, scaled(this.middle, -1))), 1 / this.scale)); }
+  place(p) { return add(this.middle, scaled(turned(undone(this.turn), add(add(p, scaled(this.shift, -1)), scaled(this.middle, -1))), 1 / this.scale)); }
   direction(d) { return turned(undone(this.turn), d); }
   /// A view for the renderer, from an eye's place and directions in the viewer's own space.
   view(eye, right, up, forward, window, viewer = eye) {

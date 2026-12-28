@@ -13,6 +13,7 @@ export class EffectFile {
     const says = (word) => new RegExp(String.raw`^\s*//\s*@${word}\b`, 'm').test(source), reads = (name) => new RegExp(String.raw`\.\s*${name}\b`).test(source);
     Object.assign(this, { id: body.id, name: body.name, kind, entry, source, iterations: body.defaultIterations });
     this.parameters = body.params ? body.params.filter((p) => !p.isHidden).map((p) => [p.index, p.default, p.min, p.max]) : declared(source);
+    this.held = kind === 'fractal' ? heldBy(body.params?.map((p) => [p.index, p.name, p.min, p.max]) ?? named(source)) : [];
     this.dependencies = body.dependencies ?? body.shaderContract?.dependencies ?? [];
     // A formula: what else its file has functions for, and whether its distance jumps at each step of its scale.
     this.gathers = new RegExp(String.raw`\bfloat\s+${entry}\s*\(`).test(source);
@@ -40,6 +41,22 @@ function declared(source) {
     if (index < 16 && !all.has(index) && !/(^|\s)hidden(\s|$)/.test(words) && low < high && Number.isFinite(initial)) all.set(index, [Number(index), Math.min(Math.max(initial, low), high)]);
   }
   return [...all.values()];
+}
+
+/// `[index, name, min, max]` for every control a source declares.
+function named(source) {
+  return [...source.matchAll(/^[ \t]*\/\/[ \t]*@param[ \t]+(\d+)[ \t]+"((?:[^"\\]|\\.)+)"(.*)$/gm)].map(([, index, name, words]) => [Number(index), name, ...['min', 'max'].map((key) => Number(new RegExp(`(?:^|\\s)${key}=(\\S+)`).exec(words)?.[1]))]);
+}
+/// The three numbers each hand's middle finger moves in a headset: a formula's "… Min X, Y, Z" for the left hand and "… Max X, Y, Z" for the right,
+/// which is what the app gives its Kleinian. `[{ hand, name, indices, low, high }]`
+function heldBy(controls) {
+  const groups = new Map();
+  for (const [index, name, low, high] of controls) {
+    const m = /^(.*?)[\s._-]*([XYZ])$/i.exec(name.trim()); if (!m || !(index < 16) || !(low < high)) continue;
+    const group = groups.get(m[1]) ?? groups.set(m[1], { name: m[1], indices: [], low, high }).get(m[1]); group.indices['xyz'.indexOf(m[2].toLowerCase())] = index; group.low = Math.min(group.low, low); group.high = Math.max(group.high, high);
+  }
+  const whole = [...groups.values()].filter((g) => [0, 1, 2].every((k) => g.indices[k] !== undefined)), find = (word) => whole.find((g) => new RegExp(`\\b${word}(s|imum)?\\b`, 'i').test(g.name));
+  return [['left', find('min')], ['right', find('max')]].filter(([, g]) => g).map(([hand, g]) => ({ hand, ...g }));
 }
 
 /// The files a formula calls, then its own, as one source. A file names the ones it needs, or, from before files did that, simply calls them.
