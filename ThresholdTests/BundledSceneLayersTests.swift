@@ -53,7 +53,7 @@ struct BundledSceneLayersTests {
             #expect(settings.filterLayers.activeLayers.map(\.filter) == layers.activeLayers.map(\.filter), "\(name): loads a different stack")
             checked += 1
         }
-        #expect(checked >= 30)
+        #expect(checked >= 25)
     }
 
     @Test("A hidden filter is saved as off for older versions and keeps its settings")

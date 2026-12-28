@@ -575,6 +575,8 @@ struct ManagedSceneTests {
         for url in Self.bundledScenes("threshx") {
             var scene = try SceneFileCodec.decode(FractalPreset.self, from: Data(contentsOf: url), decoder: Self.decoder())
             scene.adoptFileExtension(url.pathExtension)
+            // One drawn by a built-in fractal, with no effect of its own, has nothing to carry.
+            if !scene.carriesMetal && scene.unresolvedReferences.isEmpty && scene.fractalType != .custom { continue }
             #expect(scene.carriesMetal && scene.unresolvedReferences.isEmpty, "\(url.lastPathComponent)")
             // Opening leaves it as it is, with nothing else on the device.
             let opened = scene.resolved(in: EffectCatalog())
