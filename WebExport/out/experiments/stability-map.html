@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stability map</title>
+<meta name="description" content="A live map of the numbers behind any Threshold fractal: where the shape is calm, and where a small nudge changes it.">
+<link rel="icon" type="image/png" href="../media/favicon-64.png">
+<style>
+:root{color-scheme:dark;--bg:#0c0d10;--ink:#f1f1ee;--dim:#a4a7ae;--line:#2b2e35;--field:#1a1c21;--hot:#ff6a4d;--cool:#45d6b5}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1560px;margin:auto;padding:16px;display:grid;gap:18px 26px;grid-template-columns:minmax(0,1fr)}
+h1{font-size:32px;line-height:1.05;margin:0 0 4px;font-weight:650}h2{font-size:17px;margin:0 0 6px;font-weight:600}p{margin:0;color:var(--dim);max-width:70ch}
+button,select{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 13px;cursor:pointer}
+button:hover,select:hover{border-color:#5a5f6b}button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
+canvas{display:block;width:100%}
+.view{position:relative;aspect-ratio:4/3;max-height:56vh;width:100%;border-radius:10px;overflow:hidden;background:#000}
+.keep{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 0 4px}.left :is(button,select,input){scroll-margin-top:62vh}
+.view canvas{height:100%;touch-action:pan-y;cursor:grab}.view canvas:active{cursor:grabbing}
+#say{margin:10px 0;min-height:1.45em;color:var(--ink);max-width:none}#say b{color:var(--hot);font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}.row select{flex:1 1 200px}
+.play input{flex:1 1 140px}
+.s{display:grid;grid-template-columns:104px minmax(0,1fr) 56px;gap:10px;align-items:center;height:42px}
+.s label{font-size:14px}.s label small{display:block;color:var(--dim);font-size:13px;line-height:1}
+.s output{font-size:14px;font-variant-numeric:tabular-nums;text-align:right}
+.t{position:relative;height:30px}.t canvas{height:30px;border-radius:5px}
+.t input{position:absolute;inset:0;width:100%;height:100%;margin:0;background:none;appearance:none;-webkit-appearance:none;cursor:ew-resize;touch-action:pan-y}
+.t input::-webkit-slider-runnable-track{height:30px;background:none}.t input::-moz-range-track{height:30px;background:none}
+.t input::-webkit-slider-thumb{-webkit-appearance:none;width:8px;height:30px;border-radius:4px;background:var(--hot);border:2px solid var(--bg)}
+.t input::-moz-range-thumb{width:4px;height:26px;border-radius:4px;background:var(--hot);border:2px solid var(--bg)}
+#scrub{accent-color:var(--hot);height:44px}
+#grid{display:grid;grid-template-columns:62px repeat(7,minmax(0,1fr));gap:4px;margin-top:10px}
+#grid>button{padding:0;min-height:0;border:0;border-radius:3px;aspect-ratio:1;overflow:hidden;background:var(--field)}
+#grid>button canvas{height:100%}#grid>button[aria-pressed=true]{outline:2px solid var(--ink)}
+#grid span{font-size:13px;color:var(--dim);align-self:center;line-height:1.1}#grid .c{text-align:center;align-self:start}
+#big{grid-column:5/9;grid-row:1/4;display:flex;flex-direction:column;padding-left:14px}
+#big div{flex:1;position:relative;min-height:0}#big canvas{position:absolute;inset:0;height:100%;border-radius:6px;cursor:crosshair;touch-action:none}
+#note{grid-column:6/9;grid-row:4/6;padding:10px 0 0 14px;font-size:14px;color:var(--dim)}
+#bar{height:10px;border-radius:5px;margin:4px 0;background:linear-gradient(90deg,#15161a,#0e3d7e,#1b64be,#338ced,#84b9f3,#fff)}.ends{display:flex;justify-content:space-between}
+.how{border-top:1px solid var(--line);padding-top:16px;margin-top:18px;font-size:15px;display:grid;gap:8px 30px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}.zoom button{width:44px;font-size:20px;padding:0;background:#1a1c21d0}
+[hidden]{display:none!important}.tabs{margin-bottom:12px}#cloud{height:100%;touch-action:none;cursor:grab}.d{aspect-ratio:1;max-height:min(72vh,760px)}
+#where{font-size:19px;font-weight:600;color:var(--ink);margin:0 0 8px;font-variant-numeric:tabular-nums}#pass{accent-color:var(--hot);width:100%;height:44px;margin:0}.ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--dim);margin:-6px 4px 10px}
+#dbar{height:10px;border-radius:5px;margin:12px 0 4px;background:linear-gradient(90deg,#0c0d10,#123c66 25%,#2a7fa8 45%,#6fd0b4 65%,#f2e9a8 85%,#fff)}.thin{display:flex;gap:10px;align-items:center;flex:1 1 220px;font-size:14px}.thin input{flex:1;accent-color:var(--hot);height:44px}
+@media(min-width:1080px){main{grid-template-columns:minmax(0,9fr) minmax(0,11fr)}header{grid-column:1/-1}}
+@media(max-width:620px){#grid{grid-template-columns:58px repeat(7,minmax(0,1fr));gap:3px}#big{grid-column:1/-1;grid-row:1;padding:0;height:300px;margin-bottom:10px}#note{grid-column:1/-1;grid-row:2;padding:0 0 12px}#grid .c,#grid span{font-size:13px}.s{grid-template-columns:86px minmax(0,1fr) 48px}.s.many{grid-template-columns:22px 80px minmax(0,1fr) 46px}}
+#spot{position:absolute;width:26px;height:26px;margin:-13px;border:2px solid var(--cool);border-radius:50%;box-shadow:0 0 0 2px #0009;pointer-events:none}
+#why{position:absolute;left:8px;bottom:8px;max-width:calc(100% - 122px);padding:5px 10px;border-radius:8px;background:#0c0d10d0;font-size:14px;line-height:1.35;pointer-events:none}#why b{color:var(--cool);font-weight:600}
+.s.on .t::after{content:"";position:absolute;left:0;bottom:-5px;height:4px;border-radius:2px;width:calc(var(--k)*100%);background:var(--cool)}.s.on label,.s.on output{opacity:calc(.45 + .55*min(1,var(--k)*2.5))}
+.path{margin:14px 0 8px}.path label{font-size:14px;color:var(--dim)}.path select{flex:none;margin-left:4px}#draw[aria-pressed=true]{background:#ffd166;border-color:#ffd166}#pathsay{min-height:1.45em;font-size:15px}button:disabled{opacity:.45;cursor:default}
+#peek{position:fixed;left:0;top:0;z-index:9;width:240px;pointer-events:none;background:var(--field);border:1px solid #5a5f6b;border-radius:8px;overflow:hidden;box-shadow:0 8px 26px #000a}#peek span{display:block;padding:5px 9px 6px;font-size:13px;line-height:1.3;font-variant-numeric:tabular-nums}
+.back{margin-bottom:6px}.back a{color:#ff8aab;display:inline-block;padding:8px 0}.s.many{grid-template-columns:24px 104px minmax(0,1fr) 56px}.s input[type=checkbox]{width:20px;height:20px;accent-color:var(--ink);margin:0}#problem{color:#ffb39f}.wide{display:flex;gap:10px;align-items:center;flex:1 1 300px;font-size:14px}.wide input{flex:1;accent-color:var(--hot);height:44px}.wide output{min-width:92px;font-variant-numeric:tabular-nums}
+#grid.few{grid-template-columns:62px repeat(var(--n),minmax(0,120px)) minmax(0,1fr)}#grid.few #big{grid-column:1/-1;grid-row:1;padding:0;height:min(46vh,420px);margin-bottom:6px}#grid.few #note{grid-column:1/-1;grid-row:2;padding:0 0 12px}
+/* One column: the preview belongs to the whole page, so it stays above the maps as well */
+@media(max-width:1079px){main{display:block}header{margin-bottom:8px}.left{display:contents}.left+section{margin-top:18px}.keep .view{aspect-ratio:auto;height:max(34svh,150px);max-height:none}main :is(button,select,input){scroll-margin-top:calc(max(34svh,150px) + 20px)}.d{max-height:58svh}}
+</style>
+</head><body><main>
+<header><p class="back"><a href="../#experiments">Experiments</a></p><h1>Stability map</h1><p>Every fractal is a formula and a few numbers. Move any of them and every map redraws around the new spot. Dark is calm, bright means a small nudge changes the shape a lot.</p></header>
+<section class="left">
+<div class="keep"><div class="view"><canvas id="view" tabindex="0" aria-label="The fractal at the current numbers. Drag or use the arrow keys to look around. Click, or press Enter for the middle, to see which sliders shape that part."></canvas><i id="spot" hidden></i><div id="why" role="status"></div><div class="zoom"><button id="in" aria-label="Zoom in">+</button><button id="out" aria-label="Zoom out">−</button></div></div></div>
+<p id="say">Reading the scenes…</p><p id="problem" role="status"></p>
+<div class="row"><select id="scene" aria-label="Scene" data-start="A Space Ring Odyssey"></select><button id="open">Open a file</button><input type="file" id="file" accept=".thresh,.threshx" hidden><button id="calm">Find a calmer spot</button><button id="undo">Undo</button><button id="copy">Copy numbers</button></div>
+<div class="row play"><button id="go" disabled>Play your morph</button><input type="range" id="scrub" min="0" max="1" step="0.001" value="0" aria-label="Place along the morph"></div>
+<div id="sliders"></div>
+</section>
+<section>
+<div id="mapview"><h2><span id="which">Every pair of numbers.</span> Point at a map to see the shape there. Pick a small map to enlarge it, then drag on the large one.</h2><div class="row"><label class="wide" for="wide">Range of the others<input type="range" id="wide" min="0" max="1" step="0.01" value="0"><output id="wideis" for="wide">one value</output></label><button id="mean" aria-pressed="true">Average</button><button id="worst" aria-pressed="false">Worst case</button></div>
+<div class="row path"><button id="draw" aria-pressed="false">Draw a morph</button><button id="wipe" disabled>Clear</button><label for="secs">Length <select id="secs"><option value="10">10 seconds</option><option value="20" selected>20 seconds</option><option value="40">40 seconds</option><option value="90">90 seconds</option></select></label><button id="save" disabled>Save for the app</button></div>
+<p id="pathsay" role="status"></p>
+<div id="grid"></div>
+<div class="how">
+<p>Each small map changes two numbers and holds the others where the sliders are. A bright line straight up or across is a cliff that depends on one number. A slanted one depends on both together.</p>
+<p>Range of the others widens that: the map then tries many values of the other numbers around where they stand, up to their whole range. Average shows how rough a spot usually is. Worst case keeps every cliff that any of them hits. The maps sharpen while you wait.</p>
+<p>Brightness compares small pictures of the shape from neighbouring settings. 100% is how much two unrelated settings of this formula differ, measured for each scene. <span id="how"></span> Grey means the view is almost all empty or almost all solid. Shapes made of very thin lines read rougher than they are, because the small pictures miss parts of them.</p>
+<p>Thin lines on the large map mark places where a number does nothing. Sideways lines mean that moving sideways changes nothing there, upright lines the same for moving up or down. Formulas have limits inside them, and a number can drop out because of where the others stand. Widen the range to see whether it wakes up.</p>
+<p>The strip behind each slider is the same measure for that number alone. A formula with more than eight numbers shows the eight that matter most here. Tick others to swap them in.</p>
+<p>A morph you draw can cross several maps: draw on one, pick another, and draw on from there. It plays so that the picture changes at an even pace, slowly at the cliffs. The saved file opens in Threshold. It keeps the scene's named color set, its lights and its space transforms, but not custom colors or surface effects.</p>
+</div>
+</div>
+</section>
+</main>
+<div id="peek" hidden aria-hidden="true"><canvas width="240" height="180"></canvas><span></span></div>
+<script type="module">
+import { Library } from '../vr/repo.js?v=';
+import { readScene, unpack } from '../vr/scene-file.js?v=';
+import { distanceOf } from '../vr/shader.js?v=';
+import { Renderer } from '../vr/renderer.js?v=';
+const $=i=>document.getElementById(i),MOST=8,FEW=250;   
+// The numbers of the formula that is open: names, ranges, and which of its 16 places each one has
+let TOP=30,scaled=-1;   // the brightest color, in % of a different picture per 1% of a slider: set from each scene's own maps
+let K=0,NAMES=[],LONG=[],LO=[],HI=[],AT=[],scene=null,body=null,chosen=[];
+const toU=p=>AT.map((a,i)=>(p[a]-LO[i])/(HI[i]-LO[i])),toP=u=>{const p=Float32Array.from(scene.parameters);u.forEach((v,i)=>p[AT[i]]=LO[i]+v*(HI[i]-LO[i]));return p;},clamp=(x,a=0,b=1)=>Math.min(Math.max(x,a),b),valueOf=(u,i)=>LO[i]+u[i]*(HI[i]-LO[i]);
+let ROUTES=[[]];
+const S={u:[],zoom:1,yaw:0,pitch:0,ax:0,ay:1,route:-1,at:0,playing:false,dir:1,wide:0,worst:false};
+let version=1,moved=0,past=[];
+
+// ── Shaders around the scene's own distance, as the viewer writes it. knob[] holds the formula's numbers. ──
+const VERT=`#version 300 es
+void main(){gl_Position=vec4(vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.,0,1);}`;
+const LIVE=new Map(Array.from({length:16},(_,i)=>[i,`knob[${i}]`]));
+function shaders(scene){const d=distanceOf({...scene,live:LIVE,gathersPasses:0}),F=d.march.entry('marchAll'),HEAD=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;
+float knob[16];
+${d.glsl}
+uniform vec3 eye;uniform vec4 viewer,clearing;uniform float reach,first,far,metre;uniform int front;uniform float base[16];
+uniform float near;uniform vec4 frame;
+// How near the first surface is: 1 at the nearest parts of the scene, 0 for nothing
+float nearness(vec3 rd,float loose,int most){m_Frame f=m_Frame(viewer,clearing,reach);float t=first,tear,e;int level;
+  for(int i=0;i<most&&t<far;i++){e=${F}(eye+t*rd,f,level,tear);if(e<loose*t)return min(near*metre/t,1.);t+=${scene.tears?'min(e,tear+.25*loose*t+1e-5)':'e'};}return 0.;}
+`;
+return{
+// One tile a setting: six tiny pictures around the viewer, or, where nearly all there is stands in front, one picture ahead
+tiles:HEAD+`uniform int strips,ax,ay,F;uniform ivec2 n;uniform float lo[16],hi[16];uniform sampler2D list;out vec4 o;
+void main(){ivec2 g=ivec2(gl_FragCoord.xy),T=ivec2(3*F,2*F),c=g/T,s=g-c*T;ivec2 f=s/F;vec2 uv=(vec2(s-f*F)+.5)/float(F)*2.-1.;int face=f.y*3+f.x;
+  float x=(float(c.x)+.5)/float(n.x),y=(float(c.y)+.5)/float(n.y);
+  for(int i=0;i<16;i++){knob[i]=base[i];if(strips==2)knob[i]=texelFetch(list,ivec2(i,c.y*n.x+c.x),0).r;else if(strips==1){if(i==int(texelFetch(list,ivec2(c.y,0),0).r))knob[i]=mix(lo[i],hi[i],x);}else{if(i==ax)knob[i]=mix(lo[i],hi[i],x);if(i==ay)knob[i]=mix(lo[i],hi[i],y);}}
+  vec3 d=face==0?vec3(uv,-1):face==1?vec3(1,uv.y,uv.x):face==2?vec3(-uv.x,uv.y,1):face==3?vec3(-1,uv.y,-uv.x):face==4?vec3(uv.x,1,uv.y):vec3(uv.x,-1,-uv.y);
+  if(front==1)d=vec3(frame.xy+((vec2(s)+.5)/vec2(T)*2.-1.)*frame.zw,-1.);
+  o=vec4(nearness(normalize(d),front==1?.014*frame.z:.03,front==1?160:110),0,0,1);}`,
+patch:HEAD+`uniform sampler2D list;uniform vec2 at,wide;uniform mat3 look;out vec4 o;
+void main(){ivec2 g=ivec2(gl_FragCoord.xy),c=g/24;vec2 p=(at+(vec2(g-c*24)+.5)/12.*wide.y-wide.y)*vec2(wide.x,1.)*.57735;for(int i=0;i<16;i++)knob[i]=texelFetch(list,ivec2(i,c.x),0).r;o=vec4(nearness(look*normalize(vec3(p,-1.)),.0015,320),0,0,1);}`};}
+// The change between neighbouring settings, in % of a completely different picture for 1% of a slider
+const DIFF=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;uniform sampler2D tiles;uniform int strips,F;uniform ivec2 n;uniform float unlike;out vec4 o;
+void main(){ivec2 c=ivec2(gl_FragCoord.xy),T=ivec2(3*F,2*F),dx=ivec2(c.x+1<n.x?1:-1,0),dy=ivec2(0,c.y+1<n.y?1:-1);float x=0.,y=0.,wall=0.,hit=0.;
+  for(int j=0;j<T.y;j++)for(int i=0;i<T.x;i++){ivec2 q=ivec2(i,j);float v=texelFetch(tiles,c*T+q,0).r;x+=abs(v-texelFetch(tiles,(c+dx)*T+q,0).r);if(strips==0)y+=abs(v-texelFetch(tiles,(c+dy)*T+q,0).r);if(v>.999)wall++;if(v>0.)hit++;}
+  float m=float(T.x*T.y);vec2 r=vec2(x,y)/m/unlike*vec2(n);o=vec4(length(r),max(clamp((wall/m-.85)/.1,0.,1.),clamp((.03-hit/m)/.02,0.,1.)),x>0.,strips==1||y>0.);}`;
+
+const canvas=$('view'),gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
+if(!gl||!gl.getExtension('EXT_color_buffer_float')){$('say').textContent='This browser cannot draw the map: it needs WebGL 2 with float textures.';throw Error('No WebGL 2');}
+const renderer=new Renderer(gl);
+function program(frag){const p=gl.createProgram();for(const [k,s] of [[gl.VERTEX_SHADER,VERT],[gl.FRAGMENT_SHADER,frag]]){const h=gl.createShader(k);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h);}
+  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));const at={};return{p,at:k=>at[k]??=gl.getUniformLocation(p,k)};}
+let tiles=null,patch=null,ready=null,unlike=.35,front=0,near=1.2,win=[0,0,.866,.577],aimed=0;const diff=program(DIFF),TW=3456,TH=2304;
+const target=(f,w,h)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,f,w,h);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);const b=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,b);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,b};};
+const atlas=target(gl.R16F,TW,TH),small=target(gl.RGBA32F,128,96),listed=target(gl.R32F,16,1024),pbo=gl.createBuffer();gl.bindBuffer(gl.PIXEL_PACK_BUFFER,pbo);gl.bufferData(gl.PIXEL_PACK_BUFFER,128*96*16,gl.STREAM_READ);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);const none=gl.createVertexArray();
+function settings(list){const d=new Float32Array(16*list.length);list.forEach((p,i)=>d.set(p,16*i));gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,listed.t);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,16,list.length,gl.RED,gl.FLOAT,d);gl.activeTexture(gl.TEXTURE0);}
+
+// ── The viewer stands where the app's camera does, 3 in front of the origin, and resizes the scene around its own middle ──
+function camera(){const m=1/S.zoom,c=scene.clearing,mid=scene.position,eye=[0,0,3].map((v,i)=>mid[i]+(v-mid[i])*m),radius=c?c.radius*m:0,fade=c?Math.max(c.fade*m,1e-4):0;return{m,eye,radius,fade,squareness:c?.squareness??0,strength:c?.strength??0,reach:(radius*(c?.squareness>0?Math.sqrt(3):1)+2*fade)**2};}
+function common(g,c,p){gl.useProgram(g.p);gl.bindVertexArray(none);gl.disable(gl.BLEND);gl.uniform3fv(g.at('eye'),c.eye);gl.uniform4f(g.at('viewer'),...c.eye,0);gl.uniform4f(g.at('clearing'),c.radius,c.squareness,c.fade,c.strength);gl.uniform1f(g.at('reach'),c.reach);gl.uniform1f(g.at('metre'),c.m);gl.uniform1f(g.at('near'),near);gl.uniform4f(g.at('frame'),...win);
+  gl.uniform1f(g.at('first'),Math.max(c.radius,.02*c.m));gl.uniform1f(g.at('far'),Math.min(scene.far,60)*Math.max(c.m,1));gl.uniform1i(g.at('front'),front);gl.uniform1fv(g.at('base'),p);gl.uniform1i(g.at('list'),1);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,listed.t);gl.activeTexture(gl.TEXTURE0);}
+const turnTo=(yaw=S.yaw,pitch=S.pitch)=>{const a=Math.cos(yaw),b=Math.sin(yaw),c=Math.cos(pitch),e=Math.sin(pitch);return[a,0,-b,b*e,c,a*e,b*c,-e,a*c];};
+/// The scene as the website's viewer draws it, with its own colors, for any numbers
+function picture3D(u,size,to){const l=turnTo(),c=camera(),h=Math.tan(Math.PI/6),w=h*to.width/to.height;ready.scene.parameters=toP(u);gl.disable(gl.SCISSOR_TEST);renderer.draw(ready,{eye:c.eye,viewer:c.eye,right:l.slice(0,3),up:l.slice(3,6),forward:l.slice(6).map(v=>-v),window:[-w,-h,2*w,2*h],metre:c.m},size,to,{steps:FEW});gl.bindVertexArray(none);}
+function drawView(scale){const d=Math.min(devicePixelRatio||1,2),w=Math.max(2,Math.round(canvas.clientWidth*d)),h=Math.max(2,Math.round(canvas.clientHeight*d));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+  picture3D(S.u,[Math.max(2,Math.round(w*scale)),Math.max(2,Math.round(h*scale))],{frame:null,x:0,y:0,width:w,height:h});}
+
+// ── The maps. Each is made anew when the numbers that it holds still have changed. ──
+let maps=[];
+const place=()=>[scene.name,serial,S.zoom.toFixed(3),front,S.wide].join();let serial=0;
+// The numbers that a map holds, by themselves for its first look and then anywhere in the chosen range around them. The same places for every map.
+const spread=(k,i)=>{let f=0,b=1,n=k;const base=[2,3,5,7,11,13,17,19,23,29,31,37,41,43,47,53][i];while(n){b/=base;f+=b*(n%base);n=Math.floor(n/base);}return f-.5;};
+const looks=()=>S.wide?32:1,held=k=>k?S.u.map((v,i)=>{const w=S.wide,lo=clamp(v-w/2,0,1-w);return lo+w*(spread(k,i)+.5);}):S.u;
+function want(m){if(m.big){m.ax=S.ax;m.ay=S.ay;}const h=S.u.map((x,i)=>!m.strips&&(i===m.ax||i===m.ay)||S.wide>=1?'':x.toFixed(4)).join();return[place(),h,m.ax,m.ay].join('/');}
+let job=null,budget=120000,round=0;
+function next(){if(front&&aimed!==S.zoom)aim();const now=performance.now();let best=null,score=0;for(const m of maps){const k=want(m),stale=m.done!==k,rough=m.n<looks()||m.big&&!S.wide&&m.F2!==9;if(!stale&&!rough)continue;
+    const age=now-(m.when||0),v=stale?1e6+m.weight*(age+1):(now-moved>400?m.weight*2/(1+m.n):0);if(v>score){score=v;best=m;}}
+  if(!best)return null;const k=want(best),again=best.done===k,F=best.big&&again&&!S.wide?9:best.F,look=again&&S.wide?best.n:0;return{m:best,k,F,look,ax:best.ax??0,ay:best.ay??0,c:camera(),p:toP(held(look)),y:0,W:best.nx*3*F,H:best.ny*2*F};}
+function rescale(){   // once a scene's maps are all there, so that its cliffs stand out whatever its formula
+  const key=serial+'/'+S.wide+S.worst;if(scaled===key||maps.length<2||maps.some(m=>m.done!==want(m)))return;scaled=key;const v=[];for(const m of maps)if(!m.strips)for(let i=0;i<m.data.length;i+=m.big?48:4)v.push(m.data[i]);v.sort((a,b)=>a-b);
+  const x=v[Math.floor(v.length*.96)],step=[2,5,10,15,20,30,40,60,80,100].find(t=>t>=x)??130;if(step!==TOP){TOP=step;for(const m of maps)if(m.data)picture(m);repaint();}legend();}
+const legend=()=>{const e=$('top');if(e)e.textContent=TOP+'% a nudge';};
+function work(){   // a share of the current map, no more than the budget of rays
+  if(!job)job=next();rescale();if(!job)return false;const j=job,m=j.m;
+  if(j.sync){if(gl.clientWaitSync(j.sync,0,0)===gl.TIMEOUT_EXPIRED)return true;gl.deleteSync(j.sync);const d=new Float32Array(m.nx*m.ny*4);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,pbo);gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,d);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
+    if(j.look&&m.done===j.k){m.n++;for(let i=0;i<d.length;i++){m.sum[i]+=d[i];if(i%4===0&&d[i]>m.max[i])m.max[i]=d[i];}}else{m.n=1;m.sum=d.slice();m.max=d.slice();}summed(m);m.done=j.k;m.when=performance.now();m.dx=j.ax;m.dy=j.ay;m.F2=j.F;picture(m);job=null;paint(m);if(m.strips)tell();round++;return true;}
+  const h=Math.min(Math.max(1,Math.floor(budget/j.W)),j.H-j.y);gl.bindFramebuffer(gl.FRAMEBUFFER,atlas.b);gl.viewport(0,0,j.W,j.H);gl.enable(gl.SCISSOR_TEST);gl.scissor(0,j.y,j.W,h);
+  if(m.strips&&j.y===0)settings([Float32Array.from({length:16},(_,i)=>AT[i]??0)]);common(tiles,j.c,j.p);const u=k=>tiles.at(k);gl.uniform1i(u('strips'),m.strips?1:0);gl.uniform1i(u('ax'),AT[j.ax]);gl.uniform1i(u('ay'),AT[j.ay]);gl.uniform1i(u('F'),j.F);gl.uniform2i(u('n'),m.nx,m.ny);gl.uniform1fv(u('lo'),lows);gl.uniform1fv(u('hi'),highs);gl.drawArrays(gl.TRIANGLES,0,3);j.y+=h;
+  if(j.y>=j.H){gl.disable(gl.SCISSOR_TEST);gl.bindFramebuffer(gl.FRAMEBUFFER,small.b);gl.viewport(0,0,m.nx,m.ny);gl.useProgram(diff.p);gl.bindTexture(gl.TEXTURE_2D,atlas.t);gl.uniform1i(diff.at('strips'),m.strips?1:0);gl.uniform1i(diff.at('F'),j.F);gl.uniform1f(diff.at('unlike'),unlike);gl.uniform2i(diff.at('n'),m.nx,m.ny);gl.drawArrays(gl.TRIANGLES,0,3);
+    // n settings span the slider, so a step is 100/n % of it
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER,pbo);gl.readPixels(0,0,m.nx,m.ny,gl.RGBA,gl.FLOAT,0);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);j.sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();}
+  return true;}
+let lows=[],highs=[];const summed=m=>{const d=m.data=new Float32Array(m.sum.length);for(let i=0;i<d.length;i++)d[i]=i%4===0&&S.worst?m.max[i]:m.sum[i]/m.n;};
+const RAMP=[[21,22,26],[14,61,126],[27,100,190],[51,140,237],[132,185,243],[255,255,255]];
+function picture(m){const im=new ImageData(m.nx,m.ny);for(let y=0;y<m.ny;y++)for(let x=0;x<m.nx;x++){const i=4*(y*m.nx+x),o=4*((m.strips?y:m.ny-1-y)*m.nx+x),v=clamp(m.data[i]/TOP)*5,k=Math.min(Math.floor(v),4),f=v-k,dull=m.data[i+1];
+    for(let c=0;c<3;c++){const q=RAMP[k][c]+(RAMP[k+1][c]-RAMP[k][c])*f;im.data[o+c]=q+(74-q)*dull*(1-clamp(v/2));}im.data[o+3]=255;}
+  m.off??=Object.assign(document.createElement('canvas'),{width:m.nx,height:m.ny});m.off.getContext('2d').putImageData(im,0,0);}
+
+// ── Drawing the maps with where you are, the scenes and the routes ──
+const rowOf=Object.assign(document.createElement('canvas'),{width:128,height:1});
+function fit(c){const d=Math.min(devicePixelRatio||1,2),w=Math.round(c.clientWidth*d),h=Math.round(c.clientHeight*d);if(c.width!==w||c.height!==h){c.width=w;c.height=h;}const g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);return[g,c.clientWidth,c.clientHeight];}
+// Thin lines where moving along them changes nothing at all: that number has dropped out of the formula there, for every look so far
+function idle(m,g,w,h){if(!m.data||m.dx!==S.ax||m.dy!==S.ay)return;const sx=w/m.nx,sy=h/m.ny,dead=(x,y,k)=>x<m.nx&&y<m.ny&&m.data[4*(y*m.nx+x)+k]===0&&m.data[4*(y*m.nx+x)+1]<.5;g.beginPath();
+  for(const[k,A,B,step]of[[2,m.ny,m.nx,Math.ceil(9/sy)],[3,m.nx,m.ny,Math.ceil(9/sx)]])for(let a=step>>1;a<A;a+=step)for(let b=0,from=-1;b<=B;b++){const on=b<B&&(k===2?dead(b,a,2):dead(a,b,3));if(on&&from<0)from=b;if(!on&&from>=0){if(b-from>2){if(k===2){const y=h-(a+.5)*sy;g.moveTo(from*sx,y);g.lineTo(b*sx,y);}else{const x=(a+.5)*sx;g.moveTo(x,h-from*sy);g.lineTo(x,h-b*sy);}}from=-1;}}
+  g.strokeStyle='rgba(255,209,102,.38)';g.lineWidth=1;g.stroke();}
+function paint(m){
+  if(m.strips){if(m.off)for(let i=0;i<K;i++){const[g,w,h]=fit(strips[i]);rowOf.getContext('2d').drawImage(m.off,0,i,m.nx,1,0,0,m.nx,1);g.drawImage(rowOf,0,0,m.nx,1,0,0,w,h);}return;}
+  if(!m.c?.clientWidth)return;const[g,w,h]=fit(m.c),X=m.big?S.ax:m.ax,Y=m.big?S.ay:m.ay;g.fillStyle='#1a1c21';g.fillRect(0,0,w,h);if(m.off&&m.dx===X&&m.dy===Y)g.drawImage(m.off,0,0,w,h);
+  if(m.big)idle(m,g,w,h);
+  ROUTES.forEach((r,k)=>{if(!r.length)return;g.beginPath();r.forEach((u,i)=>g[i?'lineTo':'moveTo'](u[X]*w,(1-u[Y])*h));g.strokeStyle='#ffd166';g.lineWidth=m.big?2:1.2;g.stroke();g.globalAlpha=1;});
+  const x=S.u[X]*w,y=(1-S.u[Y])*h,r=m.big?7:3.5;g.beginPath();g.arc(x,y,r,0,7);g.fillStyle='#ff6a4d';g.fill();g.lineWidth=2;g.strokeStyle='#0c0d10';g.stroke();
+  if(m.big){g.globalAlpha=.35;g.strokeStyle='#fff';g.lineWidth=1;g.beginPath();g.moveTo(x,0);g.lineTo(x,y-9);g.moveTo(x,y+9);g.lineTo(x,h);g.moveTo(0,y);g.lineTo(x-9,y);g.moveTo(x+9,y);g.lineTo(w,y);g.stroke();g.globalAlpha=1;}}
+const off=i=>{const j=LONG.indexOf(LONG[i].replace(/\bMin\b/,'Max'));return j>=0&&j!==i&&valueOf(S.u,i)>=valueOf(S.u,j);};   // a minimum that is over its own maximum
+function tell(){const m=maps[0];if(!m?.data)return;const r=S.u.map((x,i)=>m.data[4*(i*m.nx+clamp(Math.floor(x*m.nx),0,m.nx-1))]),k=r.indexOf(Math.max(...r)),e=$('say'),v=r[k];S.rate=v;const grey=S.u.filter((x,i)=>m.data[4*(i*m.nx+clamp(Math.floor(x*m.nx),0,m.nx-1))+1]>.5).length;
+  if(v<.1){e.textContent=grey>K/2?'There is little to compare here. The view is almost empty, or you are inside the shape and see only the cut around you. The map compares distances, not colors. Move a slider out of the grey.':'Calm here. A 1% nudge of any number changes next to nothing.';return;}
+  e.replaceChildren(v<2?'Calm here. ':v<8?'Fairly steady here. ':'Near a cliff. ',document.createTextNode(`Moving ${LONG[k]} by 1% changes the picture by about `),Object.assign(document.createElement('b'),{textContent:(v<10?v.toFixed(1):v>100?'100':Math.round(v))+'%'}),`, the most of any of the ${K}.`,S.wide?' That is over the range you chose for the others.':'');}
+
+// ── Controls ──
+let strips=[],rowsOf=[],big=null,watcher=null;
+const narrow=matchMedia('(max-width:620px)'),shift=()=>{for(const e of $('grid').querySelectorAll('button,span[data-r],.c')){e.dataset.g??=e.style.gridRow.split(' ')[0];e.style.gridRow=+e.dataset.g+(narrow.matches?2:0);}};narrow.addEventListener('change',shift);
+function layout(){const many=K>MOST;$('sliders').innerHTML=LONG.map((n,i)=>`<div class="s${many?' many':''}">${many?`<input type="checkbox" id="m${i}" aria-label="Show ${n} in the maps">`:''}<label for="p${i}">${n}<small id="o${i}"></small></label><div class="t"><canvas></canvas><input type="range" id="p${i}" min="${LO[i]}" max="${HI[i]}" step="${(HI[i]-LO[i])/4000}"></div><output id="v${i}" for="p${i}"></output></div>`).join('');
+  strips=[...document.querySelectorAll('.t canvas')];rowsOf=[...document.querySelectorAll('.s')];
+  for(let i=0;i<K;i++){const e=$('p'+i);let held=false;e.oninput=()=>{if(!held){keep();held=true;}leave();S.u[i]=clamp((+e.value-LO[i])/(HI[i]-LO[i]));sync();};e.onchange=()=>held=false;if(many)$('m'+i).onchange=ev=>{if(ev.target.checked)chosen=[...chosen,i].slice(-MOST);else if(chosen.length>2)chosen=chosen.filter(j=>j!==i);squares();};}
+  maps=[{id:'strips',strips:1,nx:128,ny:K,F:8,weight:6,n:0}];squares();}
+function squares(){chosen.sort((a,b)=>a-b);const n=chosen.length,old=new Map(maps.map(m=>[m.id,m]));if(!chosen.includes(S.ax)||!chosen.includes(S.ay)||S.ax===S.ay)[S.ax,S.ay]=chosen;if(K>MOST)for(let i=0;i<K;i++)$('m'+i).checked=chosen.includes(i);
+  $('which').textContent=n<K?`Every pair of the ${n} numbers that are ticked.`:'Every pair of numbers.';$('mapview').hidden=n<2;job=null;maps=[maps[0]];if(n<2)return;
+  // The large map takes the empty corner of the triangle, or a place above it where the corner is small
+  let html='<div id="big"><h2 id="bigname"></h2><div><canvas tabindex="0" aria-label="Large map. Drag, or use the arrow keys, to move two numbers."></canvas></div></div><div id="note"><div id="bar"></div><div class="ends"><span>calm</span><span id="top"></span></div><span>A nudge is 1% of a slider.</span></div>';
+  const G=$('grid');G.style.setProperty('--n',n-1);G.classList.toggle('few',n<7);const top=n<7?2:0;
+  for(let r=1;r<n;r++){html+=`<span style="grid-row:${r+top};grid-column:1" data-r="${r}">${NAMES[chosen[r]]}</span>`;for(let c=0;c<r;c++){const x=chosen[c],y=chosen[r];html+=`<button data-m="${x}-${y}" style="grid-row:${r+top};grid-column:${c+2}" aria-label="${LONG[x]} and ${LONG[y]}" title="${LONG[x]} across, ${LONG[y]} up"><canvas></canvas></button>`;}}
+  for(let c=0;c<n-1;c++)html+=`<span class="c" style="grid-row:${n+top};grid-column:${c+2}">${NAMES[chosen[c]]}</span>`;G.innerHTML=html;legend();if(n>=7)shift();
+  big=document.querySelector('#big canvas');const add=m=>{const o=old.get(m.id);maps.push(Object.assign(o&&o.done?o:m,{c:m.c}));};
+  add({id:'big',nx:128,ny:96,F:6,weight:5,big:1,n:0,c:big});for(let r=1;r<n;r++)for(let c=0;c<r;c++){const x=chosen[c],y=chosen[r],b=G.querySelector(`[data-m="${x}-${y}"]`);b.onclick=()=>{S.ax=x;S.ay=y;sync(false);};add({id:x+'-'+y,ax:x,ay:y,nx:32,ny:32,F:6,weight:1,n:0,c:b.firstChild});}
+  hands();watcher?.disconnect();watcher=new ResizeObserver(()=>repaint());watcher.observe(big);sync(false);}
+const repaint=()=>maps.forEach(m=>paint(m));
+function sync(shape=true){version++;if(shape)moved=performance.now();S.u.forEach((_,i)=>{const v=valueOf(S.u,i);$('p'+i).value=v;$('v'+i).textContent=v.toFixed(HI[i]-LO[i]<.5?4:2);$('o'+i).textContent=off(i)?'over its max':'';});if(!big)return;
+  $('bigname').textContent=`${LONG[S.ax]} across, ${LONG[S.ay]} up`;for(const b of document.querySelectorAll('[data-m]'))b.setAttribute('aria-pressed',b.dataset.m===S.ax+'-'+S.ay);
+  $('go').textContent=S.playing?'Pause':'Play your morph';$('scrub').value=S.at;$('undo').disabled=!past.length;
+  repaint();}
+const keep=()=>{past.push(JSON.stringify({u:S.u,zoom:S.zoom,route:S.route,at:S.at}));if(past.length>100)past.shift();};
+const leave=()=>{S.route=-1;S.playing=false;};
+function pick(e){const r=big.getBoundingClientRect();S.u[S.ax]=clamp((e.clientX-r.left)/r.width);S.u[S.ay]=clamp(1-(e.clientY-r.top)/r.height);sync();}
+const values=(m,e)=>{const r=m.c.getBoundingClientRect();return[clamp((e.clientX-r.left)/r.width,0,.999),clamp(1-(e.clientY-r.top)/r.height,0,.999)];};
+// Look before you move: a small fractal of the spot under the pointer, drawn off screen and read back a frame or two later
+const PW=240,PH=180,peek={want:null,busy:null,to:null,buf:null,im:new ImageData(PW,PH),e:$('peek')};
+function hover(m,e){if(e.pointerType==='touch'||e.buttons){peek.want=null;peek.e.hidden=true;return;}
+  const X=m.big?S.ax:m.ax,Y=m.big?S.ay:m.ay,[x,y]=values(m,e),u=[...S.u];u[X]=x;u[Y]=y;peek.want={u,n:(peek.n=(peek.n??0)+1)};
+  const v=m.data&&m.dx===X&&m.dy===Y?m.data[4*(Math.floor(y*m.ny)*m.nx+Math.floor(x*m.nx))]:null;peek.e.lastChild.textContent=`${NAMES[X]} ${valueOf(u,X).toFixed(2)}, ${NAMES[Y]} ${valueOf(u,Y).toFixed(2)}`+(v===null?'':`. A 1% nudge changes ${v.toFixed(v<10?1:0)}%.`);
+  const w=peek.e.offsetWidth||240,h=peek.e.offsetHeight||232,r=m.c.getBoundingClientRect(),fx=m.big&&r.left-w-10>4?r.left-w-10:e.clientX+22+w<innerWidth?e.clientX+22:e.clientX-22-w,fy=clamp(e.clientY-h/2,6,Math.max(6,innerHeight-h-6));peek.e.style.transform=`translate(${Math.round(Math.max(4,fx))}px,${Math.round(fy)}px)`;}
+const unhover=()=>{peek.want=null;peek.e.hidden=true;};
+function drawPeek(){if(peek.busy){if(gl.clientWaitSync(peek.busy.s,0,0)===gl.TIMEOUT_EXPIRED)return;gl.deleteSync(peek.busy.s);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,peek.buf);const d=new Uint8Array(PW*PH*4);gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,d);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
+    for(let y=0;y<PH;y++)peek.im.data.set(d.subarray((PH-1-y)*PW*4,(PH-y)*PW*4),y*PW*4);peek.busy=null;if(peek.want){peek.e.firstChild.getContext('2d').putImageData(peek.im,0,0);peek.e.hidden=false;}}
+  if(!peek.want||peek.want.n===peek.made)return;peek.made=peek.want.n;peek.to??=target(gl.RGBA8,PW,PH);
+  picture3D(peek.want.u,[PW,PH],{frame:peek.to.b,x:0,y:0,width:PW,height:PH});gl.bindFramebuffer(gl.FRAMEBUFFER,peek.to.b);
+  if(!peek.buf){peek.buf=gl.createBuffer();gl.bindBuffer(gl.PIXEL_PACK_BUFFER,peek.buf);gl.bufferData(gl.PIXEL_PACK_BUFFER,PW*PH*4,gl.STREAM_READ);}gl.bindBuffer(gl.PIXEL_PACK_BUFFER,peek.buf);gl.readPixels(0,0,PW,PH,gl.RGBA,gl.UNSIGNED_BYTE,0);gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);peek.busy={s:gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)};gl.flush();}
+addEventListener('scroll',unhover,{passive:true});
+function hands(){big.onpointerdown=e=>{big.setPointerCapture(e.pointerId);if(own.on){own.held=true;S.playing=false;S.route=-1;return trace(e);}keep();leave();pick(e);};
+big.onpointerup=big.onpointercancel=()=>{if(own.held){own.held=false;finish();}};
+for(const m of maps)if(m.c){m.c.addEventListener('pointermove',e=>hover(m,e));for(const k of['pointerleave','pointerdown','pointercancel'])m.c.addEventListener(k,unhover);}
+big.onpointermove=e=>{if(own.held)trace(e);else if(e.buttons)pick(e);};
+big.onkeydown=e=>{const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key];if(!d)return;e.preventDefault();if(!e.repeat)keep();leave();S.u[S.ax]=clamp(S.u[S.ax]+d[0]*.005);S.u[S.ay]=clamp(S.u[S.ay]+d[1]*.005);if(own.on){own.path.push([...S.u]);ROUTES[0]=own.path;own.late=performance.now();}sync();};
+}
+let drag=null,travel=0;canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY];travel=0;};canvas.onpointercancel=()=>drag=null;
+canvas.onpointerup=e=>{if(drag&&travel<6){const r=canvas.getBoundingClientRect();ask((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);}drag=null;};
+canvas.onpointermove=e=>{if(!drag)return;travel+=Math.abs(e.clientX-drag[0])+Math.abs(e.clientY-drag[1]);if(travel<6)return;const k=Math.PI/3/canvas.clientHeight;S.yaw+=(e.clientX-drag[0])*k;S.pitch=clamp(S.pitch+(e.clientY-drag[1])*k,-1.5,1.5);drag=[e.clientX,e.clientY];looked=moved=performance.now();version++;};
+canvas.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();return ask(.5,.5);}if(e.key==='Escape')return forget();const d={ArrowLeft:[1,0],ArrowRight:[-1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key];if(!d)return;e.preventDefault();S.yaw+=d[0]*.06;S.pitch=clamp(S.pitch+d[1]*.06,-1.5,1.5);looked=moved=performance.now();version++;};
+// What shapes this? The picked spot stays while the view stays, and is measured again when the numbers change.
+const HINT='Click the shape to see which sliders control it';let spot=null;
+const from=()=>[serial,S.zoom,S.yaw,S.pitch,canvas.clientWidth,canvas.clientHeight].join();
+function forget(){spot=null;$('spot').hidden=true;$('why').textContent=K?HINT:'';rowsOf.forEach(e=>e.classList.remove('on'));}
+function ask(x,y){spot={x,y,from:from(),key:''};measure();}
+function measure(){const C=1+2*K,W=C*24,list=[],aspect=canvas.clientWidth/canvas.clientHeight;spot.key=S.u.join();
+  for(let c=0;c<C;c++){const q=[...S.u],i=(c-1)>>1;if(c){const d=c%2?-.01:.01,v=q[i]+d;q[i]=v<0||v>1?q[i]-d:v;}list.push(toP(q));}settings(list);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,atlas.b);gl.disable(gl.SCISSOR_TEST);gl.viewport(0,0,W,24);common(patch,camera(),toP(S.u));gl.uniform2f(patch.at('at'),2*spot.x-1,1-2*spot.y);gl.uniform2f(patch.at('wide'),aspect,.09);gl.uniformMatrix3fv(patch.at('look'),false,turnTo());gl.drawArrays(gl.TRIANGLES,0,3);
+  const d=new Float32Array(W*24*4);gl.readPixels(0,0,W,24,gl.RGBA,gl.FLOAT,d);job=null;let hit=0,wall=0;const f=new Array(K).fill(0);
+  for(let y=0;y<24;y++)for(let x=0;x<24;x++){const a=d[4*(y*W+x)];if(a>0)hit++;if(a>.999)wall++;for(let c=1;c<C;c++){const b=d[4*(y*W+c*24+x)],m=Math.max(a,b);if(m>0)f[(c-1)>>1]+=Math.abs(a-b)/m/1152;}}
+  $('spot').hidden=false;$('spot').style.cssText=`left:${spot.x*100}%;top:${spot.y*100}%`;const sum=f.reduce((a,b)=>a+b),order=f.map((v,i)=>i).sort((a,b)=>f[b]-f[a]);spot.f=f;
+  const b=t=>Object.assign(document.createElement('b'),{textContent:t}),none=hit<30&&sum<.02||sum<1e-4;rowsOf.forEach((e,i)=>{e.classList.toggle('on',!none);e.style.setProperty('--k',none?0:f[i]/sum);});
+  if(none)$('why').replaceChildren(wall>500?'You are pressed against the shape here, so nothing changes. Try another part.':hit<30?'Nothing there to measure. Click on the shape.':'None of the numbers changes this part with a small nudge.');
+  else{const share=i=>Math.round(f[i]/sum*100)+'%',n=order.filter(i=>f[i]/sum>.12).slice(0,3);$('why').replaceChildren('Shaped here by ',...n.flatMap((i,k)=>[k?k===n.length-1?' and ':', ':'',b(LONG[i]),' '+share(i)]));}}
+for(const[id,z]of[['in',1.2],['out',1/1.2]])$(id).onclick=()=>{keep();S.zoom=clamp(S.zoom*z,.05,40);sync();};
+$('undo').onclick=()=>{const p=past.pop();if(p){Object.assign(S,JSON.parse(p),{playing:false});sync();}};
+$('copy').onclick=async e=>{const b=e.currentTarget,t=LONG.map((n,i)=>`${n}: ${valueOf(S.u,i).toFixed(4)}`).join('\n');try{await navigator.clipboard.writeText(t);b.textContent='Copied';}catch{b.textContent='Could not copy';}setTimeout(()=>b.textContent='Copy numbers',1500);};
+// A calmer setting close by: 64 tries around you, each nudged along all 8 numbers, then again around the best one.
+function look(rows,cols,F){const T=3*F,Q=2*F,W=cols*T,H=rows.length/cols*Q,d=new Float32Array(W*H*4);settings(rows.map(toP));gl.bindFramebuffer(gl.FRAMEBUFFER,atlas.b);gl.disable(gl.SCISSOR_TEST);gl.viewport(0,0,W,H);common(tiles,camera(),toP(S.u));job=null;
+  gl.uniform1i(tiles.at('strips'),2);gl.uniform1i(tiles.at('F'),F);gl.uniform2i(tiles.at('n'),cols,rows.length/cols);gl.drawArrays(gl.TRIANGLES,0,3);gl.readPixels(0,0,W,H,gl.RGBA,gl.FLOAT,d);
+  return rows.map((_,k)=>{const a=new Float32Array(T*Q),x0=k%cols*T,y0=Math.floor(k/cols)*Q;for(let y=0;y<Q;y++)for(let x=0;x<T;x++)a[y*T+x]=d[4*((y0+y)*W+x0+x)];return a;});}
+const apart=(a,b)=>{let x=0;for(let i=0;i<a.length;i++)x+=Math.abs(a[i]-b[i]);return x/a.length;},share=(a,f)=>a.reduce((n,v)=>n+f(v),0)/a.length;
+function trials(list){const cols=K+1,rows=list.flatMap(u=>[u,...u.map((v,i)=>u.map((w,j)=>j===i?(v+.01>1?v-.01:v+.01):w))]),p=look(rows,cols,8);
+  return list.map((u,k)=>{const a=p[k*cols];let worst=0;for(let n=1;n<cols;n++)worst=Math.max(worst,apart(a,p[k*cols+n])/unlike*100);return{u,worst,wall:share(a,v=>v>.999),hit:share(a,v=>v>0)};});}
+$('calm').onclick=e=>{const b=e.currentTarget;job=null;let at=trials([S.u])[0];const first=at.worst;
+  for(let r=0;r<4;r++){const near=Array.from({length:Math.min(64,Math.floor(1000/(K+1)))},()=>at.u.map(v=>Math.random()<.5?v:clamp(v+(Math.random()+Math.random()-1)*.07)));for(const t of trials(near))if(t.worst<at.worst&&t.wall<Math.max(.4,at.wall)&&t.hit>Math.min(.08,at.hit*.6))at=t;}
+  if(at.worst>first*.93){b.textContent='Nothing calmer close by';setTimeout(()=>b.textContent='Find a calmer spot',1800);return;}keep();leave();S.u=at.u;sync();};
+// Draw a morph: strokes on the large map, joined end to end through all eight numbers, then timed so that the picture changes evenly
+const own={path:[],on:false,held:false,zoom:1,late:0},pathSay=(...t)=>$('pathsay').replaceChildren(...t);
+function drawing(on){if(own.on===on)return;if(!on&&own.late){own.late=0;finish();}own.on=on;$('draw').setAttribute('aria-pressed',on);$('draw').textContent=on?'Done drawing':own.path.length?'Draw on from the end':'Draw a morph';
+  if(on){keep();leave();if(own.path.length){S.u=[...own.path.at(-1)];S.zoom=own.zoom;}else{own.path=[[...S.u]];own.zoom=S.zoom;}pathSay('Drag on the large map. The morph starts at the orange dot. Pick another small map to carry on through other numbers.');sync();}
+  else if(own.path.length<2)clearPath();}
+function clearPath(){own.path=[];ROUTES[0]=[];own.late=0;if(S.route===0)leave();for(const b of['go','save','wipe'])$(b).disabled=true;$('draw').textContent=own.on?'Done drawing':'Draw a morph';pathSay();if(own.on)own.path=[[...S.u]];sync(false);}
+function trace(e){pick(e);const a=own.path.at(-1);if(Math.hypot(...S.u.map((v,i)=>v-a[i]))>.004){own.path.push([...S.u]);ROUTES[0]=own.path;}}
+function evenly(p,n,cost){const c=[0];for(let i=1;i<p.length;i++)c.push(c[i-1]+cost(i));const T=c.at(-1)||1;let j=1;return Array.from({length:n},(_,k)=>{const t=T*k/(n-1);while(j<p.length-1&&c[j]<t)j++;const f=clamp((t-c[j-1])/((c[j]-c[j-1])||1));return p[j].map((v,i)=>p[j-1][i]+(v-p[j-1][i])*f);});}
+function changes(list){const out=[];let prev=null;for(let s=0;s<list.length;s+=64)for(const a of look(list.slice(s,s+64),1,8)){if(prev)out.push(apart(a,prev)/unlike);prev=a;}return out;}
+function finish(){if(own.path.length<2)return;const far=(p,i)=>Math.hypot(...p[i].map((v,j)=>v-p[i-1][j]));let p=evenly(own.path,193,i=>far(own.path,i));
+  for(let k=0;k<3;k++)p=p.map((u,i)=>i&&i<p.length-1?u.map((v,j)=>(p[i-1][j]+2*v+p[i+1][j])/4):u);   // the hand's shake
+  const d=changes(p),sum=d.reduce((a,b)=>a+b,0),most=Math.max(...d),at=d.indexOf(most),floor=.15*(sum||1)/d.length;own.sum=sum;ROUTES[0]=evenly(p,65,i=>d[i-1]+floor);
+  for(const b of['go','save','wipe'])$(b).disabled=false;$('save').disabled=!canSave();S.at=1;S.dir=-1;repaint();
+  pathSay(sum<.1?'This morph hardly changes the picture. Draw toward brighter parts.':`This morph changes the whole picture about ${sum<10?sum.toFixed(1):Math.round(sum)} times over.`,most>.3?` It has a sudden jump ${Math.round(100*d.slice(0,at).reduce((a,b)=>a+b+floor,0)/(sum+floor*d.length))}% of the way in, where it crosses a cliff.`:'');}
+$('draw').onclick=()=>drawing(!own.on);$('wipe').onclick=()=>clearPath();
+// The app's animation format has no place for a scene's own formula
+const canSave=()=>!!body&&!['custom','constructionPrimitive'].includes(body.fractalType);
+const KEYFRAME='gradientPreset lightingMode lightingPreset lightingSoftness hueRotationEffect pulseEffect glowEffect bloomEffect fogEffect gradientCycleEffect colorSchemeSaturation colorSchemeContrast colorSchemeGamma colorSchemeVibrance colorSchemeCurve colorSchemeShadows colorSchemeHighlights minDistance foldingLimit sphereRadius fractalScale scale worldRotationX worldRotationY worldRotationZ worldRotationW'.split(' ');
+function animation(){const N=33,secs=+$('secs').value,id=()=>crypto.randomUUID().toUpperCase(),now=new Date().toISOString().replace(/\.\d+/,''),near=v=>+v.toFixed(6),g=body.gradientState?.gradient??{},pickFrom=names=>Object.fromEntries(names.filter(k=>body[k]!=null).map(k=>[k,body[k]]));
+  const base={...pickFrom(KEYFRAME),gradientPreset:body.gradientState?.gradientPreset??body.gradientPreset??body.colorScheme??'classic',colorMappingMode:g.mappingMode??5,gradientRepeat:g.repeatCount??1,gradientOffset:g.offset??0,gradientSmoothing:g.smoothing??1,baseFractalIterations:body.fractalIterations??8,baseMaxRaySteps:body.maxRaySteps??150,
+    positionX:body.position[0],positionY:body.position[1],positionZ:body.position[2],detailScale:near((body.detailScale??1)*own.zoom)},isBox=/^mandelbox/.test(body.fractalType);
+  const keyframes=Array.from({length:N},(_,i)=>{const p=[...toP(along(ROUTES[0],i/(N-1)))].map(near);return{id:id(),name:i?i===N-1?'End':`Step ${i}`:body.name,duration:i?near(secs/(N-1)):0,easingType:'linear',bezierHandle:{cp1x:0,cp1y:0,cp2x:1,cp2y:1},...base,...(isBox?{minDistance:p[0],foldingLimit:p[1],sphereRadius:p[2],fractalScale:p[3]}:{}),formulaParamValues:p};});
+  return{geometryParameterVersion:body.geometryParameterVersion??1,id:id(),name:`${body.name} morph`,tags:[],platformVisibility:'all',keyframes,isLooping:true,playbackMode:'pingPong',createdAt:now,modifiedAt:now,fractalType:body.fractalType,...pickFrom(['safetyBubbleEnabled','safetyBubbleRadius','safetyBubbleShape','safetyBubbleBlend','spaceWarpOps']),...Object.fromEntries(Object.entries(base).filter(([k])=>/^(colorScheme|gradientP|gradientR|gradientO|gradientS|colorMapping|lightingSoft)/.test(k)))};}
+$('save').onclick=async()=>{drawing(false);const text=JSON.stringify(animation());let file=new Blob([text]);if(window.CompressionStream)file=await new Response(file.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+  const l=Object.assign(document.createElement('a'),{href:URL.createObjectURL(new Blob([file],{type:'application/octet-stream'})),download:body.name.replace(/[^\w]+/g,'_').replace(/^_|_$/g,'')+'_morph.threshanim'});document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(l.href),60000);pathSay('Saved to your downloads. Open the file with Threshold to play it.');};
+function along(r,t){const k=clamp(t)*(r.length-1),i=Math.min(Math.floor(k),r.length-2);return r[i].map((v,j)=>v+(r[i+1][j]-v)*(k-i));}
+function ride(k,t){S.route=k;S.at=t;S.u=along(ROUTES[k],t);S.zoom=own.zoom;sync();}
+$('go').onclick=()=>{drawing(false);if(!ROUTES[0].length)return;if(S.route<0){keep();ride(0,S.at);}S.playing=!S.playing;if(S.playing&&S.at>=1){S.at=0;S.dir=1;}sync(false);};
+$('scrub').oninput=e=>{S.playing=false;if(!ROUTES[0].length)return;if(S.route<0)keep();ride(0,+e.target.value);};
+
+// ── The range of the other numbers ──
+$('wide').oninput=e=>{S.wide=+e.target.value;$('wideis').textContent=S.wide?`${Math.round(100*S.wide)}% of each`:'one value';moved=performance.now();sync(false);};
+for(const[id,w]of[['mean',false],['worst',true]])$(id).onclick=()=>{S.worst=w;$('mean').setAttribute('aria-pressed',!w);$('worst').setAttribute('aria-pressed',w);for(const m of maps)if(m.sum){summed(m);picture(m);}repaint();tell();};
+
+// ── Scenes: the examples on GitHub, or a file of your own ──
+let library=null,turn=0;const problem=t=>$('problem').textContent=t??'';
+async function show(raw,helpers,effect){const number=++turn,made=await readScene(raw,effect);if(number!==turn)return;const f=made.formula;let u=[],names=[];
+  const all=(f?.controls??[]).filter(c=>c.index<16&&c.low<c.high&&!c.isSwitch&&(!c.isHidden||Math.abs(made.parameters[c.index]-c.initial)>1e-6)).sort((a,b)=>a.index-b.index);
+  made.helpers=f?helpers:[];if(f)made.live=LIVE;const text=shaders(made);$('say').textContent='Preparing its shaders…';await new Promise(n=>setTimeout(n,30));
+  const next=await renderer.prepare(made),a=program(text.tiles),b=program(text.patch);if(number!==turn){renderer.forget(next);return;}
+  if(ready)renderer.forget(ready);for(const p of[tiles,patch])if(p)gl.deleteProgram(p.p);ready=next;tiles=a;patch=b;scene=made;body=raw;serial++;job=null;big=null;spot=null;peek.want=null;
+  K=all.length;AT=all.map(c=>c.index);LONG=all.map(c=>c.name);NAMES=LONG.map(n=>n.replace(/^(Fold|Fractal|Menger) (?=\S)/,'').replace(/ (Radius|Limit)$/,''));if(new Set(NAMES).size<K)NAMES=LONG;LO=all.map(c=>Math.min(c.low,made.parameters[c.index]));HI=all.map(c=>Math.max(c.high,made.parameters[c.index]));lows=Array(16).fill(0);highs=Array(16).fill(0);AT.forEach((a,i)=>{lows[a]=LO[i];highs[a]=HI[i];});
+  past=[];own.path=[];own.on=false;own.late=0;ROUTES=[[]];Object.assign(S,{u:toU(made.parameters),zoom:1,yaw:0,pitch:0,route:-1,at:0,playing:false,ax:0,ay:1});for(const b of['go','save','wipe'])$(b).disabled=true;$('draw').textContent='Draw a morph';$('draw').setAttribute('aria-pressed',false);pathSay(canSave()?'':'A morph of this scene can be played here, but not saved: the app\u2019s animation files have no place for a scene\u2019s own formula.');
+  problem([K?'':'This scene is made of plain solids. It has no formula numbers, so there is nothing to map.',made.missing.length?`Not shown here: ${made.missing.join(', ')}.`:''].filter(Boolean).join(' '));
+  chosen=[];front=0;if(K)gauge();maps=[];if(K)layout();else{$('sliders').innerHTML='';$('mapview').hidden=true;$('say').textContent=made.name;}forget();$('calm').disabled=$('copy').disabled=!K;$('undo').disabled=true;version++;repaint();}
+/// The distance that counts as near: the cleared space where there is one, else the nearest tenth of what is in view
+function ranged(){near=.02;const v=look([S.u],1,32)[0].filter(x=>x>0).sort((a,b)=>b-a),r=scene.clearing?.radius??0;near=r>.05?r:v.length?.02/v[v.length>>3]:1.2;}
+/// Where a scene that stands in front of the viewer is, so that a small one fills the tiny pictures
+const WIDE=[0,0,.866,.577];
+function aim(){aimed=S.zoom;win=WIDE;const b=[9,9,-9,-9];for(const a of look([S.u,...[1,2,3].map(k=>S.u.map((v,i)=>clamp(v+(spread(k,i))*.3)))],1,32))a.forEach((v,i)=>{if(v<=0)return;const x=(i%96+.5)/48-1,y=(Math.floor(i/96)+.5)/32-1;b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],y);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],y);});
+  if(b[0]>b[2])return;const half=Math.max((b[2]-b[0])/2,(b[3]-b[1])/2,.02)*1.35;if(half<.7)win=[(b[0]+b[2])/2*.866,(b[1]+b[3])/2*.577,half*.866,half*.577];}
+/// Finds how different two unrelated settings are, whether to look around or ahead, and which numbers matter most where the scene stands.
+function gauge(){const some=Array.from({length:96},(_,k)=>S.u.map((_,i)=>spread(k+1,i)+.5)),apartOf=p=>{let x=0,n=0;for(let i=0;i+1<p.length;i+=2)if(share(p[i],v=>v>0)>.02||share(p[i+1],v=>v>0)>.02){x+=apart(p[i],p[i+1]);n++;}return n?x/n:0;};
+  near=1;win=WIDE;aimed=0;front=0;ranged();const F=8,T=24;let p=look([S.u,...some.slice(0,63)],1,F),ahead=0,all=0;for(const a of p)a.forEach((v,i)=>{if(v>0){all++;if(i%T<F&&Math.floor(i/T)<F)ahead++;}});
+  front=!all||ahead>.85*all?1:0;if(front){aim();ranged();p=look([S.u,...some.slice(0,63)],1,F);}unlike=Math.max(apartOf(p),.004);$('how').textContent=front?'This scene stands in front of you, so one picture of it is compared.':'This scene is all around you, so six directions are compared.';
+  const close=some.slice(0,3).map(q=>S.u.map((v,i)=>clamp(v+(q[i]-.5)*.3))),effect=Array(K).fill(0);for(const u of[S.u,...close])for(let i=0;i<K;i++){const line=[0,.2,.4,.6,.8,1].map(t=>u.map((v,j)=>j===i?clamp(v-.25+t*.5):v)),q=look(line,1,F);for(let k=1;k<q.length;k++)effect[i]+=apart(q[k],q[k-1]);}
+  chosen=effect.map((v,i)=>[v,i]).sort((a,b)=>b[0]-a[0]).slice(0,MOST).map(x=>x[1]);}
+async function openEntry(entry){problem();$('say').textContent='Reading the scene…';try{const raw=await unpack(await(await fetch(entry.url)).arrayBuffer());await show(raw,await library.effects(),w=>library.effect(w));history.replaceState(null,'','?scene='+encodeURIComponent(entry.id));}catch(x){console.error(x);problem(x.message.split('\n')[0]);$('say').textContent='';}}
+$('scene').onchange=e=>{const s=library.scenes.find(s=>s.id===e.target.value);if(s)openEntry(s);};
+$('open').onclick=()=>$('file').click();$('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;problem();try{const raw=await unpack(await f.arrayBuffer());await show(raw,library?await library.effects():[],w=>library?library.effect(w):null);$('scene').value='';history.replaceState(null,'',location.pathname);}catch(x){console.error(x);problem(x.message.split('\n')[0]);}};
+async function begin(){try{library=await Library.open(new URLSearchParams(location.search).get('ref')??'main');}catch(x){problem(x.message+' You can still open a file.');$('say').textContent='';return;}
+  const list=library.scenes.filter(s=>!s.isAnimation),folders=[...new Set(list.map(s=>s.folder))].sort((a,b)=>(b==='Scenes')-(a==='Scenes')||a.localeCompare(b)),esc=t=>t.replace(/[&<"]/g,c=>`&#${c.charCodeAt(0)};`);
+  $('scene').innerHTML='<option value="" disabled>Your own file</option>'+folders.map(f=>`<optgroup label="${esc(f||'Examples')}">${list.filter(s=>s.folder===f).map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</optgroup>`).join('');
+  const asked=new URLSearchParams(location.search).get('scene'),start=$('scene').dataset.start,entry=list.find(s=>s.id===asked)??list.find(s=>s.name===asked)??list.find(s=>s.name===start)??list[0];$('scene').value=entry.id;await openEntry(entry);if(asked&&entry.id!==asked&&entry.name!==asked)problem(`There is no scene called ${asked}, so this is ${entry.name}.`);}
+
+// ── The clock ──
+let drawn=0,scale=.6,sharp=false,last=0,looked=0;
+function frame(now){const dt=Math.min(now-last,200);last=now;
+  if(!scene){requestAnimationFrame(frame);return;}
+  if(S.playing){S.at+=S.dir*dt/(+$('secs').value*1000);if(S.at>=1||S.at<=0){S.at=clamp(S.at);S.dir*=-1;}ride(S.route,S.at);}
+  const busy=now-moved<220;
+  if(drawn!==version){if(dt>34)scale=Math.max(.2,scale*.85);else if(dt<19)scale=Math.min(1,scale*1.05);drawView(scale);drawn=version;sharp=false;}
+  else if(!sharp&&!busy){drawView(1);sharp=true;}
+  if(own.late&&!own.held&&now-own.late>700){own.late=0;finish();}
+  if(spot){if(spot.from!==from()||S.playing)forget();else if(!busy&&spot.key!==S.u.join())measure();}
+  drawPeek();
+  if(dt>34)budget=Math.max(50000,budget*.75);else if(dt<19)budget=Math.min(6e6,budget*1.15);
+  if(maps.length>1||maps[0])work();requestAnimationFrame(frame);}
+new ResizeObserver(()=>{version++;}).observe(canvas);
+window.map={ask,own,animation,changes,along,spot:()=>spot,peek,S,sync,show,info:()=>({K,LONG,LO,HI,AT,chosen,unlike,front,near,win,name:scene?.name}),maps:()=>maps,want,state:()=>({round,budget,scale,left:scene?maps.filter(m=>m.done!==want(m)||m.n<looks()).length:-1}),gl};
+requestAnimationFrame(frame);begin();
+</script></body></html>

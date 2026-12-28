@@ -130,7 +130,7 @@ const airMetal = (file, rows) => `${file.source}
       ${PARAMETERS} return ${file.followsGrade ? '' : 'max('}${file.entry}(x, fp)${file.followsGrade ? '' : ', 0.0f)'};
     }`;
 
-const VIEW = `
+const SEEN = `
 uniform vec3 eye, right, up, forward; uniform vec4 window; uniform vec2 size, span; uniform float far, time, turned; uniform vec2 hue; uniform int most;
 uniform vec4 viewer, clearing; uniform float reach; uniform vec3 held0, held1;
 `;
@@ -169,6 +169,15 @@ ${outline ? `  vec2 p = gl_FragCoord.xy; float mask = edge(p);
 }`;
 }
 
+/// How far a place is from a scene, as GLSL. `scene.live` may say which of the formula's numbers are read while drawing: a Map from index to the GLSL that reads it.
+/// - Returns: { text, numbers, formula, march, support }, translations to be written one after another, and `glsl`, which does so.
+export function distanceOf(scene) {
+  const support = new Translation({ prefix: 's_' }).add(FORMULA_SUPPORT + '\n' + EFFECT_INPUTS), { text, numbers } = marchMetal(scene);
+  const formula = scene.formula && new Translation({ prefix: 'f_', parameters: scene.parameters, live: scene.live, outer: support, numbers }).add(formulaMetal({ ...scene.formula, source: withHelpers(scene.formula, scene.helpers) }, scene.iterations));
+  const march = new Translation({ prefix: 'm_', numbers, outer: formula ?? support, globals: { kNumbers: 'numbers' } }).add(text);
+  return { support, formula, march, get glsl() { return [SUPPORT, support.glsl, formula?.glsl ?? '', march.glsl].join('\n'); } };
+}
+
 /// The shaders of a scene: `blocks`, which clears the way for a block of pixels at once, and `picture`, and the
 /// app's filters over that, `filter`.
 /// `blocks` is null for a scene whose rays have to be followed one by one.
@@ -176,12 +185,10 @@ export function shadersFor(scene) {
   const { palette: v, surface, atmospheres, bounds, clearing, steps, repeat } = scene, unit = literal(scene.size), inverse = literal(1 / scene.size);
   const gathers = [0, 1, 3, 5].includes(v.mapping); scene = { ...scene, gathersPasses: gathers || surface?.file.readsOrbit ? Math.max(v.passes, 1) : 0 };
   // The numbers a hand can move in a headset are read each frame. The others are written into the shader.
-  const live = new Map((scene.held ?? []).slice(0, 2).flatMap((h, k) => h.indices.map((index, j) => [index, `held${k}.${'xyz'[j]}`])));
-  const support = new Translation({ prefix: 's_' }).add(FORMULA_SUPPORT + '\n' + EFFECT_INPUTS), { text, numbers } = marchMetal(scene);
-  const formula = scene.formula && new Translation({ prefix: 'f_', parameters: scene.parameters, live, outer: support, numbers }).add(formulaMetal({ ...scene.formula, source: withHelpers(scene.formula, scene.helpers) }, scene.iterations));
-  const march = new Translation({ prefix: 'm_', numbers, outer: formula ?? support, globals: { kNumbers: 'numbers' } }).add(text);
+  const live = scene.live ?? new Map((scene.held ?? []).slice(0, 2).flatMap((h, k) => h.indices.map((index, j) => [index, `held${k}.${'xyz'[j]}`])));
+  const distance = distanceOf({ ...scene, live }), { support, march } = distance;
   const marchAll = march.entry('marchAll'), Frame = 'm_Frame';
-  const written = () => [SUPPORT, support.glsl, formula?.glsl ?? '', march.glsl].join('\n');
+  const VIEW = SEEN + (scene.live ? 'uniform float knob[16];\n' : ''), written = () => distance.glsl;
   // An atmosphere may ask how close a ray passed to surfaces, or how many steps it took. The march then keeps count.
   const passing = atmospheres.some((a) => a.file.readsPassing), counts = `
 const float kNear = 0.04, kPixels = 3.0, kUnit = ${unit};

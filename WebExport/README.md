@@ -80,7 +80,9 @@ interface it uses. `out/vr/testing.html` lists them. `out/vr/webgl2/` is the sam
 takes none of them. The VR menu shows the frame time beside Detail, so two addresses can be compared on a headset.
 
 Experiments are pages of their own in `out/experiments/`. Each has a card in the Experiments section of `out/index.html`,
-with a 1280 by 720 picture in `out/media/experiments/`. `kleinian-map.html` is a live map of which Kleinian settings are
+with a 1280 by 720 picture in `out/media/experiments/`. `stability-map.html` maps any
+example scene or opened file: it reads them with `vr/`'s scene reader and wraps the formula from `vr/shader.js` (`distanceOf`),
+with the formula's numbers live in `knob[]`, so a new formula needs no change there. `kleinian-map.html` is a live map of which Kleinian settings are
 calm and which change the shape quickly, with the formula written out in its shader. After a change to `Kleinian.h`, change
 `de()` there too. `fly-through.html` is the same map as a block of space, also in VR, with the same `de()`. Its scene list is a copy of the examples' numbers, not read from GitHub.
 

@@ -90,6 +90,7 @@ export class Renderer {
       for (const name of ['eye', 'right', 'up', 'forward']) if (at[name]) gl.uniform3fv(at[name], view[name]);
       gl.uniform4fv(at.window ?? null, view.window); gl.uniform2f(at.size ?? null, width, height); gl.uniform2f(at.span ?? null, ...(view.span ?? [view.window[2] / 2, view.window[3] / 2]));
       gl.uniform1f(at.far ?? null, scene.far * Math.max(m, 1)); gl.uniform1f(at.time ?? null, time); gl.uniform1f(at.turned ?? null, turn(v.offset + (v.cycled ?? v.cycling * time))); gl.uniform1f(at.morph ?? null, ready.morph ?? 0); gl.uniform2f(at.hue ?? null, Math.cos(hue), Math.sin(hue));
+      if (scene.live) gl.uniform1fv(at['knob[0]'] ?? null, scene.parameters);
       scene.held?.forEach((h, k) => gl.uniform3fv(at[`held${k}`] ?? null, h.values)); gl.uniform1i(at.most ?? null, steps); gl.uniform4f(at.viewer ?? null, ...view.viewer, 0); gl.uniform4f(at.clearing ?? null, radius, c?.squareness ?? 0, fade, c?.strength ?? 0); gl.uniform1f(at.reach ?? null, reach * reach);
       return at;
     };
