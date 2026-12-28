@@ -43,6 +43,11 @@ export class Headset {
     const { frames, poses, eyes, hands, pinches, problems } = this.seen ?? {}; if (!this.seen) return 'VR: it ended before it began.';
     return `VR ${VERSION}, ${this.page.renderer.name}: ${frames} frames, ${poses} with a head position, ${eyes} eyes drawn at ${Math.round(100 * this.pace.scale)}%, ${this.took.toFixed(1)} ms a frame, of ${this.worn.width}×${this.worn.height}. Fingers read ${hands} times, ${pinches} of them moving the formula. ${[...problems].join(' ') || 'No errors.'}`;
   }
+  /// The same in numbers, for a page that lists sessions: `interval` is the mean time from one frame to the next, in ms.
+  get result() {
+    const { poses = 0, from = 0, to = 0, problems } = this.seen ?? {};
+    return { frames: poses, seconds: (to - from) / 1000, interval: poses > 1 ? (to - from) / (poses - 1) : 0, detail: this.pace?.scale ?? 0, width: this.worn?.width ?? 0, height: this.worn?.height ?? 0, problems: [...(problems ?? [])].join(' ') };
+  }
   /// Does one part of a frame. If it fails the others still show, and the page says so afterwards.
   attempt(part) { try { part(); return true; } catch (problem) { console.error(problem); if (this.seen.problems.size < 5) this.seen.problems.add(`${problem.message}.`); return false; } }
   /// Where an input is and points, or null while the headset does not know.
@@ -100,7 +105,7 @@ export class Headset {
     const pose = frame.getViewerPose(this.space), { seen } = this; seen.frames++; if (!pose) return; seen.poses++;
     const m = pose.transform.matrix, at = three(pose.transform.position), forward = scaled(column(m, 8), -1); this.home ??= at; this.head = { at, forward, right: column(m, 0), up: column(m, 4) };
     if (!panel.middle || this.isNew !== session) { panel.place(at, forward); this.isNew = session; }
-    if (this.before && now - this.before < 500) this.took += (now - this.before - this.took) * (this.took ? 0.05 : 1); this.before = now; if (seen.frames % 45 === 0) this.shownTime = this.took ? `${this.took.toFixed(0)} ms` : '';
+    seen.from ||= now; seen.to = now; if (this.before && now - this.before < 500) this.took += (now - this.before - this.took) * (this.took ? 0.05 : 1); this.before = now; if (seen.frames % 45 === 0) this.shownTime = this.took ? `${this.took.toFixed(0)} ms` : '';
     this.attempt(() => this.move(frame)); this.attempt(() => this.fingers(frame)); if (this.detail == null) this.pace.frame(now); page.tick(now);
     this.attempt(() => {
       let pointer = null; for (const s of session.inputSources) { const i = s.targetRayMode === 'gaze' ? null : this.read(s, frame); pointer ??= i && panel.meets(i.origin, i.way); }

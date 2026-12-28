@@ -81,7 +81,7 @@ async function measure() {
     page.tick(now); const from = performance.now(); paint(1); await page.renderer.settle(); const done = performance.now();
     frames++; work += done - from; worst = Math.max(worst, done - before); before = done;
     if (done - since < 500) continue;
-    const speed = { kind: 'threshold-speed', scene: page.entry?.name, stack: page.renderer.name, width: canvas.width, height: canvas.height, perSecond: 1000 * frames / (done - since), draw: work / frames, worst };
+    const speed = { kind: 'threshold-speed', scene: page.entry?.name, stack: page.renderer.name, width: canvas.width, height: canvas.height, perSecond: 1000 * frames / (done - since), draw: work / frames, worst, canWear: !$('enter').disabled };
     shown.textContent = `${speed.perSecond.toFixed(1)} pictures a second\n${speed.draw.toFixed(1)} ms to draw one, ${worst.toFixed(0)} ms the slowest\n${speed.width}×${speed.height}, ${speed.stack}`;
     if (parent !== window) parent.postMessage(speed, location.origin); since = done; frames = work = worst = 0;
   }
@@ -117,8 +117,10 @@ async function offerHeadset() {
   await refresh(); navigator.xr?.addEventListener?.('devicechange', refresh);
   button.addEventListener('click', async () => {
     button.disabled = true;
-    try { headset ??= new Headset(page); await headset.enter((report) => { button.disabled = false; if (report) page.say(report); page.pace.rest(); redraw(); }); } catch (problem) { console.error(problem); page.say(`The headset did not start: ${problem.message}`); button.disabled = false; redraw(); }
+    try { headset ??= new Headset(page); await headset.enter((report) => { button.disabled = false; if (report) page.say(report); page.pace.rest(); redraw(); if (overrides.isMeasured && parent !== window) parent.postMessage({ kind: 'threshold-vr', stack: page.renderer.name, scene: page.entry?.name, said: report, ...headset.result }, location.origin); }); } catch (problem) { console.error(problem); page.say(`The headset did not start: ${problem.message}`); button.disabled = false; redraw(); if (overrides.isMeasured && parent !== window) parent.postMessage({ kind: 'threshold-vr', stack: page.renderer.name, failed: problem.message }, location.origin); }
   });
+  // A performance test that frames this page presses the button for the person who pressed its own.
+  if (overrides.isMeasured && parent !== window) addEventListener('message', (e) => { if (e.origin === location.origin && e.source === parent && e.data?.kind === 'threshold-enter-vr' && !button.disabled) button.click(); });
 }
 
 try {
