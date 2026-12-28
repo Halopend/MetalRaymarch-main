@@ -12,10 +12,22 @@ async function draw(s, image) {
   try { const url = drawn.get(s) ?? URL.createObjectURL(await still(library, s)); drawn.set(s, url); image.src = url; if (s === shown) $('still').src = url; } catch (problem) { console.warn(`No picture of ${s.name}`, problem); }
 }
 
-/// Puts a scene behind the headline. The viewer there keeps the one before until the new one is ready.
-function show(s) {
+/// The scene an address names with `?scene=`, by its name or by its file, and the address that names a scene.
+/// A name is written where only one scene has it, because it reads better in a link.
+function named(address) {
+  const asked = new URL(address).searchParams.get('scene')?.trim(); if (!asked) return null; const lower = asked.toLowerCase();
+  return library.scenes.find((s) => s.id === asked) ?? library.scenes.find((s) => s.name.toLowerCase() === lower) ?? null;
+}
+function addressOf(s) {
+  const address = new URL(location.href), isOnly = library.scenes.filter((o) => o.name.toLowerCase() === s.name.toLowerCase()).length === 1;
+  address.searchParams.set('scene', isOnly ? s.name : s.id); return address;
+}
+
+/// Puts a scene behind the headline, and in the address when a person chose it. The viewer there keeps the one before until the new one is ready.
+function show(s, { isChosen = false } = {}) {
+  if (isChosen && named(location.href) !== s) history.pushState(null, '', addressOf(s));
   if (s === shown) return; shown = s; $('still').src = saved(s); $('still').hidden = false; stage.title = `Live fractal scene: ${s.name}`; $('openFull').href = `vr/${place(s)}`;
-  if (stage.src) stage.contentWindow.location.hash = place(s); else stage.src = `vr/?embed&spin=0.12${place(s)}`;
+  if (stage.src) stage.contentWindow.location.replace(place(s)); else   /* replaced: the frame adds no steps of its own to Back */ stage.src = `vr/?embed&spin=0.12${place(s)}`;
   for (const chip of $('chips').children) chip.setAttribute('aria-pressed', String(chip.textContent === s.name));
 }
 $('still').addEventListener('error', () => { $('still').hidden = true; }); $('still').addEventListener('load', () => { $('still').hidden = false; });
@@ -23,7 +35,7 @@ $('still').addEventListener('error', () => { $('still').hidden = true; }); $('st
 function card(s) {
   const image = element('img', { alt: '', loading: 'lazy', width: 640, height: 360 }), button = element('button', { type: 'button', ariaLabel: `Show ${s.name} live above` }, image, element('span', { textContent: 'Show live' }));
   image.addEventListener('error', () => draw(s, image), { once: true }); image.src = saved(s);   // a lazy picture is asked for, and so drawn, only near the screen
-  button.addEventListener('click', () => { show(s); $('top').scrollIntoView(); });
+  button.addEventListener('click', () => { show(s, { isChosen: true }); $('top').scrollIntoView(); });
   return element('article', { className: 'scene' }, button, element('a', { href: `vr/${place(s)}` }, s.name, element('span', { textContent: 'Open' })));
 }
 
@@ -31,7 +43,8 @@ try {
   library = await Library.open('main');
   const folders = new Map(); for (const s of library.scenes) folders.set(s.folder, [...(folders.get(s.folder) ?? []), s]);
   const offered = $('chips').dataset.scenes.split(',').map((name) => library.scenes.find((s) => s.name === name.trim())).filter(Boolean);
-  for (const s of offered) { const chip = element('button', { type: 'button', className: 'chip', textContent: s.name }); chip.addEventListener('click', () => show(s)); $('chips').append(chip); }
+  for (const s of offered) { const chip = element('button', { type: 'button', className: 'chip', textContent: s.name }); chip.addEventListener('click', () => show(s, { isChosen: true })); $('chips').append(chip); }
   $('gallery').replaceChildren(...[...folders].sort(([a], [b]) => (b === 'Scenes') - (a === 'Scenes') || a.localeCompare(b)).flatMap(([folder, scenes]) => [element('h3', { textContent: folder || 'Examples' }), element('div', { className: 'scenes' }, ...scenes.map(card))]));
-  if (library.scenes.length) show(offered[0] ?? library.scenes[0]);
+  const first = offered[0] ?? library.scenes[0]; if (first) show(named(location.href) ?? first);
+  addEventListener('popstate', () => { const s = named(location.href) ?? first; if (s) show(s); });   // Back and Forward go through the scenes chosen
 } catch (problem) { console.error(problem); $('gallery').replaceChildren(element('p', { className: 'sub', textContent: `The scenes cannot be listed. ${problem.message}` })); }
