@@ -65,7 +65,8 @@ It does not use three.js, and no code names a scene.
 `?embed` shows only the picture, for a page that frames it, and `?spin=0.1` turns the scene by itself until it is touched.
 
 Drag turns the scene, and scroll or pinch resizes it. In a headset, pinch or hold the trigger and move to turn it, use
-both hands to resize it, and pinch once away from the menu to hide or show the menu.
+both hands to resize it, and pinch once away from the menu to hide or show the menu. The menu's Detail row sets how sharp
+the picture is: Auto keeps the headset's frame rate, and − and + set it by hand.
 
 Not there: music, animations (`.threshanim`), Linear Rail motion, added objects, and the
 Difference of Gaussians outline. The page says what a scene has that it does not show.
