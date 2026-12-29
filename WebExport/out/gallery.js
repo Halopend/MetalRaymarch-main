@@ -6,6 +6,27 @@ const $ = (id) => document.getElementById(id), element = (tag, set, ...inside) =
 const place = (s) => `#${s.id.split('/').map(encodeURIComponent).join('/')}`, stage = $('stage'), drawn = new Map();
 let library, shown;
 // The viewer behind the headline says where the step by step page has the scene it shows.
+// ── Saved views ──
+// A view is how a scene is turned, sized and moved in the hero: eight numbers, written `x,y,z,w,size,x,y,z`. `views.json` holds the view each scene opens on,
+// by the scene's file; an address's `?view=` says it for the scene that address names. With `?save` in the address there is a "Save this view" button.
+let views = {}; try { const got = await fetch('views.json'); if (got.ok) views = await got.json(); } catch { /* no saved views */ }
+const read = (text) => { const view = String(text ?? '').split(',').map(Number); return view.length === 8 && view.every(Number.isFinite) ? view : null; };
+const viewOf = (s) => (named(location.href) === s ? read(new URL(location.href).searchParams.get('view')) : null) ?? read(views[s.id]);
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || e.source !== stage.contentWindow || !shown || e.data?.id !== shown.id) return;
+  if (e.data.kind === 'threshold-made') { const view = viewOf(shown); if (view) stage.contentWindow.postMessage({ kind: 'threshold-view', id: shown.id, view }, location.origin); }
+  if (e.data.kind === 'threshold-view-now' && read(e.data.view)) {
+    const address = addressOf(shown); address.searchParams.set('view', e.data.view.map((x) => +x.toFixed(4)).join(',')); history.replaceState(null, '', address);
+    // Every view saved in this browser, over the site's own, is copied as the whole of `views.json`, ready to replace that file.
+    let kept = {}; try { kept = JSON.parse(localStorage.getItem('threshold-views')) ?? {}; } catch { /* none kept */ }
+    kept[shown.id] = address.searchParams.get('view'); try { localStorage.setItem('threshold-views', JSON.stringify(kept)); } catch { /* private browsing */ }
+    const all = { ...views, ...kept }, count = Object.keys(all).length, done = (text) => { $('keep').textContent = text; setTimeout(() => { $('keep').textContent = 'Save this view'; }, 3000); };
+    (navigator.clipboard?.writeText(`${JSON.stringify(all, null, 2)}\n`) ?? Promise.reject()).then(() => done(`Saved · views.json copied (${count})`), () => done('Saved in the address'));
+  }
+});
+// Saving is for whoever keeps the site: the button is there only with `?save` in the address.
+$('keep').hidden = !new URLSearchParams(location.search).has('save');
+$('keep').addEventListener('click', () => stage.contentWindow?.postMessage({ kind: 'threshold-view-asked' }, location.origin));
 addEventListener('message', (e) => { if (e.origin !== location.origin || e.source !== stage.contentWindow || e.data?.kind !== 'threshold-made' || e.data.id !== shown?.id) return; $('made').hidden = !e.data.href; if (e.data.href) $('made').href = e.data.href; });
 
 // ── A joke, kept out of the way: the site inside itself ──
@@ -49,7 +70,7 @@ function named(address) {
 }
 function addressOf(s) {
   const address = new URL(location.href), isOnly = library.scenes.filter((o) => o.name.toLowerCase() === s.name.toLowerCase()).length === 1;
-  address.searchParams.set('scene', isOnly ? s.name : s.id); return address;
+  address.searchParams.set('scene', isOnly ? s.name : s.id); address.searchParams.delete('view'); return address;
 }
 
 /// Puts a scene behind the headline, and in the address when a person chose it. The viewer there keeps the one before until the new one is ready.
