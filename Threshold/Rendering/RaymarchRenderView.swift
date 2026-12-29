@@ -199,6 +199,8 @@ struct ThresholdMacRenderView: NSViewRepresentable {
         }
 
         func draw(in view: MTKView) {
+            // Nothing of the scene shows behind the step by step page.
+            if FormulaStepsMode.shared.isOn, !FormulaStepsMode.shared.isInScene { return }
             // EDR headroom is a live display property (it ramps with screen
             // brightness and ambient conditions) — sample it every frame so the
             // shader's display mapping tracks what the compositor can show.

@@ -1428,6 +1428,12 @@ struct TransformationsSection: View {
         let kind = op.kind
         let d = kind.descriptor
         VStack(alignment: .leading, spacing: 6) {
+            LiveTransformOperation(cache: cache, id: op.id) { live in
+                let now = TransformSteps.arriving(at: op.id, in: cache.spaceWarpStack, from: FormulaStepsMode.shared.point)
+                TransformMathCards(op: live, arriving: now.place, start: now.start) { fields in
+                    update(op.id) { step in for (field, value) in fields { step[field] = value } }
+                }
+            }
             Text(kind.formula)
                 .font(.caption2.monospaced())
                 .textSelection(.enabled)
@@ -2685,7 +2691,7 @@ private enum TransformReorderPayload {
 }
 
 
-private extension View {
+extension View {
     @ViewBuilder
     func transformationActionHitTarget() -> some View {
         #if os(macOS)

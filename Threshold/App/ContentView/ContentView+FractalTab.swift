@@ -102,6 +102,12 @@ extension ContentView {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            #if os(visionOS)
+            // The page has the window to itself, beside the scene.
+            case .shape(.formula) where FormulaStepsMode.shared.isOn && FormulaStepsMode.shared.isOutside:
+                FormulaStepsWorkspace()
+            #endif
+
             case .shape(.formula), .shape(.primitives), .shape(.hands):
                 ScrollView(.vertical, showsIndicators: true) {
                     Group {
@@ -267,7 +273,7 @@ extension ContentView {
                 // The short title keeps the row on one line in narrow panels.
                 ViewThatFits(in: .horizontal) {
                     Label("Fractal Formula", systemImage: AppIcons.function)
-                    Label("Formula", systemImage: AppIcons.function)
+                    Label("Formula", systemImage: AppIcons.function).fixedSize()   // The formula's name gives way first.
                 }
                 .font(.headline)
                 .lineLimit(1)
@@ -293,6 +299,7 @@ extension ContentView {
                 .fixedSize()
                 .layoutPriority(1)
                 .help("Open Metal Studio")
+                StepByStepButton(cache: cache, renderSettings: appModel.renderSettings)
                 Spacer(minLength: 4)
                 Text(activeCustom?.name ?? cache.fractalType.displayName)
                     .font(.caption.weight(.semibold))
@@ -311,6 +318,8 @@ extension ContentView {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
+
+            FormulaStackSection(cache: cache, renderSettings: appModel.renderSettings)
 
             FractalFormulaGrid(
                 cache: cache,

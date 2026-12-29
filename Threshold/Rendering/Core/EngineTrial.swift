@@ -41,13 +41,20 @@ final class EngineTrial: @unchecked Sendable {
     /// Kept, so that the node is the same one from frame to frame.
     private let node: Node
     /// The last scene that was ready, and the one the next pictures are made of.
-    private var last: VerifiedEngine.Scene?, chosen: VerifiedEngine.Renderer.Ready?
+    private var last: VerifiedEngine.Scene?, lastFractal: String?, chosen: VerifiedEngine.Renderer.Ready?
     /// Since Bake was pressed: the shape's values then, to compile in, and how far the drawing reaches. The reach has room for
     /// the viewer to move, who would otherwise change it with every step.
     private var baked: (values: [Float]?, far: Float)?, seenBake: UInt64?
     private(set) var shaderStatus = ShaderStatus()
     /// See EngineTrialSwitch.
     var sharesGlow = false
+    /// A scene's formula stopped partway, in place of the whole one. Set by whoever shows one, see FormulaStepping.
+    struct Stepped {
+        let formula: FormulaFile, iterations: Int, step: Float
+        /// Puts the scene's own transformations before the formula, as far as they have come. They then take the place of the engine's.
+        var wrap: ((Formula) -> Formula)?
+    }
+    var stepped: ((RenderSettingsSnapshot) throws -> Stepped?)?
 
     /// The app's own fractals, by the names of the engine's files.
     private static let names: [FractalModelType: String] = [.mandelbox: "Mandelbox", .mandelbulb: "Mandelbulb", .menger: "Menger Sponge", .quaternionJulia: "Quaternion Julia",
@@ -133,11 +140,11 @@ final class EngineTrial: @unchecked Sendable {
         let scene = try scene(settings, u, viewer: viewer, head: head); var options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
         options.sharesPassing = sharesGlow; options.hitSize = settings.hitDistance; options.countedSteps = Int(u?.maxRaySteps ?? 100)
         chosen = try renderer.ready(scene, options: options)
-        if chosen != nil { if u != nil { last = scene; bake(scene, options, build: build) }; return true }
+        if chosen != nil { if u != nil { last = scene; lastFractal = Self.fractal(settings); bake(scene, options, build: build) }; return true }
         build(scene, options)
         shaderStatus = ShaderStatus(level: .compiling, isBuilding: true)
         // Another fractal is another scene, and this one's shape has no place in it.
-        guard let last, Self.fractal(last) == Self.fractal(scene) else { return false }
+        guard let last, lastFractal == Self.fractal(settings) else { return false }
         var older = scene; older.surface = last.surface; older.atmospheres = last.atmospheres; chosen = try renderer.ready(older, options: options)
         if chosen == nil { older.nodes = last.nodes; chosen = try renderer.ready(older, options: options) }
         // Mirrors come and go with a program of their own.
@@ -158,32 +165,35 @@ final class EngineTrial: @unchecked Sendable {
     private static func reach(_ u: Uniforms?, _ viewer: SIMD3<Float>) -> Float { simd_length(viewer) + (u?.maxViewDistance ?? 100) }
     /// Goes on with the scene as it was, for the few frames in which a new effect's file is read.
     func stays() -> Bool { shaderStatus = ShaderStatus(level: .compiling, isBuilding: true); return chosen != nil }
-    private static func fractal(_ scene: VerifiedEngine.Scene) -> String? { if case .formula(let f) = scene.nodes[0].content { f.function } else { nil } }
+    /// Which fractal a scene shows, the same whether whole or step by step.
+    private static func fractal(_ settings: RenderSettingsSnapshot) -> String { "\(settings.fractalType.rawValue) " + (settings.fractalType == .custom ? settings.formulaDefinition?.sourceHash ?? "" : "") }
 
     /// The scene with the values of this frame, as the app's own shader gets them: sliders, music and lights are in them.
     /// What it compiles to does not depend on the uniforms, so without them it is good enough to get ready for.
     func scene(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>, head: HeadMirrors.Head) throws -> VerifiedEngine.Scene {
         func numbers(_ p: FormulaParams) -> [Int: Float] { Dictionary(uniqueKeysWithValues: (0..<16).map { ($0, FormulaCatalog.getParam(p, index: $0)) }) }
         var node = node; let near = Self.reach(u, viewer), far = baked.map { $0.far > near ? $0.far : near } ?? near, toBall = settings.sphereProjectionEnabled ? settings.sphereProjectionBlend : 0
-        var chain = TransformStep.chain(Self.steps(settings)).transforms
+        let partway = try stepped?(settings); var chain = partway?.wrap == nil ? TransformStep.chain(Self.steps(settings)).transforms : []
         // A Mandelbox is drawn towards the ball in every pass. Other shapes are once, before their transforms.
         if settings.sphereProjectionEnabled, settings.fractalType != .mandelbox { chain.insert(Transform(.projection(radius: settings.sphereProjectionRadius), amount: toBall), at: 0) }
         let turn = settings.formulaParams.rotationFlags & UInt32(FormulaRotationFlagRot1NonIdentity) != 0 ? simd_quatf(settings.formulaParams.rotMatrix1) : nil
-        if settings.fractalType == .constructionPrimitive {
+        if settings.fractalType == .constructionPrimitive, partway == nil {
             let solid = try solid(settings); node.content = solid.content; node.reach = far
             node.set(chain, then: (turn.map { [Transform(.similarity(scale: 1, rotation: $0, move: .zero))] } ?? []) + solid.transforms)
         } else {
             var formula = formulas[settings.fractalType], values = numbers(settings.formulaParams)
             if settings.fractalType == .custom, let own = settings.formulaDefinition, case .formula(let file) = try file(own, "fractal") { formula = file }
-            guard let formula else { throw Missing() }
+            guard var formula = partway?.formula ?? formula else { throw Missing() }
             // The app keeps a Mandelbox's numbers apart from other fractals'.
             if settings.fractalType == .mandelbox { values = [0: settings.minDistance, 1: settings.foldingLimit, 2: settings.sphereRadius, 3: settings.fractalScale, 4: toBall, 5: settings.sphereProjectionRadius] }
-            var shape = formula.formula(values, iterations: max(settings.fractalIterations, 2), turn: turn, container: far)
+            var iterations = max(settings.fractalIterations, 2), step: Float = 1
+            if let partway { formula = partway.formula; iterations = partway.iterations; step = partway.step }
+            var shape = formula.formula(values, iterations: iterations, turn: turn, container: far, step: step)
             // A formula that says how its rays step gets the app's own steps, which its look was made with.
             if let u, var steps = shape.steps {
                 steps.start *= min(max(u.marchEpsilonScale, 1e-12), 1); steps.floor *= u.marchEpsilonScale; steps.cone = u.coneMarchScale; steps.count = Int(u.maxRaySteps); shape.steps = steps
             }
-            node.content = .formula(shape); node.transforms = chain
+            node.content = .formula(partway?.wrap?(shape) ?? shape); node.transforms = chain
         }
         var scene = VerifiedEngine.Scene(nodes: [node], clearing: Clearing(radius: 1))
         scene.mirrors = settings.headMirrors.map { HeadMirrors.mirrors($0, head: head, time: u?.time ?? 0) }

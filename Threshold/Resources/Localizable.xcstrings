@@ -7557,16 +7557,6 @@
         }
       }
     },
-    "Choose the fractal formula, or edit one in Metal Studio." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisissez la formule fractale ou modifiez-en une dans Metal Studio."
-          }
-        }
-      }
-    },
     "Choose the fractal formula, or edit one in the Metal DE Studio." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13123,6 +13113,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chaque scène statique enregistrée"
+          }
+        }
+      }
+    },
+    "Every step is one of your transformations. Their numbers are in the graphs." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque étape est l’une de vos transformations. Leurs nombres sont dans les graphiques."
           }
         }
       }
@@ -38734,6 +38734,1372 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Distance de contact"
+          }
+        }
+      }
+    },
+    "Slow" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lent"
+          }
+        }
+      }
+    },
+    "Fast" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rapide"
+          }
+        }
+      }
+    },
+    "The Starting Shape" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La forme de départ"
+          }
+        }
+      }
+    },
+    "From Outside" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De l’extérieur"
+          }
+        }
+      }
+    },
+    "Start From" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partir de"
+          }
+        }
+      }
+    },
+    "Round %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Round %1$lld of %2$lld"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tour %1$lld sur %2$lld"
+          }
+        }
+      }
+    },
+    "Seen from above. Everything turns by the same angle." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vu d’en haut. Tout tourne du même angle."
+          }
+        }
+      }
+    },
+    "Box Fold, X, Y and Z" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pli de boîte, X, Y et Z"
+          }
+        }
+      }
+    },
+    "Mirrored back past the wall on either side." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renvoyé en miroir au-delà de la paroi, de chaque côté."
+          }
+        }
+      }
+    },
+    "Box Fold, %@" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pli de boîte, %@"
+          }
+        }
+      }
+    },
+    "Mirrored back past Min and Max." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renvoyé en miroir au-delà de Min et de Max."
+          }
+        }
+      }
+    },
+    "Min is not below Max, so everything is mirrored at Max." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Min n’est pas inférieur à Max, donc tout est renvoyé en miroir à Max."
+          }
+        }
+      }
+    },
+    "Turned inside out between Sphere and 1. Nearer the middle than Sphere, it only grows." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retourné comme un gant entre Sphère et 1. Plus près du centre que Sphère, tout ne fait que grandir."
+          }
+        }
+      }
+    },
+    "Sphere is above 1, so everything only shrinks by the same amount." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sphère dépasse 1, donc tout rétrécit simplement dans la même proportion."
+          }
+        }
+      }
+    },
+    "Inside the ball of size 1, near goes far. Outside, nothing changes." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans la boule de taille 1, ce qui est près va loin. À l’extérieur, rien ne change."
+          }
+        }
+      }
+    },
+    "Near the middle goes far out. Outside, nothing changes." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce qui est près du centre va loin. À l’extérieur, rien ne change."
+          }
+        }
+      }
+    },
+    "X, Y and Z all lose their minus sign. Then the three are put in order, largest first, which is a mirror along each diagonal." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "X, Y et Z perdent leur signe moins. Puis les trois sont mis en ordre, le plus grand d’abord, ce qui revient à un miroir le long de chaque diagonale."
+          }
+        }
+      }
+    },
+    "Grow and Add the Start" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agrandir et ajouter le départ"
+          }
+        }
+      }
+    },
+    "Grows by Scale over Min Distance, then moves by where the point began. This is X." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grandit de Échelle divisée par Distance min, puis se déplace selon l’endroit où le point a commencé. Ici, X."
+          }
+        }
+      }
+    },
+    "Grow, %@" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agrandir, %@"
+          }
+        }
+      }
+    },
+    "Grows away from Offset. The jump is what cuts the holes." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grandit en s’éloignant de Décalage. C’est le saut qui découpe les trous."
+          }
+        }
+      }
+    },
+    "Everything grows away from Offset, which stays put." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout grandit en s’éloignant de Décalage, qui reste en place."
+          }
+        }
+      }
+    },
+    "Press onto a Ball" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Presser sur une boule"
+          }
+        }
+      }
+    },
+    "Every point is drawn towards one ball." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque point est attiré vers une même boule."
+          }
+        }
+      }
+    },
+    "Everything moves by the same arrow. This is X and Y." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout se déplace selon la même flèche. Ici, X et Y."
+          }
+        }
+      }
+    },
+    "Distance Squared" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distance au carré"
+          }
+        }
+      }
+    },
+    "Inside 1 it shrinks, outside 1 it runs away. That is why the ball has size 1." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En deçà de 1, elle rétrécit; au-delà de 1, elle s’échappe. C’est pourquoi la boule est de taille 1."
+          }
+        }
+      }
+    },
+    "q is (a, v): a is the real part, v the three imaginary ones." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "q est (a, v) : a est la partie réelle, v les trois parties imaginaires."
+          }
+        }
+      }
+    },
+    "Angle Doubled" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angle doublé"
+          }
+        }
+      }
+    },
+    "The angle away from the real axis is doubled, so the space folds over itself once." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’angle par rapport à l’axe réel est doublé, donc l’espace se replie une fois sur lui-même."
+          }
+        }
+      }
+    },
+    "Distance to a Power" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distance à une puissance"
+          }
+        }
+      }
+    },
+    "Angle around Z" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angle autour de Z"
+          }
+        }
+      }
+    },
+    "Seen from above. The angle is taken %@ times, so %@ parts of the space land on top of each other." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Seen from above. The angle is taken %1$@ times, so %2$@ parts of the space land on top of each other."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vu d’en haut. L’angle est multiplié par %1$@, donc %2$@ parties de l’espace se superposent."
+          }
+        }
+      }
+    },
+    "Angle Up and Down" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angle vertical"
+          }
+        }
+      }
+    },
+    "Seen from the side. The same is done to the angle above the ground." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vu de côté. L’angle au-dessus du sol subit la même chose."
+          }
+        }
+      }
+    },
+    "Add C" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter C"
+          }
+        }
+      }
+    },
+    "Every point moves by the same arrow, C. Real is across, Imaginary I is up." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque point se déplace selon la même flèche, C. Le réel est à l’horizontale, l’imaginaire I à la verticale."
+          }
+        }
+      }
+    },
+    "Add a Constant" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter une constante"
+          }
+        }
+      }
+    },
+    "Add the Start" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter le départ"
+          }
+        }
+      }
+    },
+    "Each point moves by the place where it began. This is X and Y." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque point se déplace selon l’endroit où il a commencé. Ici, X et Y."
+          }
+        }
+      }
+    },
+    "s is how far the point is from this shape now. Divided by w, that is how far it was where it began." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "s est la distance actuelle entre le point et cette forme. Divisée par w, c’est la distance là où il a commencé."
+          }
+        }
+      }
+    },
+    "n is the nearest the point came to the middle of a sphere, squared. It keeps you out of the empty middle when a Min is above its Max." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "n est la plus courte distance du point au centre d’une sphère, au carré. Elle vous garde hors du centre vide quand un Min dépasse son Max."
+          }
+        }
+      }
+    },
+    "m is what is left of the point after j rounds of the sponge’s own mirrors and growth." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "m est ce qui reste du point après j tours des miroirs et de l’agrandissement propres à l’éponge."
+          }
+        }
+      }
+    },
+    "j is the number of rounds so far." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "j est le nombre de tours jusqu’ici."
+          }
+        }
+      }
+    },
+    "Everything turns by the same angle around the middle." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout tourne du même angle autour du centre."
+          }
+        }
+      }
+    },
+    "The same mirrors again, now acting on what is already folded." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les mêmes miroirs encore, qui agissent maintenant sur ce qui est déjà plié."
+          }
+        }
+      }
+    },
+    "Whatever is past a wall of the box is mirrored back." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout ce qui dépasse une paroi de la boîte est renvoyé en miroir."
+          }
+        }
+      }
+    },
+    "Thrown outwards again." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encore projeté vers l’extérieur."
+          }
+        }
+      }
+    },
+    "Whatever is near the middle is thrown outwards." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout ce qui est près du centre est projeté vers l’extérieur."
+          }
+        }
+      }
+    },
+    "Inside out again, so finer copies appear." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encore retourné, donc des copies plus fines apparaissent."
+          }
+        }
+      }
+    },
+    "Whatever is inside the sphere is turned inside out." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout ce qui est dans la sphère est retourné comme un gant."
+          }
+        }
+      }
+    },
+    "The same mirrors again." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les mêmes miroirs encore."
+          }
+        }
+      }
+    },
+    "The space is folded along six mirrors, so eight corners times six become one." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’espace est plié le long de six miroirs, donc huit coins fois six n’en font plus qu’un."
+          }
+        }
+      }
+    },
+    "Grown and moved again, so the next folds cut finer." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encore agrandi et déplacé, donc les prochains plis découpent plus finement."
+          }
+        }
+      }
+    },
+    "Everything grows, then each point is moved by the place it began." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout grandit, puis chaque point est déplacé selon l’endroit où il a commencé."
+          }
+        }
+      }
+    },
+    "Grow" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agrandir"
+          }
+        }
+      }
+    },
+    "Growing once more, so the next mirrors cut finer." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encore agrandi, donc les prochains miroirs découpent plus finement."
+          }
+        }
+      }
+    },
+    "Everything grows away from one fixed place." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout grandit en s’éloignant d’un même point fixe."
+          }
+        }
+      }
+    },
+    "Everything grows away from one fixed place, and a jump along Z makes the holes." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout grandit en s’éloignant d’un même point fixe, et un saut le long de Z fait les trous."
+          }
+        }
+      }
+    },
+    "Onto the shell again." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encore vers la coquille."
+          }
+        }
+      }
+    },
+    "Every point is drawn towards one round shell." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque point est attiré vers une même coquille ronde."
+          }
+        }
+      }
+    },
+    "The same shift again." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le même décalage encore."
+          }
+        }
+      }
+    },
+    "Everything moves a little to one side, which breaks the symmetry." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout se déplace un peu d’un côté, ce qui brise la symétrie."
+          }
+        }
+      }
+    },
+    "Squared again." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encore au carré."
+          }
+        }
+      }
+    },
+    "Each point is multiplied by itself, in four dimensions: distance squared, angle doubled." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque point est multiplié par lui-même, en quatre dimensions : distance au carré, angle doublé."
+          }
+        }
+      }
+    },
+    "Raise to a Power" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Élever à une puissance"
+          }
+        }
+      }
+    },
+    "Wrapped around itself again." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encore enroulé sur lui-même."
+          }
+        }
+      }
+    },
+    "The distance is raised to a power and both angles are multiplied, which wraps the space around itself." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La distance est élevée à une puissance et les deux angles sont multipliés, ce qui enroule l’espace sur lui-même."
+          }
+        }
+      }
+    },
+    "Moved by C again. Points that got away are left alone." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encore déplacé de C. Les points qui se sont échappés ne bougent plus."
+          }
+        }
+      }
+    },
+    "The whole space moves by one arrow, C. What still stays inside the ball is solid." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout l’espace se déplace selon une flèche, C. Ce qui reste dans la boule est plein."
+          }
+        }
+      }
+    },
+    "Everything moves by the same arrow. What still stays inside the ball is solid." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout se déplace selon la même flèche. Ce qui reste dans la boule est plein."
+          }
+        }
+      }
+    },
+    "Moved by the start again. Points that got away are left alone." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encore déplacé selon le départ. Les points qui se sont échappés ne bougent plus."
+          }
+        }
+      }
+    },
+    "Each point moves by the place where it began. What still stays inside the ball is solid." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque point se déplace selon l’endroit où il a commencé. Ce qui reste dans la boule est plein."
+          }
+        }
+      }
+    },
+    "A solid column with a flat top. Every copy in the scene comes from folding it." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une colonne pleine au sommet plat. Toutes les copies dans la scène viennent de son pliage."
+          }
+        }
+      }
+    },
+    "A Menger sponge, a cube with square tunnels. Only its skin is drawn." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une éponge de Menger, un cube percé de tunnels carrés. Seule sa peau est dessinée."
+          }
+        }
+      }
+    },
+    "A big ball, its size set by Scale. Each round eats more of it away." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une grosse boule dont la taille dépend de Échelle. Chaque tour en ronge davantage."
+          }
+        }
+      }
+    },
+    "A ball of size 1. There are no mirrors here: the bulbs come from wrapping the space around itself." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une boule de taille 1. Aucun miroir ici : les bulbes viennent de l’enroulement de l’espace sur lui-même."
+          }
+        }
+      }
+    },
+    "A ball of size 1. Only two things are ever done to it: square, and add C." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une boule de taille 1. On ne lui fait que deux choses : mettre au carré et ajouter C."
+          }
+        }
+      }
+    },
+    "A plain ball. The edges and holes all come from the mirrors." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une simple boule. Les arêtes et les trous viennent tous des miroirs."
+          }
+        }
+      }
+    },
+    "Its Own Shape" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sa propre forme"
+          }
+        }
+      }
+    },
+    "Column" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colonne"
+          }
+        }
+      }
+    },
+    "Crossing Bars" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Barres croisées"
+          }
+        }
+      }
+    },
+    "Flat Slab" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dalle plate"
+          }
+        }
+      }
+    },
+    "C" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C"
+          }
+        }
+      }
+    },
+    "Skin" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peau"
+          }
+        }
+      }
+    },
+    "%@ if %@ < %@, otherwise %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ if %2$@ < %3$@, otherwise %4$@"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ si %2$@ < %3$@, sinon %4$@"
+          }
+        }
+      }
+    },
+    "largest first %@" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "le plus grand d’abord %@"
+          }
+        }
+      }
+    },
+    "angle(%@)" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "angle(%@)"
+          }
+        }
+      }
+    },
+    "The followed point has landed inside: solid." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le point suivi est arrivé à l’intérieur : plein."
+          }
+        }
+      }
+    },
+    "The followed point got away: empty." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le point suivi s’est échappé : vide."
+          }
+        }
+      }
+    },
+    "The followed point has landed outside: empty." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le point suivi est arrivé à l’extérieur : vide."
+          }
+        }
+      }
+    },
+    "distance after" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "distance après"
+          }
+        }
+      }
+    },
+    "distance before" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "distance avant"
+          }
+        }
+      }
+    },
+    "goes to" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "va à"
+          }
+        }
+      }
+    },
+    "is at" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "est à"
+          }
+        }
+      }
+    },
+    "before" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "avant"
+          }
+        }
+      }
+    },
+    "Each card has the math of its step, first in letters, then with the numbers of now. p is the followed point, p₀ is where it began, and w is how much the space around it has been magnified. A dash means after the step. d is the distance to the shape: below 0 is solid." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque carte montre le calcul de son étape, d’abord en lettres, puis avec les nombres actuels. p est le point suivi, p₀ est l’endroit où il a commencé, et w indique combien l’espace autour de lui a été agrandi. Un tiret signifie après l’étape. d est la distance à la forme : sous 0, c’est plein."
+          }
+        }
+      }
+    },
+    "This picture could not be drawn." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette image n’a pas pu être dessinée."
+          }
+        }
+      }
+    },
+    "Cut across X and Y" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coupe selon X et Y"
+          }
+        }
+      }
+    },
+    "Cut across X and Z" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coupe selon X et Z"
+          }
+        }
+      }
+    },
+    "Cut across Y and Z" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coupe selon Y et Z"
+          }
+        }
+      }
+    },
+    "The Shape so Far" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La forme jusqu’ici"
+          }
+        }
+      }
+    },
+    "Drag to turn it, pinch or scroll to come closer, tap to pick a point to follow." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser pour la tourner, pincez ou faites défiler pour vous approcher, touchez pour choisir un point à suivre."
+          }
+        }
+      }
+    },
+    "Drag the edges of the box and the sphere, or tap to pick a point to follow." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser les bords de la boîte et de la sphère, ou touchez pour choisir un point à suivre."
+          }
+        }
+      }
+    },
+    "Open a Scene" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir une scène"
+          }
+        }
+      }
+    },
+    "The Scene’s Own View" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vue de la scène"
+          }
+        }
+      }
+    },
+    "Scene’s Numbers" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nombres de la scène"
+          }
+        }
+      }
+    },
+    "Next" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suivant"
+          }
+        }
+      }
+    },
+    "Start from: %@" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partir de : %@"
+          }
+        }
+      }
+    },
+    "Only the Verified Engine can show the steps in the scene, and it is not drawing now." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seul le moteur vérifié peut montrer les étapes dans la scène, et il ne dessine pas en ce moment."
+          }
+        }
+      }
+    },
+    "This formula has no box to drag. Its numbers are in the graphs." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette formule n’a pas de boîte à faire glisser. Ses nombres sont dans les graphiques."
+          }
+        }
+      }
+    },
+    "Drag the walls of the yellow box and the blue sphere, here or in the flat cuts." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser les parois de la boîte jaune et la sphère bleue, ici ou dans les coupes."
+          }
+        }
+      }
+    },
+    "Copied" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copié"
+          }
+        }
+      }
+    },
+    "Copy Numbers" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier les nombres"
+          }
+        }
+      }
+    },
+    "Formula: %@" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Formule : %@"
+          }
+        }
+      }
+    },
+    "%@, graph and math" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, graphique et calcul"
+          }
+        }
+      }
+    },
+    "Hide graph and math" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer le graphique et le calcul"
+          }
+        }
+      }
+    },
+    "Show graph and math" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher le graphique et le calcul"
+          }
+        }
+      }
+    },
+    "This is X. Y and Z have their own." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voici X. Y et Z ont les leurs."
+          }
+        }
+      }
+    },
+    "Seen along the axis. What is behind the plane is mirrored to the front." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vu le long de l’axe. Ce qui est derrière le plan est reflété vers l’avant."
+          }
+        }
+      }
+    },
+    "Between Min and Max it is turned inside out. Nearer the middle than Min, it only grows." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entre Min et Max, tout est retourné comme un gant. Plus près du centre que Min, tout ne fait que grandir."
+          }
+        }
+      }
+    },
+    "Seen from Centre: near goes far, and far comes near. At Radius nothing moves." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vu depuis le centre : le proche s’éloigne et le lointain se rapproche. À la distance du rayon, rien ne bouge."
+          }
+        }
+      }
+    },
+    "Everything grows away from the middle." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout grandit en s’éloignant du milieu."
+          }
+        }
+      }
+    },
+    "Seen along the axis, in degrees. Everything turns by the same angle." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vu le long de l’axe, en degrés. Tout tourne du même angle."
+          }
+        }
+      }
+    },
+    "This is %@. Every cell gets the same piece of space." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voici %@. Chaque cellule reçoit le même morceau d’espace."
+          }
+        }
+      }
+    },
+    "Grows by Scale, then moves by where the point began. This is X." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grandit selon l’échelle, puis se déplace de l’endroit où le point a commencé. Voici X."
+          }
+        }
+      }
+    },
+    "Shape: %@" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forme : %@"
+          }
+        }
+      }
+    },
+    "This works with the app’s own formulas: %@. It also works with a plain solid that has transformations. Open a scene that uses one of them." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cela fonctionne avec les formules de l’app : %@. Cela fonctionne aussi avec un solide simple qui a des transformations. Ouvrez une scène qui utilise l’un d’eux."
+          }
+        }
+      }
+    },
+    "Your transformations stretched the space around the point ×%@ before that, so in the scene the distance is that much smaller." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos transformations ont étiré l’espace autour du point ×%@ avant cela, donc dans la scène la distance est d’autant plus petite."
+          }
+        }
+      }
+    },
+    "s is how far the point is from this shape now." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "s est la distance actuelle entre le point et cette forme."
+          }
+        }
+      }
+    },
+    "Your transformations come first, then the formula. Their numbers are in the graphs." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos transformations viennent d’abord, puis la formule. Leurs nombres sont dans les graphiques."
+          }
+        }
+      }
+    },
+    "How Step by Step" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment"
+          }
+        }
+      }
+    },
+    "Step by Step" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Étape par étape"
+          }
+        }
+      }
+    },
+    "Choose the fractal formula, see how it works step by step, or edit one in Metal Studio." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez la formule fractale, voyez comment elle fonctionne étape par étape ou modifiez-en une dans Metal Studio."
           }
         }
       }

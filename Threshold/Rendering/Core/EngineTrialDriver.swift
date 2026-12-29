@@ -52,9 +52,10 @@ final class EngineTrialSwitch {
         return saved ?? true
     }
     private static let mirror = Mutex(atLaunch())
-    static var isEnabled: Bool { mirror.withLock { $0 } }
+    /// Also while a formula is shown step by step, which only this engine can.
+    static var isEnabled: Bool { mirror.withLock { $0 } || FormulaStepping.current != nil }
 
-    var enabled = EngineTrialSwitch.isEnabled {
+    var enabled = mirror.withLock { $0 } {
         didSet {
             let enabled = enabled; Self.mirror.withLock { $0 = enabled }
             // A test that flips it must not leave its choice behind.
@@ -69,7 +70,7 @@ final class EngineTrialSwitch {
     }
     var status = Status.unavailable
     /// Whether it draws the scene now.
-    var draws: Bool { enabled && status.isDrawing }
+    @MainActor var draws: Bool { (enabled || FormulaStepsMode.shared.isInScene) && status.isDrawing }
     /// The last change of engine, for a banner over the viewport. A headset draws its own in the scene.
     var notice: Notice?
     struct Notice: Equatable { let text: String, id = UUID() }
@@ -172,7 +173,7 @@ final class EngineTrialDriver {
         if hasFailed { publish(.failed); return nil }
         guard let trial else {
             inBackground {
-                let made = Result { try EngineTrial(device: device) }
+                let made = Result { let trial = try EngineTrial(device: device); trial.stepped = FormulaStepping.stepper(); return trial }
                 return { driver in switch made { case .success(let trial): driver.trial = trial; case .failure(let error): driver.fail(error) } }
             }
             publish(.preparing); return nil
