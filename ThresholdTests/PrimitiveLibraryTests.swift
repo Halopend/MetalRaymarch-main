@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import simd
 @testable import Threshold
 
 @Suite("Primitive library: families and Studio primitives")
@@ -101,6 +102,48 @@ struct PrimitiveLibraryTests {
             #expect(!store.isPrimitiveHollow)
             #expect(FormulaCatalog.getParam(settings.formulaParams, index: thickness) == 0)
         }
+    }
+
+    /// Tearing an AppModel down while its launch work is still running can
+    /// crash the test host, so the one made here lives as long as it does.
+    @MainActor private static var apps: [AppModel] = []
+
+    @MainActor
+    @Test("Choosing a starting shape keeps the view, from a formula and from another primitive")
+    func startingShapeKeepsTheView() async throws {
+        let app = AppModel()
+        Self.apps.append(app)
+        app.pendingSceneEditsBackupTask?.cancel()
+        let settings = app.renderSettings, store = app.controlStateStore
+        // Connected, as in the running app: alone, the store applies no defaults.
+        store.startSync(with: settings, appModel: app)
+        defer { store.stopSync() }
+        settings.fractalType = .theliPseudoKleinian
+        let position = SIMD3<Float>(0.3, -0.2, 1.7), turn = simd_quatf(angle: 0.6, axis: SIMD3<Float>(0, 1, 0))
+        func place() {
+            settings.position = position; settings.targetPosition = position
+            settings.worldRotation = turn; settings.targetWorldRotation = turn
+            settings.detailScale = 9.5; settings.targetDetailScale = 9.5
+        }
+        func isPlaced() -> Bool {
+            settings.position == position && settings.targetPosition == position
+                && settings.worldRotation == turn && settings.targetWorldRotation == turn
+                && settings.detailScale == 9.5 && settings.targetDetailScale == 9.5
+        }
+        place()
+        for primitive in [FractalPrimitiveKind.cylinder, .box] {
+            store.pushConstructionPrimitive(primitive)
+            for _ in 0..<200 where store.selectedPrimitive != primitive {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(store.selectedPrimitive == primitive)
+            #expect(isPlaced())
+        }
+        // The type's own view is another one, so the checks above mean something.
+        app.applyFractalDefaults()
+        #expect(!isPlaced())
+        // Reset returns to the kept view, not to the type's.
+        #expect(app.activeResetPreset?.sceneState?.geometry.position == position)
     }
 
     @MainActor

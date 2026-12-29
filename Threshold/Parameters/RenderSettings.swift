@@ -398,6 +398,19 @@ final class RenderSettings: @unchecked Sendable {
         return try body()
     }
 
+    /// Applies a change that would move the camera, such as a type's defaults,
+    /// and puts the view back before a frame can be drawn. A view still easing
+    /// somewhere keeps its goal.
+    func keepingView(_ body: () -> Void) {
+        withSceneTransaction {
+            let live = (position, worldRotation, scale, detailScale)
+            let goal = (targetPosition, targetWorldRotation, targetDetailScale)
+            body()
+            (position, worldRotation, scale, detailScale) = live
+            (targetPosition, targetWorldRotation, targetDetailScale) = goal
+        }
+    }
+
     /// Replacing authored scene state invalidates frame/modulation history once
     /// at the outermost commit, including direct preset and preview restores.
     @discardableResult
