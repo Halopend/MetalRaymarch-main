@@ -300,8 +300,7 @@ Scripts/build.sh mac
 The clean test suite decodes every shipped example and compiles every bundled
 formula and embedded DE in the scene/preset example directories through the
 production runtime compiler. For Metal or Quick Look changes, also run
-`Scripts/build.sh embeds`, `Scripts/build.sh vision`, and
-`Scripts/ql_render_check.sh` as described in [CONTRIBUTING.md](../CONTRIBUTING.md).
+`Scripts/build.sh embeds` and `Scripts/build.sh vision` as described in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Common failures
 

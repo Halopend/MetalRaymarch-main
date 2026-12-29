@@ -24,6 +24,11 @@ const STILL = [0, 0, 0, 1], isStill = (q) => !q[0] && !q[1] && !q[2] && q[3] ===
 const rows = (q, s = 1) => { const c = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((e) => scaled(turned(q, e), s)); return [0, 1, 2].map((r) => c.map((v) => v[r])); };
 
 export class SceneProblem extends Error {}
+/// Where a scene stands, as its shader has it: three rows that take a place in the room to the scene's own space.
+/// - Parameter turn: the file's rotation, x y z w.
+export function placement(position, turn, size) {
+  const rotation = normalized(combined(turn, turnOf(-Math.PI / 2, [0, 1, 0]))); return rows(undone(rotation), 1 / size).map((r) => [...r, -dot(r, position)]);
+}
 
 // ── The mirrors of the regular solids (Polytope.swift, in three dimensions) ──
 const PHI = (1 + Math.sqrt(5)) / 2;

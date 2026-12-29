@@ -56,8 +56,9 @@ export class Renderer {
     return { program, at };
   }
   /// Compiles a scene while the page goes on, where the browser can do that.
-  async prepare(scene) {
-    const { gl } = this, { blocks, picture, filter, isMoving } = shadersFor(scene), begun = [blocks, picture, filter].map((s) => s && this.begin(s));
+  /// - Parameter shaders: its shaders, where they are not the scene's own: an animation's are blended from two scenes'.
+  async prepare(scene, shaders = shadersFor(scene)) {
+    const { gl } = this, { blocks, picture, filter, isMoving } = shaders, begun = [blocks, picture, filter].map((s) => s && this.begin(s));
     if (this.parallel) while (begun.some((p) => p && !gl.isContextLost() && !gl.getProgramParameter(p, this.parallel.COMPLETION_STATUS_KHR))) await new Promise((next) => setTimeout(next, 30));
     try { const made = begun.map((x) => x && this.locate(this.link(x))); return { scene, isMoving, blocks: made[0], picture: made[1], filter: made[2] }; } catch (problem) { for (const p of begun) if (p && gl.isProgram(p)) this.discard(p); throw problem; }
   }
@@ -82,13 +83,14 @@ export class Renderer {
   /// - Parameter target: { frame, x, y, width, height }, where it goes, and for a headset `depth`, which says from -1 to 1 how far away it takes the picture to be.
   draw(ready, view, size, target, { time = 0, steps = 1000 } = {}) {
     const { gl } = this, { scene } = ready, [width, height] = size, v = scene.palette, turn = (x) => x - Math.trunc(x); this.fit(width, height);
-    const c = scene.clearing, m = view.metre, radius = c ? c.radius * m : 0, fade = c ? Math.max(c.fade * m, 1e-4) : 0, reach = radius * (c?.squareness > 0 ? Math.sqrt(3) : 1) + 2 * fade, hue = turn(v.hueSpeed * time) * 2 * Math.PI;
+    const c = scene.clearing, m = view.metre, radius = c ? c.radius * m : 0, fade = c ? Math.max(c.fade * m, 1e-4) : 0, reach = radius * (c?.squareness > 0 ? Math.sqrt(3) : 1) + 2 * fade, hue = turn(v.hued ?? v.hueSpeed * time) * 2 * Math.PI;
     gl.bindVertexArray(this.empty); for (const k of [gl.BLEND, gl.DEPTH_TEST, gl.CULL_FACE, gl.SCISSOR_TEST]) gl.disable(k); gl.activeTexture(gl.TEXTURE0);
     const use = ({ program, at }) => {
       gl.useProgram(program);
       for (const name of ['eye', 'right', 'up', 'forward']) if (at[name]) gl.uniform3fv(at[name], view[name]);
       gl.uniform4fv(at.window ?? null, view.window); gl.uniform2f(at.size ?? null, width, height); gl.uniform2f(at.span ?? null, ...(view.span ?? [view.window[2] / 2, view.window[3] / 2]));
-      gl.uniform1f(at.far ?? null, scene.far * Math.max(m, 1)); gl.uniform1f(at.time ?? null, time); gl.uniform1f(at.turned ?? null, turn(v.offset + v.cycling * time)); gl.uniform2f(at.hue ?? null, Math.cos(hue), Math.sin(hue));
+      gl.uniform1f(at.far ?? null, scene.far * Math.max(m, 1)); gl.uniform1f(at.time ?? null, time); gl.uniform1f(at.turned ?? null, turn(v.offset + (v.cycled ?? v.cycling * time))); gl.uniform1f(at.morph ?? null, ready.morph ?? 0); gl.uniform2f(at.hue ?? null, Math.cos(hue), Math.sin(hue));
+      if (scene.live) gl.uniform1fv(at['knob[0]'] ?? null, scene.parameters);
       scene.held?.forEach((h, k) => gl.uniform3fv(at[`held${k}`] ?? null, h.values)); gl.uniform1i(at.most ?? null, steps); gl.uniform4f(at.viewer ?? null, ...view.viewer, 0); gl.uniform4f(at.clearing ?? null, radius, c?.squareness ?? 0, fade, c?.strength ?? 0); gl.uniform1f(at.reach ?? null, reach * reach);
       return at;
     };

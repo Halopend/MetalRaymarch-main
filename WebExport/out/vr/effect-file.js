@@ -14,6 +14,8 @@ export class EffectFile {
     Object.assign(this, { id: body.id, name: body.name, kind, entry, source, iterations: body.defaultIterations });
     this.parameters = body.params ? body.params.filter((p) => !p.isHidden).map((p) => [p.index, p.default, p.min, p.max]) : declared(source);
     this.held = kind === 'fractal' ? heldBy(body.params?.map((p) => [p.index, p.name, p.min, p.max]) ?? named(source)) : [];
+    // What a person can set: [{ index, name, low, high, initial, isSwitch, isHidden, isWhole }]
+    this.controls = body.params ? body.params.map((p) => ({ index: p.index, name: p.name, low: p.min, high: p.max, initial: p.default, isSwitch: p.step === 1 && p.min === 0 && p.max === 1, isHidden: !!p.isHidden, isWhole: isWhole(p.step) })) : described(source);
     this.dependencies = body.dependencies ?? body.shaderContract?.dependencies ?? [];
     // A formula: what else its file has functions for, and whether its distance jumps at each step of its scale.
     this.gathers = new RegExp(String.raw`\bfloat\s+${entry}\s*\(`).test(source);
@@ -42,6 +44,17 @@ function declared(source) {
   }
   return [...all.values()];
 }
+
+/// The same lines with all they say.
+function described(source) {
+  return [...source.matchAll(/^[ \t]*\/\/[ \t]*@param[ \t]+(\d+)[ \t]+"((?:[^"\\]|\\.)+)"(.*)$/gm)].map(([, index, name, words]) => {
+    const [initial, low, high, step] = ['default', 'min', 'max', 'step'].map((key) => Number(new RegExp(`(?:^|\\s)${key}=(\\S+)`).exec(words)?.[1])), has = (word) => new RegExp(`(^|\\s)${word}(\\s|$)`).test(words);
+    return { index: Number(index), name, low, high, initial, isSwitch: has('bool') || (step === 1 && low === 0 && high === 1), isHidden: has('hidden'), isWhole: isWhole(step) };
+  });
+}
+
+/// Whole-number steps mark counts. The app keeps those in their range, and lets every other number go past its own.
+const isWhole = (step) => step >= 1 && step === Math.round(step);
 
 /// `[index, name, min, max]` for every control a source declares.
 function named(source) {

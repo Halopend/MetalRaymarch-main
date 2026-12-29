@@ -1,30 +1,20 @@
-import Foundation
-import CoreGraphics
-#if canImport(AppKit)
+#if os(macOS)
 import AppKit
-#endif
+import CoreGraphics
+import Foundation
 
-/// Shared entry point for both Quick Look extensions (thumbnail + preview).
-///
-/// Dispatches a Threshold document URL to a live GPU render of the fractal it
-/// describes, with graceful fallbacks so a preview is never blank:
-///   * `.thresh` (legacy `.threshscene` / `.threshmp`) → decode `FractalPreset`,
-///     render live.
-///   * `.threshanim` (legacy `.threshanimv`) → info card (live keyframe render = M3).
-///   * `.threshfx`                   → info card (embedded-formula render = M3).
-/// Fallback order for scenes: live render → branded info card drawn with
-/// Core Graphics.
-enum ThresholdPreviewRender {
+/// What both Quick Look extensions show for a Threshold document:
+///   * a scene or music preset: its picture, drawn by the Verified Engine
+///   * an animation or a formula: a card with its name
+/// A scene that cannot be drawn gets a card too, so nothing is ever blank.
+public enum ThresholdPreviewRender {
 
-    /// Best-effort CGImage for `url`, sized to fit within `pixelSize` (device
-    /// pixels). Never throws — returns an image or nil.
-    ///
-    /// `compileBudget`: seconds to wait for a scene's custom shader to compile
-    /// before falling back to the info card (nil waits for the compile).
-    static func image(for url: URL, pixelSize: CGSize, compileBudget: TimeInterval? = nil) -> CGImage? {
+    /// Best-effort image for `url`, sized to fit within `pixelSize` (device
+    /// pixels). Never throws.
+    public static func image(for url: URL, pixelSize: CGSize) -> CGImage? {
         switch DocumentKind(url: url) {
         case .scene, .musicPreset:
-            return renderScene(url: url, pixelSize: pixelSize, compileBudget: compileBudget)
+            return renderScene(url: url, pixelSize: pixelSize)
         case .animation, .musicAnimation:
             return animationCard(url: url, pixelSize: pixelSize)
         case .formula:
@@ -48,26 +38,24 @@ enum ThresholdPreviewRender {
         return preset.resolved(in: .shipped)
     }
 
-    private static func renderScene(url: URL, pixelSize: CGSize, compileBudget: TimeInterval?) -> CGImage? {
-        guard let opened = openScene(at: url) else {
-            return infoCard(title: url.deletingPathExtension().lastPathComponent,
-                            subtitle: "Threshold Scene", pixelSize: pixelSize)
-        }
-        let preset = opened.scene
-        // A missing formula would draw as its stand-in, which is not the
-        // scene: show the card instead. A missing effect draws the default.
-        if opened.missing.contains(where: { $0.kind == .fractal || $0.kind == .spaceWarp }) {
-            let name = preset.name.isEmpty ? url.deletingPathExtension().lastPathComponent : preset.name
-            return infoCard(title: name, subtitle: "Threshold Scene", pixelSize: pixelSize)
-        }
-        if let cg = HeadlessRenderer.shared?.render(preset: preset, pixelSize: pixelSize,
-                                                    compileBudget: compileBudget) {
-            return cg
-        }
-        // A render miss, or a custom shader still compiling when the budget
-        // ran out, falls back to a card.
-        let name = preset.name.isEmpty ? url.deletingPathExtension().lastPathComponent : preset.name
-        return infoCard(title: name, subtitle: "Threshold Scene", pixelSize: pixelSize)
+    /// The settings of a scene that can be drawn whole. Nil for one that does
+    /// not decode, or names a formula that does not ship with the app: that
+    /// would draw as its stand-in, which is not the scene. A missing effect
+    /// draws the default.
+    static func settings(at url: URL) -> RenderSettings? {
+        guard let opened = openScene(at: url), !opened.missing.contains(where: { $0.kind == .fractal || $0.kind == .spaceWarp }) else { return nil }
+        let settings = RenderSettings()
+        // Kept from scene to scene in the app, as here. Without it a scene that begins inside its shape is all black.
+        settings.safetyBubbleEnabled = true
+        opened.scene.resolved(for: .mac).apply(to: settings)
+        return settings
+    }
+
+    private static func renderScene(url: URL, pixelSize: CGSize) -> CGImage? {
+        if let settings = settings(at: url),
+           let image = HeadlessRenderer.shared?.render(snapshot: settings.snapshot(), pixelSize: pixelSize) { return image }
+        let name = openScene(at: url)?.scene.name ?? ""
+        return infoCard(title: name.isEmpty ? url.deletingPathExtension().lastPathComponent : name, subtitle: "Threshold Scene", pixelSize: pixelSize)
     }
 
     // MARK: - Animation / formula info cards (minimal local decoders)
@@ -111,7 +99,6 @@ enum ThresholdPreviewRender {
         if let grad = CGGradient(colorsSpace: cs, colors: colors, locations: [0, 1]) {
             ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: CGFloat(h)), end: CGPoint(x: 0, y: 0), options: [])
         }
-        #if canImport(AppKit)
         let ns = NSGraphicsContext(cgContext: ctx, flipped: false)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = ns
@@ -125,7 +112,6 @@ enum ThresholdPreviewRender {
         (title as NSString).draw(at: CGPoint(x: inset, y: CGFloat(h) * 0.42), withAttributes: titleAttrs)
         (subtitle as NSString).draw(at: CGPoint(x: inset, y: CGFloat(h) * 0.30), withAttributes: subAttrs)
         NSGraphicsContext.restoreGraphicsState()
-        #endif
         return ctx.makeImage()
     }
 
@@ -153,3 +139,4 @@ enum ThresholdPreviewRender {
         }
     }
 }
+#endif

@@ -22,6 +22,9 @@
 <h2>Performance test</h2>
 <p><a href="performance.html">The performance test</a> runs A Space Ring Odyssey, or any other scene, on WebGL 2 and then WebGPU at the screen's own resolution and full detail, and lists pictures a second and the time to draw one for each. Its Enter VR buttons do the same in a headset, one stack a session. The same test fills the window at <a href="webgl2/?perf=1#Scenes/A_Space_Ring_Odyssey_43F8F97E.thresh">webgl2/?perf=1</a> and <a href="webgpu/?perf=1#Scenes/A_Space_Ring_Odyssey_43F8F97E.thresh">webgpu/?perf=1</a>; Enter VR there to run it in a headset with every pixel drawn. In VR, <a href="webgl2/?perf=1&amp;smooth=0#Scenes/A_Space_Ring_Odyssey_43F8F97E.thresh">webgl2/?perf=1&amp;smooth=0</a> is the fair match for WebGPU, which has no edge smoothing. A switch added to the test page's own address, such as <code>performance.html?steps=200</code>, goes to both stacks.</p>
 
+<h2>Experiments</h2>
+<p>New ideas, such as the stability map, are in <a href="../#experiments">the Experiments section</a> of the home page.</p>
+
 <h2>A scene's settings, one at a time: Balanced</h2>
 <p>These open Balanced with one of its costly settings changed from the address. On a flat screen, a testing page times the scene by itself: a moment after it appears, the line under the picture says how many milliseconds one picture takes at full detail. In VR, read the frame time beside Detail in the menu. The first link of each line uses WebGL 2.</p>
 <ul>
@@ -50,6 +53,7 @@
   <li><a href="webgl2/?steps=200">webgl2/?steps=200</a>: each ray takes at most 200 steps, not 400. Any number from 16 to 2000.</li>
   <li><a href="webgl2/?smooth=0">webgl2/?smooth=0</a>: asks the headset for a picture without edge smoothing. WebGPU never smooths a headset's picture, so this is the like-for-like WebGL 2 address when comparing the two in VR.</li>
   <li><a href="webgl2/?depth=0">webgl2/?depth=0</a>: gives the headset a picture without depth, as <code>webgpu/?depth=0</code> does.</li>
+  <li><a href="webgl2/?at=1.5#Animations/Shades.threshanim">webgl2/?at=1.5</a> (<a href="webgpu/?at=1.5#Animations/Shades.threshanim">WebGPU</a>): holds an animation still, here half way between its second and third keyframes.</li>
   <li><a href="webgl2/?detail=0.5">webgl2/?detail=0.5</a>: starts with Detail fixed at 50%. Any number from 0.1 to 1.</li>
   <li><a href="webgl2/?filter=0">webgl2/?filter=0</a>: leaves out the scene's Convolution and Edge Detection, on a flat screen too. If a scene is as slow without them, they are not what slows it.</li>
   <li><a href="webgl2/?foveate=1&amp;smooth=0">webgl2/?foveate=1&amp;smooth=0</a>: sharp middle, no smoothing.</li>

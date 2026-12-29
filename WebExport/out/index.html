@@ -60,11 +60,13 @@
          font-size: .95rem; text-decoration: none; border: 1px solid rgba(255,255,255,.22); background: rgba(16,15,24,.6);
          backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); cursor: pointer; color: var(--text); font-family: inherit; }
   .btn:hover { border-color: rgba(255,255,255,.5); }
+  .btn[hidden] { display: none; }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #16060c; }
   .btn.primary:hover { filter: brightness(1.08); }
   .now { margin-top: 1.1rem; display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; font-size: .85rem; color: var(--dim); }
   .chip { font: inherit; font-size: .82rem; color: var(--text); background: rgba(16,15,24,.6); border: 1px solid rgba(255,255,255,.16);
           border-radius: 999px; padding: .22rem .7rem; cursor: pointer; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  .chip.keep { margin-left: .5rem; border-style: dashed; }
   .chip[aria-pressed="true"] { border-color: var(--accent); color: #fff; background: rgba(255,90,138,.22); }
   .hint { position: absolute; right: 1.25rem; top: 4.4rem; font-size: .78rem; color: rgba(255,255,255,.65); pointer-events: none;
           text-shadow: 0 1px 3px #000; }
@@ -102,6 +104,24 @@
   .scene > a span { color: var(--dim); font-weight: 500; font-size: .9rem; }
   .scene > a:hover { background: #181722; }
 
+  /* Experiments */
+  .experiments { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 1.25rem; }
+  .experiment { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; text-decoration: none; }
+  .experiment:hover { background: #181722; }
+  .experiment video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; background: #0c0d10; }
+  .experiment > div { display: flex; flex-direction: column; flex: 1; padding: .9rem 1rem 1rem; }
+  .experiment h3 { margin: 0 0 .3rem; font-size: 1.15rem; }
+  .experiment .ask { font-size: .85rem; color: var(--ask, #ff8aab); margin: 0 0 .15rem; }
+  .experiment p { margin: 0; color: var(--dim); font-size: .93rem; }
+  .experiment ul { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; margin: auto 0 0; padding: .8rem 0 0; }
+  .experiment li { border: 1px solid var(--line); border-radius: 999px; padding: .1rem .6rem; font-size: .78rem; color: var(--dim); }
+  .experiment.lead { grid-column: 1 / -1; }
+  @media (min-width: 860px) {
+    .experiment.lead { flex-direction: row; } .experiment.lead video { width: 62%; }
+    .experiment.lead > div { justify-content: center; padding: 1.5rem 2rem; } .experiment.lead ul { margin: 0; }
+    .experiment.lead h3 { font-size: 1.7rem; line-height: 1.15; } .experiment.lead p { font-size: 1.02rem; } .experiment.lead .ask { font-size: .95rem; }
+  }
+
   /* How it works */
   .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; counter-reset: step; }
   .step { border: 1px solid var(--line); border-radius: var(--radius); padding: 1.3rem 1.3rem 1.1rem; background: linear-gradient(180deg, #100f17, #0b0a10); }
@@ -138,6 +158,7 @@
     <a class="brand" href="#top"><img src="media/icon-256.png" alt="" width="30" height="30">Threshold<span>.</span></a>
     <nav aria-label="Sections">
       <a href="#app">The app</a>
+      <a href="#experiments">Experiments</a>
       <a href="#scenes">Scenes</a>
       <a href="vr/">Viewer and VR</a>
       <a href="#how">How it works</a>
@@ -161,12 +182,14 @@
         <div class="actions">
           <a class="btn primary" href="https://apps.apple.com/app/threshold/id6760161413">Get Threshold on the App Store</a>
           <a class="btn" id="openFull" href="vr/">Open this scene, also in VR</a>
+          <a class="btn" id="made" hidden>How was this made?</a>
           <a class="btn" href="#scenes">Browse scenes</a>
         </div>
         <div class="now" role="group" aria-label="Scene shown above">
           <span>Showing:</span>
           <!-- Names of scenes to offer here. One that is no longer in the examples folder is left out. -->
           <span id="chips" data-scenes="Mandala, The Eye, Colours melting, Dancing Math, Blackout, Menger Sponge"></span>
+          <button type="button" id="keep" class="chip keep" hidden title="Keeps the way this scene is turned now, and copies views.json with it">Save this view</button>
         </div>
       </div>
     </div>
@@ -185,6 +208,20 @@
         <button class="shot" type="button" data-full="media/app/mac-Clowning_Around.jpg"><img src="media/app/mac-Clowning_Around.jpg" alt="Threshold on a Mac showing the Clowning Around scene" loading="lazy"><span>Clowning Around</span></button>
         <button class="shot" type="button" data-full="media/app/mac-Warp_V2.jpg"><img src="media/app/mac-Warp_V2.jpg" alt="Threshold on a Mac showing the Warp V2 scene" loading="lazy"><span>Warp V2</span></button>
         <button class="shot" type="button" data-full="media/app/mac-Orbit_Density.jpg"><img src="media/app/mac-Orbit_Density.jpg" alt="Threshold on a Mac showing the Orbit Density scene" loading="lazy"><span>Orbit Density</span></button>
+      </div>
+    </div>
+  </section>
+
+  <section id="experiments">
+    <div class="wrap">
+      <p class="eyebrow">Experimental</p>
+      <h2>Experiments</h2>
+      <p class="sub">Tools for looking inside a fractal, right in the browser. See how a formula makes its shape, find where its numbers are calm or wild, then travel between scenes. They change often, may run slowly on some devices, and are not part of the app.</p>
+      <div class="experiments">
+        <a class="experiment lead" href="experiments/formula.html"><video muted loop playsinline preload="none" poster="media/experiments/formula.jpg" width="960" height="540" aria-label="Plain shapes turn step by step into four different fractals, beside a flat cut through each"><source src="media/experiments/formula.mp4" type="video/mp4"></video><div><p class="ask">How does it work?</p><h3>A formula, step by step</h3><p>Every fractal starts as one plain shape and a few steps, repeated. Play the steps, drag the box and the sphere that fold space, or start from another shape.</p><ul><li>Playback</li><li>Ten formulas</li><li>Good place to start</li></ul></div></a>
+        <a class="experiment" href="experiments/stability-map.html"><video muted loop playsinline preload="none" poster="media/experiments/stability-map.jpg" width="960" height="540" aria-label="A fractal changes as a dot moves over a blue heat map"><source src="media/experiments/stability-map.mp4" type="video/mp4"></video><div><p class="ask">What do the numbers do?</p><h3>Stability map</h3><p>Every pair and every three of a fractal’s numbers as a live map. Dark is calm, bright is a cliff. Save keyframes or draw a morph.</p><ul><li>Any scene</li><li>Your own files</li><li>Saves for the app</li></ul></div></a>
+        <a class="experiment" href="experiments/walk.html"><video muted loop playsinline preload="none" poster="media/experiments/walk.jpg" width="960" height="540" aria-label="A fractal morphs while a dot follows a yellow path through a 3D map"><source src="media/experiments/walk.mp4" type="video/mp4"></video><div><p class="ask">How do I get there?</p><h3>Walk between scenes</h3><p>Pick two scenes, or your own keyframes. A walker feels its way between them, looking for a morph without sudden jumps.</p><ul><li>Scenes that share a formula</li><li>Saves for the app</li></ul></div></a>
+        <a class="experiment" href="experiments/fly-through.html"><video muted loop playsinline preload="none" poster="media/experiments/fly-through.jpg" width="960" height="540" aria-label="A ball moves through a block of space with glowing walls and a fractal follows"><source src="media/experiments/fly-through.mp4" type="video/mp4"></video><div><p class="ask">What if I could hold it?</p><h3>Fly through the map</h3><p>Three numbers as a block of space with glowing walls. Move the ball by hand and the fractal follows.</p><ul><li>Kleinian</li><li>Flat screen or VR</li></ul></div></a>
       </div>
     </div>
   </section>
@@ -237,6 +274,13 @@
     box.showModal();
   }));
   box.addEventListener('click', (e) => { if (e.target === box) box.close(); });
+</script>
+<script>
+  // The experiment cards move while they are on screen, unless the visitor asked for less motion or less data
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData) {
+    const seen = new IntersectionObserver((entries) => { for (const { target, isIntersecting } of entries) if (isIntersecting) target.play().catch(() => {}); else target.pause(); }, { threshold: .35 });
+    for (const v of document.querySelectorAll('.experiment video')) seen.observe(v);
+  }
 </script>
 </body>
 </html>

@@ -79,6 +79,16 @@ interface it uses. `out/vr/testing.html` lists them. `out/vr/webgl2/` is the sam
 (`?foveate=1`, `?flat=1`, `?steps=200`, `?smooth=0`, `?detail=0.5`) that act in VR. The published page, `out/vr/`,
 takes none of them. The VR menu shows the frame time beside Detail, so two addresses can be compared on a headset.
 
+Experiments are pages of their own in `out/experiments/`. Each has a card in the Experiments section of `out/index.html`,
+with a 960 by 540 picture and a short silent video in `out/media/experiments/`, and is in the row of links at the top of
+each experiment. `formula.html` plays ten formulas one step at a time, with the box and the sphere to drag; each entry in its `FORMULAS` holds the steps twice, in GLSL and in the page's script, and `MATH` holds them once more as the text on the cards, following the files in Threshold-engine's `Formulas`, and has to be changed with them. The "How was this made?" links on the home page, in the viewer and on the other experiments open it with a scene's current numbers in the address; `vr/made.js` writes that address and lists the formulas the page knows. `stability-map.html` maps any
+example scene or opened file: it reads them with `vr/`'s scene reader and wraps the formula from `vr/shader.js` (`distanceOf`),
+with the formula's numbers live in `knob[]`, so a new formula needs no change there. It also has 3D maps of three
+numbers at a time and a walker, which finds a morph between two scenes of one formula by comparing tiny pictures of small steps. The walker shows as a page of its own at `walk.html`, which
+opens the same file. Save keyframe collects
+spots by hand; the saved morph then has exactly those keyframes. `fly-through.html` is such a map of the Kleinian formula as a block of space, also in VR, with the formula written out in
+its shader. After a change to `Kleinian.h`, change `de()` there too. Its scene list is a copy of the examples' numbers, not read from GitHub.
+
 A testing page also takes changes to a scene's own settings (`out/vr/overrides.js`: `steps=`, `hit=`, `iterations=`,
 `colors=`, `transforms=0`, `shadows=0`, `ao=0`, `glow=0`, `fog=0`, `filter=0`), and on a flat screen it says under the
 picture how long one picture takes at full detail. `testing.html` has a set of links that open Balanced with each one.
@@ -95,7 +105,21 @@ cp target/wasm32-unknown-unknown/release/glsl_to_wgsl.wasm ../../out/vr/webgpu/g
 
 In VR it asks the session for the `webgpu` feature and draws through `XRGPUBinding`.
 
-Not there: music, animations (`.threshanim`), Linear Rail motion, added objects, and the
+Animations (`.threshanim`) in the examples folder are listed with the scenes and play on both
+stacks, flat and in a headset. The way from one keyframe to the next is one shader: the two
+keyframes' shaders with `mix(a, b, morph)` written wherever a number differs (`out/vr/blend.js`),
+so shapes, colors, glow and fog all move together and nothing switches half way. Timing, easing,
+looping and ping-pong follow the app (`out/vr/animation-file.js`). Followed in straight pieces:
+the Smooth (Spline) path. A testing page takes `?at=2.5` to hold an animation half way between
+its third and fourth keyframes.
+
+Saved views of the hero: `out/views.json` holds the view each scene opens on behind the headline,
+by the scene's file (`"Scenes/Kettle_8FF3A67F.thresh": "x,y,z,w,size,x,y,z"`). With `?save` in the
+front page's address there is a "Save this view" button: turn the scene, press it, and the view goes
+into the address (`&view=…`) and the whole of `views.json`, with every view saved in that browser,
+is copied to replace the file. A scene with a saved view does not turn by itself.
+
+Not there: music, Linear Rail motion, added objects, and the
 Difference of Gaussians outline. The page says what a scene has that it does not show.
 To try it locally: `python3 -m http.server -d out`, then open `http://localhost:8000/vr/`. VR needs https or localhost.
 

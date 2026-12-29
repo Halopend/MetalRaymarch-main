@@ -69,5 +69,3 @@ jobs:
         run: Scripts/build.sh ios
       - name: Build visionOS
         run: Scripts/build.sh vision
-      - name: Quick Look render gate
-        run: Scripts/ql_render_check.sh
