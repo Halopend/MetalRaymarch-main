@@ -53,7 +53,7 @@ struct FormulaStepsTests {
     @Test("After the last step it is the engine's own formula, in every scene")
     func whole() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { return }
-        let trial = try EngineTrial(device: device)
+        let trial = try EngineTrial(device: device); trial.stepped = FormulaStepping.stepper()
         for (name, settings) in Self.scenes() {
             let own = try measured(formula(settings, trial, nil), device), stepped = try measured(formula(settings, trial, FormulaStepping()), device)
             // Where the engine's formula overflows and has no distance, this one has none either.
@@ -65,7 +65,7 @@ struct FormulaStepsTests {
     @Test("Partway through, and from every other shape, the picture and the graphs agree")
     func partway() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { return }
-        let trial = try EngineTrial(device: device)
+        let trial = try EngineTrial(device: device); trial.stepped = FormulaStepping.stepper()
         for type in Self.types {
             let settings = Self.settings(type), steps = try #require(SteppedFormula(settings))
             for (place, seed) in [(0.0, FormulaSeed.own), (0.35, .own), (1, .own), (1.4, .own), (Double(steps.kinds.count) + 0.3, .own), (2.3, .own)] + FormulaSeed.allCases.map({ (3.0, $0) }) {

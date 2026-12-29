@@ -1,6 +1,7 @@
 import Foundation
 import QuartzCore
 import Synchronization
+import VerifiedEngine
 
 /// A formula shown step by step, as the render thread reads it. While it plays, the place comes from the clock, so that every
 /// frame has its own.
@@ -16,4 +17,15 @@ struct FormulaStepping: Sendable {
     /// Nil while the mode is off.
     static var current: FormulaStepping? { mirror.withLock { $0 } }
     static func publish(_ stepping: FormulaStepping?) { mirror.withLock { $0 = stepping } }
+
+    /// For the engine: the formula of a scene as far as it is shown now. Keeps the files it made.
+    static func stepper() -> (RenderSettingsSnapshot) throws -> EngineTrial.Stepped? {
+        var files: [FractalModelType: FormulaFile] = [:]
+        return { settings in
+            guard let now = current, let steps = SteppedFormula(settings) else { return nil }
+            let file = try files[steps.type] ?? FormulaFile(data: FormulaStepsShader.file(steps.type)), position = now.position(of: steps); files[steps.type] = file
+            // Between two steps, and from another shape, the distance is only nearly one.
+            return .init(formula: file, iterations: steps.code(at: position, seed: now.seed), step: position != position.rounded(.down) || now.seed != .own ? 0.6 : 1)
+        }
+    }
 }

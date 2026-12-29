@@ -13,7 +13,7 @@ import Foundation
 /// Shared JSON round-trip for the stores that persist one Codable value under a
 /// single key (this file, FractalDefaultsStore, GestureSensitivityStore).
 /// Lives HERE because this is the only one of the three compiled into the
-/// Quick Look appex (wire_quicklook.rb) — hosting it in either of the others
+/// Quick Look library (ThresholdPreviewKit) — hosting it in either of the others
 /// would leave the QL target without the symbol.
 extension UserDefaults {
     /// Encode `value` as JSON and store it. An encode failure writes nothing

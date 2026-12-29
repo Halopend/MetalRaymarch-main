@@ -6,6 +6,32 @@ const $ = (id) => document.getElementById(id), element = (tag, set, ...inside) =
 const place = (s) => `#${s.id.split('/').map(encodeURIComponent).join('/')}`, stage = $('stage'), drawn = new Map();
 let library, shown;
 // The viewer behind the headline says where the step by step page has the scene it shows.
+// ── Saved views ──
+// A view is how a scene is turned, sized and moved in the hero: eight numbers, written `x,y,z,w,size,x,y,z`. `views.json` holds the view each scene opens on,
+// by the scene's file; an address's `?view=` says it for the scene that address names. With `?save` in the address there is a "Save this view" button.
+let views = {}; try { const got = await fetch('views.json'); if (got.ok) views = await got.json(); } catch { /* no saved views */ }
+const read = (text) => { const view = String(text ?? '').split(',').map(Number); return view.length === 8 && view.every(Number.isFinite) ? view : null; };
+const viewOf = (s) => (named(location.href) === s ? read(new URL(location.href).searchParams.get('view')) : null) ?? read(views[s.id]);
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || e.source !== stage.contentWindow || !shown || e.data?.id !== shown.id) return;
+  if (e.data.kind === 'threshold-made') { const view = viewOf(shown); if (view) stage.contentWindow.postMessage({ kind: 'threshold-view', id: shown.id, view }, location.origin); }
+  if (e.data.kind === 'threshold-view-now' && read(e.data.view)) {
+    clearTimeout(waiting);
+    const address = addressOf(shown); address.searchParams.set('view', e.data.view.map((x) => +x.toFixed(4)).join(',')); history.replaceState(null, '', address);
+    // Every view saved in this browser, over the site's own, is copied as the whole of `views.json`, ready to replace that file.
+    let kept = {}; try { kept = JSON.parse(localStorage.getItem('threshold-views')) ?? {}; } catch { /* none kept */ }
+    kept[shown.id] = address.searchParams.get('view'); try { localStorage.setItem('threshold-views', JSON.stringify(kept)); } catch { /* private browsing */ }
+    const all = { ...views, ...kept }, count = Object.keys(all).length, done = (text) => { $('keep').textContent = text; setTimeout(() => { $('keep').textContent = 'Save this view'; }, 3000); };
+    (navigator.clipboard?.writeText(`${JSON.stringify(all, null, 2)}\n`) ?? Promise.reject()).then(() => done(`Saved · views.json copied (${count})`), () => done('Saved in the address'));
+  }
+});
+// Saving is for whoever keeps the site: the button is there only with `?save` in the address.
+$('keep').hidden = !new URLSearchParams(location.search).has('save');
+let waiting = 0;
+$('keep').addEventListener('click', () => {
+  stage.contentWindow?.postMessage({ kind: 'threshold-view-asked' }, location.origin);
+  clearTimeout(waiting); waiting = setTimeout(() => { $('keep').textContent = 'No answer from the scene. Reload and try again'; }, 1500);   // a viewer that is still loading, or an old copy of it
+});
 addEventListener('message', (e) => { if (e.origin !== location.origin || e.source !== stage.contentWindow || e.data?.kind !== 'threshold-made' || e.data.id !== shown?.id) return; $('made').hidden = !e.data.href; if (e.data.href) $('made').href = e.data.href; });
 
 // ── A joke, kept out of the way: the site inside itself ──
@@ -13,6 +39,8 @@ addEventListener('message', (e) => { if (e.origin !== location.origin || e.sourc
 // to DEEPEST levels. The last level frames the viewer as usual, so only one scene is ever drawn. Each level is tinted, and shows through
 // less by the same step: level d lets 1 − d × STEP of its own picture through. It sits under the tints of the levels above it, so its own
 // tint only has to make up the difference.
+// The viewer is framed under this page's own version, so that a browser never pairs this page with a copy of the viewer it kept from before an update.
+const version = new URL(import.meta.url).searchParams.get('v') ?? '';
 const DEEPEST = 4, STEP = 0.15, asked = new URLSearchParams(location.search);
 const depth = parent === window ? 0 : Math.min(Math.max(Math.round(Number(asked.get('within')) || 0), 0), DEEPEST), isInside = depth > 0 || asked.has('recursion');
 if (depth > 0) {
@@ -33,7 +61,7 @@ if (isInside) document.querySelector('.hint').textContent = depth < DEEPEST ? `T
   });
 }
 /// What the hero frames for a scene: the viewer, or this page one level further in.
-const framed = (s) => isInside && depth < DEEPEST ? `./?within=${depth + 1}&scene=${encodeURIComponent(s.id)}` : `vr/?embed&spin=0.12${place(s)}`;
+const framed = (s) => isInside && depth < DEEPEST ? `./?within=${depth + 1}&scene=${encodeURIComponent(s.id)}` : `vr/?embed&spin=0.12${version ? `&v=${version}` : ''}${place(s)}`;
 
 /// A scene's picture: the one saved for this version of its file, or else one drawn here.
 const saved = (s) => drawn.get(s) ?? `media/stills/${s.sha}.jpg`;
@@ -49,7 +77,7 @@ function named(address) {
 }
 function addressOf(s) {
   const address = new URL(location.href), isOnly = library.scenes.filter((o) => o.name.toLowerCase() === s.name.toLowerCase()).length === 1;
-  address.searchParams.set('scene', isOnly ? s.name : s.id); return address;
+  address.searchParams.set('scene', isOnly ? s.name : s.id); address.searchParams.delete('view'); return address;
 }
 
 /// Puts a scene behind the headline, and in the address when a person chose it. The viewer there keeps the one before until the new one is ready.
