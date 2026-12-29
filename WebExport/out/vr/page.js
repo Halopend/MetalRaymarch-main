@@ -5,6 +5,7 @@ import { Playhead, blended, standing } from './animation-file.js?v=';
 import { between } from './blend.js?v=';
 import { shadersFor } from './shader.js?v=';
 import { Headset, canEnter } from './xr.js?v=';
+import { howMade, keep } from './made.js?v=';
 import * as overrides from './overrides.js?v=';
 
 const $ = (id) => document.getElementById(id), canvas = $('picture'), options = new URLSearchParams(location.search);
@@ -27,9 +28,9 @@ const page = {
       const playing = entry.isAnimation ? new Playing(await this.library.animation(entry)) : null, scene = playing ? playing.animation.keyframes[0].scene : await this.library.scene(entry);
       if (!isLatest()) return; this.say('Preparing its shader…'); await new Promise((next) => setTimeout(next, 30));   // so that the words show
       const ready = playing ? await playing.begin() : await this.renderer.prepare(scene); if (!isLatest()) return playing ? playing.forget() : this.renderer.forget(ready);
-      if (this.playing) this.playing.forget(); else if (this.ready) this.renderer.forget(this.ready); this.playing = playing; this.motion.lead = null; this.ready = ready; playing?.move(0); this.clock = 0; this.motion.reset(scene.position); this.pace.rest(); $('pause').hidden = !ready.isMoving && !spin; document.body.classList.add('drawn');
+      if (this.playing) this.playing.forget(); else if (this.ready) this.renderer.forget(this.ready); this.playing = playing; this.motion.lead = null; this.ready = ready; playing?.move(0); this.clock = 0; this.motion.reset(scene.position); this.pace.rest(); offerMade(); $('pause').hidden = !ready.isMoving && !spin; document.body.classList.add('drawn');
       const lost = playing ? playing.animation.missing : scene.missing; this.say(lost.length ? `Not shown here: ${lost.join(', ')}.` : ''); redraw(); if (overrides.isMeasured) measure(); else if (overrides.isTesting && !isEmbedded) timed(isLatest);
-    } catch (problem) { if (!isLatest()) return; console.error(problem); if (this.playing) this.playing.forget(); else if (this.ready) this.renderer.forget(this.ready); this.playing = null; this.motion.lead = null; this.ready = null; redraw(); this.say(problem.message.split('\n')[0]); }
+    } catch (problem) { if (!isLatest()) return; console.error(problem); if (this.playing) this.playing.forget(); else if (this.ready) this.renderer.forget(this.ready); this.playing = null; this.motion.lead = null; this.ready = null; offerMade(); redraw(); this.say(problem.message.split('\n')[0]); }
   },
 };
 
@@ -63,6 +64,11 @@ class Playing {
     page.ready = { ...way.ready, scene, morph: t, isMoving: true };
   }
 }
+
+// ── How it was made ──
+/// The link to the step by step page, with the numbers of now. A page that frames this one is told its address.
+const made = () => howMade(page.ready?.scene, { name: page.entry?.name }), refreshMade = $('made') ? keep($('made'), made) : () => {};
+function offerMade() { refreshMade(); if (isEmbedded && parent !== window) parent.postMessage({ kind: 'threshold-made', id: page.entry.id, href: made() }, location.origin); }
 
 // ── The list ──
 function list() {
