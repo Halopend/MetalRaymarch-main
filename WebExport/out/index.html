@@ -63,6 +63,7 @@
   .hero .copy a, .hero .copy button, .hero .copy .appicon { pointer-events: auto; }
   .appicon { display: block; width: 84px; height: 84px; margin: 0 0 1rem; filter: drop-shadow(0 6px 18px rgba(0,0,0,.6)); }
   @media (max-width: 560px) { .appicon { display: none; } }
+  .beta { display: inline-block; margin-left: .35em; padding: .08em .5em; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); font-size: .68em; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; vertical-align: .12em; }
   .eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: .75rem; color: var(--accent); font-weight: 600; margin: 0 0 .6rem; }
   h1 { font-size: clamp(2.3rem, 5.5vw, 4.2rem); line-height: 1.04; margin: 0 0 .9rem; letter-spacing: -.02em; max-width: 14ch; }
   .lede { color: #e6e3f0; max-width: 40rem; margin: 0 0 1.4rem; font-size: 1.08rem; }
@@ -189,7 +190,7 @@
         <img class="appicon" src="media/icon-256.png" alt="Threshold app icon" width="84" height="84">
         <p class="eyebrow">Real-time fractal explorer</p>
         <h1>Fractals you can step inside.</h1>
-        <p class="lede">Threshold raymarches 3D fractals live on Mac, iPhone, iPad and Apple Vision Pro, and moves them to your music. The scene behind this text was built in the app, and your browser is drawing it live from the app's own scene file.</p>
+        <p class="lede">Threshold raymarches 3D fractals live on Mac, and in beta on iPhone, iPad and Apple Vision Pro, and moves them to your music. The scene behind this text was built in the app, and your browser is drawing it live from the app's own scene file.</p>
         <div class="actions">
           <a class="btn primary" href="https://apps.apple.com/app/threshold/id6760161413">Get Threshold on the App Store</a>
           <a class="btn" id="openFull" href="vr/">Open this scene, also in VR</a>
@@ -211,7 +212,7 @@
       <p class="eyebrow">The app</p>
       <h2>Made in Threshold</h2>
       <p class="sub">Build a fractal from a formula, bend space with stacked transforms, and wire any parameter to the beat. These are scenes from the app on the Mac.</p>
-      <div class="platrow"><ul class="platforms"><li>macOS</li><li>iPhone &amp; iPad</li><li>Apple Vision Pro</li></ul>
+      <div class="platrow"><ul class="platforms"><li>macOS</li><li>iPhone &amp; iPad <span class="beta">Beta</span></li><li>Apple Vision Pro <span class="beta">Beta</span></li></ul>
       <a class="btn primary" href="https://apps.apple.com/app/threshold/id6760161413">View on the App Store</a></div>
       <div class="shots">
         <button class="shot wide" type="button" data-full="media/app/mac-Pace_Yourself.jpg"><img src="media/app/mac-Pace_Yourself.jpg" alt="Threshold on a Mac showing the Pace Yourself scene" loading="lazy"><span>Pace Yourself · macOS</span></button>
