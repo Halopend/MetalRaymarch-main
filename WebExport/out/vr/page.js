@@ -102,7 +102,8 @@ function follow() { let id; try { id = decodeURIComponent(location.hash.slice(1)
 // ── The picture. It is drawn again only when something in it changed ──
 let isAsked = false, isDirty = false, last = 0, settled = 0, isSeen = true, isTouched = false;
 const isSwaying = () => !!spin && !page.playing && !!page.ready?.scene.sway?.isTaken && !page.isPaused;   // the scene moves as its own file says
-const isSpinning = () => !!spin && !isTouched && !!page.ready && !isSwaying();
+const isPulsing = () => !page.playing && page.ready?.scene.palette.pulseAmount > 0;   // the app's Pulse: the scene's colours swell and let go
+const isSpinning = () => !!spin && !isTouched && !!page.ready && !isSwaying() && !isPulsing();   // a scene with movement of its own is not turned as well
 function redraw() { isDirty = true; clearTimeout(settled); ask(); }
 function ask() { if (!isAsked && !headset?.session) { isAsked = true; requestAnimationFrame(draw); } }
 function draw(now) {

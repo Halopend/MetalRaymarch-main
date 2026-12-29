@@ -388,7 +388,7 @@ export async function readScene(body, effect) {
     mix: body.colorMix ?? 0.5, passes: Math.max(Math.trunc(body.colorIterations ?? 8), 1), corners: body.aoStrength ?? 0, sun: act(sun), sunStrength: (0.15 + 0.05 * softness) * (lights?.sunStrength ?? 1),
     spot: add(position, scaled(act(spot), size)), spotWarmth: lights?.spotWarmth ?? 0, spotSize: lights?.spotSize ?? 0.35, sunLevel: lights?.sunStrength ?? 1, spotStrength: bright * (intensity + (1 - intensity) * softness) * (body.spotlightBrightness ?? 1),
     shininess: 20 + 90 * (1 - softness), bloom: bloom ? tint(bloom, [1, 0.96, 0.88]) : [1, 1, 1], bloomStrength: bloom ? bloom.strength ?? 0.2 : 0, bloomPassing: bloom ? on(body.glowEffect)?.intensity ?? 0 : 0,
-    cycling: cycle ? cycle.speed ?? 0.1 : 0, hueSpeed: hue ? hue.speed ?? 0.1 : 0, hueAmount: hue ? hue.intensity ?? 0.5 : 0, saturation: body.colorSchemeSaturation ?? 1.7, contrast: body.colorSchemeContrast ?? 1, gamma: body.colorSchemeGamma ?? 1, vibrance,
+    cycling: cycle ? cycle.speed ?? 0.1 : 0, hueSpeed: hue ? hue.speed ?? 0.1 : 0, hueAmount: hue ? hue.intensity ?? 0.5 : 0, saturation: body.colorSchemeSaturation ?? 1.7, pulseAmount: body.pulseEffect?.enabled ? body.pulseEffect.amount ?? 0 : 0, pulseRate: (body.pulseEffect?.speed ?? 1) * (body.lightVariationRate ?? 1), contrast: body.colorSchemeContrast ?? 1, gamma: body.colorSchemeGamma ?? 1, vibrance,
     shadows: body.colorSchemeShadows ?? 0, highlights: body.colorSchemeHighlights ?? 0, curve: body.colorSchemeCurve ?? 0, tonemap: body.tonemapStrength ?? 0, vignette: body.sceneState?.color?.vignetteStrength ?? 1,
   };
 

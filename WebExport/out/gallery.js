@@ -11,7 +11,11 @@ let library, shown;
 // by the scene's file; an address's `?view=` says it for the scene that address names. With `?save` in the address there is a "Save this view" button.
 let views = {}; try { const got = await fetch('views.json'); if (got.ok) views = await got.json(); } catch { /* no saved views */ }
 const read = (text) => { const view = String(text ?? '').split(',').map(Number); return view.length === 8 && view.every(Number.isFinite) ? view : null; };
-const viewOf = (s) => (named(location.href) === s ? read(new URL(location.href).searchParams.get('view')) : null) ?? read(views[s.id]);
+/// What `views.json` says of a scene: `{ view, underlay }`. A scene's entry is its view alone, or `{ "view": …, "underlay": "tone" }` where the words need
+/// something dark behind them: "tone" (one flat tone across), "side" (dark at the words, clear to their right) or "pane" (a pane around the words).
+const said = (s) => (typeof views[s.id] === 'string' ? { view: views[s.id] } : views[s.id] ?? {});
+const viewOf = (s) => (named(location.href) === s ? read(new URL(location.href).searchParams.get('view')) : null) ?? read(said(s).view);
+const underlayOf = (s) => ['tone', 'side', 'pane'].find((x) => x === ((named(location.href) === s ? new URL(location.href).searchParams.get('underlay') : null) ?? said(s).underlay)) ?? '';
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || e.source !== stage.contentWindow || !shown || e.data?.id !== shown.id) return;
   if (e.data.kind === 'threshold-made') { const view = viewOf(shown); if (view) stage.contentWindow.postMessage({ kind: 'threshold-view', id: shown.id, view }, location.origin); }
@@ -21,7 +25,8 @@ addEventListener('message', (e) => {
     // Every view saved in this browser, over the site's own, is copied as the whole of `views.json`, ready to replace that file.
     let kept = {}; try { kept = JSON.parse(localStorage.getItem('threshold-views')) ?? {}; } catch { /* none kept */ }
     kept[shown.id] = address.searchParams.get('view'); try { localStorage.setItem('threshold-views', JSON.stringify(kept)); } catch { /* private browsing */ }
-    const all = { ...views, ...kept }, count = Object.keys(all).length, done = (text) => { $('keep').textContent = text; setTimeout(() => { $('keep').textContent = 'Save this view'; }, 3000); };
+    const all = { ...views }; for (const [id, view] of Object.entries(kept)) all[id] = typeof all[id] === 'object' ? { ...all[id], view } : view;
+    const count = Object.keys(all).length, done = (text) => { $('keep').textContent = text; setTimeout(() => { $('keep').textContent = 'Save this view'; }, 3000); };
     (navigator.clipboard?.writeText(`${JSON.stringify(all, null, 2)}\n`) ?? Promise.reject()).then(() => done(`Saved · views.json copied (${count})`), () => done('Saved in the address'));
   }
 });
@@ -83,7 +88,7 @@ function addressOf(s) {
 /// Puts a scene behind the headline, and in the address when a person chose it. The viewer there keeps the one before until the new one is ready.
 function show(s, { isChosen = false } = {}) {
   if (isChosen && named(location.href) !== s) history.pushState(null, '', addressOf(s));
-  if (s === shown) return; shown = s; $('made').hidden = true; $('still').src = saved(s); $('still').hidden = false; stage.title = `Live fractal scene: ${s.name}`; $('openFull').href = `vr/${place(s)}`;
+  if (s === shown) return; shown = s; document.querySelector('.hero').dataset.underlay = underlayOf(s); $('made').hidden = true; $('still').src = saved(s); $('still').hidden = false; stage.title = `Live fractal scene: ${s.name}`; $('openFull').href = `vr/${place(s)}`;
   // The frame's address is replaced, so that it adds no steps of its own to Back. Its whole address is given: a bare `#…` would be read against this page's, and load this page inside itself.
   if (bar) { const to = new URL(framed(s), location.href); bar.textContent = decodeURIComponent(`${to.host}${to.pathname}${to.search}${to.hash}`); }
   if (!stage.src) stage.src = framed(s); else if (isInside && depth < DEEPEST) stage.contentWindow.location.replace(new URL(framed(s), location.href));
