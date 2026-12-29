@@ -1639,8 +1639,10 @@ class AppModel {
         Task { await gestureProcessor.syncWithSettings() }
     }
 
-    func applyFractalDefaults() {
-        FractalDefaultsStore.applyFractalDefaults(for: renderSettings.fractalType, to: renderSettings)
+    /// - Parameter keepsView: leaves the camera where it is, for a change of starting shape.
+    func applyFractalDefaults(keepsView: Bool = false) {
+        let apply = { FractalDefaultsStore.applyFractalDefaults(for: self.renderSettings.fractalType, to: self.renderSettings) }
+        if keepsView { renderSettings.keepingView(apply) } else { apply() }
         syncGestureProcessor()
     }
 
@@ -1715,7 +1717,7 @@ class AppModel {
     /// Switch to a built-in fractal through one canonical side-effect path.
     /// App Intents and the in-app picker both use this so formula layers,
     /// gesture defaults, reset state, and cached UI cannot drift apart.
-    func switchFractalType(_ type: FractalModelType) {
+    func switchFractalType(_ type: FractalModelType, keepsView: Bool = false) {
         guard renderSettings.fractalType != type else { return }
 
         renderSettings.withSceneReplacement {
@@ -1728,7 +1730,7 @@ class AppModel {
 
             renderSettings.fractalType = type
             parameterPipeline.clearFormulaStacks()
-            applyFractalDefaults()
+            applyFractalDefaults(keepsView: keepsView)
             renderSettings.selectFormulaShader(activeEmbeddedFormula)
         }
         rememberActiveResetPresetFromCurrent()

@@ -625,7 +625,7 @@ final class ControlStateStore {
             appModel.renderSettings.withSceneReplacement {
                 settings?.fractalType = .custom
                 parameterPipeline?.clearFormulaStacks()
-                appModel.applyFractalDefaults()
+                appModel.applyFractalDefaults(keepsView: formula.isUserPrimitive)
                 appModel.renderSettings.selectFormulaShader(formula)
             }
             loadFromSettings()
@@ -666,7 +666,7 @@ final class ControlStateStore {
     ///
     /// The repeat stays while seeds are switched, even where the type's stored
     /// defaults replace the geometry. `recipe` sets a new one with the seed.
-    /// A hollow shape stays hollow too, unless `resetsShell`.
+    /// A hollow shape stays hollow too, unless `resetsShell`. The view never moves.
     @MainActor
     func pushConstructionPrimitive(_ primitive: FractalPrimitiveKind, repeating recipe: PrimitiveRepeat? = nil,
                                    resetsShell: Bool = false) {
@@ -691,9 +691,9 @@ final class ControlStateStore {
             // Switch first: the canonical built-in path detaches any previous
             // runtime custom fractal. Apply type defaults before writing the
             // selected primitive params so defaults cannot replace it with Sphere.
-            appModel.switchFractalType(.constructionPrimitive)
+            appModel.switchFractalType(.constructionPrimitive, keepsView: true)
             parameterPipeline?.clearFormulaStacks()
-            appModel.applyFractalDefaults()
+            appModel.applyFractalDefaults(keepsView: true)
             settings?.formulaParams = authoredParams
             settings?.primitiveRepeats = repeats
             let result = await appModel.installEmbeddedFormulaIfNeededAndWait(primitive.formula)
