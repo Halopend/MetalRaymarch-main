@@ -5,6 +5,8 @@ import { still } from './vr/still.js?v=';
 const $ = (id) => document.getElementById(id), element = (tag, set, ...inside) => { const made = Object.assign(document.createElement(tag), set); made.append(...inside); return made; };
 const place = (s) => `#${s.id.split('/').map(encodeURIComponent).join('/')}`, stage = $('stage'), drawn = new Map();
 let library, shown;
+// The viewer behind the headline says where the step by step page has the scene it shows.
+addEventListener('message', (e) => { if (e.origin !== location.origin || e.source !== stage.contentWindow || e.data?.kind !== 'threshold-made' || e.data.id !== shown?.id) return; $('made').hidden = !e.data.href; if (e.data.href) $('made').href = e.data.href; });
 
 // ── A joke, kept out of the way: the site inside itself ──
 // With `?recursion` in the address, or after three quick presses on the app's icon, the hero frames this page again and not the viewer,
@@ -53,7 +55,7 @@ function addressOf(s) {
 /// Puts a scene behind the headline, and in the address when a person chose it. The viewer there keeps the one before until the new one is ready.
 function show(s, { isChosen = false } = {}) {
   if (isChosen && named(location.href) !== s) history.pushState(null, '', addressOf(s));
-  if (s === shown) return; shown = s; $('still').src = saved(s); $('still').hidden = false; stage.title = `Live fractal scene: ${s.name}`; $('openFull').href = `vr/${place(s)}`;
+  if (s === shown) return; shown = s; $('made').hidden = true; $('still').src = saved(s); $('still').hidden = false; stage.title = `Live fractal scene: ${s.name}`; $('openFull').href = `vr/${place(s)}`;
   // The frame's address is replaced, so that it adds no steps of its own to Back. Its whole address is given: a bare `#…` would be read against this page's, and load this page inside itself.
   if (bar) { const to = new URL(framed(s), location.href); bar.textContent = decodeURIComponent(`${to.host}${to.pathname}${to.search}${to.hash}`); }
   if (!stage.src) stage.src = framed(s); else if (isInside && depth < DEEPEST) stage.contentWindow.location.replace(new URL(framed(s), location.href));

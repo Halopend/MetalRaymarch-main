@@ -7,9 +7,11 @@ h1 { font-size: 1.05rem; margin: 0; overflow-wrap: anywhere; }
 .brand { color: var(--dim); text-decoration: none; }
 .brand:hover { color: var(--text); }
 .actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: .5rem; }
-button { font: inherit; font-weight: 600; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: .35rem .95rem; min-height: 2.4rem; cursor: pointer; }
-button:hover:enabled { border-color: var(--dim); }
+button, a.button { font: inherit; font-weight: 600; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: .35rem .95rem; min-height: 2.4rem; cursor: pointer; }
+button:hover:enabled, a.button:hover { border-color: var(--dim); }
 #enter:enabled { background: var(--accent); border-color: var(--accent); color: #16060c; }
+a.button { display: inline-flex; align-items: center; text-decoration: none; }
+a.button[hidden] { display: none; }
 button:disabled { color: var(--dim); cursor: default; }
 :focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
 nav { overflow: hidden auto; border-right: 1px solid var(--line); padding: .75rem 0 1.5rem; }
