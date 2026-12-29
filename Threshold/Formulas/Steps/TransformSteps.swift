@@ -76,7 +76,13 @@ extension SpaceWarpOpValue {
         default:
             // Measured on both sides of the point, so that a fold or a tear beside it has no say.
             let h = 1e-4 * max(simd_length(p), 1)
-            let own = (0..<3).map { k in var e = SIMD3<Double>.zero; e[k] = h; return min(simd_distance(moved(p + e, start: start.place), to), simd_distance(moved(p - e, start: start.place), to)) / h }.max()!
+            var own = 0.0
+            for k in 0..<3 {
+                var e = SIMD3<Double>.zero; e[k] = h
+                let over: Double = simd_distance(moved(p + e, start: start.place), to), under: Double = simd_distance(moved(p - e, start: start.place), to)
+                let one: Double = min(over, under) / h
+                own = one.isFinite && own.isFinite ? max(own, one) : .infinity
+            }
             let adds = kind == .mandelboxStep || kind == .mandelbulbStep && p2 <= 0.5 && simd_length(p) <= max(Double(p1), 1.5)
             return (to, before * max(own.isFinite ? own : 1, 1e-3) + (adds ? start.stretch : 0))
         }
@@ -86,18 +92,28 @@ extension SpaceWarpOpValue {
     func moved(_ p: SIMD3<Double>, start: SIMD3<Double>) -> SIMD3<Double> {
         typealias V = SIMD3<Double>
         let s = Double(strength), t = min(max(s, 0), 1), a = Double(p1), b = Double(p2), v = V(Double(axis.x), Double(axis.y), Double(axis.z)), n = V(spaceWarpUnitAxis(axis, for: kind)), along = simd_dot(p, n)
-        func turned(_ angle: Double) -> V { p * cos(angle) + simd_cross(n, p) * sin(angle) + n * (along * (1 - cos(angle))) }
-        func grown(_ q: V, _ inner: Double, _ outer: Double) -> V { let r2 = simd_length_squared(q); return r2 < outer * outer ? q * (1 + (outer * outer / max(r2, inner * inner) - 1) * t) : q }
+        func turned(_ angle: Double) -> V {
+            let c: Double = cos(angle), w: Double = sin(angle), kept: V = n * (along * (1 - c))
+            return p * c + simd_cross(n, p) * w + kept
+        }
+        func grown(_ q: V, _ inner: Double, _ outer: Double) -> V { 
+            let r2: Double = simd_length_squared(q), far: Double = outer * outer
+            guard r2 < far else { return q }
+            let by: Double = far / max(r2, inner * inner)
+            return q * (1 + (by - 1) * t)
+        }
         switch kind {
         case .twist: return s > 0 ? turned((b > 0.5 ? -1.5 : 1.5) * s * along) : p
         case .bend:
             guard s > 0 else { return p }
             let across = p - along * n, r = simd_length(across), angle = 1.5 * s * r
-            return across + n * (along * cos(angle)) + (r > 1e-6 ? across / r * (along * sin(angle)) : .zero)
+            let up: V = n * (along * cos(angle)), out: V = r > 1e-6 ? across * (along * sin(angle) / r) : .zero
+            return across + up + out
         case .mirror, .mengerFold, .offsetFold: return TransformGuideArt.coordinateFold(p, op: self)
         case .boxFold:
             let wall = simd_max(max(a, 0.01) * v, V(repeating: 0.01)), u = p + wall
-            let cells: V = (u / (4 * wall)).rounded(.down), inCell: V = u - 4 * wall * cells - 2 * wall, to: V = b > 0.5 ? wall - simd_abs(inCell) : 2 * simd_clamp(p, -wall, wall) - p
+            let cell: V = wall * 4, cells: V = (u / cell).rounded(.down), inCell: V = u - cell * cells - wall * 2
+            let repeated: V = wall - simd_abs(inCell), once: V = simd_clamp(p, -wall, wall) * 2 - p, to: V = b > 0.5 ? repeated : once
             return p + (to - p) * t
         case .sphereFold: let inner = max(a, 0.01); return grown(p, inner, max(b, inner + 0.01))
         case .circle: let inner = max(a, 0.05); return along * n + grown(p - along * n, inner, max(b, inner + 0.05))
