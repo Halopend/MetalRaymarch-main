@@ -605,7 +605,7 @@
       "colorSchemeShadows": 0.020490658,
       "colorSchemeVibrance": 0.8,
       "detailScale": 2.536175,
-      "duration": 120,
+      "duration": 30,
       "easingType": "linear",
       "fogEffect": {
         "colorBlue": 0.02,
