@@ -67,6 +67,7 @@ extension View {
             if case .failure(let error) = result { onError(error.localizedDescription) }
             export.wrappedValue = nil
         }
+        .holdsControlsOpen(while: export.wrappedValue != nil)
     }
 
     /// Presents the open panel for a `.threshfx`. The file goes through
@@ -80,8 +81,40 @@ extension View {
             case .failure(let error): onError(error.localizedDescription)
             }
         }
+        .holdsControlsOpen(while: isPresented.wrappedValue)
+    }
+
+    /// Keeps the Mac's slide-over controls on screen while `isPresented`.
+    /// They hide shortly after a menu closes or the pointer leaves, and a file
+    /// panel or dialog presented from inside them closes with its host.
+    func holdsControlsOpen(while isPresented: Bool) -> some View {
+        #if os(macOS)
+        modifier(ControlsHold(isPresented: isPresented))
+        #else
+        self
+        #endif
     }
 }
+
+#if os(macOS)
+private struct ControlsHold: ViewModifier {
+    let isPresented: Bool
+    @Environment(AppModel.self) private var appModel
+    @State private var isHolding = false
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isPresented, initial: true) { _, presented in hold(presented) }
+            .onDisappear { hold(false) }
+    }
+
+    private func hold(_ holds: Bool) {
+        guard holds != isHolding else { return }
+        isHolding = holds
+        if holds { appModel.beginMenuAdjustment() } else { appModel.endMenuAdjustment() }
+    }
+}
+#endif
 
 /// Opens Metal Studio on an effect. There is no editor on Vision Pro.
 @MainActor

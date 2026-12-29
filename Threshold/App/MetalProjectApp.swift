@@ -90,6 +90,39 @@ struct ContentStageConfiguration: CompositorLayerConfiguration {
     }
 }
 
+/// Keeps one menu window: when another appears, the one before it closes.
+/// Only the newest reports that the menu has gone.
+private struct NewestMenuWindow: ViewModifier {
+    let appModel: AppModel
+    @Environment(\.dismissWindow) private var dismissWindow
+    @State private var id = UUID()
+    @State private var hasAppeared = false
+
+    func body(content: Content) -> some View {
+        content
+            // Lifecycle callbacks may run during a SwiftUI update, so both
+            // publish on the next main-actor turn.
+            .onAppear {
+                Task { @MainActor in
+                    await Task.yield()
+                    hasAppeared = true
+                    appModel.newestMenuWindow = id
+                }
+            }
+            .onChange(of: appModel.newestMenuWindow) { _, newest in
+                if hasAppeared, let newest, newest != id { dismissWindow() }
+            }
+            .onDisappear {
+                Task { @MainActor in
+                    await Task.yield()
+                    guard appModel.newestMenuWindow == id else { return }
+                    appModel.newestMenuWindow = nil
+                    appModel.markMenuWindowDismissed()
+                }
+            }
+    }
+}
+
 @main
 struct MetalProjectTestApp: App {
     @State private var appModel = AppModel()
@@ -139,7 +172,7 @@ struct MetalProjectTestApp: App {
 
         // Set up handler for gesture-based window control
         appModel.openMenuWindowHandler = { [appModel, openWindow] in
-            openWindow(id: appModel.menuWindowID)
+            openWindow(id: appModel.menuWindowID, value: AppModel.menuWindowValue)
         }
         // Menu requests made before the intro is complete (scene-phase
         // activation, scene restore, file imports) re-present the Welcome
@@ -164,7 +197,10 @@ struct MetalProjectTestApp: App {
     }
 
     var body: some Scene {
-        Window(appModel.menuWindowID, id: appModel.menuWindowID) {
+        // A group, not a `Window`: the system can hand over a second menu window
+        // (opening the app again, or restoring both), and SwiftUI stops the
+        // app when that happens to a `Window`. `NewestMenuWindow` keeps one.
+        WindowGroup(appModel.menuWindowID, id: appModel.menuWindowID, for: String.self) { _ in
             Group {
                 if hasCompletedIntroOnboarding {
                     ContentView()
@@ -215,15 +251,9 @@ struct MetalProjectTestApp: App {
                 .onOpenURL { url in
                     appModel.openExternalFile(url)
                 }
-                .onDisappear { [appModel] in
-                    // Match presentation acknowledgement: lifecycle callbacks
-                    // may run during a SwiftUI update, so publish on the next
-                    // main-actor turn.
-                    Task { @MainActor in
-                        await Task.yield()
-                        appModel.markMenuWindowDismissed()
-                    }
-                }
+                .modifier(NewestMenuWindow(appModel: appModel))
+        } defaultValue: {
+            AppModel.menuWindowValue
         }
         .defaultSize(width: 1460, height: 820)
         .windowStyle(.plain)
@@ -364,7 +394,7 @@ struct MetalProjectTestApp: App {
                     // Re-open the menu window to ensure it's in front
                     // (never ahead of an unfinished first-launch intro).
                     if hasCompletedIntroOnboarding {
-                        openWindow(id: appModel.menuWindowID)
+                        openWindow(id: appModel.menuWindowID, value: AppModel.menuWindowValue)
                     }
                 }
             }
