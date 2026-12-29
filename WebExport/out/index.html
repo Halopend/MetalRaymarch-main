@@ -103,12 +103,22 @@
   .scene > a:hover { background: #181722; }
 
   /* Experiments */
-  .experiments { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 1.25rem; }
-  .experiment { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; text-decoration: none; }
+  .experiments { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 1.25rem; }
+  .experiment { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; text-decoration: none; }
   .experiment:hover { background: #181722; }
-  .experiment img { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
-  .experiment h3 { margin: 0; padding: .9rem 1rem .2rem; font-size: 1.1rem; }
-  .experiment p { margin: 0; padding: 0 1rem 1rem; color: var(--dim); font-size: .93rem; }
+  .experiment video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; background: #0c0d10; }
+  .experiment > div { display: flex; flex-direction: column; flex: 1; padding: .9rem 1rem 1rem; }
+  .experiment h3 { margin: 0 0 .3rem; font-size: 1.15rem; }
+  .experiment .ask { font-size: .85rem; color: var(--ask, #ff8aab); margin: 0 0 .15rem; }
+  .experiment p { margin: 0; color: var(--dim); font-size: .93rem; }
+  .experiment ul { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; margin: auto 0 0; padding: .8rem 0 0; }
+  .experiment li { border: 1px solid var(--line); border-radius: 999px; padding: .1rem .6rem; font-size: .78rem; color: var(--dim); }
+  .experiment.lead { grid-column: 1 / -1; }
+  @media (min-width: 860px) {
+    .experiment.lead { flex-direction: row; } .experiment.lead video { width: 62%; }
+    .experiment.lead > div { justify-content: center; padding: 1.5rem 2rem; } .experiment.lead ul { margin: 0; }
+    .experiment.lead h3 { font-size: 1.7rem; line-height: 1.15; } .experiment.lead p { font-size: 1.02rem; } .experiment.lead .ask { font-size: .95rem; }
+  }
 
   /* How it works */
   .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; counter-reset: step; }
@@ -202,11 +212,12 @@
     <div class="wrap">
       <p class="eyebrow">Experimental</p>
       <h2>Experiments</h2>
-      <p class="sub">Ideas we are trying out in the browser. They change often, may run slowly on some devices, and are not part of the app.</p>
+      <p class="sub">Tools for looking inside a fractal, right in the browser. See how a formula makes its shape, find where its numbers are calm or wild, then travel between scenes. They change often, may run slowly on some devices, and are not part of the app.</p>
       <div class="experiments">
-        <a class="experiment" href="experiments/stability-map.html"><img src="media/experiments/stability-map.jpg" alt="A fractal beside a grid of small blue heat maps" width="1280" height="720" loading="lazy"><h3>Stability map</h3><p>A fractal's numbers mapped live in 2D and 3D: calm places, cliffs and every scene of the same type. Save keyframes or draw a morph through them. For any example scene or a file of your own.</p></a>
-        <a class="experiment" href="experiments/walk.html"><img src="media/experiments/walk.jpg" alt="A ring-shaped fractal beside two 3D maps with a yellow path between scenes" width="1280" height="720" loading="lazy"><h3>Walk between scenes</h3><p>Pick two scenes with the same formula and watch a walker feel its way from one to the other, looking for a morph without sudden jumps. Play it, or save it for the app.</p></a>
-        <a class="experiment" href="experiments/fly-through.html"><img src="media/experiments/fly-through.jpg" alt="A ring-shaped fractal in a window beside a block of space with glowing blue walls" width="1280" height="720" loading="lazy"><h3>Fly through the map</h3><p>Three numbers of the Kleinian formula as a block of space you move through by hand, with the cliffs as glowing walls. On a flat screen or in a VR headset.</p></a>
+        <a class="experiment lead" href="experiments/formula.html"><video muted loop playsinline preload="none" poster="media/experiments/formula.jpg" width="960" height="540" aria-label="A plain column folds step by step into a fractal, beside a flat cut through it"><source src="media/experiments/formula.mp4" type="video/mp4"></video><div><p class="ask">How does it work?</p><h3>A formula, step by step</h3><p>A Kleinian fractal starts as one plain column. Play the folds that turn it into a world, one at a time, and drag the graph of each fold while the shape follows.</p><ul><li>Playback</li><li>Kleinian</li><li>Good place to start</li></ul></div></a>
+        <a class="experiment" href="experiments/stability-map.html"><video muted loop playsinline preload="none" poster="media/experiments/stability-map.jpg" width="960" height="540" aria-label="A fractal changes as a dot moves over a blue heat map"><source src="media/experiments/stability-map.mp4" type="video/mp4"></video><div><p class="ask">What do the numbers do?</p><h3>Stability map</h3><p>Every pair and every three of a fractal’s numbers as a live map. Dark is calm, bright is a cliff. Save keyframes or draw a morph.</p><ul><li>Any scene</li><li>Your own files</li><li>Saves for the app</li></ul></div></a>
+        <a class="experiment" href="experiments/walk.html"><video muted loop playsinline preload="none" poster="media/experiments/walk.jpg" width="960" height="540" aria-label="A fractal morphs while a dot follows a yellow path through a 3D map"><source src="media/experiments/walk.mp4" type="video/mp4"></video><div><p class="ask">How do I get there?</p><h3>Walk between scenes</h3><p>Pick two scenes, or your own keyframes. A walker feels its way between them, looking for a morph without sudden jumps.</p><ul><li>Scenes that share a formula</li><li>Saves for the app</li></ul></div></a>
+        <a class="experiment" href="experiments/fly-through.html"><video muted loop playsinline preload="none" poster="media/experiments/fly-through.jpg" width="960" height="540" aria-label="A ball moves through a block of space with glowing walls and a fractal follows"><source src="media/experiments/fly-through.mp4" type="video/mp4"></video><div><p class="ask">What if I could hold it?</p><h3>Fly through the map</h3><p>Three numbers as a block of space with glowing walls. Move the ball by hand and the fractal follows.</p><ul><li>Kleinian</li><li>Flat screen or VR</li></ul></div></a>
       </div>
     </div>
   </section>
@@ -259,6 +270,13 @@
     box.showModal();
   }));
   box.addEventListener('click', (e) => { if (e.target === box) box.close(); });
+</script>
+<script>
+  // The experiment cards move while they are on screen, unless the visitor asked for less motion or less data
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData) {
+    const seen = new IntersectionObserver((entries) => { for (const { target, isIntersecting } of entries) if (isIntersecting) target.play().catch(() => {}); else target.pause(); }, { threshold: .35 });
+    for (const v of document.querySelectorAll('.experiment video')) seen.observe(v);
+  }
 </script>
 </body>
 </html>
