@@ -113,12 +113,15 @@ struct StepCardView: View {
     var says: String?
     /// For a card whose numbers are not the formula's. Their sliders are elsewhere, so it has no fields.
     var write: (([Int: Double]) -> Void)?
+    /// Too narrow for the math beside the graph, as on a phone. It goes below it.
+    @State private var isNarrow = false
     private var tint: Color { card.kind?.tint ?? FormulaStepKind.startTint }
 
     var body: some View {
+        let layout = isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
         VStack(alignment: .leading, spacing: 8) {
             Text(card.title).font(.headline)
-            HStack(alignment: .top, spacing: 14) {
+            layout {
                 StepGraph(graph: card.graph, tint: tint) { values in if let write { write(values) } else if let cache { for (i, value) in values { cache.setFormulaValue(i, value) } } }.frame(width: 150, height: 150)
                 VStack(alignment: .leading, spacing: 8) {
                     math
@@ -129,6 +132,7 @@ struct StepCardView: View {
             }
         }
         .padding(12)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 370 } action: { isNarrow = $0 }
         .background(Color.white.opacity(isOn ? 0.05 : 0))
         .background(Color(red: 0.047, green: 0.05, blue: 0.063))
         .overlay(alignment: .top) { tint.frame(height: 3) }
