@@ -1,9 +1,9 @@
 # Threshold Privacy Policy
 
-**Effective date: December 22, 2026**
+**Effective date: December 29, 2026**
 
 Threshold is a real-time fractal art application for macOS,
-iPadOS, and visionOS. This policy explains what Threshold processes and when
+iOS, iPadOS, and visionOS. This policy explains what Threshold processes and when
 it is shared. It describes the current app implementation and is not legal
 advice.
 
@@ -64,13 +64,27 @@ that request.
 If you enable audio-reactive features, Threshold processes live microphone
 input locally to drive visual parameters. The app does not record or save the
 audio as part of this feature. Microphone access is requested only where the
-selected feature requires it. The current release does not capture the screen
-or system output audio.
+selected feature requires it.
+
+On the Mac, you can choose System Audio as the source instead. Threshold then
+listens to the sound your Mac is playing, analyzes it in memory on your Mac to
+drive visual parameters, and does not record, save, or send it. macOS asks for
+your permission first. Threshold does not capture your screen.
 
 If you use Apple Music integration, Threshold requests access to the media
 library so you can browse and play selected songs, playlists, and related
 metadata. Threshold uses that information to provide the selected audio
 experience; it does not upload your music library or audio to its servers.
+
+### Hand and room tracking on Apple Vision Pro
+
+On Apple Vision Pro, Threshold uses hand tracking so you can control scenes
+with your hands. It uses your head position to draw the scene from where you
+are, and some features use the shape of your room. visionOS asks for your
+permission before sharing hand or room data. Threshold uses this data on the
+device while the app runs, and does not save it or send it anywhere. If
+anonymous analytics are on, they include whether hand gestures were used, but
+no hand or room data.
 
 ### Information Threshold does not request
 
