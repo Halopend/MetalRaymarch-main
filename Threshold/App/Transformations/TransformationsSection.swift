@@ -335,6 +335,9 @@ struct TransformationsSection: View {
                 // and VoiceOver focus after a successful map.
                 .id(refresh)
             }
+
+            // What comes out of the stack goes through the formula, which is a stack of its own.
+            FormulaStackSection(cache: cache, renderSettings: renderSettings)
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.mint.opacity(0.07)))
@@ -1428,6 +1431,11 @@ struct TransformationsSection: View {
         let kind = op.kind
         let d = kind.descriptor
         VStack(alignment: .leading, spacing: 6) {
+            LiveTransformOperation(cache: cache, id: op.id) { live in
+                TransformMathCards(op: live) { fields in
+                    update(op.id) { step in for (field, value) in fields { step[field] = value } }
+                }
+            }
             Text(kind.formula)
                 .font(.caption2.monospaced())
                 .textSelection(.enabled)
@@ -2685,7 +2693,7 @@ private enum TransformReorderPayload {
 }
 
 
-private extension View {
+extension View {
     @ViewBuilder
     func transformationActionHitTarget() -> some View {
         #if os(macOS)

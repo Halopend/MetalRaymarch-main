@@ -62,6 +62,9 @@ indirect enum StepMath {
             case "max": return v.count == 1 ? .number(first.numbers.max() ?? 0) : Self.each(v) { $0.max() ?? 0 }
             case "min": return v.count == 1 ? .number(first.numbers.min() ?? 0) : Self.each(v) { $0.min() ?? 0 }
             case "abs": return Self.each(v) { abs($0[0]) }
+            case "floor": return Self.each(v) { $0[0].rounded(.down) }
+            case "round": return Self.each(v) { $0[0].rounded() }
+            case "dot": return v.count == 2 ? .number(zip(v[0].numbers, v[1].numbers).reduce(0) { $0 + $1.0 * $1.1 }) : nil
             case "clamp": return Self.each(v) { min(max($0[0], $0[1]), $0[2]) }
             case "sqrt": return Self.each(v) { $0[0].squareRoot() }
             case "ln": return Self.each(v) { log($0[0]) }

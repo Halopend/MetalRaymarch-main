@@ -39648,27 +39648,6 @@
         }
       }
     },
-    "Watch the open scene’s formula build it, one step at a time, with a graph and the math of each step." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Regardez la formule de la scène ouverte la construire, une étape à la fois, avec un graphique et le calcul de chaque étape."
-          }
-        }
-      }
-    },
-    "Step by Step" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Étape par étape"
-          }
-        }
-      }
-    },
     "This works with the app’s own formulas: %@. Open a scene that uses one of them." : {
       "localizations" : {
         "fr-CA" : {
@@ -39839,16 +39818,6 @@
         }
       }
     },
-    "A fractal is one plain starting shape and a few steps, repeated. Play the steps of this scene’s formula, stop anywhere, and drag the box, the sphere and the graphs. The shape follows." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Une fractale, c’est une simple forme de départ et quelques étapes répétées. Lisez les étapes de la formule de cette scène, arrêtez-vous où vous voulez, et faites glisser la boîte, la sphère et les graphiques. La forme suit."
-          }
-        }
-      }
-    },
     "Open a Scene" : {
       "localizations" : {
         "fr-CA" : {
@@ -39945,6 +39914,146 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copier les nombres"
+          }
+        }
+      }
+    },
+    "Formula: %@" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Formule : %@"
+          }
+        }
+      }
+    },
+    "After the transformations above, the formula repeats these steps %lld times." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Après les transformations ci-dessus, la formule répète ces étapes %lld fois."
+          }
+        }
+      }
+    },
+    "%@, graph and math" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, graphique et calcul"
+          }
+        }
+      }
+    },
+    "Hide graph and math" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer le graphique et le calcul"
+          }
+        }
+      }
+    },
+    "Show graph and math" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher le graphique et le calcul"
+          }
+        }
+      }
+    },
+    "This is X. Y and Z have their own." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voici X. Y et Z ont les leurs."
+          }
+        }
+      }
+    },
+    "Seen along the axis. What is behind the plane is mirrored to the front." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vu le long de l’axe. Ce qui est derrière le plan est reflété vers l’avant."
+          }
+        }
+      }
+    },
+    "Between Min and Max it is turned inside out. Nearer the middle than Min, it only grows." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entre Min et Max, tout est retourné comme un gant. Plus près du centre que Min, tout ne fait que grandir."
+          }
+        }
+      }
+    },
+    "Seen from Centre: near goes far, and far comes near. At Radius nothing moves." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vu depuis le centre : le proche s’éloigne et le lointain se rapproche. À la distance du rayon, rien ne bouge."
+          }
+        }
+      }
+    },
+    "Everything grows away from the middle." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout grandit en s’éloignant du milieu."
+          }
+        }
+      }
+    },
+    "Seen along the axis, in degrees. Everything turns by the same angle." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vu le long de l’axe, en degrés. Tout tourne du même angle."
+          }
+        }
+      }
+    },
+    "This is %@. Every cell gets the same piece of space." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voici %@. Chaque cellule reçoit le même morceau d’espace."
+          }
+        }
+      }
+    },
+    "Grows by Scale, then moves by where the point began. This is X." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grandit selon l’échelle, puis se déplace de l’endroit où le point a commencé. Voici X."
+          }
+        }
+      }
+    },
+    "Edit the transformations, and see the steps of the scene’s formula with their graphs and math." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifiez les transformations et voyez les étapes de la formule de la scène, avec leurs graphiques et leurs calculs."
           }
         }
       }

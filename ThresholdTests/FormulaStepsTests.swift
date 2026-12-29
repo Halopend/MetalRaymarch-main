@@ -180,4 +180,29 @@ struct FormulaStepsTests {
             for axis in 0..<3 { for isHigh in [false, true] { for (i, x) in steps.moved(wall: axis, isHigh, to: isHigh ? 1.3 : -1.1) { steps.p[i] = x }; #expect(abs(steps.wall(axis, isHigh) - (isHigh ? 1.3 : -1.1)) < 1e-9) } }
         }
     }
+
+    @Test("The math on a transformation's card is what the shader does")
+    func transformations() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        let input = TransformGroupGrid.input
+        for kind in [SpaceWarpKind.mirror, .boxFold, .planeFold, .mengerFold, .offsetFold, .sphereFold, .inversion, .scale, .translate, .tiling, .mandelboxStep] {
+            for (amount, option) in [(Float(1), Float(0)), (0.6, 0), (1, 1), (0.6, 1)] {
+                var op = SpaceWarpOpValue(kind: kind)
+                if kind.mixesByStrength { op.strength = amount }
+                if kind.toggle != nil { op.p2 = option }
+                // Coarse cells, so that the grid has points on both sides of a wall.
+                if kind == .boxFold || kind == .tiling { op.p1 = 0.7 }
+                let grid = try #require(await TransformGroupPreviewRenderer.shared.grid(for: .single(op), cacheable: false))
+                var pairs: [(Double, Double)] = []
+                for i in stride(from: 0, to: input.count, by: 13) {
+                    let last = try #require(op.mathCards(SIMD3<Double>(input[i])).last), line = try #require(last.card.sums.lines(last.point).last), after = SIMD3<Double>(grid.result[i])
+                    switch try #require(line.amount) {
+                    case .number(let x): pairs.append((x, after.x))
+                    case .list(let v): pairs += (0..<3).map { (v[$0], after[$0]) }
+                    }
+                }
+                agree(pairs, within: 1e-3, "\(kind), amount \(op.strength), option \(op.p2)")
+            }
+        }
+    }
 }

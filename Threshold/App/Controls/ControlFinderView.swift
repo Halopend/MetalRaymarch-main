@@ -117,11 +117,6 @@ struct ControlFinderDestination: Identifiable {
             keywords: ["primitive", "solid", "sphere", "box", "torus", "capsule", "cylinder", "cone", "hex prism", "pyramid"]
         ),
         destination(
-            ShapeRailSection.steps,
-            description: String(localized: "Watch the open scene’s formula build it, one step at a time, with a graph and the math of each step."),
-            keywords: ["step by step", "playback", "fold", "learn", "math", "graph", "how it works", "starting shape"]
-        ),
-        destination(
             ShapeRailSection.hands,
             description: String(localized: "Shape the fractal around tracked hands and forearms."),
             keywords: ["hand attraction", "tracking", "palm", "forearm", "pocket", "arkit"],
@@ -144,8 +139,8 @@ struct ControlFinderDestination: Identifiable {
         ),
         destination(
             ShapeRailSection.transformations,
-            description: String(localized: "Edit the full transformation catalog directly."),
-            keywords: ["transform", "warp", "sphere projection", "inversion", "twist", "fold stack", "space cut", "icosahedral", "coxeter"]
+            description: String(localized: "Edit the transformations, and see the steps of the scene’s formula with their graphs and math."),
+            keywords: ["transform", "warp", "sphere projection", "inversion", "twist", "fold stack", "space cut", "icosahedral", "coxeter", "step by step", "steps", "playback", "learn", "math", "graph", "how it works", "starting shape"]
         ),
         destination(
             ShapeRailSection.bounding,

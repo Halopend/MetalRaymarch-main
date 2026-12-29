@@ -39,48 +39,6 @@ extension ControlStateStore {
     }
 }
 
-/// Shape > Steps: starts the mode, and while the scene shows the steps, has the cards.
-struct FormulaStepsPage: View {
-    @Environment(AppModel.self) private var appModel
-    @Bindable var cache: ControlStateStore
-    private var mode: FormulaStepsMode { .shared }
-
-    var body: some View {
-        let steps = cache.steppedFormula(appModel.renderSettings.snapshot())
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label("Step by Step", systemImage: "forward.frame").font(.headline)
-                Spacer()
-                StepSceneMenu()
-            }
-            if let steps {
-                if mode.isOn {
-                    HStack {
-                        Button("From Outside") { mode.isOutside = true }.buttonStyle(.borderedProminent)
-                        Button("Done") { mode.stop() }.buttonStyle(.bordered)
-                    }
-                    StepCards(cache: cache, steps: mode.limited(steps))
-                } else { intro(steps) }
-            } else { StepUnsupported() }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func intro(_ steps: SteppedFormula) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("A fractal is one plain starting shape and a few steps, repeated. Play the steps of this scene’s formula, stop anywhere, and drag the box, the sphere and the graphs. The shape follows.")
-                .font(.callout).foregroundStyle(.secondary)
-            Text(steps.start).font(.callout)
-            Button {
-                let settings = appModel.renderSettings
-                mode.start { SteppedFormula(settings.snapshot()) }
-                mode.go(to: 0); mode.play()
-            } label: { Label("Play Step by Step", systemImage: "play.fill") }
-                .buttonStyle(.borderedProminent)
-        }
-    }
-}
-
 private struct StepUnsupported: View {
     var body: some View {
         let names = FractalModelType.allCases.filter { SteppedFormula.types.contains($0) }.map(\.displayName).formatted(.list(type: .and))
@@ -148,13 +106,12 @@ struct FormulaStepsWorkspace: View {
                 HStack(alignment: .top, spacing: 20) {
                     let width = (box.size.width - 20) * 0.58
                     VStack(alignment: .leading, spacing: 10) {
-                        let cuts = ForEach(0..<3, id: \.self) { StepCutView(steps: steps, room: room, cut: $0, write: write) }
-                        // In a low window the cuts stand beside the shape, which keeps it tall.
+                        // In a low window one cut stands beside the shape, large enough to grab.
                         if box.size.height < 760 {
-                            HStack(spacing: 10) { solid(steps); VStack(spacing: 6) { cuts }.frame(width: 0.17 * box.size.height) }
+                            HStack(spacing: 10) { solid(steps); VStack(spacing: 6) { cutPicker; StepCutView(steps: steps, room: room, cut: cut, write: write) }.frame(width: 0.4 * box.size.height) }
                         } else {
                             solid(steps)
-                            HStack(spacing: 10) { cuts }.frame(maxHeight: min((width - 20) / 3, 0.27 * box.size.height)).frame(maxWidth: .infinity)
+                            HStack(spacing: 10) { ForEach(0..<3, id: \.self) { StepCutView(steps: steps, room: room, cut: $0, write: write) } }.frame(maxHeight: min((width - 20) / 3, 0.27 * box.size.height)).frame(maxWidth: .infinity)
                         }
                         controls(steps, isWide: true)
                     }
@@ -168,7 +125,7 @@ struct FormulaStepsWorkspace: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
                             controls(steps, isWide: false)
-                            Picker("Cut", selection: $cut) { ForEach(0..<3, id: \.self) { Text(StepCutView.name($0)).tag($0) } }.pickerStyle(.menu).labelsHidden()
+                            cutPicker
                             StepCutView(steps: steps, room: room, cut: cut, write: write)
                             StepCards(cache: cache, steps: steps)
                         }
@@ -178,6 +135,7 @@ struct FormulaStepsWorkspace: View {
         }
     }
 
+    private var cutPicker: some View { Picker("Cut", selection: $cut) { ForEach(0..<3, id: \.self) { Text(StepCutView.name($0)).tag($0) } }.pickerStyle(.menu).labelsHidden() }
     private func solid(_ steps: SteppedFormula) -> some View { StepSolidView(steps: steps, room: room, showsFolds: showsFolds, write: write).frame(maxWidth: .infinity, maxHeight: .infinity) }
     private func write(_ values: [Int: Double]) { for (i, value) in values { cache.setFormulaValue(i, value) } }
 

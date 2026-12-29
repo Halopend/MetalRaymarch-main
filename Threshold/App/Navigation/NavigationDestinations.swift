@@ -31,8 +31,6 @@ enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {
     /// The fractal formula (distance estimator) picker.
     case formula = "Formula"
     case primitives = "Primitives"
-    /// The open scene's formula, one step at a time.
-    case steps = "Steps"
     case hands = "Hands"
     case space = "Space"
     case transformations = "Transform"
@@ -45,7 +43,7 @@ enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {
     /// Display order. The Encyclopedia leads the Shape list; opening the
     /// Shape workspace still lands on Formula (`WorkspaceRoot.defaultRoute`).
     static let allCases: [ShapeRailSection] = [
-        .encyclopedia, .formula, .primitives, .steps, .transformations, .space, .hands, .bounding,
+        .encyclopedia, .formula, .primitives, .transformations, .space, .hands, .bounding,
     ]
 
     var icon: String {
@@ -53,7 +51,6 @@ enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {
         case .parameters: return "slider.horizontal.3"
         case .formula: return "function"
         case .primitives: return "cube.transparent"
-        case .steps: return "forward.frame"
         case .hands: return "hand.raised.fingers.spread"
         case .space: return "rotate.3d"
         case .transformations: return "square.stack.3d.up"

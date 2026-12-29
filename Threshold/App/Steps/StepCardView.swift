@@ -35,32 +35,41 @@ struct StepCards: View {
             Text("Each card has the math of its step, first in letters, then with the numbers of now. p is the followed point, p₀ is where it began, and w is how much the space around it has been magnified. A dash means after the step. d is the distance to the shape: below 0 is solid.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(0..<n, id: \.self) { k in
-                // The last time this step was taken, or is being taken.
-                let at = shown.map { $0 - ($0 - k + n) % n }.flatMap { $0 >= 0 ? $0 : nil }, before = steps.point(mode.point, after: Double(at ?? k))
+                let before = steps.point(mode.point, before: k, shown: shown)
                 ForEach(steps.cards(steps.kinds[k], before: before)) { StepCardView(cache: cache, card: $0, point: before, isOn: shown.map { $0 % n } == k) }
             }
-            StepCardView(cache: cache, card: steps.startCard(now, after: position, seed: mode.seed), point: now, isOn: shown == nil, says: landing(now, position))
+            StepCardView(cache: cache, card: steps.startCard(now, after: position, seed: mode.seed), point: now, isOn: shown == nil, says: steps.landing(now, after: position, seed: mode.seed))
         }
     }
-    private func landing(_ z: SteppedFormula.Point, _ position: Double) -> String {
-        steps.distance(z, after: position, seed: mode.seed) < 0 ? String(localized: "The followed point has landed inside: solid.") : z.isDone ? String(localized: "The followed point got away: empty.") : String(localized: "The followed point has landed outside: empty.")
+}
+
+extension SteppedFormula {
+    /// The followed point as it last went into step `k` of a pass, or first will.
+    func point(_ from: SIMD3<Double>, before k: Int, shown: Int?) -> Point {
+        let n = kinds.count, last = shown.map { $0 - ($0 - k + n) % n } ?? k
+        return point(from, after: Double(last >= 0 ? last : k))
+    }
+    func landing(_ z: Point, after position: Double, seed: FormulaSeed) -> String {
+        distance(z, after: position, seed: seed) < 0 ? String(localized: "The followed point has landed inside: solid.") : z.isDone ? String(localized: "The followed point got away: empty.") : String(localized: "The followed point has landed outside: empty.")
     }
 }
 
 /// One step: its graph, and beside it the math, the numbers and what it does.
 struct StepCardView: View {
-    let cache: ControlStateStore, card: StepCard, point: SteppedFormula.Point, isOn: Bool
+    let cache: ControlStateStore?, card: StepCard, point: SteppedFormula.Point, isOn: Bool
     var says: String?
+    /// For a card whose numbers are not the formula's. Their sliders are elsewhere, so it has no fields.
+    var write: (([Int: Double]) -> Void)?
     private var tint: Color { card.kind?.tint ?? FormulaStepKind.startTint }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(card.title).font(.headline)
             HStack(alignment: .top, spacing: 14) {
-                StepGraph(graph: card.graph, tint: tint) { for (i, value) in $0 { cache.setFormulaValue(i, value) } }.frame(width: 150, height: 150)
+                StepGraph(graph: card.graph, tint: tint) { values in if let write { write(values) } else if let cache { for (i, value) in values { cache.setFormulaValue(i, value) } } }.frame(width: 150, height: 150)
                 VStack(alignment: .leading, spacing: 8) {
                     math
-                    ForEach(card.numbers, id: \.self) { StepField(cache: cache, index: $0) }
+                    if let cache, write == nil { ForEach(card.numbers, id: \.self) { StepField(cache: cache, index: $0) } }
                     ForEach([card.note, card.sums.note, says].compactMap { $0 }, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -68,9 +77,12 @@ struct StepCardView: View {
         }
         .padding(12)
         .background(Color.white.opacity(isOn ? 0.05 : 0))
+        .background(Color(red: 0.047, green: 0.05, blue: 0.063))
         .overlay(alignment: .top) { tint.frame(height: 3) }
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isOn ? tint : Color.white.opacity(0.14)))
+        // The graphs are drawn in light ink, wherever the card stands.
+        .environment(\.colorScheme, .dark)
     }
 
     private var math: some View {

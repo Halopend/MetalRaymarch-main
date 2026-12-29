@@ -104,11 +104,11 @@ extension ContentView {
 
             #if os(visionOS)
             // The page has the window to itself, beside the scene.
-            case .shape(.steps) where FormulaStepsMode.shared.isOn:
+            case .shape(.transformations) where FormulaStepsMode.shared.isOn && FormulaStepsMode.shared.isOutside:
                 FormulaStepsWorkspace()
             #endif
 
-            case .shape(.formula), .shape(.primitives), .shape(.steps), .shape(.hands):
+            case .shape(.formula), .shape(.primitives), .shape(.hands):
                 ScrollView(.vertical, showsIndicators: true) {
                     Group {
                         switch currentRoute {
@@ -122,8 +122,6 @@ extension ContentView {
                                 onEditPrimitive: primitiveEditAction,
                                 onResetAll: { appModel.resetSceneToFactoryDefaults() }
                             )
-                        case .shape(.steps):
-                            FormulaStepsPage(cache: cache)
                         case .shape(.hands):
                             fractalHandsContent
                         default:
