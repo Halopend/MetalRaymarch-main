@@ -80,7 +80,8 @@ interface it uses. `out/vr/testing.html` lists them. `out/vr/webgl2/` is the sam
 takes none of them. The VR menu shows the frame time beside Detail, so two addresses can be compared on a headset.
 
 Experiments are pages of their own in `out/experiments/`. Each has a card in the Experiments section of `out/index.html`,
-with a 1280 by 720 picture in `out/media/experiments/`. `stability-map.html` maps any
+with a 960 by 540 picture and a short silent video in `out/media/experiments/`, and is in the row of links at the top of
+each experiment. `formula.html` plays the Kleinian formula one fold at a time; its `DE` follows `Kleinian.h`. `stability-map.html` maps any
 example scene or opened file: it reads them with `vr/`'s scene reader and wraps the formula from `vr/shader.js` (`distanceOf`),
 with the formula's numbers live in `knob[]`, so a new formula needs no change there. It also has 3D maps of three
 numbers at a time and a walker, which finds a morph between two scenes of one formula by comparing tiny pictures of small steps. The walker shows as a page of its own at `walk.html`, which

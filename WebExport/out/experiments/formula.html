@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A formula, step by step</title>
+<meta name="description" content="Plays the Kleinian fractal formula one fold at a time, with a graph of each fold that you can drag while the shape follows.">
+<link rel="icon" type="image/png" href="../media/favicon-64.png">
+<style>
+:root{color-scheme:dark;--bg:#0c0d10;--ink:#f1f1ee;--dim:#a4a7ae;--line:#2b2e35;--field:#1a1c21;--box:#ffd166;--ball:#6fb0ff;--end:#ff8aab;--dot:#45d6b5}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1500px;margin:auto;padding:16px;display:grid;gap:18px 26px}h1{font-size:32px;line-height:1.05;margin:0 0 6px;font-weight:650}h2{font-size:16px;margin:0;font-weight:600}p{margin:0;color:var(--dim);max-width:72ch}
+.back a{color:#ff8aab;display:inline-block;padding:8px 0}canvas{display:block;width:100%;border-radius:8px;background:var(--field)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+button,select{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 13px;cursor:pointer}button:hover,select:hover{border-color:#5a5f6b}button:disabled{opacity:.45;cursor:default}button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}:focus-visible{outline:2px solid var(--dot);outline-offset:2px}
+.views{display:grid;grid-template-columns:3fr 2fr;gap:10px}.views canvas{height:min(56svh,520px);cursor:grab;touch-action:none}#slice{cursor:crosshair}
+#bar{display:grid;grid-template-columns:repeat(17,1fr);gap:3px;margin-top:12px}#bar button{min-height:34px;padding:0;border-radius:5px;font-size:13px;border:0;background:color-mix(in srgb,var(--c) 26%,var(--field));color:var(--ink)}#bar button.past{background:color-mix(in srgb,var(--c) 62%,var(--field))}#bar button[aria-current=step]{background:var(--c);color:#0c0d10;font-weight:700}
+#scrub{width:100%;height:36px;margin:0;accent-color:var(--ink)}#say{color:var(--ink);font-size:18px;min-height:4.4em;max-width:none}#say b{font-weight:650}#say small{display:block;font-size:15px;color:var(--dim)}
+.graphs{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}.g{border-radius:10px;padding:10px;border:1px solid var(--line);border-top:3px solid var(--c)}.g.on{background:#15171c;border-color:var(--c)}.g canvas{aspect-ratio:1;touch-action:none;margin:8px 0}.g label{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:14px;color:var(--dim)}.g input{width:76px;font:inherit;font-size:14px;font-variant-numeric:tabular-nums;color:var(--ink);background:none;border:0;border-bottom:1px dashed #4a4e58;text-align:right;height:30px}.g p{font-size:13px;line-height:1.35;min-height:2.7em}
+.how{display:grid;gap:8px 30px;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));border-top:1px solid var(--line);padding-top:16px;font-size:15px}
+@media(min-width:1180px){main{grid-template-columns:minmax(0,13fr) minmax(0,9fr)}header,.how{grid-column:1/-1}}
+@media(max-width:620px){.views{grid-template-columns:1fr}.views canvas{height:44svh}#slice{height:300px!important}.graphs{grid-template-columns:repeat(2,minmax(0,1fr))}#bar{gap:2px}#bar button{font-size:11px}}
+.back{display:flex;flex-wrap:wrap;gap:0 18px;max-width:none}.back a{color:#a4a7ae;text-decoration:none;padding:8px 0}.back a:hover{color:#f1f1ee;text-decoration:underline}.back a:first-child{color:#ff8aab;text-decoration:underline}.back [aria-current]{color:#f1f1ee;font-weight:600}
+</style></head><body><main>
+<header><nav class="back" aria-label="Experiments"><a href="../#experiments">Experiments</a><a href="formula.html" aria-current="page">Step by step</a><a href="stability-map.html">Stability map</a><a href="walk.html">Walk between scenes</a><a href="fly-through.html">Fly through</a></nav><h1>A formula, step by step</h1><p>A Kleinian fractal is one simple shape and two folds, repeated. Play the steps, stop anywhere, and drag the yellow, blue and pink handles on the graphs. The shape follows.</p></header>
+<section>
+<div class="views"><canvas id="solid" tabindex="0" aria-label="The shape after the steps so far. Drag to turn it, scroll to come closer, click to pick a point to follow."></canvas><canvas id="slice" aria-label="A flat cut through the same space. Click to pick a point to follow."></canvas></div>
+<div id="bar"></div><input type="range" id="scrub" min="0" max="16" step="0.01" value="0" aria-label="Place along the steps">
+<div class="row" style="margin:0 0 12px"><button id="play">Play</button><button id="less" aria-label="One step back">Back</button><button id="more" aria-label="One step on">Next</button><select id="pace" aria-label="Speed"><option value="0.5">Slow</option><option value="1" selected>Normal speed</option><option value="2.5">Fast</option></select></div>
+<p id="say" role="status"></p>
+<div class="row"><select id="scene" aria-label="Numbers of a scene"></select><button id="out" aria-pressed="true">From outside</button><button id="own" aria-pressed="false">The scene's own view</button><select id="cut" aria-label="Which cut"><option value="0">Cut across X and Y</option><option value="1" selected>Cut across X and Z</option><option value="2">Cut across Y and Z</option></select><button id="reset">Scene's numbers</button><button id="copy">Copy numbers</button></div>
+</section>
+<section><div class="graphs" id="graphs"></div></section>
+<div class="how">
+<p>The formula takes one point of space and moves it: a box fold, a sphere fold, and again, eight times over. Then it asks whether the point has landed in the simple shape. If so, the point where it began is solid. The picture shows that for the steps so far.</p>
+<p>Box fold: a graph with where a point is along the bottom, and where it goes up the side. Between Min and Max nothing changes. Past either one, the point is mirrored back. With Min at or above Max there is no room between them, so everything is mirrored at Max, and Min has no say.</p>
+<p>Sphere fold: outside the sphere nothing changes. Inside it, a point near the middle is thrown far out, so the smallest places become the largest. This is what makes detail at every size.</p>
+<p>The green dot is one point on its way through the steps. Click the shape or the cut to follow another. The number beside it says how much the space around it has been magnified.</p>
+<p>In the cut, the dark area is empty and the filled area is solid. The lines are a square grid of the space after the steps so far, so you see them bend. The yellow frame is the box and the blue ring the sphere.</p>
+<p>Halfway through a step the picture is on its way from one shape to the next. That is only for watching: the real formula goes from step to step. The view from outside is a block cut out of a space that goes on for ever, and the thin threads belong to the formula too. Colors show how much each place was magnified, not a scene's own colors. Scenes with space transforms are left out.</p>
+</div>
+</main><script>
+const SCENES=[{"n":"Blinky (Dusty Remix)","p":[-0.00416,-1.38912,-1.90006,3.0,0.8036,0.89335,1.40295,1.56124],"q":[-0.348637,-0.455596,0.494186,0.653196],"o":[1.73083,0.38261,-4.39986],"s":2.53618,"b":1.8,"k":0},{"n":"Klienian","p":[-1.482,2.0,-0.60195,2.96643,1.237,2.0,2.0,4.0],"q":[0.358999,-0.366607,-0.600528,0.613258],"o":[0.0,0.0,0.0],"s":1.11072,"b":2.5,"k":0},{"n":"A Space Ring Odyssey","p":[-0.03958,-0.06266,-0.20707,0.69,-1.02015,-0.95994,1.00542,0.84],"q":[-0.1,-0.105843,-0.069198,0.986919],"o":[0.48285,2.53621,-1.11082],"s":2.12596,"b":1.6496,"k":0},{"n":"Blooming Blue","p":[-0.44889,-0.71276,-1.41295,3.0,1.79307,1.93837,-0.0099,1.56124],"q":[0.007757,-0.713318,0.000547,0.700797],"o":[0.3625,12.95634,-7.34692],"s":3.31964,"b":1.6496,"k":0},{"n":"Buggy Groove","p":[0.51699,-0.1913,-1.39787,3.0,1.78211,1.86939,0.07376,1.60707],"q":[-0.161565,0.694159,0.178925,-0.678252],"o":[0.24406,-4.62038,-3.24558],"s":4.52249,"b":1.6496,"k":0},{"n":"Crystal Palace","p":[-0.48409,-0.1913,-1.39787,3.0,1.78211,-0.48179,0.10999,1.56124],"q":[-0.64258,-0.191471,0.704482,0.232669],"o":[0.10291,-4.62038,2.08931],"s":1.63953,"b":1.6496,"k":0},{"n":"Flowers","p":[-0.25763,-0.33708,-1.1894,3.0,1.95326,1.06604,-0.68723,1.56124],"q":[0.980358,0.037431,0.06245,-0.183294],"o":[2.03897,-38.00143,-45.78923],"s":78.42899,"b":1.8,"k":0},{"n":"Kettle","p":[0.36445,0.32462,1.01496,2.99951,-1.32042,-1.11816,1.16543,3.99986],"q":[-0.374256,-0.304382,0.679569,0.552694],"o":[1.74315,0.46784,-3.19505],"s":1.81304,"b":0.9181,"k":1},{"n":"Ladybug Two","p":[2.0,-1.30632,-1.99608,3.0,1.8708,1.19151,-0.02994,1.56124],"q":[-0.350502,-0.558651,0.38206,0.64737],"o":[-0.52163,1.34128,-4.8806],"s":0.815,"b":1.8,"k":1},{"n":"Pace Yourself","p":[-0.22258,-0.1913,-1.39787,3.0,1.78211,0.34978,0.07376,1.56124],"q":[-0.661506,-0.193375,0.689223,0.22358],"o":[0.10291,-4.62038,2.08931],"s":1.63953,"b":1.6496,"k":0},{"n":"Skeleton Accordian","p":[0.17705,0.18193,-1.84052,3.0,1.78211,0.34978,0.07376,1.56124],"q":[-0.719248,-0.092857,0.679978,0.108115],"o":[-0.03251,-4.62038,-4.54523],"s":1.63953,"b":1.6496,"k":0},{"n":"Wings","p":[-0.27632,-0.1913,-1.39787,3.0,1.78211,0.44587,0.07376,1.56124],"q":[0.099681,0.705708,-0.077752,-0.697133],"o":[0.10291,-4.62038,-6.06997],"s":1.53816,"b":1.6496,"k":0}];
+const $=i=>document.getElementById(i),LONG=['Fold Min X','Fold Min Y','Fold Min Z','Sphere Fold','Fold Max X','Fold Max Y','Fold Max Z','Cylinder Radius'],LO=[-2,-2,-2,.01,-2,-2,-2,.01],HI=[2,2,2,3,2,2,2,4],STEPS=16;
+const clamp=(x,a=0,b=1)=>Math.min(Math.max(x,a),b),mix=(a,b,t)=>a+(b-a)*t,ease=t=>t*t*(3-2*t);
+const S={scene:null,p:null,t:0,playing:false,own:false,cut:1,yaw:.7,pitch:.38,far:10,turnX:0,turnY:0,from:[1.25,.6,-.9],zoom:1};
+let version=1;const touch=()=>{version++;};
+
+// ── The formula, from Threshold/Formulas/Kleinian/Kleinian.h, stopped after `whole` steps and `part` of the next one ──
+const DE=`#version 300 es
+precision highp float;precision highp int;
+uniform float n[8];uniform int whole;uniform float part;uniform bool skip;
+void one(int i,float f,inout vec4 q,inout float inv,inout float near,bool guard){vec3 a=vec3(n[0],n[1],n[2]),b=vec3(n[4],n[5],n[6]);
+  if(i%2==0)q.xyz=mix(q.xyz,2.*min(max(q.xyz,a),b)-q.xyz,f);
+  else{float r=dot(q.xyz,q.xyz);if(guard){near=min(near,r*inv*inv/(f*f));inv*=mix(1.,min(max(r,1e-6)/n[3],1.),f);}q*=mix(1.,max(n[3]/max(r,1e-6),1.),f);}}
+vec4 land(vec3 p,out float near){bool guard=!skip&&(n[0]>n[4]||n[1]>n[5]||n[2]>n[6]);vec4 q=vec4(p,1);float inv=1.;near=1e20;for(int i=0;i<whole;i++)one(i,1.,q,inv,near,guard);if(part>0.)one(whole,part,q,inv,near,guard);return q;}
+float de(vec3 p){float near;vec4 q=land(p,near);float r2=dot(q.xy,q.xy),r=sqrt(r2);return min(.7*max(r-n[7],r*q.z*inversesqrt(max(r2+q.z*q.z,1e-12)))/max(q.w,1e-6),.5*sqrt(near));}
+vec3 tint(float w){float k=log2(max(w,1.));return mix(.5+.5*cos(6.2832*(k*.085+vec3(.02,.17,.36))+.6),vec3(.80,.72,.62),exp(-k*1.2));}
+`,FULL=`#version 300 es
+void main(){gl_Position=vec4(vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.,0,1);}`;
+const SOLID=DE+`uniform vec2 size;uniform vec3 eye;uniform mat3 turn;uniform float metre,bubble,lens,careful,block;out vec4 o;
+// Seen from outside, only a block of the space is drawn, since the shape goes on for ever
+float edge(vec3 p){vec3 a=abs(p)-block;return max(max(a.x,a.y),a.z);}
+float whole3(vec3 p){float d=de(p);return block>0.?max(d,edge(p)):d;}
+void main(){vec2 c=(2.*gl_FragCoord.xy-size)/size.y*lens;vec3 rd=turn*normalize(vec3(c,-1));float t=bubble,e=0.,px=2.*lens/size.y,end=70.;bool hit=false;int k=0;
+  if(block>0.){vec3 i=1./(rd+vec3(equal(rd,vec3(0)))*1e-6),a=(-block-eye)*i,b=(block-eye)*i,l=min(a,b),h=max(a,b);t=max(t,max(max(l.x,l.y),l.z));end=min(min(h.x,h.y),h.z);if(end<t)end=0.;}float begin=t;
+  for(;k<420&&t<end;k++){e=whole3(eye+t/metre*rd)*metre;if(e<.6*px*t){hit=true;break;}t+=e*careful;}
+  vec3 sky=mix(vec3(.055,.06,.075),vec3(.10,.11,.14),.5+.5*rd.y),col=sky;
+  if(hit){vec3 q=eye+t/metre*rd,m;float h=.7*px*t/metre;const vec2 j=vec2(1,-1);m=normalize(j.xyy*whole3(q+j.xyy*h)+j.yyx*whole3(q+j.yyx*h)+j.yxy*whole3(q+j.yxy*h)+j.xxx*whole3(q+j.xxx*h)+1e-12);if(block<=0.&&t<=bubble*1.001)m=-rd;bool cut=block>0.&&edge(q)>-1.5*px*t;if(cut){vec3 a=abs(q);m=sign(q)*step(max(max(a.x,a.y),a.z)-1e-4,a);}
+    float near;vec4 z=land(q,near);vec3 L=turn*normalize(vec3(-.5,.75,.6));float dif=max(dot(m,L),0.),back=max(-dot(m,rd),0.),ao=1.-.75*clamp(float(k)/170.,0.,1.);
+    if(cut)ao=.62;col=tint(z.w)*(.16+.30*back+.75*dif)*ao+.12*pow(max(dot(reflect(rd,m),L),0.),24.);col=mix(col,sky,1.-exp(-max(t-begin,0.)*.035));}
+  o=vec4(pow(col,vec3(1./1.5)),1);}`;
+const SLICE=DE+`uniform vec2 size;uniform vec3 mid,ax,ay;uniform float wide;out vec4 o;
+void main(){vec2 c=(2.*gl_FragCoord.xy-size)/size.x*wide;vec3 p=mid+c.x*ax+c.y*ay;float px=2.*wide/size.x,near,d=de(p);vec4 q=land(p,near);
+  vec3 g=abs(fract(q.xyz*2.+.5)-.5)/2./(px*q.w),off=vec3(1)-step(.999,abs(ax+ay));float on=1.;vec3 keep=abs(ax)+abs(ay);g=mix(vec3(1e3),g,keep);float line=1.-smoothstep(.4,1.5,min(min(g.x,g.y),g.z));line*=1.-smoothstep(6.,20.,q.w*px*60.);
+  vec3 col=mix(vec3(.085,.09,.11),vec3(.13,.14,.17),.5+.5*cos(min(d,2.)*30.)*exp(-d*3.));float solid=1.-smoothstep(-.7*px,.7*px,d-.6*px);col=mix(col,tint(q.w)*.8,solid);col=mix(col,vec3(.62,.66,.74),line*mix(.34,.30,solid));o=vec4(pow(col,vec3(1./1.5)),1);}`;
+const sheet=document.createElement('canvas'),gl=sheet.getContext('webgl2',{antialias:false,alpha:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
+const program=f=>{const p=gl.createProgram();for(const[k,s]of[[gl.VERTEX_SHADER,FULL],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(k);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h);}gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));const at={};return{p,at:k=>at[k]??=gl.getUniformLocation(p,k)};};
+
+// The same steps for one point, on this side
+function step(i,q,f=1){const p=S.p;if(i%2===0)return{v:q.v.map((x,k)=>mix(x,2*Math.min(Math.max(x,p[k]),p[k+4])-x,f)),w:q.w};const r=q.v.reduce((a,x)=>a+x*x,0),k=mix(1,Math.max(p[3]/Math.max(r,1e-6),1),f);return{v:q.v.map(x=>x*k),w:q.w*k};}
+function journey(){let q={v:[...S.from],w:1};const all=[q];for(let i=0;i<STEPS;i++)all.push(q=step(i,q));return all;}
+const nowAt=(all=journey())=>{const i=Math.min(Math.floor(S.t),STEPS);return S.t===i?all[i]:step(i,all[i],ease(S.t-i));};
+function distance(p){let q={v:p,w:1},near=1e20,inv=1;const n=S.p,guard=!S.scene.k&&[0,1,2].some(k=>n[k]>n[k+4]),m=Math.floor(S.t),part=ease(S.t-m);for(let i=0;i<m+(part?1:0);i++){const f=i<m?1:part;if(guard&&i%2){const r=q.v.reduce((a,x)=>a+x*x,0);near=Math.min(near,r*inv*inv/(f*f));inv*=mix(1,Math.min(Math.max(r,1e-6)/n[3],1),f);}q=step(i,q,f);}
+  const[x,y,z]=q.v,r=Math.hypot(x,y);return Math.min(.7*Math.max(r-n[7],r*z/Math.max(Math.hypot(r,z),1e-6))/Math.max(q.w,1e-6),.5*Math.sqrt(near));}
+
+// ── Where we look from ──
+const rows=([x,y,z,w])=>[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w),2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w),2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)];
+const times=(m,v)=>[0,1,2].map(i=>m[i]*v[0]+m[i+3]*v[1]+m[i+6]*v[2]);   // columns first, as in the shader
+const LENS=Math.tan(Math.PI/7);
+/// The formula's Z is up for the view from outside, since the simple shape is a column under a floor at Z = 0
+function eye(){if(S.own){const s=S.scene,m=rows(s.q),v=[0,0,3].map((x,i)=>x-s.o[i]),a=Math.cos(S.turnY),b=Math.sin(S.turnY),c=Math.cos(S.turnX),d=Math.sin(S.turnX),look=[a,0,-b,b*d,c,a*d,b*c,-d,a*c],turn=[0,3,6].flatMap(k=>times(m,look.slice(k,k+3)));return{at:times(m,v).map(x=>x/s.s),turn,metre:s.s,bubble:s.b};}
+  const c=Math.cos(S.pitch),back=[c*Math.sin(S.yaw),-c*Math.cos(S.yaw),Math.sin(S.pitch)],right=[Math.cos(S.yaw),Math.sin(S.yaw),0],up=[back[1]*right[2]-back[2]*right[1],back[2]*right[0]-back[0]*right[2],back[0]*right[1]-back[1]*right[0]];return{at:back.map(x=>x*S.far),turn:[...right,...up,...back],metre:1,bubble:.05};}
+const CUTS=[[0,1,2],[0,2,1],[1,2,0]],WIDE=3.4,BLOCK=2.8,unit3=i=>[0,1,2].map(k=>k===i?1:0);
+const hold=()=>{const[,,c]=CUTS[S.cut];return[0,1,2].map(k=>k===c?S.from[c]:0);};
+
+// ── The two pictures ──
+const G=gl&&{solid:program(SOLID),slice:program(SLICE)};
+function shared(g){gl.useProgram(g.p);gl.uniform1fv(g.at('n'),S.p);const m=Math.min(Math.floor(S.t),STEPS);gl.uniform1i(g.at('whole'),m);gl.uniform1f(g.at('part'),ease(S.t-m));gl.uniform1i(g.at('skip'),S.scene.k);}
+function size(c){const d=Math.min(devicePixelRatio||1,2),w=Math.max(2,Math.round(c.clientWidth*d)),h=Math.max(2,Math.round(c.clientHeight*d));if(c.width!==w||c.height!==h){c.width=w;c.height=h;}return[w,h,d];}
+function render(g,c,scale){const[w,h]=size(c),W=Math.max(2,Math.round(w*scale)),H=Math.max(2,Math.round(h*scale));if(sheet.width<W||sheet.height<H){sheet.width=Math.max(sheet.width,W);sheet.height=Math.max(sheet.height,H);}gl.viewport(0,0,W,H);gl.uniform2f(g.at('size'),W,H);gl.drawArrays(gl.TRIANGLES,0,3);const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(sheet,0,sheet.height-H,W,H,0,0,w,h);return x;}
+const COLOR={box:'#ffd166',ball:'#6fb0ff',end:'#ff8aab',dot:'#45d6b5'};
+function ink(x,pts,color,width,shut,dash=[]){if(pts.length<2)return;x.beginPath();pts.forEach((p,i)=>x[i?'lineTo':'moveTo'](p[0],p[1]));if(shut)x.closePath();x.setLineDash(dash);x.lineWidth=width;x.strokeStyle=color;x.stroke();x.setLineDash([]);}
+function blob(x,p,r,color){x.beginPath();x.arc(p[0],p[1],r,0,7);x.fillStyle=color;x.fill();x.lineWidth=r*.3;x.strokeStyle='#0c0d10';x.stroke();}
+/// The step on show, which stays on show until the next one begins: 0 box, 1 sphere
+const doing=()=>S.t<=0?-1:(Math.ceil(S.t-1e-9)-1)%2;
+/// The box, as far as it is one. An axis with its Min at or above its Max has only a mirror, at Max.
+const walls=k=>S.p[k]<S.p[k+4]?[S.p[k],S.p[k+4]]:[S.p[k+4],S.p[k+4]];
+function drawSolid(scale){const g=G.solid,E=eye();shared(g);gl.uniform3fv(g.at('eye'),E.at);gl.uniformMatrix3fv(g.at('turn'),false,E.turn);gl.uniform1f(g.at('metre'),E.metre);gl.uniform1f(g.at('bubble'),E.bubble);gl.uniform1f(g.at('lens'),LENS);gl.uniform1f(g.at('block'),S.own?0:BLOCK);gl.uniform1f(g.at('careful'),S.t%1?.6:1);
+  const c=$('solid'),x=render(g,c,scale),w=c.width,h=c.height,d=w/c.clientWidth;if(S.own)return;
+  const P=v=>{const e=v.map((q,i)=>q-E.at[i]),a=[0,3,6].map(k=>E.turn[k]*e[0]+E.turn[k+1]*e[1]+E.turn[k+2]*e[2]);if(a[2]>-.1)return null;const s=h/2/LENS/-a[2];return[w/2+a[0]*s,h/2-a[1]*s];};
+  const line=(a,b,color,width)=>{const p=P(a),q=P(b);if(p&&q)ink(x,[p,q],color,width);},on=doing();const[X,Y,Z]=[0,1,2].map(walls);x.globalAlpha=on===0?.95:.3;
+  for(const a of X)for(const b of Y)line([a,b,Z[0]],[a,b,Z[1]],COLOR.box,(on===0?2:1)*d);for(const a of X)for(const b of Z)line([a,Y[0],b],[a,Y[1],b],COLOR.box,(on===0?2:1)*d);for(const a of Y)for(const b of Z)line([X[0],a,b],[X[1],a,b],COLOR.box,(on===0?2:1)*d);
+  x.globalAlpha=on===1?.95:.3;const r=Math.sqrt(S.p[3]);for(const[i,j]of[[0,1],[0,2],[1,2]]){const ring=Array.from({length:72},(_,k)=>{const v=[0,0,0];v[i]=r*Math.cos(k/36*Math.PI);v[j]=r*Math.sin(k/36*Math.PI);return P(v);});if(ring.every(Boolean))ink(x,ring,COLOR.ball,(on===1?2:1)*d,true);}x.globalAlpha=1;
+  trail(x,P,d);}
+function trail(x,P,d){const all=journey(),i=Math.min(Math.floor(S.t),STEPS),q=nowAt(all),pts=[...all.slice(Math.max(0,i-3),i+1),q].map(o=>P(o.v)).filter(Boolean);x.globalAlpha=.7;ink(x,pts,COLOR.dot,1.5*d,false,[4*d,4*d]);x.globalAlpha=1;const a=P(S.from),b=P(q.v);if(a){x.beginPath();x.arc(a[0],a[1],5*d,0,7);x.strokeStyle=COLOR.dot;x.lineWidth=2*d;x.stroke();}
+  if(b){blob(x,b,6*d,COLOR.dot);if(q.w>1.05){x.font=`${13*d}px system-ui,sans-serif`;x.textAlign='left';x.lineWidth=3*d;x.strokeStyle='#0c0d10';const t='×'+(q.w<100?q.w.toFixed(1):Math.round(q.w).toLocaleString('en-US'));x.strokeText(t,b[0]+10*d,b[1]+4*d);x.fillStyle=COLOR.dot;x.fillText(t,b[0]+10*d,b[1]+4*d);}}}
+function drawSlice(scale){const g=G.slice,[a,b,c]=CUTS[S.cut],mid=hold();shared(g);gl.uniform3fv(g.at('mid'),mid);gl.uniform3fv(g.at('ax'),unit3(a));gl.uniform3fv(g.at('ay'),unit3(b));gl.uniform1f(g.at('wide'),WIDE);
+  const e=$('slice'),x=render(g,e,scale),w=e.width,h=e.height,d=w/e.clientWidth,k=w/2/WIDE,P=v=>[w/2+v[a]*k,h/2-v[b]*k],on=doing(),[l,r]=walls(a),[lo,hi]=walls(b),at=(p,q)=>{const v=[0,0,0];v[a]=p;v[b]=q;return P(v);};
+  x.globalAlpha=on===0?1:.4;const thick=(on===0?2.5:1.2)*d;ink(x,[at(l,lo),at(r,lo),at(r,hi),at(l,hi)],COLOR.box,thick,true);
+  // The mirrors go on past the corners of the box
+  if(on===0){x.globalAlpha=.45;for(const p of new Set([l,r]))ink(x,[at(p,-9),at(p,9)],COLOR.box,d,false,[5*d,5*d]);for(const p of new Set([lo,hi]))ink(x,[at(-9,p),at(9,p)],COLOR.box,d,false,[5*d,5*d]);}
+  const cutR=S.p[3]-mid[c]**2;x.globalAlpha=on===1?1:.4;if(cutR>0){x.beginPath();const m=at(0,0);x.arc(m[0],m[1],Math.sqrt(cutR)*k,0,7);x.lineWidth=(on===1?2.5:1.2)*d;x.strokeStyle=COLOR.ball;x.stroke();}x.globalAlpha=1;trail(x,P,d);
+  x.font=`${13*d}px system-ui,sans-serif`;x.fillStyle='#c9ccd3';x.textAlign='right';x.fillText('XYZ'[a]+' →',w-10*d,h-10*d);x.textAlign='left';x.fillText('↑ '+'XYZ'[b],10*d,20*d);}
+
+// ── The graphs: what each step does to one number ──
+const GRAPHS=[...[0,1,2].map(k=>({id:'b'+k,kind:'box',k,color:'box',title:`Box fold, ${'XYZ'[k]}`,nums:[k,k+4]})),{id:'s',kind:'ball',color:'ball',title:'Sphere fold',nums:[3]},{id:'e',kind:'end',color:'end',title:'The simple shape',nums:[7]}];
+$('graphs').innerHTML=GRAPHS.map(g=>`<div class="g" id="g${g.id}" style="--c:var(--${g.color})"><h2>${g.title}</h2><canvas id="c${g.id}" aria-label="Graph of ${g.title}. The number fields below change the same handles."></canvas>${g.nums.map(i=>`<label for="n${i}">${LONG[i]}<input type="number" id="n${i}" min="${LO[i]}" max="${HI[i]}" step="0.01"></label>`).join('')}<p id="p${g.id}"></p></div>`).join('');
+const frameOf=g=>g.kind==='box'?{x0:-2.6,x1:2.6,y0:-2.6,y1:2.6}:g.kind==='ball'?{x0:0,x1:2.6,y0:0,y1:2.6}:{x0:-4.4,x1:4.4,y0:-4.4,y1:4.4};
+const foldAt=(k,v)=>2*Math.min(Math.max(v,S.p[k]),S.p[k+4])-v,flip=r=>r*Math.max(S.p[3]/Math.max(r*r,1e-6),1);
+function drawGraph(g,all){const c=$('c'+g.id),[w,h,d]=size(c),x=c.getContext('2d'),f=frameOf(g),X=v=>(v-f.x0)/(f.x1-f.x0)*w,Y=v=>h-(v-f.y0)/(f.y1-f.y0)*h,col=COLOR[g.color],p=S.p;x.fillStyle='#14161a';x.fillRect(0,0,w,h);
+  for(let v=Math.ceil(f.x0);v<=f.x1;v++){ink(x,[[X(v),0],[X(v),h]],v?'#23262d':'#474c57',d);ink(x,[[0,Y(v)],[w,Y(v)]],v?'#23262d':'#474c57',d);}
+  const put=(t,a,b,tint='#a4a7ae',al='left')=>{x.font=`${12*d}px system-ui,sans-serif`;x.textAlign=al;x.lineWidth=3*d;x.strokeStyle='#14161a';x.strokeText(t,a,b);x.fillStyle=tint;x.fillText(t,a,b);},i=Math.min(Math.floor(S.t),STEPS),kind=doing(),part=ease(S.t-i),mine=g.kind==='box'?0:1;
+  // the last step of this graph's kind that has begun
+  let j=i;if(S.t===i&&i>0)j=i-1;while(j>=0&&j%2!==mine)j--;const f1=j<0?0:j<i?1:part,q=j>=0?all[j]:null;
+  if(g.kind==='box'){const a=p[g.k],b=p[g.k+4],dead=a>=b;if(!dead){x.fillStyle='#ffd16614';x.fillRect(X(a),0,X(b)-X(a),h);}ink(x,[[X(-9),Y(-9)],[X(9),Y(9)]],'#6a6f7c',d,false,[4*d,4*d]);ink(x,dead?[[X(-9),Y(foldAt(g.k,-9))],[X(9),Y(foldAt(g.k,9))]]:[[X(-9),Y(foldAt(g.k,-9))],[X(a),Y(a)],[X(b),Y(b)],[X(9),Y(foldAt(g.k,9))]],col,2.5*d);
+    put('goes to',6*d,15*d);put('is at',w-6*d,h-8*d,'#a4a7ae','right');if(q){const v=q.v[g.k],o=mix(v,foldAt(g.k,v),f1);follow(X(v),Y(v),Y(o));}
+    knob(X(a),Y(a),dead?'#6a6f7c':col,'Min',dead);knob(X(b),Y(b),col,'Max');$('p'+g.id).textContent=dead?'Min is not below Max, so everything is mirrored at Max.':'Mirrored back past Min and Max.';}
+  else if(g.kind==='ball'){const r=Math.sqrt(p[3]);x.fillStyle='#6fb0ff14';x.fillRect(0,0,X(r),h);ink(x,[[X(0),Y(0)],[X(9),Y(9)]],'#6a6f7c',d,false,[4*d,4*d]);ink(x,Array.from({length:160},(_,k)=>{const v=.02+k/159*3;return[X(v),Y(flip(v))];}),col,2.5*d);put('distance after',6*d,15*d);put('distance before',w-6*d,h-8*d,'#a4a7ae','right');
+    if(q){const v=Math.hypot(...q.v);follow(X(v),Y(v),Y(mix(v,flip(v),f1)));}knob(X(r),Y(r),col,'Sphere');$('p'+g.id).textContent='Near the middle goes far out. Outside, nothing changes.';}
+  else{const r=p[7];x.fillStyle='#ff8aab';x.globalAlpha=.5;x.fillRect(X(-r),Y(0),X(r)-X(-r),h);x.globalAlpha=1;ink(x,[[X(-r),h],[X(-r),Y(0)],[X(r),Y(0)],[X(r),h]],col,2.5*d);put('up is Z',6*d,15*d);put('distance from the Z axis',w-6*d,Y(0)-8*d,'#a4a7ae','right');const n=nowAt(all),u=Math.hypot(n.v[0],n.v[1]);const a=clamp(X(u),6*d,w-6*d),b=clamp(Y(n.v[2]),6*d,h-6*d);blob(x,[a,b],6*d,COLOR.dot);knob(X(Math.min(r,4.2)),Y(-2),col,'');
+    const solid=u<r&&n.v[2]<0;$('p'+g.id).textContent=solid?'The followed point has landed inside: solid.':'The followed point has landed outside: empty.';}
+  function follow(a,b,o){a=clamp(a,5*d,w-5*d);o=clamp(o,5*d,h-5*d);b=clamp(b,5*d,h-5*d);ink(x,[[a,b],[a,o]],COLOR.dot,2*d);x.globalAlpha=kind===mine||S.t===i?1:.55;blob(x,[a,o],6*d,COLOR.dot);x.globalAlpha=1;}
+  function knob(a,b,tint,t,hollow){x.beginPath();x.arc(a,b,8*d,0,7);x.fillStyle=hollow?'#14161a':tint;x.fill();x.lineWidth=2*d;x.strokeStyle=hollow?tint:'#0c0d10';x.stroke();if(t){const right=a>w*.72;put(t,a+(right?-13:13)*d,b+(t==='Min'?16:-6)*d,tint,right?'right':'left');}}
+  $('g'+g.id).classList.toggle('on',S.t>0?g.kind!=='end'&&kind===mine:g.kind==='end');}
+for(const g of GRAPHS){const c=$('c'+g.id);let grab=null;const at=e=>{const r=c.getBoundingClientRect(),f=frameOf(g);return[f.x0+(e.clientX-r.left)/r.width*(f.x1-f.x0),f.y1-(e.clientY-r.top)/r.height*(f.y1-f.y0)];};
+  const set=(i,v)=>{S.p[i]=clamp(+v.toFixed(3),LO[i],HI[i]);fields();touch();};
+  c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);const[x,y]=at(e);if(g.kind==='box'){const a=S.p[g.k],b=S.p[g.k+4],near=v=>Math.hypot(x-v,y-v);grab=near(a)<near(b)?g.k:g.k+4;}else grab=g.nums[0];c.onpointermove(e);};
+  c.onpointermove=e=>{const[x,y]=at(e);if(grab===null)return;if(g.kind==='box')set(grab,(x+y)/2);else if(g.kind==='ball')set(3,Math.max(.1,(x+y)/2)**2);else set(7,Math.abs(x));};c.onpointerup=c.onpointercancel=()=>grab=null;c.style.cursor='grab';}
+function fields(){for(let i=0;i<8;i++)if(document.activeElement!==$('n'+i))$('n'+i).value=+S.p[i].toFixed(3);}
+for(let i=0;i<8;i++){$('n'+i).oninput=e=>{const v=+e.target.value;if(e.target.value===''||!isFinite(v))return;S.p[i]=clamp(v,LO[i],HI[i]);touch();};$('n'+i).onchange=e=>{e.target.value=+S.p[i].toFixed(3);};}
+
+// ── The steps ──
+$('bar').innerHTML=Array.from({length:STEPS+1},(_,i)=>`<button data-i="${i}" style="--c:var(--${i?i%2?'box':'ball':'end'})" aria-label="${i?`Step ${i}, ${i%2?'box':'sphere'} fold`:'The simple shape'}" title="${i?`${i%2?'Box':'Sphere'} fold`:'The simple shape'}">${i||'·'}</button>`).join('');
+let stop=null;const go=(t,until=null)=>{S.playing=until!==null;stop=until;if(t!==null)S.t=clamp(t,0,STEPS);label();touch();};
+/// Shows step i happening: from the shape before it to the shape after it
+const show=i=>i?go(i-1,i):go(0);
+$('bar').onclick=e=>{const b=e.target.closest('[data-i]');if(b)show(+b.dataset.i);};
+$('scrub').oninput=e=>go(+e.target.value);
+$('play').onclick=()=>S.playing?go(null):go(S.t>=STEPS?0:null,STEPS);
+$('more').onclick=()=>go(Math.floor(S.t),Math.min(Math.floor(S.t)+1,STEPS));$('less').onclick=()=>go(Math.ceil(S.t)-1);
+function label(){const i=Math.ceil(S.t-1e-9),n=Math.ceil(i/2),b=(t)=>Object.assign(document.createElement('b'),{textContent:t}),p=S.p,small=t=>Object.assign(document.createElement('small'),{textContent:t}),dead=['X','Y','Z'].filter((_,k)=>p[k]>=p[k+4]);
+  for(const e of $('bar').children){const k=+e.dataset.i;e.classList.toggle('past',k<i);if(k===i)e.setAttribute('aria-current','step');else e.removeAttribute('aria-current');}
+  $('play').textContent=S.playing&&stop===STEPS?'Pause':S.t>=STEPS?'Play again':'Play';$('scrub').value=S.t;$('less').disabled=S.t<=0;$('more').disabled=S.t>=STEPS;
+  $('say').replaceChildren(...!i?[b('The simple shape. '),'A solid column with a flat top. Everything that follows is this, folded.',small('Press Play, or Next for one step.')]:i%2?[b(`Step ${i}, box fold. `),n===1?'Whatever is past a wall of the yellow box is mirrored back.':`The same mirrors again, now acting on what is already folded.`,small(dead.length?`${dead.join(' and ')} ${dead.length>1?'have their':'has its'} Min above ${dead.length>1?'their':'its'} Max, so there is one mirror instead of two walls, at Max.`:`Repeat ${n} of 8.`)]:[b(`Step ${i}, sphere fold. `),n===1?'Whatever is inside the blue sphere is turned inside out.':'Inside out again, so finer copies appear.',small(i===STEPS?'All eight repeats are done. This is the fractal.':`Repeat ${n} of 8.`)]);}
+
+// ── Looking and picking ──
+{const c=$('solid');let from=null,far=0;c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);from=[e.clientX,e.clientY];far=0;};
+  c.onpointermove=e=>{if(!from)return;const dx=e.clientX-from[0],dy=e.clientY-from[1];far+=Math.abs(dx)+Math.abs(dy);if(far<5)return;from=[e.clientX,e.clientY];turn(dx,dy);};
+  c.onpointerup=e=>{if(from&&far<5)pick(e);from=null;};c.onpointercancel=()=>from=null;
+  const turn=(dx,dy)=>{if(S.own){S.turnY+=dx*.003;S.turnX=clamp(S.turnX+dy*.003,-1.5,1.5);}else{S.yaw-=dx*.008;S.pitch=clamp(S.pitch+dy*.008,-1.5,1.5);}touch();};
+  c.addEventListener('wheel',e=>{if(S.own)return;e.preventDefault();S.far=clamp(S.far*Math.exp(e.deltaY*.0012),1.5,30);touch();},{passive:false});
+  c.onkeydown=e=>{const d={ArrowLeft:[20,0],ArrowRight:[-20,0],ArrowUp:[0,20],ArrowDown:[0,-20]}[e.key];if(d){e.preventDefault();turn(...d);}else if(e.key==='+'||e.key==='-'){S.far=clamp(S.far*(e.key==='+'?.85:1.18),1.5,30);touch();}};
+  function pick(e){const r=c.getBoundingClientRect(),E=eye(),x=(2*(e.clientX-r.left)-r.width)/r.height*LENS,y=(r.height-2*(e.clientY-r.top))/r.height*LENS,l=Math.hypot(x,y,1),d=times(E.turn,[x/l,y/l,-1/l]);let t=E.bubble;const edge=p=>S.own?-1e9:Math.max(...p.map(Math.abs))-BLOCK;for(let k=0;k<900&&t<70;k++){const p=E.at.map((v,i)=>v+t/E.metre*d[i]),q=Math.max(distance(p),edge(p))*E.metre;if(q<.002*t){S.from=E.at.map((v,i)=>v+(t+.004*t)/E.metre*d[i]);touch();return;}t+=q*.8;}}
+  const s=$('slice');s.onpointerdown=e=>{s.setPointerCapture(e.pointerId);s.onpointermove(e);};s.onpointermove=e=>{if(!e.buttons)return;const r=s.getBoundingClientRect(),[a,b]=CUTS[S.cut],k=2*WIDE/r.width;S.from=[...S.from];S.from[a]=(e.clientX-r.left-r.width/2)*k;S.from[b]=(r.top+r.height/2-e.clientY)*k;touch();};}
+$('cut').onchange=e=>{S.cut=+e.target.value;touch();};
+function view(own){S.own=own;S.turnX=S.turnY=0;$('own').setAttribute('aria-pressed',own);$('out').setAttribute('aria-pressed',!own);touch();}$('own').onclick=()=>view(true);$('out').onclick=()=>view(false);
+function choose(s){S.scene=s;S.p=[...s.p];$('scene').value=s.n;fields();label();touch();}
+$('scene').innerHTML=SCENES.map(s=>`<option>${s.n}</option>`).join('');$('scene').onchange=e=>{choose(SCENES.find(s=>s.n===e.target.value));history.replaceState(null,'','?scene='+encodeURIComponent(S.scene.n));};$('reset').onclick=()=>choose(S.scene);
+$('copy').onclick=async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(LONG.map((n,i)=>`${n}: ${S.p[i].toFixed(4)}`).join('\n'));b.textContent='Copied';}catch{b.textContent='Could not copy';}setTimeout(()=>b.textContent='Copy numbers',1500);};
+
+// ── The clock. Early steps take longer, since there is more to see in each. ──
+let last=0,drawn=0,scale=.7,sharp=false,moved=0;
+function frame(now){const passed=Math.min(now-last,250);last=now;
+  if(S.playing){const i=Math.floor(S.t+1e-9),ms=(i<4?2600:i<8?1500:900)/ +$('pace').value,before=Math.ceil(S.t-1e-9),was=S.t;let t=S.t+passed/ms;const edge=Math.min(i+1,stop);if(t>=edge){t=edge;S.rest=(i<4?500:200)/ +$('pace').value;}if(S.rest>0&&S.t===i&&i>0&&was===i){S.rest-=passed;t=S.t;}S.t=t;version++;if(S.t>=stop){S.playing=false;S.rest=0;label();}else if(Math.ceil(S.t-1e-9)!==before)label();$('scrub').value=S.t;}
+  if(drawn!==version){if(passed>40)scale=Math.max(.2,scale*.85);else if(passed<20)scale=Math.min(1,scale*1.06);draw(scale);drawn=version;sharp=false;moved=now;}else if(!sharp&&now-moved>180){draw(1);sharp=true;}
+  requestAnimationFrame(frame);}
+function draw(s){drawSolid(s);drawSlice(Math.max(s,.5));const all=journey();for(const g of GRAPHS)drawGraph(g,all);}
+if(!gl)$('say').textContent='This browser cannot draw the shape: it needs WebGL 2.';
+else{const asked=new URLSearchParams(location.search).get('scene');choose(SCENES.find(s=>s.n===asked)??SCENES.find(s=>s.n==='Blinky (Dusty Remix)'));new ResizeObserver(touch).observe($('solid'));if(!matchMedia('(prefers-reduced-motion:reduce)').matches)go(0,STEPS);requestAnimationFrame(frame);}
+window.steps={S,go,show,choose,journey,nowAt,distance,eye,view,gl,touch,SCENES};
+</script></body></html>
