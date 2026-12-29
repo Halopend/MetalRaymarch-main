@@ -14,7 +14,7 @@ import simd
 final class InteractiveFractalView: MTKView {
 
     private let settings: RenderSettings
-    private let formula: EmbeddedFormula?
+    private let renderer: HeadlessRenderer
     private let baseRotation: simd_quatf
     private let baseScale: Float
 
@@ -25,16 +25,28 @@ final class InteractiveFractalView: MTKView {
     private let orbitSensitivity: Float = 0.008
     private let zoomSensitivity: Float = 0.02
 
-    init?(settings: RenderSettings, formula: EmbeddedFormula?) {
-        guard let device = HeadlessRenderer.shared?.metalDevice else { return nil }
+    /// The view for a scene file, or nil for any other document and for a scene
+    /// that cannot be drawn. A first small picture is made off the main thread,
+    /// so that the view finds the scene's shaders ready.
+    nonisolated static func make(for url: URL) async -> InteractiveFractalView? {
+        switch ThresholdPreviewRender.DocumentKind(url: url) {
+        case .scene, .musicPreset: break
+        default: return nil
+        }
+        guard let renderer = HeadlessRenderer.shared, let settings = ThresholdPreviewRender.settings(at: url),
+              renderer.render(snapshot: settings.snapshot(), pixelSize: CGSize(width: 128, height: 128)) != nil else { return nil }
+        return await MainActor.run { InteractiveFractalView(settings: settings, renderer: renderer) }
+    }
+
+    private init(settings: RenderSettings, renderer: HeadlessRenderer) {
         self.settings = settings
-        self.formula = formula
+        self.renderer = renderer
         self.baseRotation = settings.worldRotation
         self.baseScale = settings.scale
-        super.init(frame: .zero, device: device)
+        super.init(frame: .zero, device: renderer.device)
 
-        colorPixelFormat = .bgra8Unorm
-        depthStencilPixelFormat = .depth32Float
+        colorPixelFormat = HeadlessRenderer.pixelFormat
+        colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         framebufferOnly = true
         isPaused = true
@@ -85,6 +97,11 @@ final class InteractiveFractalView: MTKView {
     // MARK: Draw
 
     override func draw(_ dirtyRect: NSRect) {
-        HeadlessRenderer.shared?.render(snapshot: settings.snapshot(), in: self, formula: formula)
+        renderer.render(snapshot: settings.snapshot(), in: self)
     }
+}
+
+extension ThresholdPreviewRender {
+    /// The live view of a scene file; see `InteractiveFractalView.make(for:)`.
+    public static func interactiveView(for url: URL) async -> NSView? { await InteractiveFractalView.make(for: url) }
 }

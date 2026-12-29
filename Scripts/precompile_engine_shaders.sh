@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compiles the Verified Engine's shaders for the app's own formulas and scenes into the app, so that opening one does not
 # compile them on the device. The app finds each by the hash of its source, and compiles what is not here as before.
-# Xcode runs this for each app target. By hand: precompile_engine_shaders.sh <work folder> <output file> [sdk]
+# Xcode runs this for the iPhone and Vision Pro apps, and once for the Mac app and its Quick Look extensions. By hand: precompile_engine_shaders.sh <work folder> <output file> [sdk]
 # In Xcode it runs in the script sandbox: it reads only what the build phase lists as inputs, and writes only the listed output and
 # the target's own temporary folder. In a folder under /tmp the sandbox stops nothing, so check a change to this somewhere else.
 set -euo pipefail
@@ -21,7 +21,7 @@ esac
 
 # The tool runs on the Mac that builds, whatever it builds for. It is made again when its own source changed. The compiler for
 # shaders comes from the Mac's SDK too: it is the same one, and the target says what the shaders are for.
-mkdir -p "$WORK/compiled-$SDK"
+mkdir -p "$WORK/compiled-$SDK" "$(dirname "$OUT")"
 CODE=("$ROOT"/Engine/Sources/VerifiedEngine/*.swift "$ROOT/Scripts/precompile_engine_shaders.swift")
 STAMP="$(cat "${CODE[@]}" | shasum | cut -d' ' -f1)"
 if [[ ! -x "$WORK/tool-$STAMP" ]]; then
