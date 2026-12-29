@@ -178,10 +178,10 @@ enum FormulaStepsShader {
 
     private static let walk = """
     // `code`: the place among the steps, and the starting shape. See SteppedFormula.code.
-    FORCE_INLINE float walked(float3 pos, FormulaParams fp, float3x3 rot, int code, int colorIterations, thread OrbitData& orbit, bool gathers) {
-        const int seed = code / \(SteppedFormula.seedUnit), at = code % \(SteppedFormula.seedUnit), whole = at / \(SteppedFormula.placesInStep);
+    FORCE_INLINE Walk went(float3 pos, FormulaParams fp, float3x3 rot, int code, int colorIterations, thread OrbitData& orbit, bool gathers, thread float& passed) {
+        const int at = code % \(SteppedFormula.seedUnit), whole = at / \(SteppedFormula.placesInStep);
         const float part = float(at % \(SteppedFormula.placesInStep)) / \(SteppedFormula.placesInStep).0f;
-        int kinds[5]; const int count = steps(fp, kinds), last = whole + (part > 0.0f ? 1 : 0);
+        int kinds[5]; const int count = steps(fp, kinds), last = whole + (part > 0.0f ? 1 : 0); passed = (float(whole) + part) / float(count);
         Walk z; z.q = float4(pos, 0.0f); z.w = z.near = z.inverse = 1.0f; z.from = pos; z.done = false; if (guarded(fp)) z.near = 1e20f;
         float trap = kTrap; int trapStep = 0, pass = 0; float3 trapPosition = pos;
         for (int i = 0, k = 0; i < last; ++i) {
@@ -192,14 +192,70 @@ enum FormulaStepsShader {
             }
             if (++k == count) { k = 0; ++pass; }
         }
-        if (gathers) { orbit.trap = trap; orbit.trapIteration = trapStep; orbit.trapPosition = trapPosition; orbit.finalP = z.q.xyz; 
+        if (gathers) {
+            orbit.trap = trap; orbit.trapIteration = trapStep; orbit.trapPosition = trapPosition; orbit.finalP = z.q.xyz;
             // The Quaternion Julia does not count the pass in which a point got away.
             orbit.iterationsUsed = pass - (!kCountsEscape && escaped(pass, z, fp) ? 1 : 0);
         }
-        const float d = seed == 0 ? shape(z, fp, (float(whole) + part) / float(count)) : 0.6f * seeded(seed, z.q.xyz, seedSize(fp)) / max(z.w, 1e-16f);
+        return z;
+    }
+    FORCE_INLINE float walked(float3 pos, FormulaParams fp, float3x3 rot, int code, int colorIterations, thread OrbitData& orbit, bool gathers) {
+        float passed; const Walk z = went(pos, fp, rot, code, colorIterations, orbit, gathers, passed); const int seed = code / \(SteppedFormula.seedUnit);
+        const float d = seed == 0 ? shape(z, fp, passed) : 0.6f * seeded(seed, z.q.xyz, seedSize(fp)) / max(z.w, 1e-16f);
         return guarded(fp) ? min(d, 0.5f * sqrt(z.near)) : d;
     }
+    // Where a point is after its steps, and how much the space around it was magnified.
+    FORCE_INLINE float4 landed(float3 pos, FormulaParams fp, float3x3 rot, int code) { OrbitData none; float passed; const Walk z = went(pos, fp, rot, code, 0, none, false, passed); return float4(z.q.xyz, z.w); }
     FORCE_INLINE float DE_Steps(float3 pos, FormulaParams fp, float3x3 rot, int iterations, int colorIterations, thread OrbitData& orbit) { return walked(pos, fp, rot, iterations, colorIterations, orbit, true); }
     FORCE_INLINE float DE_Steps_Dist(float3 pos, FormulaParams fp, float3x3 rot, int iterations) { OrbitData none; return walked(pos, fp, rot, iterations, 0, none, false); }
     """
+
+    // MARK: - The pictures from outside
+
+    /// The two pictures of the page beside `formula`, which was made from this file: a block of the space, and a flat cut.
+    /// Both are the website's, WebExport/out/experiments/formula.html.
+    static func pictures(function name: String, prelude: String, source: String) -> String {
+        "#include <metal_stdlib>\nusing namespace metal;\n\(prelude)\n\(source)\n" + """
+        struct Look { float4 eye, right, up, back, mid, ax, ay, size, more; };
+        struct Corner { float4 at [[position]]; };
+        vertex Corner corner(uint i [[vertex_id]]) { return { float4(float2(i & 1, i >> 1) * 4.0f - 1.0f, 0.0f, 1.0f) }; }
+        static float4 landed(float3 p, constant float* v) {
+            formula_support::FormulaParams fp; for (int i = 0; i < 16; ++i) fp.params[i] = v[i + 1];
+            fp.rotMatrix1 = float3x3(float3(v[17], v[18], v[19]), float3(v[20], v[21], v[22]), float3(v[23], v[24], v[25])); fp.rotMatrix2 = float3x3(1.0f); fp.rotationFlags = v[26] > 0 ? 1u : 0u;
+            return \(name)_file::landed(p, fp, fp.rotMatrix1, int(v[0]));
+        }
+        static float3 tint(float w) { const float k = log2(max(w, 1.0f)); return mix(0.5f + 0.5f * cos(6.2832f * (k * 0.085f + float3(0.02f, 0.17f, 0.36f)) + 0.6f), float3(0.80f, 0.72f, 0.62f), exp(-k * 1.2f)); }
+        // Only a block of the space is drawn, since some shapes go on for ever.
+        static float edge(float3 p, float room) { const float3 a = abs(p) - room; return max(max(a.x, a.y), a.z); }
+        static float block(float3 p, constant float* v, float room) { return max(\(name)(p, v), edge(p, room)); }
+        fragment float4 solid(Corner in [[stage_in]], constant float* v [[buffer(0)]], constant Look& l [[buffer(1)]]) {
+            const float2 size = l.size.xy; const float room = l.size.z, metre = 2.8f / room, lens = l.more.x, careful = l.more.y, px = 2.0f * lens / size.y;
+            const float2 c = float2(2.0f * in.at.x - size.x, size.y - 2.0f * in.at.y) / size.y * lens; const float3x3 turn = float3x3(l.right.xyz, l.up.xyz, l.back.xyz);
+            const float3 rd = turn * normalize(float3(c, -1.0f)), eye = l.eye.xyz, i = 1.0f / (rd + float3(rd == 0.0f) * 1e-6f), a = (-room - eye) * i, b = (room - eye) * i, near = min(a, b), far = max(a, b);
+            const float begin = max(0.05f, max(max(near.x, near.y), near.z) * metre), end = min(min(far.x, far.y), far.z) * metre;
+            float t = begin; bool hit = false; int k = 0;
+            for (; k < 420 && t < end; ++k) { const float e = block(eye + t / metre * rd, v, room) * metre; if (e < 0.6f * px * t) { hit = true; break; } t += e * careful; }
+            const float3 sky = mix(float3(0.055f, 0.06f, 0.075f), float3(0.10f, 0.11f, 0.14f), 0.5f + 0.5f * rd.y); float3 col = sky;
+            if (hit) {
+                const float3 q = eye + t / metre * rd; const float h = 0.7f * px * t / metre; const float2 j = float2(1, -1);
+                float3 m = normalize(j.xyy * block(q + j.xyy * h, v, room) + j.yyx * block(q + j.yyx * h, v, room) + j.yxy * block(q + j.yxy * h, v, room) + j.xxx * block(q + j.xxx * h, v, room) + 1e-12f);
+                const bool cut = edge(q, room) > -1.5f * px * t / metre;
+                if (cut) { const float3 s = abs(q); m = sign(q) * step(max(max(s.x, s.y), s.z) - 1e-4f * room, s); }
+                const float3 L = turn * normalize(float3(-0.5f, 0.75f, 0.6f)); const float dif = max(dot(m, L), 0.0f), facing = max(-dot(m, rd), 0.0f), ao = cut ? 0.62f : 1.0f - 0.75f * clamp(float(k) / 170.0f, 0.0f, 1.0f);
+                col = tint(landed(q, v).w) * (0.16f + 0.30f * facing + 0.75f * dif) * ao + 0.12f * pow(max(dot(reflect(rd, m), L), 0.0f), 24.0f); col = mix(col, sky, 1.0f - exp(-max(t - begin, 0.0f) * 0.035f));
+            }
+            return float4(pow(col, float3(1.0f / 1.5f)), 1.0f);
+        }
+        fragment float4 cut(Corner in [[stage_in]], constant float* v [[buffer(0)]], constant Look& l [[buffer(1)]]) {
+            const float2 size = l.size.xy, c = float2(2.0f * in.at.x - size.x, size.y - 2.0f * in.at.y) / size.x * l.size.w; const float3 p = l.mid.xyz + c.x * l.ax.xyz + c.y * l.ay.xyz;
+            const float px = 2.0f * l.size.w / size.x, d = \(name)(p, v), fit = 2.8f / l.size.z; const float4 q = landed(p, v);
+            // A square grid of the space after the steps, so that it is seen to bend.
+            float3 g = abs(fract(q.xyz * 2.0f * fit + 0.5f) - 0.5f) / (2.0f * fit) / (px * q.w); g = mix(float3(1e3f), g, abs(l.ax.xyz) + abs(l.ay.xyz));
+            const float line = (1.0f - smoothstep(0.4f, 1.5f, min(min(g.x, g.y), g.z))) * (1.0f - smoothstep(6.0f, 20.0f, q.w * px * fit * 60.0f)), filled = 1.0f - smoothstep(-0.7f * px, 0.7f * px, d - 0.6f * px);
+            float3 col = mix(float3(0.085f, 0.09f, 0.11f), float3(0.13f, 0.14f, 0.17f), 0.5f + 0.5f * cos(min(d * fit, 2.0f) * 30.0f) * exp(-d * fit * 3.0f));
+            col = mix(col, tint(q.w) * 0.8f, filled); col = mix(col, float3(0.62f, 0.66f, 0.74f), line * mix(0.34f, 0.30f, filled));
+            return float4(pow(col, float3(1.0f / 1.5f)), 1.0f);
+        }
+        """
+    }
 }

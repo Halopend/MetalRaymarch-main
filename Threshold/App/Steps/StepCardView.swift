@@ -2,72 +2,115 @@ import SwiftUI
 import simd
 
 extension String {
-    /// ⟨ and ⟩ of `StepMath` as raised text.
-    var raised: AttributedString {
-        var all = AttributedString(), level = 0
-        for part in pieces {
-            if part == "⟨" { level += 1; continue }
-            if part == "⟩" { level -= 1; continue }
-            var run = AttributedString(part); if level > 0 { run.baselineOffset = 4; run.font = .caption2 }
+    /// A line of `StepMath` with raised text, and the colours of the point and of the scene's numbers.
+    func math(_ tint: Color) -> AttributedString {
+        var all = AttributedString(), level = 0, color: Color?, part = ""
+        func close() {
+            guard !part.isEmpty else { return }
+            var run = AttributedString(part); part = ""; if level > 0 { run.baselineOffset = 4; run.font = .caption2 }; if let color { run.foregroundColor = color }
             all += run
         }
-        return all
-    }
-    private var pieces: [String] {
-        reduce(into: [""]) { all, c in if c == "⟨" || c == "⟩" { all += [String(c), ""] } else { all[all.count - 1].append(c) } }.filter { !$0.isEmpty }
+        for c in self {
+            switch String(c) {
+            case "⟨": close(); level += 1
+            case "⟩": close(); level -= 1
+            case StepMath.point: close(); color = FormulaStepKind.pointTint
+            case StepMath.scene: close(); color = tint
+            case StepMath.plain: close(); color = nil
+            default: part.append(c)
+            }
+        }
+        close(); return all
     }
 }
 
-/// One step's graph, sliders and math.
+/// Every step of a pass, and the starting shape, each with the followed point as it last went through it.
+struct StepCards: View {
+    let cache: ControlStateStore, steps: SteppedFormula
+    private var mode: FormulaStepsMode { .shared }
+
+    var body: some View {
+        let position = min(mode.position, Double(steps.count)), n = steps.kinds.count, shown = steps.shown(at: position), now = steps.point(mode.point, after: position)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Each card has the math of its step, first in letters, then with the numbers of now. p is the followed point, p₀ is where it began, and w is how much the space around it has been magnified. A dash means after the step. d is the distance to the shape: below 0 is solid.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(0..<n, id: \.self) { k in
+                // The last time this step was taken, or is being taken.
+                let at = shown.map { $0 - ($0 - k + n) % n }.flatMap { $0 >= 0 ? $0 : nil }, before = steps.point(mode.point, after: Double(at ?? k))
+                ForEach(steps.cards(steps.kinds[k], before: before)) { StepCardView(cache: cache, card: $0, point: before, isOn: shown.map { $0 % n } == k) }
+            }
+            StepCardView(cache: cache, card: steps.startCard(now, after: position, seed: mode.seed), point: now, isOn: shown == nil, says: landing(now, position))
+        }
+    }
+    private func landing(_ z: SteppedFormula.Point, _ position: Double) -> String {
+        steps.distance(z, after: position, seed: mode.seed) < 0 ? String(localized: "The followed point has landed inside: solid.") : z.isDone ? String(localized: "The followed point got away: empty.") : String(localized: "The followed point has landed outside: empty.")
+    }
+}
+
+/// One step: its graph, and beside it the math, the numbers and what it does.
 struct StepCardView: View {
-    @Bindable var cache: ControlStateStore
-    let card: StepCard, point: SteppedFormula.Point
+    let cache: ControlStateStore, card: StepCard, point: SteppedFormula.Point, isOn: Bool
+    var says: String?
     private var tint: Color { card.kind?.tint ?? FormulaStepKind.startTint }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(card.title).font(.subheadline.weight(.semibold)).foregroundStyle(tint)
-            StepGraph(graph: card.graph, tint: tint) { for (i, value) in $0 { cache.setFormulaValue(i, value) } }
-                .frame(maxWidth: 300).frame(maxWidth: .infinity)
-            if let note = card.note { Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-            sliders
-            math
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(tint.opacity(0.07)))
-    }
-
-    @ViewBuilder private var sliders: some View {
-        let nodes = ParameterNodeRegistry.shared.formulaBatch(for: cache.fractalType).nodeByFormulaIndex
-        ForEach(card.numbers, id: \.self) { i in
-            if cache.fractalType == .mandelbox, i == 3 {
-                slider(ControlCatalog.fractalScale.range, title: "Scale", step: nil, value: cache.fractalScale, i)
-            } else if let node = nodes[i], node.kind == .scalar {
-                slider(node.range, title: node.name, step: node.countStep, value: node.readValue(cache), i)
-            }
-        }
-    }
-    private func slider(_ range: ClosedRange<Float>, title: String, step: Float?, value: Float, _ i: Int) -> some View {
-        CompactValueSlider(title: title, value: Binding(get: { value }, set: { cache.setFormulaValue(i, Double($0)) }), range: range, step: step,
-                           display: value.formatted(.number.precision(.fractionLength(step == nil ? 2 : 0))), tint: tint)
-    }
-
-    @ViewBuilder private var math: some View {
-        let lines = card.sums.lines(point)
-        if !lines.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(lines) { line in
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("\(line.name) = \(line.letters)".raised)
-                        Text((line.numbers == line.value ? "= \(line.value)" : "= \(line.numbers) = \(line.value)").raised).foregroundStyle(.secondary)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
+            Text(card.title).font(.headline)
+            HStack(alignment: .top, spacing: 14) {
+                StepGraph(graph: card.graph, tint: tint) { for (i, value) in $0 { cache.setFormulaValue(i, value) } }.frame(width: 150, height: 150)
+                VStack(alignment: .leading, spacing: 8) {
+                    math
+                    ForEach(card.numbers, id: \.self) { StepField(cache: cache, index: $0) }
+                    ForEach([card.note, card.sums.note, says].compactMap { $0 }, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.system(.caption, design: .serif).monospacedDigit())
-            .textSelection(.enabled)
-            if let note = card.sums.note { Text(note).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        }
+        .padding(12)
+        .background(Color.white.opacity(isOn ? 0.05 : 0))
+        .overlay(alignment: .top) { tint.frame(height: 3) }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isOn ? tint : Color.white.opacity(0.14)))
+    }
+
+    private var math: some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 6, verticalSpacing: 3) {
+            ForEach(card.sums.lines(point)) { line in
+                let isKnown = StepMath.unmarked(line.numbers) != line.value
+                row(line.name.pointed, line.letters)
+                if isKnown { row("", line.numbers) }
+                row("", line.value.pointed).padding(.bottom, 5)
+            }
+        }
+        .font(.callout.monospacedDigit())
+        .foregroundStyle(.secondary)
+    }
+    private func row(_ name: String, _ text: String) -> some View {
+        GridRow { Text(name.math(tint)); Text(verbatim: "="); Text(text.math(tint)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
+    }
+}
+private extension String { var pointed: String { isEmpty ? "" : StepMath.point + self + StepMath.plain } }
+
+/// One of the scene's numbers, to type.
+private struct StepField: View {
+    let cache: ControlStateStore, index: Int
+    private var node: ParameterNode? { ParameterNodeRegistry.shared.formulaBatch(for: cache.fractalType).nodeByFormulaIndex[index] }
+    private var isScale: Bool { cache.fractalType == .mandelbox && index == 3 }
+
+    var body: some View {
+        if isScale || node?.kind == .scalar {
+            let value = Binding(get: { Double(isScale ? cache.fractalScale : node?.readValue(cache) ?? 0) }, set: { cache.setFormulaValue(index, $0) }), name = (isScale ? "Scale" : node?.name ?? "").localizedDisplay
+            HStack {
+                Text(name).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                TextField(name, value: value, format: .number.precision(.fractionLength(0...3)).grouping(.never))
+                    .textFieldStyle(.plain).multilineTextAlignment(.trailing).monospacedDigit().frame(width: 76).labelsHidden()
+                    .padding(.bottom, 2).overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.3)).frame(height: 1) }
+                    #if !os(macOS)
+                    .keyboardType(.numbersAndPunctuation)
+                    #endif
+            }
+            .font(.callout)
         }
     }
 }
@@ -76,8 +119,8 @@ struct StepCardView: View {
 struct StepGraph: View {
     let graph: StepCard.Graph, tint: Color
     let write: ([Int: Double]) -> Void
-    /// The handle that is held.
-    @State private var held: Int?
+    /// The handle that is held, and how large the graph was then: it must not grow away under the hand.
+    @State private var held: (knob: Int, range: Double)?
 
     private var knobs: [StepCard.Knob] {
         switch graph {
@@ -88,96 +131,91 @@ struct StepGraph: View {
     }
     /// From the graph's own lengths to the view's, and back.
     private struct Frame {
-        let size: CGSize, x: ClosedRange<Double>, y: ClosedRange<Double>
-        init(_ graph: StepCard.Graph, _ size: CGSize) {
+        let size: CGSize, range: Double, low: Double
+        init(_ graph: StepCard.Graph, _ size: CGSize, held: Double?) {
             self.size = size
+            var isHalf = false, r = 1.0
             switch graph {
-            case .curve(let r, let isHalf, _, _, _): x = isHalf ? 0...r : -r...r; y = x
-            case .arrow(let r, _, _, _), .cut(let r, _, _, _): x = -r...r; y = x
-            case .dial: x = -1.25...1.25; y = x
+            case .curve(let range, let half, _, _, _): r = range; isHalf = half
+            case .arrow(let range, _, _, _), .cut(let range, _, _, _): r = range
+            case .dial: r = 1.25
             }
+            range = held ?? r; low = isHalf ? 0 : -range
         }
-        func at(_ v: SIMD2<Double>) -> CGPoint {
-            CGPoint(x: (v.x - x.lowerBound) / (x.upperBound - x.lowerBound) * size.width, y: (1 - (v.y - y.lowerBound) / (y.upperBound - y.lowerBound)) * size.height)
-        }
-        func from(_ p: CGPoint) -> SIMD2<Double> {
-            SIMD2(x.lowerBound + p.x / size.width * (x.upperBound - x.lowerBound), y.lowerBound + (1 - p.y / size.height) * (y.upperBound - y.lowerBound))
-        }
+        func at(_ v: SIMD2<Double>) -> CGPoint { CGPoint(x: (v.x - low) / (range - low) * size.width, y: (1 - (v.y - low) / (range - low)) * size.height) }
+        func from(_ p: CGPoint) -> SIMD2<Double> { SIMD2(low + p.x / size.width * (range - low), low + (1 - p.y / size.height) * (range - low)) }
+        /// Kept in sight at the edge.
+        func inside(_ v: SIMD2<Double>, _ r: CGFloat) -> CGPoint { let p = at(v); func keep(_ x: CGFloat, _ end: CGFloat) -> CGFloat { x.isFinite ? min(max(x, r), end - r) : end - r }; return CGPoint(x: keep(p.x, size.width), y: keep(p.y, size.height)) }
     }
 
     var body: some View {
         GeometryReader { box in
-            let frame = Frame(graph, box.size)
-            Canvas { context, _ in draw(&context, frame) }
+            let frame = Frame(graph, box.size, held: held?.range)
+            Canvas { context, _ in draw(StepInk(context: context), frame) }
                 .contentShape(Rectangle())
                 // A page scrolls from anywhere but a handle.
                 .overlay {
                     ForEach(Array(knobs.enumerated()), id: \.offset) { i, knob in
-                        let p = frame.at(knob.at), inside = CGPoint(x: min(max(p.x, 8), box.size.width - 8), y: min(max(p.y, 8), box.size.height - 8))
-                        Circle().fill(tint).stroke(.background, lineWidth: 2).frame(width: held == i ? 20 : 16, height: held == i ? 20 : 16)
-                            .frame(width: 44, height: 44).contentShape(Circle())
-                            .position(inside)
-                            .highPriorityGesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("graph")).onChanged { held = i; write(knob.write(frame.from($0.location))) }.onEnded { _ in held = nil })
-                            .accessibilityHidden(true)   // the sliders below do the same
+                        Circle().fill(tint).stroke(StepInk.edge, lineWidth: 2).frame(width: held?.knob == i ? 19 : 15, height: held?.knob == i ? 19 : 15)
+                            .frame(width: 36, height: 36).contentShape(Circle())
+                            .position(frame.inside(knob.at, 9))
+                            .highPriorityGesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("graph")).onChanged { held = held ?? (i, frame.range); write(knob.write(frame.from($0.location))) }.onEnded { _ in held = nil })
+                            .accessibilityHidden(true)   // the fields beside it do the same
                     }
                 }
                 .coordinateSpace(.named("graph"))
         }
-        .aspectRatio(1, contentMode: .fit)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.25)))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .background(Color(red: 0.08, green: 0.086, blue: 0.1))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
         .environment(\.layoutDirection, .leftToRight)
     }
 
-    private func draw(_ context: inout GraphicsContext, _ f: Frame) {
-        func line(_ points: [SIMD2<Double>]) -> Path { Path { path in path.addLines(points.map(f.at)) } }
-        func dot(_ v: SIMD2<Double>, _ color: Color, _ r: CGFloat = 4) { let p = f.at(v); context.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .color(color)) }
-        func arrow(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ color: Color) {
-            context.stroke(line([a, b]), with: .color(color), lineWidth: 2); let p = f.at(a), q = f.at(b), l = hypot(q.x - p.x, q.y - p.y)
-            guard l > 6 else { return }
-            let d = CGPoint(x: (q.x - p.x) / l * 8, y: (q.y - p.y) / l * 8)
-            context.fill(Path { $0.move(to: q); $0.addLine(to: CGPoint(x: q.x - d.x - d.y / 2, y: q.y - d.y + d.x / 2)); $0.addLine(to: CGPoint(x: q.x - d.x + d.y / 2, y: q.y - d.y - d.x / 2)); $0.closeSubpath() }, with: .color(color))
-        }
-        let faint = Color.primary.opacity(0.18), point = FormulaStepKind.pointTint, (low, high) = (f.x.lowerBound, f.x.upperBound)
+    private func draw(_ ink: StepInk, _ f: Frame) {
+        let grey = Color.white.opacity(0.35), point = FormulaStepKind.pointTint, low = f.low, high = f.range
+        func line(_ points: [SIMD2<Double>], _ color: Color, _ width: CGFloat = 1, dash: [CGFloat] = []) { ink.line(points.map(f.at), color, width, dash: dash) }
+        func names(_ up: String, _ over: String) { ink.text(up, CGPoint(x: 6, y: 11), .secondary); ink.text(over, CGPoint(x: f.size.width - 6, y: f.size.height - 11), .secondary, anchor: .trailing) }
+        func arrow(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ color: Color) { line([a, b], color, 2.5) }
         if case .dial = graph {} else {
-            context.stroke(line([SIMD2(low, 0), SIMD2(high, 0)]), with: .color(faint)); context.stroke(line([SIMD2(0, f.y.lowerBound), SIMD2(0, f.y.upperBound)]), with: .color(faint))
+            var step = 1.0; while high / step > 6 { step *= 2 }
+            for i in Int((low / step).rounded(.up))...Int(high / step) { let v = Double(i) * step; for ends in [[SIMD2(v, low), SIMD2(v, high)], [SIMD2(low, v), SIMD2(high, v)]] { line(ends, .white.opacity(i == 0 ? 0.25 : 0.07)) } }
         }
         switch graph {
-        case .curve(_, _, let input, _, let to):
-            context.stroke(line([SIMD2(low, low), SIMD2(high, high)]), with: .color(faint), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+        case .curve(_, let isHalf, let input, let knobs, let to):
+            if knobs.count == 2 { let a = f.at(knobs[0].at).x, b = f.at(knobs[1].at).x; ink.context.fill(Path(CGRect(x: min(a, b), y: 0, width: abs(b - a), height: f.size.height)), with: .color(tint.opacity(0.08))) }
+            line([SIMD2(low, low), SIMD2(high, high)], grey, dash: [4, 4])
             // A jump is a gap, not a steep line.
             let n = 240, step = (high - low) / Double(n); var run: [SIMD2<Double>] = []
             for i in 0...n {
-                let x = low + Double(i) * step, y = to(x), next = to(x + step * 0.5)
+                let x = low + Double(i) * step, y = to(x)
                 run.append(SIMD2(x, min(max(y, -1e4), 1e4)))
-                if abs(next - y) > 0.25 * (high - low) { context.stroke(line(run), with: .color(tint), lineWidth: 2.5); run = [] }
+                if abs(to(x + 1e-6) - y) > 0.01 || abs(to(x + step) - y) > 0.4 * (high - low) { line(run, tint, 2.5); run = [] }
             }
-            context.stroke(line(run), with: .color(tint), lineWidth: 2.5)
-            let y = to(input)
-            context.stroke(line([SIMD2(input, 0), SIMD2(input, y), SIMD2(0, y)]), with: .color(point.opacity(0.7)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            dot(SIMD2(input, 0), point.opacity(0.6)); dot(SIMD2(input, y), point, 5)
+            line(run, tint, 2.5)
+            ink.line([f.inside(SIMD2(input, input), 6), f.inside(SIMD2(input, to(input)), 6)], point, 2)
+            ink.dot(f.inside(SIMD2(input, to(input)), 6), 5.5, point)
+            isHalf ? names(String(localized: "distance after"), String(localized: "distance before")) : names(String(localized: "goes to"), String(localized: "is at"))
+            for knob in knobs { if let name = knob.name { let p = f.inside(knob.at, 9), isRight = p.x > 0.62 * f.size.width; ink.text(name.localizedDisplay, CGPoint(x: p.x + (isRight ? -13 : 13), y: p.y + (name == "Min" ? 11 : -9)), tint, anchor: isRight ? .trailing : .leading) } }
         case .arrow(_, let from, let by, let knob):
             if knob != nil { arrow(.zero, by, tint) }
-            arrow(from, from + by, point); dot(from, point.opacity(0.6)); dot(from + by, point, 5)
+            ink.line([f.inside(from, 6), f.inside(from + by, 6)], point, 2); ink.dot(f.inside(from + by, 6), 5.5, point); names("↑ Y", "X →")
         case .dial(let before, let after):
-            let c = f.at(.zero), r = f.size.width / 2.5
-            context.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(faint), lineWidth: 1.5)
-            func ray(_ a: Double) -> SIMD2<Double> { SIMD2(cos(a), sin(a)) }
+            func ray(_ a: Double, _ r: Double = 1) -> SIMD2<Double> { SIMD2(cos(a), sin(a)) * r }
+            line((0...72).map { ray(Double($0) / 36 * .pi) }, grey, 1.5)
             // The way round is drawn as it goes, more than once round where it does.
             let turns = min(abs(after - before) / (2 * .pi), 6), n = max(Int(turns * 90), 2)
-            context.stroke(line((0...n).map { let t = Double($0) / Double(n); return ray(before + t * (after - before)) * (0.3 + 0.5 * t) }), with: .color(tint), lineWidth: 2)
-            context.stroke(line([.zero, ray(before)]), with: .color(point.opacity(0.6)), style: StrokeStyle(lineWidth: 2, dash: [4, 3])); context.stroke(line([.zero, ray(after)]), with: .color(point), lineWidth: 2.5)
-            dot(ray(after), point, 5)
+            line((0...n).map { let t = Double($0) / Double(n); return ray(before + t * (after - before), 0.3 + 0.4 * t) }, tint, 2)
+            line([.zero, ray(before)], grey, 1.5, dash: [4, 4]); line([.zero, ray(after)], point, 2); ink.dot(f.at(ray(after)), 5.5, point); ink.text(String(localized: "before"), f.at(ray(before, 1.1)), .secondary, anchor: .center)
         case .cut(_, let at, _, let distance):
-            // Little squares of what is inside.
-            let n = 72, w = f.size.width / Double(n), h = f.size.height / Double(n)
-            let inside = Path { path in
-                for j in 0..<n { for i in 0..<n {
-                    let p = CGPoint(x: (Double(i) + 0.5) * w, y: (Double(j) + 0.5) * h)
-                    if distance(f.from(p)) < 0 { path.addRect(CGRect(x: Double(i) * w, y: Double(j) * h, width: w + 0.5, height: h + 0.5)) }
-                } }
-            }
-            context.fill(inside, with: .color(tint.opacity(0.55))); dot(at, point, 5)
+            // Soft at the edge, by how much of each little square is inside.
+            let n = 75, w = f.size.width / Double(n), one = (high - low) / Double(n)
+            var filled = Path()
+            for j in 0..<n { for i in 0..<n {
+                let d = distance(SIMD2(low + (Double(i) + 0.5) * one, high - (Double(j) + 0.5) * one)), share = min(max(0.5 - d / one, 0), 1)
+                let square = CGRect(x: Double(i) * w, y: Double(j) * w, width: w, height: w)
+                if share == 1 { filled.addRect(square) } else if share > 0 { ink.context.fill(Path(square), with: .color(tint.opacity(0.6 * share))) }
+            } }
+            ink.context.fill(filled, with: .color(tint.opacity(0.6)), style: FillStyle(antialiased: false))
+            ink.dot(f.inside(at, 6), 5.5, point)
         }
     }
 }

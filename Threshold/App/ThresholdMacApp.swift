@@ -517,7 +517,7 @@ private struct ThresholdMacRootView: View {
     }
 
     private var shouldShowControls: Bool {
-        guard !appModel.isViewportChromeHidden else { return false }
+        guard !appModel.isViewportChromeHidden, !(FormulaStepsMode.shared.isOn && FormulaStepsMode.shared.isOutside && appModel.pendingExternalImport == nil) else { return false }
         // An import confirmation must stay reachable. If a
         // detached controls window is already hosting it, avoid mounting a
         // duplicate panel in the viewport.
@@ -572,9 +572,8 @@ private struct ThresholdMacRootView: View {
                 feedbackLayer
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
-                if !appModel.isViewportChromeHidden {
+                if FormulaStepsMode.shared.isInScene, !appModel.isViewportChromeHidden {
                     FormulaStepsBar()
-                        .environment(appModel)
                         .padding(.bottom, panelPadding)
                         .padding(.trailing, shouldShowControls ? controlsWidth : 0)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -687,6 +686,10 @@ private struct ThresholdMacRootView: View {
                 }
 
                 EngineNoticeView()
+
+                if FormulaStepsMode.shared.isOn, FormulaStepsMode.shared.isOutside {
+                    FormulaStepsWorkspace().transition(.opacity).zIndex(5)
+                }
 
                 MacRadialInputMonitor(
                     isPressed: $isShiftPressed,

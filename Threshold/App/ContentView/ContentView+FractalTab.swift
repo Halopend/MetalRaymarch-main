@@ -102,6 +102,12 @@ extension ContentView {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            #if os(visionOS)
+            // The page has the window to itself, beside the scene.
+            case .shape(.steps) where FormulaStepsMode.shared.isOn:
+                FormulaStepsWorkspace()
+            #endif
+
             case .shape(.formula), .shape(.primitives), .shape(.steps), .shape(.hands):
                 ScrollView(.vertical, showsIndicators: true) {
                     Group {

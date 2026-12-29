@@ -4,7 +4,7 @@ import simd
 /// What the page shows of one step: a graph or two, the numbers it reads, and its math.
 struct StepCard: Identifiable {
     /// A handle on a graph. `write` turns where it was dragged into values, by number.
-    struct Knob { let at: SIMD2<Double>, write: (SIMD2<Double>) -> [Int: Double] }
+    struct Knob { let at: SIMD2<Double>; var name: String?; let write: (SIMD2<Double>) -> [Int: Double] }
     enum Graph {
         /// Where a place along the bottom goes. `isHalf` for distances, which have no left side. `input` is the followed point's.
         case curve(range: Double, isHalf: Bool, input: Double, knobs: [Knob], to: (Double) -> Double)
@@ -41,7 +41,7 @@ extension SteppedFormula {
                              note: String(localized: "Seen from above. Everything turns by the same angle."), sums: StepSums(rows: []))]
         case .box:
             if type == .mandelbox {
-                let limit = p[1], knob = StepCard.Knob(at: SIMD2(limit, limit)) { [1: max(($0.x + $0.y) / 2, 0.05)] }
+                let limit = p[1], knob = StepCard.Knob(at: SIMD2(limit, limit), name: "Limit") { [1: max(($0.x + $0.y) / 2, 0.05)] }
                 return [StepCard(id: "box", title: String(localized: "Box Fold, X, Y and Z"), kind: kind, graph: .curve(range: Self.wide(limit), isHalf: false, input: z.q.x, knobs: [knob]) { Self.folded(-limit, limit, $0) },
                                  numbers: [1], note: String(localized: "Mirrored back past the wall on either side."), sums: StepSums(numbers: [Known("Limit", limit)], rows: [("p'", "2*clamp(p,-Limit,Limit)-p")]))]
             }
@@ -49,19 +49,19 @@ extension SteppedFormula {
             return (0..<3).map { k in
                 let a = low[k], b = high[k], title = String(localized: "Box Fold, \(axes[k])"), x = letters[k]
                 if type == .kleinian {
-                    let knobs = (a < b ? [StepCard.Knob(at: SIMD2(a, a)) { [k: ($0.x + $0.y) / 2] }] : []) + [StepCard.Knob(at: SIMD2(b, b)) { [k + 4: ($0.x + $0.y) / 2] }]
+                    let knobs = (a < b ? [StepCard.Knob(at: SIMD2(a, a), name: "Min") { [k: ($0.x + $0.y) / 2] }] : []) + [StepCard.Knob(at: SIMD2(b, b), name: "Max") { [k + 4: ($0.x + $0.y) / 2] }]
                     return StepCard(id: "box\(k)", title: title, kind: kind, graph: .curve(range: 2.6, isHalf: false, input: z.q[k], knobs: knobs) { Self.folded(a, b, $0) }, numbers: [k, k + 4],
                                     note: a < b ? String(localized: "Mirrored back past Min and Max.") : String(localized: "Min is not below Max, so everything is mirrored at Max."),
                                     sums: StepSums(numbers: [Known("Min", a), Known("Max", b)], rows: [("\(x)'", "2*min(max(\(x),Min),Max)-\(x)")]))
                 }
-                return StepCard(id: "box\(k)", title: title, kind: kind, graph: .curve(range: Self.wide(b), isHalf: false, input: z.q[k], knobs: [.init(at: SIMD2(b, b)) { [1 + k: max(($0.x + $0.y) / 2, 0)] }]) { Self.folded(a, b, $0) },
+                return StepCard(id: "box\(k)", title: title, kind: kind, graph: .curve(range: Self.wide(b), isHalf: false, input: z.q[k], knobs: [.init(at: SIMD2(b, b), name: "Size") { [1 + k: max(($0.x + $0.y) / 2, 0)] }]) { Self.folded(a, b, $0) },
                                 numbers: [1 + k], note: String(localized: "Mirrored back past the wall on either side."), sums: StepSums(numbers: [Known("Size", b)], rows: [("\(x)'", "2*clamp(\(x),-Size,Size)-\(x)")]))
             }
         case .ball:
             let title = String(localized: "Sphere Fold")
             if type == .mandelbox {
                 let s = max(p[2], 1e-4), inner = s * s
-                return [StepCard(id: "ball", title: title, kind: kind, graph: .curve(range: Self.wide(s, s > 0.38 ? 1 / s : 1), isHalf: true, input: r, knobs: [.init(at: SIMD2(s, s * min(max(1 / inner, 1), 1 / inner))) { [2: max($0.x, 0.01)] }]) { $0 * min(max(1 / max($0 * $0, inner), 1), 1 / inner) },
+                return [StepCard(id: "ball", title: title, kind: kind, graph: .curve(range: Self.wide(s, s > 0.38 ? 1 / s : 1), isHalf: true, input: r, knobs: [.init(at: SIMD2(s, s * min(max(1 / inner, 1), 1 / inner)), name: "Sphere") { [2: max($0.x, 0.01)] }]) { $0 * min(max(1 / max($0 * $0, inner), 1), 1 / inner) },
                                  numbers: [2], note: s < 1 ? String(localized: "Turned inside out between Sphere and 1. Nearer the middle than Sphere, it only grows.") : String(localized: "Sphere is above 1, so everything only shrinks by the same amount."),
                                  sums: StepSums(numbers: [Known("Sphere", s)], rows: [("r", "len(p)"), ("k", "min(max(1/max(r^2,Sphere^2),1),1/Sphere^2)"), ("p'", "k*p"), ("w'", "k*w")]))]
             }
@@ -70,7 +70,7 @@ extension SteppedFormula {
                                  sums: StepSums(rows: [("r", "len(p)"), ("k", "when(r,1,1/r^2,1)"), ("p'", "k*p"), ("w'", "k*w+1")]))]
             }
             let i = type == .kleinian ? 3 : 0, size = max(p[i], 0), edge = size.squareRoot()
-            return [StepCard(id: "ball", title: title, kind: kind, graph: .curve(range: Self.wide(edge), isHalf: true, input: r, knobs: [.init(at: SIMD2(edge, edge)) { let e = max(($0.x + $0.y) / 2, 0.1); return [i: e * e] }]) { $0 * max(size / max($0 * $0, 1e-6), 1) },
+            return [StepCard(id: "ball", title: title, kind: kind, graph: .curve(range: Self.wide(edge), isHalf: true, input: r, knobs: [.init(at: SIMD2(edge, edge), name: "Sphere") { let e = max(($0.x + $0.y) / 2, 0.1); return [i: e * e] }]) { $0 * max(size / max($0 * $0, 1e-6), 1) },
                              numbers: [i], note: String(localized: "Near the middle goes far out. Outside, nothing changes."),
                              sums: StepSums(numbers: [Known("Sphere", size)], rows: [("r", "len(p)"), ("k", "max(Sphere/r^2,1)"), ("p'", "k*p"), ("w'", "k*w")]))]
         case .mirror:
@@ -151,7 +151,7 @@ extension SteppedFormula {
         func cut(_ range: Double, _ knob: StepCard.Knob? = nil) -> StepCard.Graph { .cut(range: range, at: at, knob: knob, distance: distance) }
         switch type {
         case .kleinian:
-            card.graph = cut(max(2.6, 1.3 * p[7]), .init(at: SIMD2(p[7], -1.6)) { [7: max(abs($0.x), 0.01)] }); card.numbers = [7]
+            card.graph = cut(max(2.6, 1.3 * p[7]), .init(at: SIMD2(p[7], -1.6), name: "Radius") { [7: max(abs($0.x), 0.01)] }); card.numbers = [7]
             card.sums = StepSums(numbers: [Known("Radius", p[7])], rows: [("R", "sqrt(x^2+y^2)"), ("d", "0.7*max(R-Radius,R*z/len(p))/w")] + (guardsMiddle ? [("d'", "min(d,0.5*sqrt(n))")] : []))
             if guardsMiddle { card.note = String(localized: "n is the nearest the point came to the middle of a sphere, squared. It keeps you out of the empty middle when a Min is above its Max.") }
         case .theliPseudoKleinian:

@@ -38768,42 +38768,12 @@
         }
       }
     },
-    "See how this scene is built. It starts as one simple shape, and the formula folds the space around it again and again. The scene itself is not changed." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voyez comment cette scène est construite. Elle commence par une seule forme simple, et la formule plie l’espace autour d’elle encore et encore. La scène elle-même n’est pas modifiée."
-          }
-        }
-      }
-    },
     "Play Step by Step" : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lire étape par étape"
-          }
-        }
-      }
-    },
-    "Only the Verified Engine can show the steps, and it cannot draw this scene." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seul le moteur vérifié peut montrer les étapes, et il ne peut pas dessiner cette scène."
-          }
-        }
-      }
-    },
-    "In the Scene" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dans la scène"
           }
         }
       }
@@ -38818,52 +38788,12 @@
         }
       }
     },
-    "Bring in Front" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ramener devant"
-          }
-        }
-      }
-    },
     "Start From" : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Partir de"
-          }
-        }
-      }
-    },
-    "Followed Point" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Point suivi"
-          }
-        }
-      }
-    },
-    "The dot in every graph. This is where it begins." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le point visible dans chaque graphique. C’est ici qu’il commence."
-          }
-        }
-      }
-    },
-    "Now at %@" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Maintenant à %@"
           }
         }
       }
@@ -38880,26 +38810,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tour %1$lld sur %2$lld"
-          }
-        }
-      }
-    },
-    "Back One Step" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reculer d’une étape"
-          }
-        }
-      }
-    },
-    "Next Step" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Étape suivante"
           }
         }
       }
@@ -39765,6 +39675,276 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ce mode fonctionne avec les formules de l’app : %@. Ouvrez une scène qui utilise l’une d’elles."
+          }
+        }
+      }
+    },
+    "The followed point has landed inside: solid." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le point suivi est arrivé à l’intérieur : plein."
+          }
+        }
+      }
+    },
+    "The followed point got away: empty." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le point suivi s’est échappé : vide."
+          }
+        }
+      }
+    },
+    "The followed point has landed outside: empty." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le point suivi est arrivé à l’extérieur : vide."
+          }
+        }
+      }
+    },
+    "distance after" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "distance après"
+          }
+        }
+      }
+    },
+    "distance before" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "distance avant"
+          }
+        }
+      }
+    },
+    "goes to" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "va à"
+          }
+        }
+      }
+    },
+    "is at" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "est à"
+          }
+        }
+      }
+    },
+    "before" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "avant"
+          }
+        }
+      }
+    },
+    "Each card has the math of its step, first in letters, then with the numbers of now. p is the followed point, p₀ is where it began, and w is how much the space around it has been magnified. A dash means after the step. d is the distance to the shape: below 0 is solid." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque carte montre le calcul de son étape, d’abord en lettres, puis avec les nombres actuels. p est le point suivi, p₀ est l’endroit où il a commencé, et w indique combien l’espace autour de lui a été agrandi. Un tiret signifie après l’étape. d est la distance à la forme : sous 0, c’est plein."
+          }
+        }
+      }
+    },
+    "This picture could not be drawn." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette image n’a pas pu être dessinée."
+          }
+        }
+      }
+    },
+    "Cut across X and Y" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coupe selon X et Y"
+          }
+        }
+      }
+    },
+    "Cut across X and Z" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coupe selon X et Z"
+          }
+        }
+      }
+    },
+    "Cut across Y and Z" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coupe selon Y et Z"
+          }
+        }
+      }
+    },
+    "The Shape so Far" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La forme jusqu’ici"
+          }
+        }
+      }
+    },
+    "Drag to turn it, pinch or scroll to come closer, tap to pick a point to follow." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser pour la tourner, pincez ou faites défiler pour vous approcher, touchez pour choisir un point à suivre."
+          }
+        }
+      }
+    },
+    "Drag the edges of the box and the sphere, or tap to pick a point to follow." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser les bords de la boîte et de la sphère, ou touchez pour choisir un point à suivre."
+          }
+        }
+      }
+    },
+    "A fractal is one plain starting shape and a few steps, repeated. Play the steps of this scene’s formula, stop anywhere, and drag the box, the sphere and the graphs. The shape follows." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une fractale, c’est une simple forme de départ et quelques étapes répétées. Lisez les étapes de la formule de cette scène, arrêtez-vous où vous voulez, et faites glisser la boîte, la sphère et les graphiques. La forme suit."
+          }
+        }
+      }
+    },
+    "Open a Scene" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir une scène"
+          }
+        }
+      }
+    },
+    "The Scene’s Own View" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vue de la scène"
+          }
+        }
+      }
+    },
+    "Scene’s Numbers" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nombres de la scène"
+          }
+        }
+      }
+    },
+    "Next" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suivant"
+          }
+        }
+      }
+    },
+    "Start from: %@" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partir de : %@"
+          }
+        }
+      }
+    },
+    "Only the Verified Engine can show the steps in the scene, and it is not drawing now." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seul le moteur vérifié peut montrer les étapes dans la scène, et il ne dessine pas en ce moment."
+          }
+        }
+      }
+    },
+    "This formula has no box to drag. Its numbers are in the graphs." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette formule n’a pas de boîte à faire glisser. Ses nombres sont dans les graphiques."
+          }
+        }
+      }
+    },
+    "Drag the walls of the yellow box and the blue sphere, here or in the flat cuts." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser les parois de la boîte jaune et la sphère bleue, ici ou dans les coupes."
+          }
+        }
+      }
+    },
+    "Copied" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copié"
+          }
+        }
+      }
+    },
+    "Copy Numbers" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier les nombres"
           }
         }
       }

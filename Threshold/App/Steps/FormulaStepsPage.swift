@@ -39,7 +39,7 @@ extension ControlStateStore {
     }
 }
 
-/// Shape > Step by Step: what the open scene's formula does, one step at a time.
+/// Shape > Steps: starts the mode, and while the scene shows the steps, has the cards.
 struct FormulaStepsPage: View {
     @Environment(AppModel.self) private var appModel
     @Bindable var cache: ControlStateStore
@@ -49,104 +49,154 @@ struct FormulaStepsPage: View {
         let steps = cache.steppedFormula(appModel.renderSettings.snapshot())
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label(cache.fractalType.displayName, systemImage: cache.fractalType.icon).font(.headline)
+                Label("Step by Step", systemImage: "forward.frame").font(.headline)
                 Spacer()
-                if mode.isOn { Button("Done") { mode.stop() }.buttonStyle(.bordered).controlSize(.small) }
+                StepSceneMenu()
             }
             if let steps {
-                if mode.isOn { FormulaStepsControls(cache: cache, steps: steps) } else { intro(steps) }
-            } else {
-                Text("This works with the app’s own formulas: \(names). Open a scene that uses one of them.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
+                if mode.isOn {
+                    HStack {
+                        Button("From Outside") { mode.isOutside = true }.buttonStyle(.borderedProminent)
+                        Button("Done") { mode.stop() }.buttonStyle(.bordered)
+                    }
+                    StepCards(cache: cache, steps: mode.limited(steps))
+                } else { intro(steps) }
+            } else { StepUnsupported() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: steps?.count) { old, new in if let old, let new { mode.recount(from: old, to: new) } }
     }
-
-    private var names: String { FractalModelType.allCases.filter { SteppedFormula.types.contains($0) }.map(\.displayName).formatted(.list(type: .and)) }
 
     private func intro(_ steps: SteppedFormula) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("See how this scene is built. It starts as one simple shape, and the formula folds the space around it again and again. The scene itself is not changed.")
+            Text("A fractal is one plain starting shape and a few steps, repeated. Play the steps of this scene’s formula, stop anywhere, and drag the box, the sphere and the graphs. The shape follows.")
                 .font(.callout).foregroundStyle(.secondary)
             Text(steps.start).font(.callout)
             Button {
                 let settings = appModel.renderSettings
                 mode.start { SteppedFormula(settings.snapshot()) }
-                mode.play()
+                mode.go(to: 0); mode.play()
             } label: { Label("Play Step by Step", systemImage: "play.fill") }
                 .buttonStyle(.borderedProminent)
         }
     }
 }
 
-private struct FormulaStepsControls: View {
-    @Bindable var cache: ControlStateStore
-    let steps: SteppedFormula
-    @Bindable private var mode = FormulaStepsMode.shared
+private struct StepUnsupported: View {
+    var body: some View {
+        let names = FractalModelType.allCases.filter { SteppedFormula.types.contains($0) }.map(\.displayName).formatted(.list(type: .and))
+        Text("This works with the app’s own formulas: \(names). Open a scene that uses one of them.").foregroundStyle(.secondary)
+    }
+}
 
-    init(cache: ControlStateStore, steps: SteppedFormula) { self.cache = cache; self.steps = steps }
+/// The scenes that can be shown step by step, by formula.
+struct StepSceneMenu: View {
+    @Environment(AppModel.self) private var appModel
 
     var body: some View {
-        let position = min(mode.position, Double(steps.count)), shown = steps.shown(at: position)
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(spacing: 8) {
-                StepBar(steps: steps)
-                StepTransport(steps: steps)
+        Menu {
+            ForEach(FractalModelType.allCases.filter { SteppedFormula.types.contains($0) }, id: \.self) { type in
+                let scenes = appModel.presetManager.presets.filter { $0.fractalType == type }
+                if !scenes.isEmpty { Menu(type.displayName) { ForEach(scenes) { scene in Button(scene.name) { _ = appModel.openLibraryScene(scene) } } } }
             }
-            if case .failed = EngineTrialSwitch.shared.status { notice }
-            if case .unavailable = EngineTrialSwitch.shared.status { notice }
-            options
-            StepWords(steps: steps, shown: shown)
-            if let shown {
-                let before = steps.point(mode.point, after: Double(shown))
-                ForEach(steps.cards(steps.kinds[shown % steps.kinds.count], before: before)) { StepCardView(cache: cache, card: $0, point: before) }
-            }
-            let now = steps.point(mode.point, after: position)
-            StepCardView(cache: cache, card: steps.startCard(now, after: position, seed: mode.seed), point: now)
-            followed(now)
-        }
+        } label: { Label("Open a Scene", systemImage: "square.grid.2x2") }
+            .fixedSize()
     }
+}
 
-    private var notice: some View {
-        Label("Only the Verified Engine can show the steps, and it cannot draw this scene.", systemImage: "exclamationmark.triangle")
-            .font(.caption).foregroundStyle(.orange)
-    }
+/// The formula at work: the shape from outside, flat cuts through it and the steps, with every step's graph and math beside them.
+struct FormulaStepsWorkspace: View {
+    @Environment(AppModel.self) private var appModel
+    @Bindable private var mode = FormulaStepsMode.shared
+    @State private var room = 2.8
+    @State private var showsFolds = false, cut = 1, hasCopied = false
 
-    private var options: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Picker("Look", selection: $mode.isOutside) {
-                    Text("In the Scene").tag(false)
-                    Text("From Outside").tag(true)
+    private var cache: ControlStateStore { appModel.controlStateStore }
+
+    var body: some View {
+        let steps = cache.steppedFormula(appModel.renderSettings.snapshot()).map { mode.limited($0) }
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(cache.fractalType.displayName).font(.title2.weight(.semibold)).lineLimit(1)
+                    if let scene = appModel.activeResetPreset?.name { Text(scene).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
                 }
-                .pickerStyle(.segmented).labelsHidden()
-                if mode.isOutside {
-                    Button { mode.bringInFront() } label: { Image(systemName: "scope") }
-                        .buttonStyle(.bordered).accessibilityLabel("Bring in Front").help("Bring in Front")
-                }
-            }
-            HStack {
-                Text("Start From").font(.callout)
                 Spacer()
-                Picker("Start From", selection: $mode.seed) { ForEach(FormulaSeed.allCases) { Text($0.name).tag($0) } }
-                    .pickerStyle(.menu).labelsHidden()
+                StepSceneMenu()
+                Button("Done") { mode.stop() }.buttonStyle(.borderedProminent).keyboardShortcut(.cancelAction)
+            }
+            if let steps { content(steps) } else { StepUnsupported().frame(maxWidth: .infinity, maxHeight: .infinity) }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.047, green: 0.05, blue: 0.063).ignoresSafeArea())
+        .contentShape(Rectangle())
+        .environment(\.colorScheme, .dark)
+        .buttonStyle(.bordered)
+        .onChange(of: steps?.count) { old, new in if let old, let new { mode.recount(from: old, to: new) } }
+        // Another scene has another size and other numbers of its own. Changing a number keeps both.
+        .task(id: "\(cache.fractalType.rawValue) \(appModel.activeResetPreset?.id.uuidString ?? "")") {
+            guard let steps else { return }
+            mode.original = steps.p; room = await Task.detached { steps.room(seed: .own) }.value; mode.point = SIMD3(0.447, 0.214, -0.321) * room
+        }
+    }
+
+    private func content(_ steps: SteppedFormula) -> some View {
+        GeometryReader { box in
+            if box.size.width >= 860 {
+                HStack(alignment: .top, spacing: 20) {
+                    let width = (box.size.width - 20) * 0.58
+                    VStack(alignment: .leading, spacing: 10) {
+                        solid(steps)
+                        // As tall as they are wide, unless the window is low.
+                        HStack(spacing: 10) { ForEach(0..<3, id: \.self) { StepCutView(steps: steps, room: room, cut: $0, write: write) } }.frame(maxHeight: min((width - 20) / 3, 0.27 * box.size.height)).frame(maxWidth: .infinity)
+                        controls(steps, isWide: true)
+                    }
+                    .frame(width: width)
+                    ScrollView { StepCards(cache: cache, steps: steps).padding(.trailing, 6) }
+                }
+            } else {
+                VStack(spacing: 10) {
+                    // The shape stays in sight above what changes it.
+                    solid(steps).frame(height: 0.4 * box.size.height)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            controls(steps, isWide: false)
+                            Picker("Cut", selection: $cut) { ForEach(0..<3, id: \.self) { Text(StepCutView.name($0)).tag($0) } }.pickerStyle(.menu).labelsHidden()
+                            StepCutView(steps: steps, room: room, cut: cut, write: write)
+                            StepCards(cache: cache, steps: steps)
+                        }
+                    }
+                }
             }
         }
     }
 
-    /// The point whose way the graphs and numbers show.
-    private func followed(_ now: SteppedFormula.Point) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Followed Point", systemImage: "circle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(FormulaStepKind.pointTint)
-            Text("The dot in every graph. This is where it begins.").font(.caption).foregroundStyle(.secondary)
-            ForEach(0..<3) { k in
-                CompactValueSlider(title: ["X", "Y", "Z"][k], value: Binding(get: { Float(mode.point[k]) }, set: { mode.point[k] = Double($0) }), range: -2.5...2.5,
-                                   display: mode.point[k].formatted(.number.precision(.fractionLength(2))), tint: FormulaStepKind.pointTint)
-            }
-            Text("Now at \(StepMath.written(.init(now.place)).raised)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+    private func solid(_ steps: SteppedFormula) -> some View { StepSolidView(steps: steps, room: room, showsFolds: showsFolds, write: write).frame(maxWidth: .infinity, maxHeight: .infinity) }
+    private func write(_ values: [Int: Double]) { for (i, value) in values { cache.setFormulaValue(i, value) } }
+
+    @ViewBuilder private func controls(_ steps: SteppedFormula, isWide: Bool) -> some View {
+        Text(steps.ball == nil ? "This formula has no box to drag. Its numbers are in the graphs." : "Drag the walls of the yellow box and the blue sphere, here or in the flat cuts.").font(.caption).foregroundStyle(.secondary)
+        StepBar(steps: steps)
+        StepTransport(steps: steps, showsSeeds: true)
+        StepWords(steps: steps, shown: steps.shown(at: min(mode.position, Double(steps.count)))).frame(minHeight: isWide ? 66 : nil, alignment: .top)
+        let layout = isWide ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+        layout {
+            Button("The Scene’s Own View") { mode.isOutside = false }
+            Toggle("Only the Folds", isOn: $showsFolds).toggleStyle(.button)
+            Button("Scene’s Numbers") { write(Dictionary(uniqueKeysWithValues: mode.original.enumerated().map { ($0, $1) })) }
+            Button(hasCopied ? "Copied" : "Copy Numbers") { copy(steps) }
         }
+    }
+
+    private func copy(_ steps: SteppedFormula) {
+        let nodes = ParameterNodeRegistry.shared.formulaBatch(for: steps.type).nodeByFormulaIndex
+        let text = steps.p.enumerated().compactMap { i, x in (nodes[i]?.name ?? (steps.type == .mandelbox && i == 3 ? "Scale" : nil)).map { "\($0.localizedDisplay): \(x.formatted(.number.precision(.fractionLength(4))))" } }.joined(separator: "\n")
+        #if os(macOS)
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
+        hasCopied = true; Task { try? await Task.sleep(for: .seconds(1.5)); hasCopied = false }
     }
 }
 
@@ -158,100 +208,98 @@ extension SteppedFormula {
 /// Which step this is, and what it does.
 struct StepWords: View {
     let steps: SteppedFormula, shown: Int?
-    var isShort = false
 
     var body: some View {
         let n = steps.kinds.count, words = shown.map { steps.words(steps.kinds[$0 % n], again: $0 >= n) }
         VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(words?.title ?? String(localized: "The Starting Shape")).font(isShort ? .callout.weight(.semibold) : .title3.weight(.semibold))
-                    .foregroundStyle(shown.map { steps.kinds[$0 % n].tint } ?? FormulaStepKind.startTint)
-                Spacer()
-                if let shown { Text("Round \(shown / n + 1) of \(steps.passes)").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
-            }
-            Text(words?.text ?? steps.start).font(isShort ? .caption : .callout).fixedSize(horizontal: false, vertical: true)
+            Text(words?.title ?? String(localized: "The Starting Shape")).font(.title3.weight(.semibold)).foregroundStyle(shown.map { steps.kinds[$0 % n].tint } ?? FormulaStepKind.startTint)
+            Text(words?.text ?? steps.start).fixedSize(horizontal: false, vertical: true)
+            if let shown { Text("Round \(shown / n + 1) of \(steps.passes)").font(.callout.monospacedDigit()).foregroundStyle(.secondary) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Every step as a coloured piece of one bar. A tap or a drag goes there.
+/// The starting shape and every step, numbered and coloured. A click goes to the end of a step, the slider anywhere between.
 struct StepBar: View {
     let steps: SteppedFormula
     private var mode: FormulaStepsMode { .shared }
 
     var body: some View {
-        let count = steps.count, position = min(mode.position, Double(count)), kinds = steps.kinds
-        GeometryReader { box in
-            Canvas { context, size in
-                let one = size.width / CGFloat(count), gap: CGFloat = one > 5 ? 1.5 : 0
-                for i in 0..<count {
-                    let piece = CGRect(x: CGFloat(i) * one, y: 6, width: max(one - gap, 0.5), height: size.height - 12), tint = kinds[i % kinds.count].tint
-                    context.fill(Path(roundedRect: piece, cornerRadius: gap), with: .color(tint.opacity(0.25)))
-                    let done = min(max(position - Double(i), 0), 1)
-                    if done > 0 { context.fill(Path(roundedRect: CGRect(x: piece.minX, y: piece.minY, width: piece.width * done, height: piece.height), cornerRadius: gap), with: .color(tint)) }
+        let count = steps.count, position = min(mode.position, Double(count)), shown = steps.shown(at: position)
+        VStack(spacing: 4) {
+            GeometryReader { box in
+                let one = box.size.width / Double(count + 1), gap = one > 8 ? 3.0 : one > 4 ? 1 : 0
+                Canvas { context, size in
+                    for i in 0...count {
+                        let tint = i == 0 ? FormulaStepKind.startTint : steps.kinds[(i - 1) % steps.kinds.count].tint, isNow = i == (shown.map { $0 + 1 } ?? 0)
+                        let piece = CGRect(x: Double(i) * one, y: 0, width: max(one - gap, 0.5), height: size.height)
+                        context.fill(Path(roundedRect: piece, cornerRadius: min(5, gap * 2)), with: .color(tint.opacity(isNow ? 1 : Double(i) < position ? 0.6 : 0.25)))
+                        if one > 20 { context.draw(Text(i == 0 ? "·" : "\(i)").font(.callout.weight(isNow ? .bold : .regular)).foregroundStyle(isNow ? Color.black : .white), at: CGPoint(x: piece.midX, y: piece.midY)) }
+                    }
                 }
-                let x = min(max(CGFloat(position) * one, 1.5), size.width - 1.5)
-                context.fill(Path(roundedRect: CGRect(x: x - 1.5, y: 0, width: 3, height: size.height), cornerRadius: 1.5), with: .color(.primary))
+                .contentShape(Rectangle())
+                .gesture(SpatialTapGesture().onEnded { mode.go(to: Double(min(max(Int($0.location.x / one), 0), count))) })
             }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                let share = Double(drag.location.x / max(box.size.width, 1)), place = min(max(share, 0), 1) * Double(count)
-                // Near the end of a step is the end of it.
-                let whole = place.rounded(); mode.go(to: abs(place - whole) * box.size.width / Double(count) < 4 ? whole : place)
-            })
+            .frame(height: 32)
+            Slider(value: Binding(get: { position }, set: { mode.go(to: $0) }), in: 0...Double(max(count, 1))) { Text("Step") }
+                .labelsHidden()
+                .accessibilityValue("\(Int(position.rounded(.up))) of \(count)")
         }
-        .frame(height: 30)
-        // Canvas and drag both count from the left, so the bar does too in every language.
+        // The canvas counts from the left, so the slider does too in every language.
         .environment(\.layoutDirection, .leftToRight)
-        .accessibilityElement()
-        .accessibilityLabel("Step")
-        .accessibilityValue("\(Int(position.rounded(.up))) of \(count)")
-        .accessibilityAdjustableAction { $0 == .increment ? mode.next() : mode.back() }
     }
 }
 
 struct StepTransport: View {
     let steps: SteppedFormula
+    var showsSeeds = false
     @Bindable private var mode = FormulaStepsMode.shared
-    init(steps: SteppedFormula) { self.steps = steps }
+    init(steps: SteppedFormula, showsSeeds: Bool = false) { self.steps = steps; self.showsSeeds = showsSeeds }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button { mode.back() } label: { Image(systemName: "backward.frame.fill").frame(width: 24, height: 20) }
-                .accessibilityLabel("Back One Step").help("Back One Step").disabled(mode.position <= 0)
-            Button { mode.isPlaying ? mode.pause() : mode.play() } label: { Image(systemName: mode.isPlaying ? "pause.fill" : "play.fill").frame(width: 28, height: 20) }
-                .accessibilityLabel(mode.isPlaying ? "Pause" : "Play").help(mode.isPlaying ? "Pause" : "Play")
-            Button { mode.next() } label: { Image(systemName: "forward.frame.fill").frame(width: 24, height: 20) }
-                .accessibilityLabel("Next Step").help("Next Step").disabled(mode.position >= Double(steps.count))
-            Spacer(minLength: 0)
-            Picker("Speed", selection: $mode.speed) { ForEach(FormulaStepsMode.Speed.allCases) { Text($0.name).tag($0) } }
-                .pickerStyle(.menu).labelsHidden().fixedSize()
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { buttons; menus; Spacer(minLength: 0) }
+            VStack(alignment: .leading, spacing: 8) { HStack(spacing: 8) { buttons }; HStack(spacing: 8) { menus } }
         }
-        .buttonStyle(.bordered)
+    }
+    @ViewBuilder private var buttons: some View {
+        Button { mode.isPlaying ? mode.pause() : mode.play() } label: { Label(mode.isPlaying ? "Pause" : "Play", systemImage: mode.isPlaying ? "pause.fill" : "play.fill").frame(minWidth: 64) }
+        Button { mode.back() } label: { Label("Back", systemImage: "backward.frame.fill") }.disabled(mode.position <= 0)
+        Button { mode.next() } label: { Label("Next", systemImage: "forward.frame.fill") }.disabled(mode.position >= Double(steps.count))
+    }
+    @ViewBuilder private var menus: some View {
+        Picker("Speed", selection: $mode.speed) { ForEach(FormulaStepsMode.Speed.allCases) { Text($0.name).tag($0) } }.pickerStyle(.menu).labelsHidden().fixedSize()
+        if showsSeeds { Picker("Start From", selection: $mode.seed) { ForEach(FormulaSeed.allCases) { Text("Start from: \($0.name)").tag($0) } }.pickerStyle(.menu).labelsHidden().fixedSize() }
     }
 }
 
-/// The same controls over the picture, for when the page is closed or covers little of it.
+/// Over the scene while it shows the steps itself.
 struct FormulaStepsBar: View {
     @Environment(AppModel.self) private var appModel
     private var mode: FormulaStepsMode { .shared }
 
     var body: some View {
-        if mode.isOn, let steps = appModel.controlStateStore.steppedFormula(appModel.renderSettings.snapshot()) {
-            VStack(spacing: 6) {
+        if let steps = appModel.controlStateStore.steppedFormula(appModel.renderSettings.snapshot()) {
+            VStack(spacing: 10) {
                 HStack(alignment: .top) {
-                    StepWords(steps: steps, shown: steps.shown(at: min(mode.position, Double(steps.count))), isShort: true)
-                    Button { mode.stop() } label: { Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary) }
-                        .buttonStyle(.plain).accessibilityLabel("Done").help("Done")
+                    StepWords(steps: steps, shown: steps.shown(at: min(mode.position, Double(steps.count))))
+                    Button("From Outside") { mode.isOutside = true }
+                    Button("Done") { mode.stop() }
                 }
                 StepBar(steps: steps)
                 StepTransport(steps: steps)
+                if EngineTrialSwitch.shared.status == .failed || EngineTrialSwitch.shared.status == .unavailable {
+                    Label("Only the Verified Engine can show the steps in the scene, and it is not drawing now.", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                }
             }
-            .padding(12)
+            .buttonStyle(.bordered)
+            .padding(14)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-            .frame(maxWidth: 460)
+            .frame(maxWidth: 640)
             .padding(.horizontal, 12)
+            .onChange(of: steps.count) { old, new in mode.recount(from: old, to: new) }
         }
     }
 }

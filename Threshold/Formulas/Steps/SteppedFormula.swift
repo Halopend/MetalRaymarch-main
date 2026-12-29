@@ -229,9 +229,31 @@ struct SteppedFormula: Sendable, Equatable {
         }
     }
 
+    // MARK: - The box and the sphere, by hand
+
+    /// Which of its numbers holds a wall of the box, where a formula has a box that can be changed.
+    func wallNumber(_ axis: Int, _ isHigh: Bool) -> Int? {
+        switch type { case .kleinian: axis + (isHigh ? 4 : 0); case .theliPseudoKleinian: 1 + axis; case .mandelbox: 1; default: nil }
+    }
+    /// Where a wall stands, also when Min is past Max and has no say.
+    func wall(_ axis: Int, _ isHigh: Bool) -> Double { wallNumber(axis, isHigh).map { type == .kleinian ? p[$0] : (isHigh ? 1 : -1) * abs(p[$0]) } ?? 0 }
+    func moved(wall axis: Int, _ isHigh: Bool, to x: Double) -> [Int: Double] { wallNumber(axis, isHigh).map { [$0: type == .kleinian ? x : max(isHigh ? x : -x, 0)] } ?? [:] }
+    /// The radius of the sphere fold that can be changed.
+    var ball: Double? { switch type { case .kleinian: max(p[3], 0).squareRoot(); case .theliPseudoKleinian: max(p[0], 0).squareRoot(); case .mandelbox: p[2]; default: nil } }
+    func moved(ball r: Double) -> [Int: Double] { let r = max(r, 0.02); return switch type { case .kleinian: [3: r * r]; case .theliPseudoKleinian: [0: r * r]; case .mandelbox: [2: r]; default: [:] } }
+    /// The radii of every sphere its steps read.
+    var balls: [Double] {
+        switch type {
+        case .mandelbox: p[2] < 1 ? [1, p[2]] : [p[2]]
+        case .mengerSphere: kinds.contains(.ball) ? [1] : []
+        case .mandelbulb, .quaternionJulia: [1]
+        default: ball.map { [$0] } ?? []
+        }
+    }
+
     // MARK: - The view from outside
 
-    /// The ball that is looked at from outside. The Kleinian ones go on for ever, so theirs is a piece. The others end somewhere,
+    /// Half the side of the block that is looked at from outside. The Kleinian ones go on for ever, so theirs is a piece. The others end somewhere,
     /// and are measured from outside along many lines.
     func room(seed: FormulaSeed) -> Double {
         if type == .kleinian || type == .theliPseudoKleinian { return 2.8 }
@@ -241,12 +263,12 @@ struct SteppedFormula: Sendable, Equatable {
                 let y = 1 - 2 * (Double(k) + 0.5) / 48, r = (1 - y * y).squareRoot(), a = Double(k) * 2.399723, d = SIMD3(r * cos(a), y, r * sin(a)); var x = 40.0
                 for _ in 0..<80 where x > 0.05 {
                     let e = distance(point(x * d, after: position), after: position, seed: seed)
-                    if e < 0.004 * x { far = max(far, x); break }
+                    if e < 0.004 * x { far = max(far, simd_abs(x * d).max()); break }
                     x -= min(0.8 * e, 0.3 * x)
                 }
             }
         }
-        return min(max(1.1 * far, 1.1), 30)
+        return min(max(1.08 * far, 1.1), 30)
     }
 
     /// The place among the steps, and the starting shape, in the one whole number the engine hands a formula beside its own sixteen.

@@ -32,7 +32,7 @@ enum ShapeRailSection: String, CaseIterable, Codable, Hashable, Sendable {
     case formula = "Formula"
     case primitives = "Primitives"
     /// The open scene's formula, one step at a time.
-    case steps = "Step by Step"
+    case steps = "Steps"
     case hands = "Hands"
     case space = "Space"
     case transformations = "Transform"

@@ -26,26 +26,48 @@ final class FormulaStepsMode {
     private(set) var position = 0.0
     var speed = Speed.normal { didSet { if isPlaying { run() } } }
     var seed = FormulaSeed.own { didSet { publish() } }
-    var isOutside = false { didSet { outsideID += 1; publish() } }
+    /// Looked at from outside, in a picture of its own beside the graphs. Otherwise the scene itself shows the steps.
+    var isOutside = true {
+        didSet {
+            guard isOn, oldValue != isOutside, let all = steps() else { return }
+            if isPlaying { follow(); following?.cancel(); following = nil; isPlaying = false }
+            // A whole shape stays whole, although the two do not show as many passes.
+            if position >= Double(limited(all, oldValue).count) { position = Double(limited(all).count) } else { position = min(position, Double(limited(all).count)) }
+            publish()
+        }
+    }
+    /// From outside a few passes show it all, and more would only be finer than the picture. The scene shows its own number.
+    func limited(_ steps: SteppedFormula, _ isOutside: Bool? = nil) -> SteppedFormula {
+        var s = steps; if isOutside ?? self.isOutside { s.passes = min(s.passes, 8, 18 / s.kinds.count) }; return s
+    }
+    private var current: SteppedFormula? { steps().map { limited($0) } }
+    /// The numbers the scene had when it was opened here, to go back to.
+    @ObservationIgnored var original: [Double] = []
+    /// A headset shows its page and the scene at once. On other screens the page covers the scene, which then can rest.
+    #if os(visionOS)
+    static let coversScene = false
+    #else
+    static let coversScene = true
+    #endif
+    var isInScene: Bool { isOn && !(isOutside && Self.coversScene) }
     /// The point that is followed through the steps, in the formula's own space.
     var point = SIMD3<Double>(1.25, 0.6, -0.9)
 
-    @ObservationIgnored private var outsideID = 0
     @ObservationIgnored private var following: Task<Void, Never>?
     /// The formula of the open scene. Asked again and again, since the scene can change while it plays.
     @ObservationIgnored private var steps: () -> SteppedFormula? = { nil }
 
     func start(_ steps: @escaping () -> SteppedFormula?) {
         guard let now = steps() else { return }
-        self.steps = steps; isOn = true; seed = .own; position = Double(now.count); publish()
+        self.steps = steps; isOutside = true; isOn = true; seed = .own; position = Double(limited(now).count); publish()
     }
     func stop() {
-        following?.cancel(); following = nil; isPlaying = false; isOn = false; isOutside = false; FormulaStepping.publish(nil)
+        following?.cancel(); following = nil; isPlaying = false; isOn = false; FormulaStepping.publish(nil)
     }
 
     /// From the start again, if it is at the end.
     func play() {
-        guard isOn, let now = steps() else { return }
+        guard isOn, let now = current else { return }
         if position >= Double(now.count) { position = 0 }
         run()
     }
@@ -55,7 +77,7 @@ final class FormulaStepsMode {
     }
     func go(to place: Double) {
         following?.cancel(); following = nil; isPlaying = false
-        position = min(max(place, 0), Double(steps()?.count ?? 0)); publish()
+        position = min(max(place, 0), Double(current?.count ?? 0)); publish()
     }
     /// The formula has more or fewer steps than before. A picture that was whole stays whole.
     func recount(from old: Int, to new: Int) {
@@ -64,8 +86,8 @@ final class FormulaStepsMode {
     }
     func next() { go(to: position.rounded(.down) + 1) }
     func back() { go(to: position.rounded(.up) - 1) }
-    /// Puts the shape in front of the viewer again.
-    func bringInFront() { outsideID += 1; publish() }
+    /// The place at this moment, for a picture that is drawn anew for every frame.
+    var livePosition: Double { isPlaying ? min(playing.position(), Double(current?.count ?? 0)) : position }
 
     @ObservationIgnored private var startedAt = 0.0
     @ObservationIgnored private var startedFrom = 0.0
@@ -78,18 +100,17 @@ final class FormulaStepsMode {
                 try? await Task.sleep(for: .milliseconds(50))
                 guard !Task.isCancelled, let self, self.isPlaying else { return }
                 self.follow()
-                if self.position >= Double(self.steps()?.count ?? 0) { self.go(to: self.position); return }
+                if self.position >= Double(self.current?.count ?? 0) { self.go(to: self.position); return }
             }
         }
     }
     /// Reads the clock with the speed it started with.
-    private func follow() { position = min(playing.position(), Double(steps()?.count ?? 0)) }
+    private func follow() { position = min(playing.position(), Double(current?.count ?? 0)) }
     @ObservationIgnored private var playing = FormulaStepping()
 
     private func publish() {
         guard isOn else { return }
-        playing = FormulaStepping(place: isPlaying ? startedFrom : position >= Double(steps()?.count ?? 0) ? .infinity : position, startedAt: isPlaying ? startedAt : nil, secondsPerStep: speed.rawValue,
-                                  seed: seed, isOutside: isOutside, outsideID: outsideID)
-        FormulaStepping.publish(playing)
+        playing = FormulaStepping(place: isPlaying ? startedFrom : position >= Double(current?.count ?? 0) ? .infinity : position, startedAt: isPlaying ? startedAt : nil, secondsPerStep: speed.rawValue, seed: seed)
+        FormulaStepping.publish(isInScene ? playing : nil)
     }
 }

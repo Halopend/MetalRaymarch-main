@@ -111,8 +111,9 @@ struct FormulaStepsTests {
     @Test("Math is written the way it is read")
     func writing() {
         #expect(StepMath("2*clamp(p,-Limit,Limit)-p").value(["p": .list([1.5, 0, -3]), "Limit": .number(1)]) == .list([0.5, 0, 1]))
-        #expect(StepMath("(r-1)/w").text() == "(r − 1) / w"); #expect(StepMath("r^(n-1)*w").text() == "r⟨n − 1⟩ · w"); #expect(StepMath("a-b").text(["a": .number(1), "b": .number(-2)]) == "1 − (−2)")
-        #expect(String("x⟨2⟩ + 1".raised.characters) == "x2 + 1")
+        func plain(_ s: String) -> String { StepMath.unmarked(s) }
+        #expect(plain(StepMath("(r-1)/w").text()) == "(r − 1) / w"); #expect(plain(StepMath("r^(n-1)*w").text()) == "r⟨n − 1⟩ · w"); #expect(plain(StepMath("a-b").text(["a": .number(1), "b": .number(-2)])) == "1 − (−2)")
+        #expect(String("x⟨2⟩ + 1".math(.red).characters) == "x2 + 1")
     }
 
     @Test("Every place is a whole number that a Float holds")
@@ -128,7 +129,7 @@ struct FormulaStepsTests {
     func playback() async throws {
         let steps = try #require(SteppedFormula(Self.settings(.menger))), mode = FormulaStepsMode.shared; defer { mode.stop() }
         #expect(FormulaStepping.current == nil)
-        mode.start { steps }; #expect(mode.position == Double(steps.count) && FormulaStepping.current?.position(of: steps) == Double(steps.count))
+        mode.start { steps }; #expect(FormulaStepsMode.coversScene == (FormulaStepping.current == nil)); mode.isOutside = false; #expect(mode.position == Double(steps.count) && FormulaStepping.current?.position(of: steps) == Double(steps.count))
         mode.back(); #expect(mode.position == Double(steps.count - 1)); mode.go(to: 0.4); mode.next(); #expect(mode.position == 1); mode.go(to: 0.4); mode.back(); #expect(mode.position == 0)
         mode.speed = .fast; mode.play(); try await Task.sleep(for: .milliseconds(400)); mode.pause()
         #expect(mode.position > 0.2 && !mode.isPlaying && FormulaStepping.current?.position() == mode.position)
@@ -136,21 +137,34 @@ struct FormulaStepsTests {
         mode.stop(); #expect(FormulaStepping.current == nil && !mode.isOn); mode.speed = .normal
     }
 
-    /// Pictures of every formula partway, for a look with one's own eyes: set STEP_PICTURES to a folder.
-    @Test("Every place among the steps draws something")
-    func pictures() throws {
-        guard let device = MTLCreateSystemDefaultDevice() else { return }
-        let trial = try EngineTrial(device: device), side = 320, folder = ProcessInfo.processInfo.environment["STEP_PICTURES"]
+    /// The page's own pictures. To look at them with one's own eyes, set STEP_PICTURES to a folder.
+    @Test("The page draws every formula at every place, from outside and cut")
+    func pictures() async throws {
+        let painter = StepPainter.shared; guard let device = painter.device else { return }
+        let side = 320, folder = ProcessInfo.processInfo.environment["STEP_PICTURES"], queue = try #require(device.makeCommandQueue())
         for type in Self.types {
-            let settings = Self.settings(type), steps = try #require(SteppedFormula(settings)), room = Float(steps.room(seed: .own)), n = Double(steps.kinds.count)
+            #expect(await painter.prepare(type), "\(type)")
+            let steps = FormulaStepsMode.shared.limited(try #require(SteppedFormula(Self.settings(type))), true), room = steps.room(seed: .own), n = Double(steps.kinds.count)
             for place in [0, 0.35, 1, 2, n, 2 * n, Double(steps.count)] {
-                var stepping = FormulaStepping(); stepping.place = place
-                var f = try formula(settings, trial, stepping); f.container = room
-                let eye = simd_normalize(SIMD3<Float>(0.6, 0.45, 0.8)) * room * 2.6
-                try trial.renderer.render(VerifiedEngine.Scene(nodes: [Node(.formula(f))]), camera: Camera(eye: eye), width: side, height: side)
-                let bytes = Data(bytes: trial.renderer.picture.contents(), count: side * side * 4); #expect(Set(bytes).count > 20, "\(type) at \(place)")
-                if let folder { try bytes.write(to: URL(fileURLWithPath: folder).appending(path: "\(type)-\(place).rgba")) }
+                for view in [StepLook.View.solid(StepCamera()), .cut(0, through: .zero), .cut(1, through: .zero), .cut(2, through: .zero)] {
+                    let about = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: side, height: side, mipmapped: false); about.usage = [.renderTarget]; about.storageMode = .shared
+                    let texture = try #require(device.makeTexture(descriptor: about)), pass = MTLRenderPassDescriptor(), command = try #require(queue.makeCommandBuffer())
+                    pass.colorAttachments[0].texture = texture; pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store
+                    painter.draw(StepLook(steps: steps, position: place, seed: .own, room: room, view: view, size: CGSize(width: side, height: side)), into: pass, to: command); command.commit(); await command.completed()
+                    var bytes = [UInt8](repeating: 0, count: side * side * 4); texture.getBytes(&bytes, bytesPerRow: side * 4, from: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0)
+                    #expect(command.error == nil && Set(bytes).count > 20, "\(type) at \(place), \(view)")
+                    if let folder { let name = if case .cut(let k, _) = view { "cut\(k)" } else { "solid" }; try Data(bytes).write(to: URL(fileURLWithPath: folder).appending(path: "\(type)-\(place)-\(name).bgra")) }
+                }
             }
+        }
+    }
+
+    @Test("A wall or the sphere lands where it is dragged")
+    func dragging() throws {
+        for type in Self.types {
+            var steps = try #require(SteppedFormula(Self.settings(type))); guard steps.ball != nil else { continue }
+            for (i, x) in steps.moved(ball: 0.8) { steps.p[i] = x }; #expect(abs((steps.ball ?? 0) - 0.8) < 1e-9)
+            for axis in 0..<3 { for isHigh in [false, true] { for (i, x) in steps.moved(wall: axis, isHigh, to: isHigh ? 1.3 : -1.1) { steps.p[i] = x }; #expect(abs(steps.wall(axis, isHigh) - (isHigh ? 1.3 : -1.1)) < 1e-9) } }
         }
     }
 }

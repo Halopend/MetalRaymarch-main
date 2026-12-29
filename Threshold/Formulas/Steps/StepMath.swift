@@ -84,7 +84,10 @@ indirect enum StepMath {
 
     // MARK: Writing
 
-    /// Raised text is between ⟨ and ⟩, for `attributed`.
+    /// Raised text is between ⟨ and ⟩. What belongs to the point starts with `point`, and a number of the scene with `scene`. Both end with `plain`.
+    static let point = "\u{E000}", scene = "\u{E001}", plain = "\u{E002}"
+    static func unmarked(_ s: String) -> String { s.filter { !"\(point)\(scene)\(plain)".contains($0) } }
+    private static func marked(_ s: String, _ name: String) -> String { (name.count > 2 ? scene : point) + s + plain }
     static func written(_ v: Value) -> String { if case .list(let l) = v { "(\(l.map(written).joined(separator: ", ")))" } else { written(v.numbers[0]) } }
     static func written(_ x: Double) -> String {
         guard x.isFinite else { return "∞" }
@@ -99,20 +102,20 @@ indirect enum StepMath {
     /// The line with its letters, or with the value in place of every letter that has one in `known`.
     func text(_ known: [String: Value] = [:]) -> String {
         func wrap(_ x: StepMath, _ least: Int) -> String {
-            let s = x.text(known); let isNegative = s.hasPrefix("−") || s.contains("⟨")
+            let s = x.text(known), isNegative = Self.unmarked(s).hasPrefix("−") || s.contains("⟨")
             if x.rank < least { return "(\(s))" }
             if case .name(let n) = x, known[n] != nil, isNegative, least > 1 { return "(\(s))" }
             return s
         }
         switch self {
         case .number(let x): return Self.written(x)
-        case .name(let n): return known[n].map(Self.written) ?? Self.shown(n)
+        case .name(let n): return Self.marked(known[n].map(Self.written) ?? Self.shown(n), n)
         case .minus(let a): return "−" + wrap(a, 3)
         case .tuple(let all): return "(\(all.map { $0.text(known) }.joined(separator: ", ")))"
         case .pair("^", let a, let b): return "\(wrap(a, 4))⟨\(b.text(known))⟩"
         case .pair(let o, let a, let b):
             let least = o == "/" ? 3 : o == "+" ? 1 : 2
-            var second = wrap(b, least); if second.hasPrefix("−") { second = "(\(second))" }
+            var second = wrap(b, least); if Self.unmarked(second).hasPrefix("−") { second = "(\(second))" }
             return wrap(a, rank) + (o == "*" ? " · " : o == "-" ? " − " : " \(o) ") + second
         case .call(let f, let all):
             let t = all.map { $0.text(known) }

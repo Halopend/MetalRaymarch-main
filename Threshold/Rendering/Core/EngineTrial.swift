@@ -64,7 +64,7 @@ final class EngineTrialSwitch {
     }
     var status = Status.unavailable
     /// Whether it draws the scene now.
-    @MainActor var draws: Bool { (enabled || FormulaStepsMode.shared.isOn) && status.isDrawing }
+    @MainActor var draws: Bool { (enabled || FormulaStepsMode.shared.isInScene) && status.isDrawing }
     /// The last change of engine, for a banner over the viewport. A headset draws its own in the scene.
     var notice: Notice?
     struct Notice: Equatable { let text: String, id = UUID() }
@@ -120,8 +120,8 @@ final class EngineTrial: @unchecked Sendable {
     /// the viewer to move, who would otherwise change it with every step.
     private var baked: (values: [Float]?, far: Float)?, seenBake: UInt64?
     private(set) var shaderStatus = ShaderStatus()
-    /// The fractals that were shown step by step, and where one that is looked at from outside stands.
-    private var stepped: [FractalModelType: FormulaFile] = [:], outside: FormulaStepping.Outside?
+    /// The fractals that were shown step by step.
+    private var stepped: [FractalModelType: FormulaFile] = [:]
 
     /// The app's own fractals, by the names of the engine's files.
     private static let names: [FractalModelType: String] = [.mandelbox: "Mandelbox", .mandelbulb: "Mandelbulb", .menger: "Menger Sponge", .quaternionJulia: "Quaternion Julia",
@@ -258,19 +258,14 @@ final class EngineTrial: @unchecked Sendable {
             guard var formula else { throw Missing() }
             // The app keeps a Mandelbox's numbers apart from other fractals'.
             if settings.fractalType == .mandelbox { values = [0: settings.minDistance, 1: settings.foldingLimit, 2: settings.sphereRadius, 3: settings.fractalScale, 4: toBall, 5: settings.sphereProjectionRadius] }
-            var iterations = max(settings.fractalIterations, 2), container = far, step: Float = 1
+            var iterations = max(settings.fractalIterations, 2), step: Float = 1
             if let stepping, let steps = SteppedFormula(settings) {
                 let position = stepping.position(of: steps)
                 formula = try stepped(steps.type); iterations = steps.code(at: position, seed: stepping.seed)
                 // Between two steps, and from another shape, the distance is only nearly one.
                 if position != position.rounded(.down) || stepping.seed != .own { step = 0.6 }
-                if stepping.isOutside {
-                    if outside?.id != stepping.outsideID || outside?.type != steps.type || outside?.seed != stepping.seed { outside = .init(steps, stepping, u) }
-                    // A piece of the formula alone, without the scene's transforms.
-                    chain = []; if let outside { container = Float(outside.room); node.placement = outside.placement(u); node.reach = container }
-                }
             }
-            var shape = formula.formula(values, iterations: iterations, turn: turn, container: container, step: step)
+            var shape = formula.formula(values, iterations: iterations, turn: turn, container: far, step: step)
             // A formula that says how its rays step gets the app's own steps, which its look was made with.
             if let u, var steps = shape.steps {
                 steps.start *= min(max(u.marchEpsilonScale, 1e-12), 1); steps.floor *= u.marchEpsilonScale; steps.cone = u.coneMarchScale; steps.count = Int(u.maxRaySteps); shape.steps = steps
@@ -278,9 +273,8 @@ final class EngineTrial: @unchecked Sendable {
             node.content = .formula(shape); node.transforms = chain
         }
         var scene = VerifiedEngine.Scene(nodes: [node], clearing: Clearing(radius: 1))
-        let isOutside = stepping?.isOutside == true && SteppedFormula.types.contains(settings.fractalType)
-        if !isOutside { scene.mirrors = settings.headMirrors.map { HeadMirrors.mirrors($0, head: head, time: u?.time ?? 0) } }
-        if !isOutside, settings.estimatedBoundingSphereRadius > 0 { scene.bounds = Bounds(radius: settings.estimatedBoundingSphereRadius) }
+        scene.mirrors = settings.headMirrors.map { HeadMirrors.mirrors($0, head: head, time: u?.time ?? 0) }
+        if settings.estimatedBoundingSphereRadius > 0 { scene.bounds = Bounds(radius: settings.estimatedBoundingSphereRadius) }
         let c = u?.colorScheme ?? settings.colorSchemeParams, config = settings.surfaceEffect
         func color(_ packed: UInt32) -> SIMD3<Float> { SIMD3(Float(packed & 1023), Float(packed >> 10 & 1023), Float(packed >> 20 & 1023)) / 1023 }
         var p = Palette()

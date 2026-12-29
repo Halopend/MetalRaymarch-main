@@ -308,7 +308,7 @@ private struct ThresholdiOSRootView: View {
 
             ThresholdiOSRenderView(
                 appModel: appModel,
-                isViewportCovered: !isStartupWorkDone || !hasCompletedIntroOnboarding,
+                isViewportCovered: !isStartupWorkDone || !hasCompletedIntroOnboarding || (FormulaStepsMode.shared.isOn && FormulaStepsMode.shared.isOutside),
                 isLoadingScreenVisible: !isStartupWorkDone,
                 prioritizesControlUpdates: isShowingControls
                     || radialMenu.isPresented
@@ -336,9 +336,8 @@ private struct ThresholdiOSRootView: View {
                 .overlay(alignment: .top) { EngineNoticeView().padding(.top, safeAreaInsets.top) }
                 .overlay(alignment: .bottom) { feedbackLayer }
                 .overlay(alignment: .bottom) {
-                    FormulaStepsBar()
-                        .environment(appModel)
-                        .padding(.bottom, isPhone && !usesSidebarPopouts ? HierarchyRail.barHeight + 12 : max(12, safeAreaInsets.bottom + 8))
+                    if FormulaStepsMode.shared.isInScene { FormulaStepsBar()
+                        .padding(.bottom, isPhone && !usesSidebarPopouts ? HierarchyRail.barHeight + 12 : max(12, safeAreaInsets.bottom + 8)) }
                 }
                 .modifier(ThresholdiOSControlsPresentation(
                     isShowingControls: $isShowingControls,
@@ -368,6 +367,7 @@ private struct ThresholdiOSRootView: View {
                     }
                 }
                 .accessibilityAction(named: Text("Open controls")) { setControlsVisible(true) }
+                .overlay { if FormulaStepsMode.shared.isOn, FormulaStepsMode.shared.isOutside { FormulaStepsWorkspace().transition(.opacity) } }
                 // The radial menu is a modal interaction surface. Keep the
                 // covered Metal view, inspector, and controls button out of
                 // VoiceOver traversal until the menu is dismissed.
