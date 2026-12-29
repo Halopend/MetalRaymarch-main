@@ -120,7 +120,7 @@ struct FormulaStepsWorkspace: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(cache.fractalType.displayName).font(.title2.weight(.semibold)).lineLimit(1)
-                    if let scene = appModel.activeResetPreset?.name { Text(scene).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                    if let scene = appModel.activeResetPreset?.name, !scene.hasPrefix("__") { Text(scene).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer()
                 StepSceneMenu()

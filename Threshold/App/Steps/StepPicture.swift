@@ -105,7 +105,12 @@ private struct StepMetalView: PlatformViewRepresentable {
     @MainActor private func make(_ context: Context) -> MTKView {
         let view = MTKView(frame: .zero, device: StepPainter.shared.device)
         view.colorPixelFormat = .bgra8Unorm; view.presentsWithTransaction = true; view.isPaused = true; view.enableSetNeedsDisplay = false; view.autoResizeDrawable = false
-        view.clearColor = MTLClearColor(red: 0.1, green: 0.11, blue: 0.13, alpha: 1); view.delegate = context.coordinator; return view
+        view.clearColor = MTLClearColor(red: 0.1, green: 0.11, blue: 0.13, alpha: 1); view.delegate = context.coordinator
+        #if !os(visionOS)
+        // Debug builds show Metal's frame rate over every layer. Here it would hide the picture, and macOS 27.3 crashes in it.
+        (view.layer as? CAMetalLayer)?.developerHUDProperties = ["mode": "disabled"]
+        #endif
+        return view
     }
     @MainActor private func update(_ view: MTKView, _ context: Context) {
         context.coordinator.look = look
