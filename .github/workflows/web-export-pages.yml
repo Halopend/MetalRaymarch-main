@@ -1,11 +1,11 @@
 name: Web export (GitHub Pages)
 
-# Publishes WebExport/out as the repository's GitHub Pages site.
+# Publishes WebExport/out from dev as the repository's GitHub Pages site.
 # One-time setup: Settings → Pages → Source: "GitHub Actions".
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
     paths:
       - WebExport/out/**
       - .github/workflows/web-export-pages.yml
