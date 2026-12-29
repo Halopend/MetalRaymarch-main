@@ -82,7 +82,8 @@ takes none of them. The VR menu shows the frame time beside Detail, so two addre
 Experiments are pages of their own in `out/experiments/`. Each has a card in the Experiments section of `out/index.html`,
 with a 1280 by 720 picture in `out/media/experiments/`. `stability-map.html` maps any
 example scene or opened file: it reads them with `vr/`'s scene reader and wraps the formula from `vr/shader.js` (`distanceOf`),
-with the formula's numbers live in `knob[]`, so a new formula needs no change there. `fly-through.html` is such a map of the Kleinian formula as a block of space, also in VR, with the formula written out in
+with the formula's numbers live in `knob[]`, so a new formula needs no change there. It also has 3D maps of three
+numbers at a time and a walker, which finds a morph between two scenes of one formula by comparing tiny pictures of small steps. `fly-through.html` is such a map of the Kleinian formula as a block of space, also in VR, with the formula written out in
 its shader. After a change to `Kleinian.h`, change `de()` there too. Its scene list is a copy of the examples' numbers, not read from GitHub.
 
 A testing page also takes changes to a scene's own settings (`out/vr/overrides.js`: `steps=`, `hit=`, `iterations=`,
