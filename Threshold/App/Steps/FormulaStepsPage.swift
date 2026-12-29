@@ -108,7 +108,9 @@ struct FormulaStepsWorkspace: View {
     @Environment(AppModel.self) private var appModel
     @Bindable private var mode = FormulaStepsMode.shared
     @State private var room = 2.8
-    @State private var showsFolds = false, cut = 1, hasCopied = false
+    @State private var showsFolds = false
+    @State private var cut = 1
+    @State private var hasCopied = false
 
     private var cache: ControlStateStore { appModel.controlStateStore }
 

@@ -72,7 +72,7 @@ struct StepLook: Equatable {
 
     func draw(_ look: StepLook, into pass: MTLRenderPassDescriptor, to command: MTLCommandBuffer) {
         guard let kit = kits[look.steps.type], let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
-        let steps = look.steps, turn = steps.turn.map { simd_quatf(simd_quatd($0)) }
+        let steps = look.steps, turn = steps.turn.map { simd_quatf(vector: SIMD4<Float>(simd_quatd($0).vector)) }
         let values = kit.file.formula(Dictionary(uniqueKeysWithValues: steps.p.enumerated().map { ($0, Float($1)) }), iterations: steps.code(at: look.position, seed: look.seed), turn: turn).values, numbers = look.numbers
         if case .solid = look.view { encoder.setRenderPipelineState(kit.solid) } else { encoder.setRenderPipelineState(kit.cut) }
         encoder.setFragmentBytes(values, length: 4 * values.count, index: 0); encoder.setFragmentBytes(numbers, length: 16 * numbers.count, index: 1)
@@ -80,7 +80,9 @@ struct StepLook: Equatable {
     }
     func draw(_ look: StepLook, in view: MTKView) {
         guard kits[look.steps.type] != nil, let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable, let command = queue?.makeCommandBuffer() else { return }
-        draw(look, into: pass, to: command); command.present(drawable); command.commit()
+        draw(look, into: pass, to: command); command.commit()
+        // Together with the page's own layout, so that a new size and the lines over the picture come at the same moment.
+        command.waitUntilScheduled(); drawable.present()
     }
 }
 
@@ -102,7 +104,7 @@ private struct StepMetalView: PlatformViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(look) }
     @MainActor private func make(_ context: Context) -> MTKView {
         let view = MTKView(frame: .zero, device: StepPainter.shared.device)
-        view.colorPixelFormat = .bgra8Unorm; view.isPaused = true; view.enableSetNeedsDisplay = false; view.autoResizeDrawable = false
+        view.colorPixelFormat = .bgra8Unorm; view.presentsWithTransaction = true; view.isPaused = true; view.enableSetNeedsDisplay = false; view.autoResizeDrawable = false
         view.clearColor = MTLClearColor(red: 0.1, green: 0.11, blue: 0.13, alpha: 1); view.delegate = context.coordinator; return view
     }
     @MainActor private func update(_ view: MTKView, _ context: Context) {

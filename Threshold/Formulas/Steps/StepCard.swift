@@ -78,14 +78,14 @@ extension SteppedFormula {
                              note: String(localized: "X, Y and Z all lose their minus sign. Then the three are put in order, largest first, which is a mirror along each diagonal."), sums: StepSums(rows: [("p'", "sort((abs(x),abs(y),abs(z)))")]))]
         case .grow where type == .mandelbox:
             let s = p[3] / max(p[0], 1e-4), from = z.from.x, d = max(p[0], 1e-4)
-            return [StepCard(id: "grow", title: String(localized: "Grow and Add the Start"), kind: kind, graph: .curve(range: max(4.4, 1.15 * (abs(0.7 * s) + abs(from))), isHalf: false, input: z.q.x, knobs: [.init(at: SIMD2(0.7, 0.7 * s + from)) { [3: ($0.y - from) / 0.7 * d] }]) { $0 * s + from },
+            return [StepCard(id: "grow", title: String(localized: "Grow and Add the Start"), kind: kind, graph: .curve(range: max(4.4, 1.15 * (abs(0.7 * s) + abs(from))), isHalf: false, input: z.q.x, knobs: [.init(at: SIMD2(0.7, 0.7 * s + from), name: "Scale") { [3: ($0.y - from) / 0.7 * d] }]) { $0 * s + from },
                              numbers: [3, 0], note: String(localized: "Grows by Scale over Min Distance, then moves by where the point began. This is X."),
                              sums: StepSums(numbers: [Known("Scale", p[3]), Known("Min_Distance", d)], rows: [("s", "Scale/Min_Distance"), ("p'", "s*p+p₀"), ("w'", "abs(s)*w+1")]))]
         case .grow:
             let s = p[0]
             return (0..<3).map { k in
                 let o = p[1 + k], c = o * (s - 1), jumps = type != .octahedron && k == 2, x = letters[k]
-                let knobs = [StepCard.Knob(at: SIMD2(o, o)) { [1 + k: max(($0.x + $0.y) / 2, 0)] }] + (k == 0 ? [StepCard.Knob(at: SIMD2(o + 0.8, o + 0.8 * s)) { [0: max(($0.y - o) / 0.8, 1.05)] }] : [])
+                let knobs = [StepCard.Knob(at: SIMD2(o, o), name: "Offset") { [1 + k: max(($0.x + $0.y) / 2, 0)] }] + (k == 0 ? [StepCard.Knob(at: SIMD2(o + 0.8, o + 0.8 * s), name: "Scale") { [0: max(($0.y - o) / 0.8, 1.05)] }] : [])
                 let rows = jumps ? [("c", "Offset*(Scale-1)"), ("t", "Scale*\(x)-c"), ("\(x)'", "when(t,-c/2,t+c,t)")] : [("c", "Offset*(Scale-1)"), ("\(x)'", "Scale*\(x)-c")]
                 return StepCard(id: "grow\(k)", title: String(localized: "Grow, \(axes[k])"), kind: kind, graph: .curve(range: max(3.6, 1.5 * o), isHalf: false, input: z.q[k], knobs: knobs) { let y = $0 * s - c; return jumps && y < -0.5 * c ? y + c : y },
                                 numbers: k == 0 ? [0, 1] : [1 + k], note: jumps ? String(localized: "Grows away from Offset. The jump is what cuts the holes.") : String(localized: "Everything grows away from Offset, which stays put."),
@@ -107,7 +107,7 @@ extension SteppedFormula {
         case .power:
             let n = p[0], steep = 1.08, around = atan2(z.q.y, z.q.x), up = asin(min(max(z.q.z / max(r, 1e-9), -1), 1)), cosine = p[5] > 0.5
             let times = n.formatted(.number.precision(.fractionLength(0...1)))
-            return [StepCard(id: "power", title: String(localized: "Distance to a Power"), kind: kind, graph: .curve(range: 2.2, isHalf: true, input: r, knobs: [.init(at: SIMD2(steep, pow(steep, n))) { [0: min(max(log(max($0.y, 1.01)) / log(steep), 2), 32)] }]) { pow($0, n) },
+            return [StepCard(id: "power", title: String(localized: "Distance to a Power"), kind: kind, graph: .curve(range: 2.2, isHalf: true, input: r, knobs: [.init(at: SIMD2(steep, pow(steep, n)), name: "Power") { [0: min(max(log(max($0.y, 1.01)) / log(steep), 2), 32)] }]) { pow($0, n) },
                              numbers: [0], note: String(localized: "Inside 1 it shrinks, outside 1 it runs away. That is why the ball has size 1."), sums: StepSums(numbers: [Known("Power", n)], rows: [("r", "len(p)"), ("r'", "r^Power"), ("w'", "Power*r^(Power-1)*w")])),
                     StepCard(id: "around", title: String(localized: "Angle around Z"), kind: kind, graph: .dial(before: around, after: around * n + p[4]), numbers: [4],
                              note: String(localized: "Seen from above. The angle is taken \(times) times, so \(times) parts of the space land on top of each other."), sums: StepSums(numbers: [Known("Power", n), Known("Rotation", p[4])], rows: [("φ", "angle(x,y)"), ("φ'", "Power*φ+Rotation")])),

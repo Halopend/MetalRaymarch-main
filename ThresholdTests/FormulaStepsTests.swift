@@ -137,6 +137,22 @@ struct FormulaStepsTests {
         mode.stop(); #expect(FormulaStepping.current == nil && !mode.isOn); mode.speed = .normal
     }
 
+    private func drawn(_ look: StepLook, _ side: Int, _ queue: MTLCommandQueue) throws -> [UInt8] {
+        let about = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: side, height: side, mipmapped: false); about.usage = [.renderTarget]; about.storageMode = .shared
+        let texture = try #require(queue.device.makeTexture(descriptor: about)), pass = MTLRenderPassDescriptor(), command = try #require(queue.makeCommandBuffer())
+        pass.colorAttachments[0].texture = texture; pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store
+        StepPainter.shared.draw(look, into: pass, to: command); command.commit(); command.waitUntilCompleted(); #expect(command.error == nil)
+        var bytes = [UInt8](repeating: 0, count: side * side * 4); texture.getBytes(&bytes, bytesPerRow: side * 4, from: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0); return bytes
+    }
+
+    private func isAllInside(_ steps: SteppedFormula, _ place: Double, _ view: StepLook.View, _ room: Double) -> Bool {
+        guard case .cut(let k, let through) = view else { return false }; let c = StepLook.cuts[k]
+        return (0..<400).allSatisfy { i in
+            var v = through; v[c.x] = (Double(i % 20) / 9.5 - 1) * StepLook.wide * room; v[c.y] = (Double(i / 20) / 9.5 - 1) * StepLook.wide * room
+            return steps.distance(steps.point(v, after: place), after: place) < 0
+        }
+    }
+
     /// The page's own pictures. To look at them with one's own eyes, set STEP_PICTURES to a folder.
     @Test("The page draws every formula at every place, from outside and cut")
     func pictures() async throws {
@@ -147,12 +163,9 @@ struct FormulaStepsTests {
             let steps = FormulaStepsMode.shared.limited(try #require(SteppedFormula(Self.settings(type))), true), room = steps.room(seed: .own), n = Double(steps.kinds.count)
             for place in [0, 0.35, 1, 2, n, 2 * n, Double(steps.count)] {
                 for view in [StepLook.View.solid(StepCamera()), .cut(0, through: .zero), .cut(1, through: .zero), .cut(2, through: .zero)] {
-                    let about = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: side, height: side, mipmapped: false); about.usage = [.renderTarget]; about.storageMode = .shared
-                    let texture = try #require(device.makeTexture(descriptor: about)), pass = MTLRenderPassDescriptor(), command = try #require(queue.makeCommandBuffer())
-                    pass.colorAttachments[0].texture = texture; pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store
-                    painter.draw(StepLook(steps: steps, position: place, seed: .own, room: room, view: view, size: CGSize(width: side, height: side)), into: pass, to: command); command.commit(); await command.completed()
-                    var bytes = [UInt8](repeating: 0, count: side * side * 4); texture.getBytes(&bytes, bytesPerRow: side * 4, from: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0)
-                    #expect(command.error == nil && Set(bytes).count > 20, "\(type) at \(place), \(view)")
+                    let bytes = try drawn(StepLook(steps: steps, position: place, seed: .own, room: room, view: view, size: CGSize(width: side, height: side)), side, queue), colours = Set(bytes).count
+                    // Halfway through a mirror a whole cut can be inside the shape, and then it is one colour.
+                    #expect(colours > 20 || colours > 2 && isAllInside(steps, place, view, room), "\(type) at \(place), \(view)")
                     if let folder { let name = if case .cut(let k, _) = view { "cut\(k)" } else { "solid" }; try Data(bytes).write(to: URL(fileURLWithPath: folder).appending(path: "\(type)-\(place)-\(name).bgra")) }
                 }
             }

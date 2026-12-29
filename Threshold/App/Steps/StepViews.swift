@@ -6,6 +6,13 @@ struct StepInk {
     var context: GraphicsContext
     static let box = FormulaStepKind.box.tint, ball = FormulaStepKind.ball.tint, point = FormulaStepKind.pointTint, edge = Color(red: 0.05, green: 0.05, blue: 0.06)
 
+    /// How much a place was magnified, as in FormulaStepsShader.pictures.
+    static func tint(_ w: Double) -> Color {
+        let k = log2(max(w, 1)), e = exp(-1.2 * k)
+        func part(_ turn: Double, _ still: Double) -> Double { let x = 0.5 + 0.5 * cos(6.2832 * (0.085 * k + turn) + 0.6); return pow(max(x + (still - x) * e, 0), 1 / 1.5) }
+        return Color(red: part(0.02, 0.80), green: part(0.17, 0.72), blue: part(0.36, 0.62))
+    }
+
     func line(_ points: [CGPoint?], _ color: Color, _ width: CGFloat, closed: Bool = false, dash: [CGFloat] = []) {
         let all = points.compactMap { $0 }; guard all.count == points.count, all.count > 1 else { return }
         context.stroke(Path { $0.addLines(all); if closed { $0.closeSubpath() } }, with: .color(color), style: StrokeStyle(lineWidth: width, lineJoin: .round, dash: dash))
@@ -15,7 +22,9 @@ struct StepInk {
     }
     func circle(_ p: CGPoint, _ r: CGFloat, _ color: Color, _ width: CGFloat) { context.stroke(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .color(color), lineWidth: width) }
     func text(_ s: String, _ p: CGPoint, _ color: Color, anchor: UnitPoint = .leading) {
-        for at in [CGPoint(x: p.x + 1, y: p.y + 1), CGPoint(x: p.x - 1, y: p.y - 1)] { context.draw(Text(s).font(.caption).foregroundStyle(Self.edge), at: at, anchor: anchor) }
+        // A dark rim all round, so that it reads on any colour.
+        let rim = context.resolve(Text(s).font(.caption).foregroundStyle(Self.edge))
+        for k in 0..<8 { let a = Double(k) / 4 * .pi; context.draw(rim, at: CGPoint(x: p.x + 1.4 * cos(a), y: p.y + 1.4 * sin(a)), anchor: anchor) }
         context.draw(Text(s).font(.caption).foregroundStyle(color), at: p, anchor: anchor)
     }
     /// The followed point: where it began, the last few places it went through, and how much the space around it was magnified.
@@ -39,7 +48,10 @@ enum StepGrip: Equatable {
 struct StepSolidView: View {
     let steps: SteppedFormula, room: Double, showsFolds: Bool, write: ([Int: Double]) -> Void
     @Bindable private var mode = FormulaStepsMode.shared
-    @State private var camera = StepCamera(), grip: StepGrip?, start: (camera: StepCamera, wall: Double)?, zoomFrom: Double?
+    @State private var camera = StepCamera()
+    @State private var grip: StepGrip?
+    @State private var start: (camera: StepCamera, wall: Double)?
+    @State private var zoomFrom: Double?
     #if os(macOS)
     @State private var wheel: Any?
     #endif
@@ -85,7 +97,11 @@ struct StepSolidView: View {
             #if os(macOS)
             .onHover { isOver in
                 if let wheel { NSEvent.removeMonitor(wheel) }
-                wheel = isOver ? NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in camera.far = min(max(camera.far * exp(-0.01 * event.scrollingDeltaY), 1.5), 40); return nil } : nil
+                wheel = isOver ? NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+                    // As fast as in a browser. A wheel counts lines, a trackpad points.
+                    let speed = event.hasPreciseScrollingDeltas ? 0.0012 : 0.048
+                    camera.far = min(max(camera.far * exp(-speed * event.scrollingDeltaY), 1.5), 40); return nil
+                } : nil
             }
             .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil }
             #endif
@@ -165,12 +181,14 @@ struct StepSolidView: View {
     }
     /// No shape, only an even grid of points on their way through the steps.
     private func folds(_ ink: StepInk, _ lens: Lens, _ position: Double) {
-        let n = 9, half = 0.85 * room, middle = simd_length(lens.eye.at); var all: [(CGPoint, Double)] = []
+        let n = 11, half = 0.85 * room, middle = simd_length(lens.eye.at); var all: [(at: CGPoint, far: Double, w: Double)] = []
         for i in 0..<n * n * n {
-            let v = SIMD3(Double(i % n), Double(i / n % n), Double(i / n / n)) / Double(n - 1) * 2 - 1, to = steps.point(v * half, after: position).place
-            if let p = lens.at(to) { all.append((p, lens.depth(to))) }
+            let v = SIMD3(Double(i % n), Double(i / n % n), Double(i / n / n)) / Double(n - 1) * 2 - 1, to = steps.point(v * half, after: position)
+            if let p = lens.at(to.place), p.x > -9, p.y > -9, p.x < lens.size.width + 9, p.y < lens.size.height + 9 { all.append((p, lens.depth(to.place), to.w)) }
         }
-        for (p, d) in all.sorted(by: { $0.1 > $1.1 }) { let s = middle / d; ink.dot(p, min(max(2.4 * s, 1), 6), Color(red: 0.93, green: 0.84, blue: 0.72).opacity(min(max(0.7 * s * s, 0.15), 1))) }
+        for (p, d, w) in all.sorted(by: { $0.far > $1.far }) {
+            let s = middle / d, r = min(max(2.2 * s, 0.8), 6); ink.context.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .color(StepInk.tint(w).opacity(min(max(0.75 * s * s, 0.12), 1))))
+        }
     }
 }
 
@@ -178,7 +196,8 @@ struct StepSolidView: View {
 struct StepCutView: View {
     let steps: SteppedFormula, room: Double, cut: Int, write: ([Int: Double]) -> Void
     @Bindable private var mode = FormulaStepsMode.shared
-    @State private var grip: StepGrip?, isDragging = false
+    @State private var grip: StepGrip?
+    @State private var isDragging = false
 
     init(steps: SteppedFormula, room: Double, cut: Int, write: @escaping ([Int: Double]) -> Void) { self.steps = steps; self.room = room; self.cut = cut; self.write = write }
 
@@ -229,7 +248,9 @@ struct StepCutView: View {
         }
         let walls = [side(v.x, A, v.y, B, a), side(v.y, B, v.x, A, b)].compactMap { $0 }
         if walls.count == 2 { return .walls(walls) }
-        if abs(simd_length(v) - r) < near { return .ball }
+        // Where a wall and the sphere are both within reach, the nearer one.
+        let toBall = abs(simd_length(v) - r), toWall = walls.map { abs((($0.axis == a) ? v.x : v.y) - steps.wall($0.axis, $0.isHigh)) }.min() ?? .infinity
+        if toBall < min(near, toWall) { return .ball }
         return walls.isEmpty ? nil : .walls(walls)
     }
 
@@ -249,6 +270,6 @@ struct StepCutView: View {
         if kind == .mirror { for (x, y) in [(0, room), (room, 0), (room, room), (room, -room)] as [(Double, Double)] { ink.line([at(-2 * x, -2 * y), at(2 * x, 2 * y)], StepInk.box.opacity(0.6), 1, dash: [5, 5]) } }
         for r in steps.balls { ink.circle(middle, r * unit, StepInk.ball.opacity(r == steps.ball || kind == .power ? 1 : 0.45), r == steps.ball ? (grip == .ball ? 4 : 2) : 1.2) }
         ink.trail(steps, mode.point, position) { at($0[a], $0[b]) }
-        ink.text("XYZ".map(String.init)[a] + " →", CGPoint(x: size.width - 8, y: size.height - 12), .secondary, anchor: .trailing); ink.text("↑ " + "XYZ".map(String.init)[b], CGPoint(x: 8, y: 12), .secondary)
+        ink.text("XYZ".map(String.init)[a] + " →", CGPoint(x: size.width - 8, y: size.height - 12), .white.opacity(0.85), anchor: .trailing); ink.text("↑ " + "XYZ".map(String.init)[b], CGPoint(x: 8, y: 12), .white.opacity(0.85))
     }
 }

@@ -194,7 +194,6 @@ struct StepGraph: View {
             ink.line([f.inside(SIMD2(input, input), 6), f.inside(SIMD2(input, to(input)), 6)], point, 2)
             ink.dot(f.inside(SIMD2(input, to(input)), 6), 5.5, point)
             isHalf ? names(String(localized: "distance after"), String(localized: "distance before")) : names(String(localized: "goes to"), String(localized: "is at"))
-            for knob in knobs { if let name = knob.name { let p = f.inside(knob.at, 9), isRight = p.x > 0.62 * f.size.width; ink.text(name.localizedDisplay, CGPoint(x: p.x + (isRight ? -13 : 13), y: p.y + (name == "Min" ? 11 : -9)), tint, anchor: isRight ? .trailing : .leading) } }
         case .arrow(_, let from, let by, let knob):
             if knob != nil { arrow(.zero, by, tint) }
             ink.line([f.inside(from, 6), f.inside(from + by, 6)], point, 2); ink.dot(f.inside(from + by, 6), 5.5, point); names("↑ Y", "X →")
@@ -217,5 +216,6 @@ struct StepGraph: View {
             ink.context.fill(filled, with: .color(tint.opacity(0.6)), style: FillStyle(antialiased: false))
             ink.dot(f.inside(at, 6), 5.5, point)
         }
+        for knob in knobs { if let name = knob.name { let p = f.inside(knob.at, 9), isRight = p.x > 0.62 * f.size.width; ink.text(name.localizedDisplay, CGPoint(x: p.x + (isRight ? -13 : 13), y: max(p.y + (name == "Min" ? 11 : -9), 9)), tint, anchor: isRight ? .trailing : .leading) } }
     }
 }
