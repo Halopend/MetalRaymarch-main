@@ -3,6 +3,7 @@ name: CI
 # A full run takes over an hour, so it runs once for a whole chunk of work: in the
 # pull request from dev to main. Pull requests into dev, and pushes to dev and main,
 # get only the quick checks. Changes to the website or to notes start nothing.
+# Each night they also run on dev, if the app changed since the last time.
 # To test any branch in full: gh workflow run CI --ref <branch>
 on:
   push:
@@ -13,13 +14,17 @@ on:
       - '**/*.md'
   pull_request:
     paths-ignore: *no_app_change
+  schedule:
+    - cron: '17 7 * * *'   # 2:17 AM in Montreal, 3:17 in summer; runs on the default branch, dev
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read   # to find the last night's run
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # By event too, so a push to dev does not cancel the nightly tests.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,6 +32,8 @@ jobs:
     name: Repository hygiene
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      full: ${{ steps.full.outputs.run }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -48,10 +55,36 @@ jobs:
         run: python3 -B Scripts/collect_display_keys.py --check
       - name: Validate version sync
         run: Scripts/version.sh check
+      - name: Decide whether to run the full tests
+        id: full
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          run=false
+          if [ "$EVENT" = workflow_dispatch ] || [ "$BASE" = main ]; then
+            run=true
+          elif [ "$EVENT" = schedule ]; then
+            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=schedule&branch=$GITHUB_REF_NAME&status=completed&per_page=20" \
+              --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure")][0].head_sha // empty')
+            if [ -z "$last" ]; then
+              run=true
+            elif [ "$last" != "$GITHUB_SHA" ]; then
+              # The list stops at 300 files, so a list that long counts as a change.
+              if files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$last...$GITHUB_SHA" --jq '.files[].filename'); then
+                app=$(printf '%s\n' "$files" | grep -vE '^WebExport/|^\.github/workflows/web-export-pages\.yml$|\.md$|^$' || true)
+                if [ -n "$app" ] || [ "$(printf '%s\n' "$files" | wc -l)" -ge 300 ]; then run=true; fi
+              else
+                run=true
+              fi
+            fi
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
 
   mac:
     name: Tests, platform builds, Quick Look gate
-    if: github.event_name == 'workflow_dispatch' || github.base_ref == 'main'
+    if: needs.hygiene.outputs.full == 'true'
     needs: hygiene
     runs-on: macos-26
     timeout-minutes: 90
