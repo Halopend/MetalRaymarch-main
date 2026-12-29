@@ -28,7 +28,7 @@ const page = {
       const playing = entry.isAnimation ? new Playing(await this.library.animation(entry)) : null, scene = playing ? playing.animation.keyframes[0].scene : await this.library.scene(entry);
       if (!isLatest()) return; this.say('Preparing its shader…'); await new Promise((next) => setTimeout(next, 30));   // so that the words show
       const ready = playing ? await playing.begin() : await this.renderer.prepare(scene); if (!isLatest()) return playing ? playing.forget() : this.renderer.forget(ready);
-      if (this.playing) this.playing.forget(); else if (this.ready) this.renderer.forget(this.ready); this.playing = playing; this.motion.lead = null; this.ready = ready; playing?.move(0); this.clock = 0; this.motion.reset(scene.position); this.pace.rest(); offerMade(); $('pause').hidden = !ready.isMoving && !spin; document.body.classList.add('drawn');
+      if (this.playing) this.playing.forget(); else if (this.ready) this.renderer.forget(this.ready); this.playing = playing; this.motion.lead = null; this.ready = ready; playing?.move(0); this.clock = 0; this.motion.reset(scene.position); this.pace.rest(); isTouched = false; if (wanted.has(entry.id)) take(wanted.get(entry.id)); offerMade(); $('pause').hidden = !ready.isMoving && !spin; document.body.classList.add('drawn');
       const lost = playing ? playing.animation.missing : scene.missing; this.say(lost.length ? `Not shown here: ${lost.join(', ')}.` : ''); redraw(); if (overrides.isMeasured) measure(); else if (overrides.isTesting && !isEmbedded) timed(isLatest);
     } catch (problem) { if (!isLatest()) return; console.error(problem); if (this.playing) this.playing.forget(); else if (this.ready) this.renderer.forget(this.ready); this.playing = null; this.motion.lead = null; this.ready = null; offerMade(); redraw(); this.say(problem.message.split('\n')[0]); }
   },
@@ -68,6 +68,15 @@ class Playing {
 // ── How it was made ──
 /// The link to the step by step page, with the numbers of now. A page that frames this one is told its address.
 const made = () => howMade(page.ready?.scene, { name: page.entry?.name }), refreshMade = $('made') ? keep($('made'), made) : () => {};
+// ── A saved view, for a page that frames this one ──
+// The framing page sends the view a scene should open on, and asks for the view it has now. A view is how the scene is turned, sized and moved: eight numbers.
+const wanted = new Map();
+function take(view) { if (!Array.isArray(view) || view.length !== 8 || !view.every(Number.isFinite) || !(view[4] > 0)) return; page.motion.turn = view.slice(0, 4); page.motion.rotate(0, [0, 1, 0]); page.motion.scale = Math.min(Math.max(view[4], 0.02), 200); page.motion.shift = view.slice(5); isTouched = true; redraw(); }
+if (isEmbedded && parent !== window) addEventListener('message', (e) => {
+  if (e.origin !== location.origin || e.source !== parent) return;
+  if (e.data?.kind === 'threshold-view') { wanted.set(e.data.id, e.data.view); if (page.entry?.id === e.data.id && page.ready) take(e.data.view); }
+  if (e.data?.kind === 'threshold-view-asked' && page.entry) parent.postMessage({ kind: 'threshold-view-now', id: page.entry.id, view: [...page.motion.turn, page.motion.scale, ...page.motion.shift] }, location.origin);
+});
 function offerMade() { refreshMade(); if (isEmbedded && parent !== window) parent.postMessage({ kind: 'threshold-made', id: page.entry.id, href: made() }, location.origin); }
 
 // ── The list ──

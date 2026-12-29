@@ -113,6 +113,12 @@ looping and ping-pong follow the app (`out/vr/animation-file.js`). Followed in s
 the Smooth (Spline) path. A testing page takes `?at=2.5` to hold an animation half way between
 its third and fourth keyframes.
 
+Saved views of the hero: `out/views.json` holds the view each scene opens on behind the headline,
+by the scene's file (`"Scenes/Kettle_8FF3A67F.thresh": "x,y,z,w,size,x,y,z"`). With `?save` in the
+front page's address there is a "Save this view" button: turn the scene, press it, and the view goes
+into the address (`&view=…`) and the whole of `views.json`, with every view saved in that browser,
+is copied to replace the file. A scene with a saved view does not turn by itself.
+
 Not there: music, Linear Rail motion, added objects, and the
 Difference of Gaussians outline. The page says what a scene has that it does not show.
 To try it locally: `python3 -m http.server -d out`, then open `http://localhost:8000/vr/`. VR needs https or localhost.
