@@ -24,7 +24,7 @@ extension String {
     }
 }
 
-/// Every step of a pass, and the starting shape, each with the followed point as it last went through it.
+/// The scene's own transformations, every step of a pass, and the starting shape, each with the followed point as it last went through it.
 struct StepCards: View {
     let cache: ControlStateStore, steps: SteppedFormula
     private var mode: FormulaStepsMode { .shared }
@@ -34,9 +34,15 @@ struct StepCards: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Each card has the math of its step, first in letters, then with the numbers of now. p is the followed point, p₀ is where it began, and w is how much the space around it has been magnified. A dash means after the step. d is the distance to the shape: below 0 is solid.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(Array(steps.before.ops.enumerated()), id: \.element.id) { k, op in
+                let before = steps.point(mode.point, beforeOwn: k, shown: shown), isOn = steps.transformation(shown)?.id == op.id
+                TransformMathCards(op: op, arriving: before.place, start: before.start, isOn: isOn, isAlone: true) { fields in
+                    _ = cache.updateSpaceWarpOp(id: op.id) { step in for (field, value) in fields { step[field] = value } }
+                }
+            }
             ForEach(0..<n, id: \.self) { k in
                 let before = steps.point(mode.point, before: k, shown: shown)
-                ForEach(steps.cards(steps.kinds[k], before: before)) { StepCardView(cache: cache, card: $0, point: before, isOn: shown.map { $0 % n } == k) }
+                ForEach(steps.cards(steps.kinds[k], before: before)) { StepCardView(cache: cache, card: $0, point: before, isOn: steps.inPass(shown) == k) }
             }
             StepCardView(cache: cache, card: steps.startCard(now, after: position, seed: mode.seed), point: now, isOn: shown == nil, says: steps.landing(now, after: position, seed: mode.seed))
         }
@@ -46,11 +52,58 @@ struct StepCards: View {
 extension SteppedFormula {
     /// The followed point as it last went into step `k` of a pass, or first will.
     func point(_ from: SIMD3<Double>, before k: Int, shown: Int?) -> Point {
-        let n = kinds.count, last = shown.map { $0 - ($0 - k + n) % n } ?? k
-        return point(from, after: Double(last >= 0 ? last : k))
+        let n = kinds.count, last = shown.map { $0 - lead }.map { $0 - ($0 - k + n) % n } ?? k
+        return point(from, after: Double(lead + (last >= 0 ? last : k)))
+    }
+    /// The same for one of the scene's own transformations, with the point that one would add.
+    func point(_ from: SIMD3<Double>, beforeOwn k: Int, shown: Int?) -> (place: SIMD3<Double>, start: SIMD3<Double>) {
+        let all = before.steps.indices.filter { before.steps[$0].op == k }; guard let first = all.first else { return (from, from) }
+        let i = all.last { $0 <= shown ?? -1 } ?? first, z = point(from, after: Double(i))
+        return (z.place, before.begun(i, z).place)
     }
     func landing(_ z: Point, after position: Double, seed: FormulaSeed) -> String {
         distance(z, after: position, seed: seed) < 0 ? String(localized: "The followed point has landed inside: solid.") : z.isDone ? String(localized: "The followed point got away: empty.") : String(localized: "The followed point has landed outside: empty.")
+    }
+}
+
+/// The graphs and math of one transformation, for the values it has now, with the point as it comes from the ones before.
+struct TransformMathCards: View {
+    let op: SpaceWarpOpValue, arriving: SIMD3<Double>, start: SIMD3<Double>
+    var isOn = false
+    /// Whether nothing else beside this says what the transformation is, also when it has no graph.
+    var isAlone = false
+    let write: ([SpaceWarpField: Float]) -> Void
+
+    var body: some View {
+        let cards = op.mathCards(arriving, start: start)
+        ForEach(cards) { math in
+            StepCardView(cache: nil, card: math.card, point: math.point, isOn: isOn, write: { values in
+                write(Dictionary(uniqueKeysWithValues: values.compactMap { i, x -> (SpaceWarpField, Float)? in
+                    guard let field = math.fields[i], x.isFinite else { return nil }
+                    // A value that was typed past its range stays reachable.
+                    let range = op.kind.range(for: field), now = op[field]
+                    return (field, min(max(Float(x), min(range.lowerBound, now)), max(range.upperBound, now)))
+                }))
+            })
+        }
+        if cards.isEmpty, isAlone { plain }
+    }
+
+    /// For those that fit no small graph: where the point goes.
+    private var plain: some View {
+        let tint = SteppedFormula.ownTint, to = op.moved(arriving, start: start)
+        func text(_ p: SIMD3<Double>) -> String { "(" + (0..<3).map { p[$0].formatted(.number.precision(.fractionLength(2))) }.joined(separator: ", ") + ")" }
+        return VStack(alignment: .leading, spacing: 8) {
+            Label(op.kind.displayName, systemImage: op.kind.icon).font(.headline)
+            Text(op.displayTagline).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: "p = \(text(arriving))\np′ = \(text(to))").font(.callout.monospacedDigit()).foregroundStyle(FormulaStepKind.pointTint)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(isOn ? 0.05 : 0))
+        .overlay(alignment: .top) { tint.frame(height: 3) }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isOn ? tint : Color.white.opacity(0.14)))
     }
 }
 

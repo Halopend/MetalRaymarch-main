@@ -29,13 +29,13 @@ struct FormulaStackSection: View {
             let n = steps.kinds.count, position = mode.isOn ? min(mode.position, Double(steps.count)) : Double(steps.count), shown = mode.isOn ? steps.shown(at: position) : nil
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Label("Formula: \(steps.type.displayName)", systemImage: steps.type.icon).font(.caption.weight(.semibold))
+                    Label(steps.solid == nil ? "Formula: \(steps.title)" : "Shape: \(steps.title)", systemImage: steps.solid?.icon ?? steps.type.icon).font(.caption.weight(.semibold))
                     Spacer()
                     if !mode.isOn {
                         Button { play() } label: { Label("Play Step by Step", systemImage: "play.fill") }.buttonStyle(.borderedProminent).controlSize(.small)
                     }
                 }
-                Text("After the transformations above, the formula repeats these steps \(steps.passes) times.").font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(steps.solid == nil ? "After the transformations above, the formula repeats these steps \(steps.passes) times." : "The transformations above bring every point to this shape.").font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 #if os(visionOS)
                 // Elsewhere these are over the scene.
                 if mode.isOn {
@@ -49,7 +49,7 @@ struct FormulaStackSection: View {
                 #endif
                 ForEach(0..<n, id: \.self) { k in
                     let kind = steps.kinds[k], words = steps.words(kind, again: false)
-                    row(k, words.title, words.text, kind.icon, kind.tint, isOn: shown.map { $0 % n } == k)
+                    row(k, words.title, words.text, kind.icon, kind.tint, isOn: steps.inPass(shown) == k)
                     if opened.contains(k) {
                         let before = steps.point(mode.point, before: k, shown: shown)
                         ForEach(steps.cards(kind, before: before)) { StepCardView(cache: cache, card: $0, point: before, isOn: false) }
@@ -95,24 +95,5 @@ struct FormulaStackSection: View {
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
         .overlay(alignment: .leading) { UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 8).fill(tint).frame(width: 3) }
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(isOn ? tint : .clear, lineWidth: 1.5))
-    }
-}
-
-/// The graphs and math of one transformation, for the values it has now. Nothing for those that have none yet.
-struct TransformMathCards: View {
-    let op: SpaceWarpOpValue
-    let write: ([SpaceWarpField: Float]) -> Void
-
-    var body: some View {
-        ForEach(op.mathCards(FormulaStepsMode.shared.point)) { math in
-            StepCardView(cache: nil, card: math.card, point: math.point, isOn: false, write: { values in
-                write(Dictionary(uniqueKeysWithValues: values.compactMap { i, x -> (SpaceWarpField, Float)? in
-                    guard let field = math.fields[i], x.isFinite else { return nil }
-                    // A value that was typed past its range stays reachable.
-                    let range = op.kind.range(for: field), now = op[field]
-                    return (field, min(max(Float(x), min(range.lowerBound, now)), max(range.upperBound, now)))
-                }))
-            })
-        }
     }
 }

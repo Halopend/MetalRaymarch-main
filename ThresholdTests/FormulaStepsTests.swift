@@ -24,13 +24,14 @@ struct FormulaStepsTests {
     private struct Seeded: RandomNumberGenerator { var state: UInt64 = 7; mutating func next() -> UInt64 { state &+= 0x9E3779B97F4A7C15; var z = state; z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; return z ^ (z >> 31) } }
 
     /// The distance in `x` and what colours the surface in `yzw`, as the engine's shader works them out.
-    private func measured(_ f: Formula, _ device: MTLDevice) throws -> [SIMD4<Float>] {
+    private func measured(_ f: Formula, _ device: MTLDevice, as call: String? = nil, at points: [SIMD3<Float>] = Self.points) throws -> [SIMD4<Float>] {
+        let call = call ?? "float4(\(f.function)(at[i].xyz, v), \(f.orbit.map { "\($0)(at[i].xyz, v, 64)" } ?? "float3(0)"))"
         let source = "#include <metal_stdlib>\nusing namespace metal;\n\(f.prelude)\n\(f.source)\n" + """
         kernel void measure(device const float4* at [[buffer(0)]], constant float* v [[buffer(1)]], device float4* out [[buffer(2)]], uint i [[thread_position_in_grid]]) {
-            out[i] = float4(\(f.function)(at[i].xyz, v), \(f.orbit.map { "\($0)(at[i].xyz, v, 64)" } ?? "float3(0)"));
+            out[i] = \(call);
         }
         """
-        let pipeline = try device.makeComputePipelineState(function: #require(device.makeLibrary(source: source, options: nil).makeFunction(name: "measure"))), points = Self.points.map { SIMD4($0, 0) }, n = points.count
+        let pipeline = try device.makeComputePipelineState(function: #require(device.makeLibrary(source: source, options: nil).makeFunction(name: "measure"))), points = points.map { SIMD4($0, 0) }, n = points.count
         let input = try #require(device.makeBuffer(bytes: points, length: 16 * n)), values = try #require(device.makeBuffer(bytes: f.values, length: 4 * f.values.count)), out = try #require(device.makeBuffer(length: 16 * n))
         let command = try #require(device.makeCommandQueue()?.makeCommandBuffer()), encoder = try #require(command.makeComputeCommandEncoder())
         encoder.setComputePipelineState(pipeline); for (i, b) in [input, values, out].enumerated() { encoder.setBuffer(b, offset: 0, index: i) }
@@ -159,7 +160,7 @@ struct FormulaStepsTests {
         let painter = StepPainter.shared; guard let device = painter.device else { return }
         let side = 320, folder = ProcessInfo.processInfo.environment["STEP_PICTURES"], queue = try #require(device.makeCommandQueue())
         for type in Self.types {
-            #expect(await painter.prepare(type), "\(type)")
+            #expect(await painter.prepare(try #require(SteppedFormula(Self.settings(type)))), "\(type)")
             let steps = FormulaStepsMode.shared.limited(try #require(SteppedFormula(Self.settings(type))), true), room = steps.room(seed: .own), n = Double(steps.kinds.count)
             for place in [0, 0.35, 1, 2, n, 2 * n, Double(steps.count)] {
                 for view in [StepLook.View.solid(StepCamera()), .cut(0, through: .zero), .cut(1, through: .zero), .cut(2, through: .zero)] {
@@ -204,5 +205,96 @@ struct FormulaStepsTests {
                 agree(pairs, within: 1e-3, "\(kind), amount \(op.strength), option \(op.p2)")
             }
         }
+    }
+
+    // MARK: - The scene's own transformations
+
+    private static func op(_ kind: SpaceWarpKind, _ change: (inout SpaceWarpOpValue) -> Void = { _ in }) -> SpaceWarpOpValue { var op = SpaceWarpOpValue(kind: kind); change(&op); return op }
+    private static func group(_ ops: [SpaceWarpOpValue], _ rounds: Int, _ mode: SpaceWarpGroupMode = .repeatOutput) -> [SpaceWarpOpValue] {
+        let id = UUID(); return ops.map { var op = $0; op.groupID = id; op.groupIterations = rounds; op.groupMode = mode; return op }
+    }
+    private static let stacks: [(String, [SpaceWarpOpValue])] = SpaceWarpKind.allCases.map { ("\($0)", [op($0)]) } + SpaceWarpKind.allCases.filter { $0.toggle != nil }.map { ("\($0), option", [op($0) { $0.p2 = 1 }]) } + [
+        ("coxeter, solid", [op(.coxeter) { $0.p1 = 5; $0.p2 = 3; $0.axis.z = 0.4 }]), ("coxeter, honeycomb", [op(.coxeter) { $0.p1 = 4; $0.p2 = 3; $0.axis.x = 4 }]),
+        ("whole Möbius", [.generalMobius(SpaceWarpMobiusValue()), op(.translate) { $0.axis = SIMD3(0.3, -0.2, 0.1) }]),
+        ("a few", [op(.twist) { $0.strength = 0.5 }, op(.boxFold) { $0.p1 = 0.7; $0.strength = 0.6 }, op(.scale) { $0.strength = 1.7 }, op(.rotate) { $0.strength = 35 }]),
+        ("a Menger sponge", group([op(.mengerFold), op(.scale) { $0.strength = 3 }, op(.translate) { $0.axis = SIMD3(repeating: -2) }, op(.planeFold) { $0.axis = SIMD3(0, 0, 1); $0.p1 = -1 }], 3)),
+        ("a Mandelbox", [op(.translate) { $0.axis = SIMD3(0.2, 0, 0) }] + group([op(.boxFold), op(.sphereFold) { $0.p1 = 0.5; $0.p2 = 1 }, op(.scale) { $0.strength = 2 }], 3, .mandelboxRecurrence) + [op(.scale) { $0.strength = 0.5 }]),
+        ("steps that add the start", [op(.scale) { $0.strength = 0.8 }, op(.mandelboxStep), op(.mandelbulbStep)] + group([op(.mandelboxStep)], 2)),
+    ]
+
+    @Test("Transformations bring a point where the scene's shader does, whole and partway")
+    func ownSteps() async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let formula = try FormulaFile(data: FormulaStepsShader.file(.menger)).formula(), input = TransformGroupGrid.input.enumerated().filter { $0.offset % 5 == 0 }.map(\.element)
+        for (name, stack) in Self.stacks {
+            let steps = TransformSteps(stack), n = Double(steps.steps.count), all = try #require(SteppedFormula(type: .menger, values: [Float](repeating: 1, count: 16), passes: 2, before: steps)); #expect(n > 0, "\(name)")
+            for place in Set([0, 0.3, 1, n - 0.6, n]) {
+                let f = TransformStepsShader.wrapped(formula, steps, at: place), drawn = try measured(f, device, as: "\(f.function)_carried(at[i].xyz, v)", at: input)
+                let told = input.map { all.point(SIMD3<Double>($0), after: place) }
+                for k in 0..<3 { agree(zip(told, drawn).map { ($0.place[k], Double($1[k])) }, within: 3e-3, "\(name) at \(place) of \(n), \(["X", "Y", "Z"][k])") }
+                // The shader may move more carefully than the space is stretched, never less so. Two kinds only guess, as in the app.
+                if name != "ringWrap", !name.contains("andelbulb"), name != "steps that add the start", place == n { let short = zip(told, drawn).filter { Double($1.w) < 0.98 * $0.stretch }.count; #expect(short <= input.count / 50, "\(name): \(short) stretch more than the shader says") }
+                if place == n {
+                    let grid = try #require(await TransformGroupPreviewRenderer.shared.grid(for: .stack(stack), cacheable: false)), app = grid.result.enumerated().filter { $0.offset % 5 == 0 }.map(\.element)
+                    for k in 0..<3 { agree(zip(drawn, app).map { (Double($0[k]), Double($1[k])) }, within: 3e-3, "\(name) in the app, \(["X", "Y", "Z"][k])") }
+                }
+            }
+        }
+    }
+
+    @Test("Plain solids are measured as the scene's shader does")
+    func solids() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let file = try FormulaFile(data: FormulaStepsShader.file(.constructionPrimitive))
+        for kind in FractalPrimitiveKind.allCases {
+            let drawn = try measured(file.formula([0: Float(kind.selector), 1: 0.9, 2: 0.3], iterations: 0), device)
+            agree(zip(drawn, Self.points).map { (Double($0.x), SteppedFormula.solid(kind.selector, Double(Float(0.9)), Double(Float(0.3)), SIMD3<Double>($1))) }, within: 1e-3, "\(kind)")
+        }
+    }
+
+    private static func with(_ stack: [SpaceWarpOpValue], _ settings: RenderSettingsSnapshot) -> RenderSettingsSnapshot { var s = settings; s.warpSteps = stack; return s }
+
+    @Test("Transformations play first and the formula after them, for one distance")
+    func sequence() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let trial = try EngineTrial(device: device); trial.stepped = FormulaStepping.stepper()
+        let stack = [Self.op(.rotate) { $0.strength = 30 }, Self.op(.boxFold) { $0.p1 = 1.1 }, Self.op(.scale) { $0.strength = 1.4 }]
+        for type in Self.types + [.constructionPrimitive] {
+            let settings = Self.with(stack, Self.settings(type)), steps = try #require(SteppedFormula(settings), "\(type)"); #expect(steps.lead == 3)
+            #expect(steps.words(at: 0).title == SpaceWarpKind.rotate.displayName && steps.transformation(2)?.kind == .scale && steps.kind(2) == nil)
+            if type != .constructionPrimitive { #expect(steps.transformation(3) == nil && steps.inPass(3) == 0) }
+            for place in [0, 0.4, 1, 2.3, 3, 3.4, Double(steps.count)] where place <= Double(steps.count) {
+                var stepping = FormulaStepping(); stepping.place = place
+                let drawn = try measured(formula(settings, trial, stepping), device), told = Self.points.map { steps.distance(steps.point(SIMD3<Double>($0), after: place), after: place) }
+                agree(zip(drawn, told).map { (Double($0.x), $1) }, within: 6e-3, "\(type) at \(place)")
+            }
+        }
+        #expect(SteppedFormula(Self.settings(.constructionPrimitive)) == nil)
+    }
+
+    @Test("The page draws scenes with transformations")
+    func ownPictures() async throws {
+        let painter = StepPainter.shared; guard let device = painter.device else { return }
+        let side = 320, folder = ProcessInfo.processInfo.environment["STEP_PICTURES"], queue = try #require(device.makeCommandQueue())
+        let stack = [Self.op(.twist) { $0.strength = 0.4 }, Self.op(.kaleidoscope), Self.op(.translate) { $0.axis = SIMD3(-0.6, 0, 0) }]
+        for (name, type, stack) in [("kleinian", FractalModelType.kleinian, stack), ("solid", .constructionPrimitive, stack)] + Self.stacks.suffix(3).map({ ($0.0, .constructionPrimitive, $0.1) }) {
+            let steps = FormulaStepsMode.shared.limited(try #require(SteppedFormula(Self.with(stack, Self.settings(type)))), true), room = steps.room(seed: .own); #expect(await painter.prepare(steps), "\(name)")
+            for place in [0, 0.5, Double(steps.lead), Double(steps.count)] {
+                for view in [StepLook.View.solid(StepCamera()), .cut(1, through: .zero)] {
+                    let bytes = try drawn(StepLook(steps: steps, position: place, seed: .own, room: room, view: view, size: CGSize(width: side, height: side)), side, queue)
+                    #expect(Set(bytes).count > 20 || isAllInside(steps, place, view, room), "\(name) at \(place), \(view)")
+                    if let folder { let shot = if case .cut = view { "cut" } else { "solid" }; try Data(bytes).write(to: URL(fileURLWithPath: folder).appending(path: "own-\(name)-\(place)-\(shot).bgra")) }
+                }
+            }
+        }
+    }
+
+    @Test("A card shows the point as the transformations above leave it")
+    func arriving() {
+        let move = Self.op(.translate) { $0.axis = SIMD3(1, 0, 0) }, grow = Self.op(.scale) { $0.strength = 2 }, off = Self.op(.scale) { $0.strength = 5; $0.isEnabled = false }, step = Self.op(.mandelboxStep)
+        let stack = [move, off, grow] + Self.group([step], 2), from = SIMD3(0.5, 0.25, 0)
+        func at(_ op: SpaceWarpOpValue) -> SIMD3<Double> { TransformSteps.arriving(at: op.id, in: stack, from: from).place }
+        #expect(at(move) == from && at(off) == SIMD3(1.5, 0.25, 0) && at(grow) == SIMD3(1.5, 0.25, 0) && at(step) == SIMD3(3, 0.5, 0))
+        #expect(TransformSteps.arriving(at: step.id, in: stack, from: from).start == SIMD3(3, 0.5, 0) && TransformSteps(stack).steps.count == 4)
     }
 }

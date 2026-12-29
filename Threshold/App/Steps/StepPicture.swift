@@ -35,8 +35,7 @@ struct StepLook: Equatable {
         case .cut(let n, let point): let c = Self.cuts[n]; all[4] = four(axis(c.z) * point[c.z]); all[5] = four(axis(c.x)); all[6] = four(axis(c.y))
         }
         all[7] = SIMD4(Float(size.width), Float(size.height), Float(room), Float(Self.wide * room))
-        // Between two steps, and from another shape, the distance is only nearly one.
-        all[8] = SIMD4(Float(StepCamera.lens), position == position.rounded() && seed == .own ? 1 : 0.6, 0, 0)
+        all[8] = SIMD4(Float(StepCamera.lens), steps.isExact(at: position, seed: seed) ? 1 : 0.6, 0, 0)
         return all
     }
 }
@@ -47,22 +46,25 @@ struct StepLook: Equatable {
     let device = MTLCreateSystemDefaultDevice()
     private lazy var queue = device?.makeCommandQueue()
     private struct Kit { let file: FormulaFile, solid, cut: MTLRenderPipelineState }
-    private var kits: [FractalModelType: Kit] = [:], building: [FractalModelType: Task<Void, Never>] = [:]
+    /// What a program is made for: a formula, and the kinds of transformations before it.
+    struct Program: Hashable { let type: FractalModelType, kinds: Int32 }
+    private var kits: [Program: Kit] = [:], building: [Program: Task<Void, Never>] = [:]
 
-    /// Compiles what a formula's pictures take, once. False when that does not work.
-    func prepare(_ type: FractalModelType) async -> Bool {
-        if kits[type] != nil { return true }
-        if building[type] == nil {
-            building[type] = Task {
-                do { kits[type] = try await Self.kit(type, device) } catch { print("Step by Step has no picture: \(error)") }
+    /// Compiles what a scene's pictures take, once. False when that does not work.
+    func prepare(_ steps: SteppedFormula) async -> Bool {
+        let program = steps.program
+        if kits[program] != nil { return true }
+        if building[program] == nil {
+            building[program] = Task {
+                do { kits[program] = try await Self.kit(steps, device) } catch { print("Step by Step has no picture: \(error)") }
             }
         }
-        await building[type]?.value; return kits[type] != nil
+        await building[program]?.value; return kits[program] != nil
     }
-    private nonisolated static func kit(_ type: FractalModelType, _ device: MTLDevice?) async throws -> Kit {
+    private nonisolated static func kit(_ steps: SteppedFormula, _ device: MTLDevice?) async throws -> Kit {
         guard let device else { throw CancellationError() }
-        let file = try FormulaFile(data: FormulaStepsShader.file(type)), f = file.formula()
-        let library = try await device.makeLibrary(source: FormulaStepsShader.pictures(function: f.function, prelude: f.prelude, source: f.source), options: nil)
+        let file = try FormulaFile(data: FormulaStepsShader.file(steps.type)), own = file.formula(), f = TransformStepsShader.wrapped(own, steps.before, at: 0)
+        let library = try await device.makeLibrary(source: FormulaStepsShader.pictures(function: own.function, wrapper: steps.lead == 0 ? nil : f.function, prelude: f.prelude, source: f.source), options: nil)
         func pipeline(_ name: String) throws -> MTLRenderPipelineState {
             let about = MTLRenderPipelineDescriptor(); about.vertexFunction = library.makeFunction(name: "corner"); about.fragmentFunction = library.makeFunction(name: name)
             about.colorAttachments[0].pixelFormat = .bgra8Unorm; return try device.makeRenderPipelineState(descriptor: about)
@@ -71,20 +73,23 @@ struct StepLook: Equatable {
     }
 
     func draw(_ look: StepLook, into pass: MTLRenderPassDescriptor, to command: MTLCommandBuffer) {
-        guard let kit = kits[look.steps.type], let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
+        guard let kit = kits[look.steps.program], let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
         let steps = look.steps, turn = steps.turn.map { simd_quatf(vector: SIMD4<Float>(simd_quatd($0).vector)) }
-        let values = kit.file.formula(Dictionary(uniqueKeysWithValues: steps.p.enumerated().map { ($0, Float($1)) }), iterations: steps.code(at: look.position, seed: look.seed), turn: turn).values, numbers = look.numbers
+        let formula = kit.file.formula(Dictionary(uniqueKeysWithValues: steps.p.enumerated().map { ($0, Float($1)) }), iterations: steps.code(at: look.position, seed: look.seed), turn: turn)
+        let values = TransformStepsShader.wrapped(formula, steps.before, at: look.position).values, numbers = look.numbers
         if case .solid = look.view { encoder.setRenderPipelineState(kit.solid) } else { encoder.setRenderPipelineState(kit.cut) }
         encoder.setFragmentBytes(values, length: 4 * values.count, index: 0); encoder.setFragmentBytes(numbers, length: 16 * numbers.count, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3); encoder.endEncoding()
     }
     func draw(_ look: StepLook, in view: MTKView) {
-        guard kits[look.steps.type] != nil, let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable, let command = queue?.makeCommandBuffer() else { return }
+        guard kits[look.steps.program] != nil, let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable, let command = queue?.makeCommandBuffer() else { return }
         draw(look, into: pass, to: command); command.commit()
         // Together with the page's own layout, so that a new size and the lines over the picture come at the same moment.
         command.waitUntilScheduled(); drawable.present()
     }
 }
+
+extension SteppedFormula { var program: StepPainter.Program { .init(type: type, kinds: before.kinds) } }
 
 #if os(macOS)
 private typealias PlatformViewRepresentable = NSViewRepresentable
@@ -145,7 +150,7 @@ struct StepPicture: View {
             }
         }
         .allowsHitTesting(false)
-        .task(id: look.steps.type) { isReady = nil; isReady = await StepPainter.shared.prepare(look.steps.type) }
+        .task(id: look.steps.program) { isReady = nil; isReady = await StepPainter.shared.prepare(look.steps) }
         .task(id: look) { isSharp = false; try? await Task.sleep(for: .milliseconds(150)); if !Task.isCancelled { isSharp = true } }
     }
     private func sized(_ size: CGSize) -> StepLook { var l = look; l.size = size; return l }

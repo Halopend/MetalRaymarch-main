@@ -25,7 +25,8 @@ struct FormulaStepping: Sendable {
             guard let now = current, let steps = SteppedFormula(settings) else { return nil }
             let file = try files[steps.type] ?? FormulaFile(data: FormulaStepsShader.file(steps.type)), position = now.position(of: steps); files[steps.type] = file
             // Between two steps, and from another shape, the distance is only nearly one.
-            return .init(formula: file, iterations: steps.code(at: position, seed: now.seed), step: position != position.rounded(.down) || now.seed != .own ? 0.6 : 1)
+            return .init(formula: file, iterations: steps.code(at: position, seed: now.seed), step: steps.isExact(at: position, seed: now.seed) ? 1 : 0.6,
+                         wrap: steps.lead == 0 ? nil : { TransformStepsShader.wrapped($0, steps.before, at: position) })
         }
     }
 }

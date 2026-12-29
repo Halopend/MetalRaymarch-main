@@ -33,7 +33,7 @@ struct StepInk {
         line((before + [at(now.place)]).filter { $0 != nil }, Self.point.opacity(0.7), 1.5, dash: [4, 4])
         if let p = at(from) { circle(p, 5, Self.point, 2) }
         guard let p = at(now.place) else { return }
-        dot(p, 6, Self.point); if now.w > 1.05 { text("×\(now.w < 1e4 ? now.w.formatted(.number.precision(.fractionLength(now.w < 100 ? 1 : 0))) : now.w.formatted(.number.notation(.scientific).precision(.fractionLength(0))))", CGPoint(x: p.x + 11, y: p.y), Self.point) }
+        dot(p, 6, Self.point); if now.magnified > 1.05 { let w = now.magnified; text("×\(w < 1e4 ? w.formatted(.number.precision(.fractionLength(w < 100 ? 1 : 0))) : w.formatted(.number.notation(.scientific).precision(.fractionLength(0))))", CGPoint(x: p.x + 11, y: p.y), Self.point) }
     }
 }
 
@@ -73,7 +73,7 @@ struct StepSolidView: View {
         func radius(_ outline: Double) -> Double { simd_length(eye.at) * outline / (focus * focus + outline * outline).squareRoot() }
     }
     private func handles() -> [(wall: StepGrip.Wall, at: SIMD3<Double>)] {
-        guard steps.ball != nil else { return [] }
+        guard steps.ballInSight != nil else { return [] }
         let middle = SIMD3((0..<3).map { (steps.wall($0, false) + steps.wall($0, true)) / 2 })
         return (0..<3).flatMap { k in [false, true].map { high in var v = middle; v[k] = steps.wall(k, high); return (StepGrip.Wall(axis: k, isHigh: high), v) } }
     }
@@ -143,7 +143,7 @@ struct StepSolidView: View {
         #endif
         let walls = handles().compactMap { h in lens.at(h.at).map { (h.wall, hypot($0.x - p.x, $0.y - p.y)) } }
         if let best = walls.min(by: { $0.1 < $1.1 }), best.1 < near { return .walls([best.0]) }
-        if let r = steps.ball, let o = lens.outline(r), abs(hypot(p.x - lens.size.width / 2, p.y - lens.size.height / 2) - o) < near * 0.7 { return .ball }
+        if let r = steps.ballInSight, let o = lens.outline(r), abs(hypot(p.x - lens.size.width / 2, p.y - lens.size.height / 2) - o) < near * 0.7 { return .ball }
         return nil
     }
     /// Follows a ray to the shape, on this side.
@@ -159,9 +159,9 @@ struct StepSolidView: View {
     }
 
     private func draw(_ ink: StepInk, _ lens: Lens, _ position: Double) {
-        let kind = steps.shown(at: position).map { steps.kinds[$0 % steps.kinds.count] }, isLoud = showsFolds || grip != nil
+        let kind = steps.kind(steps.shown(at: position)), isLoud = showsFolds || grip != nil
         if showsFolds { folds(ink, lens, position) }
-        if steps.ball != nil {
+        if steps.ballInSight != nil {
             let (low, high) = steps.walls, isLit = kind == .box || isLoud, color = StepInk.box.opacity(isLit ? 0.95 : 0.45)
             for k in 0..<3 {
                 let i = (k + 1) % 3, j = (k + 2) % 3
@@ -169,10 +169,10 @@ struct StepSolidView: View {
             }
         }
         let isBall = kind == .ball || kind == .power || isLoud
-        for r in steps.balls {
+        for r in steps.ballsInSight {
             for (i, j) in [(0, 1), (0, 2), (1, 2)] { ink.line((0..<72).map { let a = Double($0) / 36 * .pi; var v = SIMD3<Double>.zero; v[i] = r * cos(a); v[j] = r * sin(a); return lens.at(v) }, StepInk.ball.opacity(isBall ? 0.7 : 0.3), 1, closed: true) }
         }
-        if let r = steps.ball, let o = lens.outline(r) {
+        if let r = steps.ballInSight, let o = lens.outline(r) {
             let c = CGPoint(x: lens.size.width / 2, y: lens.size.height / 2), isHeld = grip == .ball
             ink.circle(c, o, StepInk.ball, isHeld ? 4 : 2); ink.dot(CGPoint(x: c.x + o * 0.7071, y: c.y - o * 0.7071), isHeld ? 8 : 6, StepInk.ball)
         }
@@ -184,7 +184,7 @@ struct StepSolidView: View {
         let n = 11, half = 0.85 * room, middle = simd_length(lens.eye.at); var all: [(at: CGPoint, far: Double, w: Double)] = []
         for i in 0..<n * n * n {
             let v = SIMD3(Double(i % n), Double(i / n % n), Double(i / n / n)) / Double(n - 1) * 2 - 1, to = steps.point(v * half, after: position)
-            if let p = lens.at(to.place), p.x > -9, p.y > -9, p.x < lens.size.width + 9, p.y < lens.size.height + 9 { all.append((p, lens.depth(to.place), to.w)) }
+            if let p = lens.at(to.place), p.x > -9, p.y > -9, p.x < lens.size.width + 9, p.y < lens.size.height + 9 { all.append((p, lens.depth(to.place), to.magnified)) }
         }
         for (p, d, w) in all.sorted(by: { $0.far > $1.far }) {
             let s = middle / d, r = min(max(2.2 * s, 0.8), 6); ink.context.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)), with: .color(StepInk.tint(w).opacity(min(max(0.75 * s * s, 0.12), 1))))
@@ -235,7 +235,7 @@ struct StepCutView: View {
     static func name(_ cut: Int) -> String { [String(localized: "Cut across X and Y"), String(localized: "Cut across X and Z"), String(localized: "Cut across Y and Z")][cut] }
 
     private func grip(_ v: SIMD2<Double>, _ unit: Double) -> StepGrip? {
-        guard let r = steps.ball else { return nil }
+        guard let r = steps.ballInSight else { return nil }
         #if os(macOS)
         let near = 9 / unit
         #else
@@ -255,9 +255,9 @@ struct StepCutView: View {
     }
 
     private func draw(_ ink: StepInk, _ size: CGSize, _ unit: Double, _ position: Double) {
-        let (a, b) = axes, middle = CGPoint(x: size.width / 2, y: size.height / 2), kind = steps.shown(at: position).map { steps.kinds[$0 % steps.kinds.count] }
+        let (a, b) = axes, middle = CGPoint(x: size.width / 2, y: size.height / 2), kind = steps.kind(steps.shown(at: position))
         func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: middle.x + x * unit, y: middle.y - y * unit) }
-        if steps.ball != nil {
+        if steps.ballInSight != nil {
             let (low, high) = steps.walls, l = low[a], r = high[a], d = low[b], u = high[b], far = 4 * room
             ink.line([at(l, d), at(r, d), at(r, u), at(l, u)], StepInk.box, 2, closed: true)
             // The mirrors go on past the corners of the box.
@@ -267,8 +267,8 @@ struct StepCutView: View {
                 ink.context.fill(square, with: .color(StepInk.box)); ink.context.stroke(square, with: .color(StepInk.edge), lineWidth: 1.5)
             } }
         }
-        if kind == .mirror { for (x, y) in [(0, room), (room, 0), (room, room), (room, -room)] as [(Double, Double)] { ink.line([at(-2 * x, -2 * y), at(2 * x, 2 * y)], StepInk.box.opacity(0.6), 1, dash: [5, 5]) } }
-        for r in steps.balls { ink.circle(middle, r * unit, StepInk.ball.opacity(r == steps.ball || kind == .power ? 1 : 0.45), r == steps.ball ? (grip == .ball ? 4 : 2) : 1.2) }
+        if kind == .mirror, steps.lead == 0 { for (x, y) in [(0, room), (room, 0), (room, room), (room, -room)] as [(Double, Double)] { ink.line([at(-2 * x, -2 * y), at(2 * x, 2 * y)], StepInk.box.opacity(0.6), 1, dash: [5, 5]) } }
+        for r in steps.ballsInSight { ink.circle(middle, r * unit, StepInk.ball.opacity(r == steps.ball || kind == .power ? 1 : 0.45), r == steps.ball ? (grip == .ball ? 4 : 2) : 1.2) }
         ink.trail(steps, mode.point, position) { at($0[a], $0[b]) }
         ink.text("XYZ".map(String.init)[a] + " →", CGPoint(x: size.width - 8, y: size.height - 12), .white.opacity(0.85), anchor: .trailing); ink.text("↑ " + "XYZ".map(String.init)[b], CGPoint(x: 8, y: 12), .white.opacity(0.85))
     }

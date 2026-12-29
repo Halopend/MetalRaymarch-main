@@ -18,13 +18,15 @@ extension FormulaStepKind {
 extension ControlStateStore {
     /// The open scene's formula as steps, with the values its sliders show. Nil when it is not one that can be taken apart.
     func steppedFormula(_ settings: RenderSettingsSnapshot) -> SteppedFormula? {
+        // The transformations are not observed one by one, only that some of them changed.
+        _ = spaceWarpPreviewRevision; _ = spaceWarpStructureRevision
         guard fractalType == settings.fractalType, var steps = SteppedFormula(settings) else { return nil }
         for (i, node) in ParameterNodeRegistry.shared.formulaBatch(for: fractalType).nodeByFormulaIndex where steps.p.indices.contains(i) {
             steps.p[i] = Double(node.readValue(self))
         }
         if fractalType == .mandelbox { steps.p[3] = Double(fractalScale) }
         // Some values decide which steps there are.
-        return SteppedFormula(type: steps.type, values: steps.p.map(Float.init), turn: steps.turn.map { m in simd_float3x3(SIMD3<Float>(m[0]), SIMD3<Float>(m[1]), SIMD3<Float>(m[2])) }, passes: steps.passes)
+        return SteppedFormula(type: steps.type, values: steps.p.map(Float.init), turn: steps.turn.map { m in simd_float3x3(SIMD3<Float>(m[0]), SIMD3<Float>(m[1]), SIMD3<Float>(m[2])) }, passes: steps.passes, before: TransformSteps(spaceWarpStack))
     }
 
     func setFormulaValue(_ i: Int, _ value: Double) {
@@ -42,7 +44,7 @@ extension ControlStateStore {
 private struct StepUnsupported: View {
     var body: some View {
         let names = FractalModelType.allCases.filter { SteppedFormula.types.contains($0) }.map(\.displayName).formatted(.list(type: .and))
-        Text("This works with the app’s own formulas: \(names). Open a scene that uses one of them.").foregroundStyle(.secondary)
+        Text("This works with the app’s own formulas: \(names). It also works with a plain solid that has transformations. Open a scene that uses one of them.").foregroundStyle(.secondary)
     }
 }
 
@@ -77,7 +79,7 @@ struct FormulaStepsWorkspace: View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(cache.fractalType.displayName).font(.title2.weight(.semibold)).lineLimit(1)
+                    Text(steps?.title ?? cache.fractalType.displayName).font(.title2.weight(.semibold)).lineLimit(1)
                     if let scene = appModel.activeResetPreset?.name, !scene.hasPrefix("__") { Text(scene).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer()
@@ -140,7 +142,7 @@ struct FormulaStepsWorkspace: View {
     private func write(_ values: [Int: Double]) { for (i, value) in values { cache.setFormulaValue(i, value) } }
 
     @ViewBuilder private func controls(_ steps: SteppedFormula, isWide: Bool) -> some View {
-        Text(steps.ball == nil ? "This formula has no box to drag. Its numbers are in the graphs." : "Drag the walls of the yellow box and the blue sphere, here or in the flat cuts.").font(.caption).foregroundStyle(.secondary)
+        Text(steps.lead > 0 ? "Your transformations come first, then the formula. Their numbers are in the graphs." : steps.ball == nil ? "This formula has no box to drag. Its numbers are in the graphs." : "Drag the walls of the yellow box and the blue sphere, here or in the flat cuts.").font(.caption).foregroundStyle(.secondary)
         StepBar(steps: steps)
         StepTransport(steps: steps, showsSeeds: true)
         StepWords(steps: steps, shown: steps.shown(at: min(mode.position, Double(steps.count)))).frame(minHeight: isWide ? 66 : nil, alignment: .top)
@@ -170,16 +172,33 @@ extension SteppedFormula {
     func shown(at position: Double) -> Int? { position <= 0 ? nil : min(Int(position.rounded(.up)) - 1, count - 1) }
 }
 
+extension SteppedFormula {
+    static let ownTint = Color(red: 0.55, green: 0.84, blue: 0.55)
+    func tint(_ i: Int) -> Color { kind(i)?.tint ?? Self.ownTint }
+    /// What is behind the transformations.
+    var title: String { solid?.name.localizedDisplay ?? type.displayName }
+    var solid: FractalPrimitiveKind? { type == .constructionPrimitive ? FractalPrimitiveKind(rawSelector: Float(p[0])) : nil }
+    func words(at i: Int) -> (title: String, text: String) {
+        if let op = transformation(i) { return (op.kind.displayName, op.displayTagline) }
+        return words(kinds[(i - lead) % kinds.count], again: i - lead >= kinds.count)
+    }
+    /// Which round of its group or of the formula a step is in. Nil for a transformation that is done once.
+    func round(_ i: Int) -> (at: Int, of: Int)? {
+        if i >= lead { return ((i - lead) / kinds.count + 1, passes) }
+        let step = before.steps[i]; return step.rounds > 1 ? (step.round + 1, step.rounds) : nil
+    }
+}
+
 /// Which step this is, and what it does.
 struct StepWords: View {
     let steps: SteppedFormula, shown: Int?
 
     var body: some View {
-        let n = steps.kinds.count, words = shown.map { steps.words(steps.kinds[$0 % n], again: $0 >= n) }
+        let words = shown.map { steps.words(at: $0) }
         VStack(alignment: .leading, spacing: 3) {
-            Text(words?.title ?? String(localized: "The Starting Shape")).font(.title3.weight(.semibold)).foregroundStyle(shown.map { steps.kinds[$0 % n].tint } ?? FormulaStepKind.startTint)
+            Text(words?.title ?? String(localized: "The Starting Shape")).font(.title3.weight(.semibold)).foregroundStyle(shown.map { steps.tint($0) } ?? FormulaStepKind.startTint)
             Text(words?.text ?? steps.start).fixedSize(horizontal: false, vertical: true)
-            if let shown { Text("Round \(shown / n + 1) of \(steps.passes)").font(.callout.monospacedDigit()).foregroundStyle(.secondary) }
+            if let round = shown.flatMap({ steps.round($0) }) { Text("Round \(round.at) of \(round.of)").font(.callout.monospacedDigit()).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -198,7 +217,7 @@ struct StepBar: View {
                 let one = box.size.width / Double(count + 1), gap = one > 8 ? 3.0 : one > 4 ? 1 : 0
                 Canvas { context, size in
                     for i in 0...count {
-                        let tint = i == 0 ? FormulaStepKind.startTint : steps.kinds[(i - 1) % steps.kinds.count].tint, isNow = i == (shown.map { $0 + 1 } ?? 0)
+                        let tint = i == 0 ? FormulaStepKind.startTint : steps.tint(i - 1), isNow = i == (shown.map { $0 + 1 } ?? 0)
                         let piece = CGRect(x: Double(i) * one, y: 0, width: max(one - gap, 0.5), height: size.height)
                         context.fill(Path(roundedRect: piece, cornerRadius: min(5, gap * 2)), with: .color(tint.opacity(isNow ? 1 : Double(i) < position ? 0.6 : 0.25)))
                         if one > 20 { context.draw(Text(i == 0 ? "·" : "\(i)").font(.callout.weight(isNow ? .bold : .regular)).foregroundStyle(isNow ? Color.black : .white), at: CGPoint(x: piece.midX, y: piece.midY)) }

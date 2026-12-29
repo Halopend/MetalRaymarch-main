@@ -12,7 +12,8 @@ enum FormulaSeed: Int, CaseIterable, Identifiable, Sendable {
     var id: Int { rawValue }
 }
 
-/// A built-in fractal taken apart: a starting shape, and a few steps that repeat. This side follows one point through the steps,
+/// A scene taken apart: its own transformations, then a built-in fractal's starting shape and the few steps that repeat, or only
+/// a plain solid. This side follows one point through the steps,
 /// for the graphs and the numbers. The shader in FormulaStepsShader.swift does the same for the picture; keep the two alike.
 struct SteppedFormula: Sendable, Equatable {
     static let types: Set<FractalModelType> = [.kleinian, .theliPseudoKleinian, .mandelbox, .menger, .mengerSphere, .octahedron, .mandelbulb, .quaternionJulia]
@@ -23,18 +24,30 @@ struct SteppedFormula: Sendable, Equatable {
     /// Turned by this in every pass.
     var turn: simd_double3x3?
     var passes: Int
-    /// The steps of one pass, in order.
+    /// The steps of one pass, in order. A plain solid has none.
     let kinds: [FormulaStepKind]
-    var count: Int { passes * kinds.count }
+    /// The scene's own transformations, which come first.
+    let before: TransformSteps
+    /// How many steps come before the formula's.
+    var lead: Int { before.steps.count }
+    var count: Int { lead + passes * kinds.count }
+    /// Which step of a pass one of all the steps is. Nil for a transformation.
+    func inPass(_ i: Int?) -> Int? { i.flatMap { $0 < lead ? nil : ($0 - lead) % kinds.count } }
+    func kind(_ i: Int?) -> FormulaStepKind? { inPass(i).map { kinds[$0] } }
+    func transformation(_ i: Int?) -> SpaceWarpOpValue? { i.flatMap { $0 < lead ? before.ops[before.steps[$0].op] : nil } }
 
-    init?(type: FractalModelType, values: [Float], turn: simd_float3x3? = nil, passes: Int) {
-        guard Self.types.contains(type), values.count == 16 else { return nil }
+    init?(type: FractalModelType, values: [Float], turn: simd_float3x3? = nil, passes: Int, before: TransformSteps = .none) {
+        // A plain solid is only of interest behind transformations. A hollow one is not drawn here.
+        let isSolid = type == .constructionPrimitive
+        guard isSolid || Self.types.contains(type), values.count == 16, !isSolid || !before.steps.isEmpty && values[3] <= 0.5 && FractalPrimitiveKind(rawSelector: values[0]) != nil else { return nil }
+        self.before = before
         // The shader gets the place among the steps in eleven bits and a fraction.
-        self.type = type; p = values.map(Double.init); self.passes = min(max(passes, 1), 50)
+        self.type = type; p = values.map(Double.init); self.passes = isSolid ? 0 : min(max(passes, 1), 50)
         // The Mandelbox and the Quaternion Julia have no turn in their passes.
         self.turn = type == .mandelbox || type == .quaternionJulia ? nil : turn.map { m in simd_double3x3(SIMD3<Double>(m[0]), SIMD3<Double>(m[1]), SIMD3<Double>(m[2])) }
         let turns: [FormulaStepKind] = self.turn == nil ? [] : [.turn]
         kinds = switch type {
+        case .constructionPrimitive: []
         case .kleinian: turns + [.box, .ball]
         case .theliPseudoKleinian: turns + [.box, .ball] + (p[4] != 0 || p[5] != 0 || p[6] != 0 ? [.shift] : [])
         case .mandelbox: [.box, .ball] + (p[4] > 0 ? [.press] : []) + [.grow]
@@ -46,7 +59,8 @@ struct SteppedFormula: Sendable, Equatable {
 
     init?(_ settings: RenderSettingsSnapshot) {
         let turns = settings.formulaParams.rotationFlags & UInt32(FormulaRotationFlagRot1NonIdentity) != 0
-        self.init(type: settings.fractalType, values: Self.values(settings), turn: turns ? settings.formulaParams.rotMatrix1 : nil, passes: max(settings.fractalIterations, 2))
+        if settings.fractalType == .constructionPrimitive, settings.primitiveRepeats.first?.isEnabled == true { return nil }
+        self.init(type: settings.fractalType, values: Self.values(settings), turn: turns ? settings.formulaParams.rotMatrix1 : nil, passes: max(settings.fractalIterations, 2), before: TransformSteps(settings.warpSteps))
     }
 
     /// The app keeps a Mandelbox's numbers apart from other fractals'.
@@ -61,7 +75,12 @@ struct SteppedFormula: Sendable, Equatable {
     /// A point on its way: where it is, how much the space around it was magnified, and what some formulas also keep.
     struct Point: Sendable {
         var q: SIMD4<Double>, w = 1.0, near: Double, inverse = 1.0, isDone = false
-        let from: SIMD3<Double>
+        /// Where it began, and behind the scene's own transformations, where it came into the formula.
+        var from: SIMD3<Double>
+        struct Begun: Sendable { var place: SIMD3<Double>, stretch = 1.0 }
+        /// How much the transformations stretched the space around it, and where the group of them it is in began.
+        var stretch = 1.0, begun = Begun(place: .zero)
+        var magnified: Double { w * stretch }
         var place: SIMD3<Double> { get { SIMD3(q.x, q.y, q.z) } set { q = SIMD4(newValue, q.w) } }
         init(_ from: SIMD3<Double>, near: Double) { self.from = from; q = SIMD4(from, 0); self.near = near }
         mutating func grow(_ k: Double) { place *= k; w *= k }
@@ -84,7 +103,8 @@ struct SteppedFormula: Sendable, Equatable {
 
     /// Takes step `i`, or a share `f` of it. At 1 it is the engine's own step. In between is only for watching.
     func take(_ i: Int, _ f: Double = 1, _ z: inout Point) {
-        let kind = kinds[i % kinds.count]
+        if i < lead { before.take(i, f, &z); return }
+        let i = i - lead, kind = kinds[i % kinds.count]; if i == 0 { z.from = z.place }
         func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * f }
         // Some formulas let go of a point that got away, always at the start of a pass.
         if i % kinds.count == 0 {
@@ -162,10 +182,12 @@ struct SteppedFormula: Sendable, Equatable {
     }
 
     /// How many passes the picture is through at a place, the step under way counted as far as it has moved.
-    func passed(_ position: Double) -> Double { let whole = position.rounded(.down); return (whole + Self.ease(position - whole)) / Double(kinds.count) }
+    func passed(_ position: Double) -> Double { let position = max(position - Double(lead), 0), whole = position.rounded(.down); return (whole + Self.ease(position - whole)) / Double(max(kinds.count, 1)) }
 
-    /// The distance to the starting shape as the formula reckons it, back where the point began.
-    func distance(_ z: Point, after position: Double, seed: FormulaSeed = .own) -> Double {
+    /// The distance to the starting shape, back where the point began.
+    func distance(_ z: Point, after position: Double, seed: FormulaSeed = .own) -> Double { reckoned(z, after: position, seed: seed) / z.stretch }
+    /// The same as the formula reckons it, which knows nothing of the transformations before it.
+    private func reckoned(_ z: Point, after position: Double, seed: FormulaSeed) -> Double {
         let passed = passed(position)
         if seed != .own {
             let d = 0.6 * Self.distance(to: seed, z.place, size: seedSize) / max(z.w, 1e-16)
@@ -187,6 +209,7 @@ struct SteppedFormula: Sendable, Equatable {
             return r > p[1] ? min(d, r - p[1] * 0.9) : d
         case .quaternionJulia:
             let r2 = max(simd_length_squared(z.q), 1e-12); return 0.25 * r2.squareRoot() * log(r2) / max(z.w, 1e-16)
+        case .constructionPrimitive: return Self.solid(Int(p[0].rounded()), p[1], p[2], (turn ?? matrix_identity_double3x3) * z.place)
         default: return (r - 1) / z.w
         }
     }
@@ -205,6 +228,7 @@ struct SteppedFormula: Sendable, Equatable {
         case .kleinian: 1.25 * max(max(p[3], 0).squareRoot(), 0.4)
         case .theliPseudoKleinian: 1.25 * max(max(p[0], 0).squareRoot(), 0.4)
         case .mandelbox: max(abs(p[3] - 1), 0.05)
+        case .constructionPrimitive: max(p[1], 0.05)
         default: 1
         }
     }
@@ -241,6 +265,9 @@ struct SteppedFormula: Sendable, Equatable {
     /// The radius of the sphere fold that can be changed.
     var ball: Double? { switch type { case .kleinian: max(p[3], 0).squareRoot(); case .theliPseudoKleinian: max(p[0], 0).squareRoot(); case .mandelbox: p[2]; default: nil } }
     func moved(ball r: Double) -> [Int: Double] { let r = max(r, 0.02); return switch type { case .kleinian: [3: r * r]; case .theliPseudoKleinian: [0: r * r]; case .mandelbox: [2: r]; default: [:] } }
+    /// What can be drawn over the shape: behind transformations the box and the sphere are not where they look to be.
+    var ballInSight: Double? { lead == 0 ? ball : nil }
+    var ballsInSight: [Double] { lead == 0 ? balls : [] }
     /// The radii of every sphere its steps read.
     var balls: [Double] {
         switch type {
@@ -257,8 +284,8 @@ struct SteppedFormula: Sendable, Equatable {
     /// and are measured from outside along many lines.
     func room(seed: FormulaSeed) -> Double {
         if type == .kleinian || type == .theliPseudoKleinian { return 2.8 }
-        var far = 0.0; let turns = Double(kinds.count)
-        for position in Set([0, turns, 2 * turns, Double(count)]) where position <= Double(count) {
+        var far = 0.0; let turns = Double(kinds.count), first = Double(lead)
+        for position in lead > 0 ? Set([0, first, Double(count)]) : Set([0, turns, 2 * turns, Double(count)]) where position <= Double(count) {
             for k in 0..<48 {
                 let y = 1 - 2 * (Double(k) + 0.5) / 48, r = (1 - y * y).squareRoot(), a = Double(k) * 2.399723, d = SIMD3(r * cos(a), y, r * sin(a)); var x = 40.0
                 for _ in 0..<80 where x > 0.05 {
@@ -268,14 +295,19 @@ struct SteppedFormula: Sendable, Equatable {
                 }
             }
         }
-        return min(max(1.08 * far, 1.1), 30)
+        // Transformations can fill all of space, and then a piece of it has to do.
+        return min(max(1.08 * far, 1.1), lead > 0 ? 8 : 30)
     }
 
-    /// The place among the steps, and the starting shape, in the one whole number the engine hands a formula beside its own sixteen.
+    /// Whether a ray may move by the whole distance. Between two steps, from another shape and behind transformations, some of which
+    /// tear space, it is only nearly one.
+    func isExact(at position: Double, seed: FormulaSeed) -> Bool { position == position.rounded() && seed == .own && lead == 0 }
+
+    /// The place among the formula's steps, and the starting shape, in the one whole number the engine hands a formula beside its own sixteen.
     /// It stays below 2²⁴, up to which a Float holds every whole number.
     static let placesInStep = 2048, seedUnit = 1 << 20
     func code(at position: Double, seed: FormulaSeed) -> Int {
-        let held = min(max(position, 0), Double(count)), whole = Int(held)
-        return seed.rawValue * Self.seedUnit + min(whole * Self.placesInStep + Int((Self.ease(held - Double(whole)) * Double(Self.placesInStep)).rounded()), count * Self.placesInStep)
+        let own = count - lead, held = min(max(position - Double(lead), 0), Double(own)), whole = Int(held)
+        return seed.rawValue * Self.seedUnit + min(whole * Self.placesInStep + Int((Self.ease(held - Double(whole)) * Double(Self.placesInStep)).rounded()), own * Self.placesInStep)
     }
 }

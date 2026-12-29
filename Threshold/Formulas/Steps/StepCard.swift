@@ -130,7 +130,7 @@ extension SteppedFormula {
     func startCard(_ z: Point, after position: Double, seed: FormulaSeed) -> StepCard {
         typealias Known = StepSums.Known
         // Round shapes are cut along the axis they are round about, the others across it.
-        let isRound = seed == .own ? type != .theliPseudoKleinian : [.ball, .ring, .column, .slab].contains(seed)
+        let isRound = seed == .own ? type != .theliPseudoKleinian && type != .constructionPrimitive : [.ball, .ring, .column, .slab].contains(seed)
         let isJulia = type == .quaternionJulia && seed == .own
         let at = isJulia ? SIMD2(z.q.x, simd_length(SIMD3(z.q.y, z.q.z, z.q.w))) : isRound ? SIMD2(simd_length(SIMD2(z.q.x, z.q.y)), z.q.z) : SIMD2(z.q.x, z.q.z)
         let distance: (SIMD2<Double>) -> Double = { v in
@@ -142,11 +142,17 @@ extension SteppedFormula {
             if type == .mandelbox, seed == .own { return simd_length(place.place) - abs(p[3] - 1) - z.w * pow(max(abs(p[3]), 1e-6), 1 - passed(position)) }
             return plain.distance(place, after: 0, seed: seed)
         }
+        /// The formula reckons as if nothing came before it.
+        func done(_ card: StepCard) -> StepCard {
+            guard abs(z.stretch - 1) > 1e-6 else { return card }
+            var card = card; let more = String(localized: "Your transformations stretched the space around the point ×\(z.stretch.formatted(.number.precision(.significantDigits(1...3)))) before that, so in the scene the distance is that much smaller.")
+            if card.note == nil { card.note = more } else { card.sums.note = card.sums.note.map { $0 + " " + more } ?? more }; return card
+        }
         var card = StepCard(id: "start", title: String(localized: "The Starting Shape"), kind: nil, graph: .cut(range: 2.6, at: at, knob: nil, distance: distance), sums: StepSums(rows: []))
         if seed != .own {
             card.sums.rows = [("d", "0.6*s/w")]; card.sums.also = ["s": .number(Self.distance(to: seed, z.place, size: seedSize))]
             card.note = String(localized: "s is how far the point is from this shape now. Divided by w, that is how far it was where it began.")
-            return card
+            return done(card)
         }
         func cut(_ range: Double, _ knob: StepCard.Knob? = nil) -> StepCard.Graph { .cut(range: range, at: at, knob: knob, distance: distance) }
         switch type {
@@ -164,10 +170,11 @@ extension SteppedFormula {
             card.sums = StepSums(numbers: [Known("Scale", p[3])], also: ["j": .number(passed(position))], rows: [("r", "len(p)"), ("d", p[4] > 0 ? "(r-abs(Scale-1)-w*abs(Scale)^(1-j))/max(n,w)" : "(r-abs(Scale-1))/w-abs(Scale)^(1-j)")], note: String(localized: "j is the number of rounds so far."))
         case .mandelbulb:
             card.graph = cut(2.2); card.sums = StepSums(numbers: [Known("Step", max(p[2], 0.01)), Known("Limit", p[1])], rows: [("r", "len(p)"), ("d", "0.5*Step*r*ln(r)/w")] + (simd_length(z.place) > p[1] ? [("d'", "min(d,r-0.9*Limit)")] : []))
+        case .constructionPrimitive: card.graph = cut(max(2.6, 1.6 * p[1])); card.sums = StepSums(also: ["s": .number(distance(at))], rows: [("d", "s")], note: String(localized: "s is how far the point is from this shape now."))
         case .quaternionJulia: card.graph = cut(2.2); card.sums = StepSums(rows: [("r", "len(q)"), ("d", "0.25*r*ln(r^2)/w")])
         default: card.graph = cut(2.2); card.sums = StepSums(rows: [("r", "len(p)"), ("d", "(r-1)/w")])
         }
-        return card
+        return done(card)
     }
 
     // MARK: - Words
@@ -203,6 +210,7 @@ extension SteppedFormula {
         case .mandelbox: String(localized: "A big ball, its size set by Scale. Each round eats more of it away.")
         case .mandelbulb: String(localized: "A ball of size 1. There are no mirrors here: the bulbs come from wrapping the space around itself.")
         case .quaternionJulia: String(localized: "A ball of size 1. Only two things are ever done to it: square, and add C.")
+        case .constructionPrimitive: FractalPrimitiveKind(rawSelector: Float(p[0]))?.summary ?? ""
         default: String(localized: "A plain ball. The edges and holes all come from the mirrors.")
         }
     }

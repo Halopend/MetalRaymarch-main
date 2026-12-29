@@ -49,7 +49,11 @@ final class EngineTrial: @unchecked Sendable {
     /// See EngineTrialSwitch.
     var sharesGlow = false
     /// A scene's formula stopped partway, in place of the whole one. Set by whoever shows one, see FormulaStepping.
-    struct Stepped { let formula: FormulaFile, iterations: Int, step: Float }
+    struct Stepped {
+        let formula: FormulaFile, iterations: Int, step: Float
+        /// Puts the scene's own transformations before the formula, as far as they have come. They then take the place of the engine's.
+        var wrap: ((Formula) -> Formula)?
+    }
     var stepped: ((RenderSettingsSnapshot) throws -> Stepped?)?
 
     /// The app's own fractals, by the names of the engine's files.
@@ -169,27 +173,27 @@ final class EngineTrial: @unchecked Sendable {
     func scene(_ settings: RenderSettingsSnapshot, _ u: Uniforms?, viewer: SIMD3<Float>, head: HeadMirrors.Head) throws -> VerifiedEngine.Scene {
         func numbers(_ p: FormulaParams) -> [Int: Float] { Dictionary(uniqueKeysWithValues: (0..<16).map { ($0, FormulaCatalog.getParam(p, index: $0)) }) }
         var node = node; let near = Self.reach(u, viewer), far = baked.map { $0.far > near ? $0.far : near } ?? near, toBall = settings.sphereProjectionEnabled ? settings.sphereProjectionBlend : 0
-        var chain = TransformStep.chain(Self.steps(settings)).transforms
+        let partway = try stepped?(settings); var chain = partway?.wrap == nil ? TransformStep.chain(Self.steps(settings)).transforms : []
         // A Mandelbox is drawn towards the ball in every pass. Other shapes are once, before their transforms.
         if settings.sphereProjectionEnabled, settings.fractalType != .mandelbox { chain.insert(Transform(.projection(radius: settings.sphereProjectionRadius), amount: toBall), at: 0) }
         let turn = settings.formulaParams.rotationFlags & UInt32(FormulaRotationFlagRot1NonIdentity) != 0 ? simd_quatf(settings.formulaParams.rotMatrix1) : nil
-        if settings.fractalType == .constructionPrimitive {
+        if settings.fractalType == .constructionPrimitive, partway == nil {
             let solid = try solid(settings); node.content = solid.content; node.reach = far
             node.set(chain, then: (turn.map { [Transform(.similarity(scale: 1, rotation: $0, move: .zero))] } ?? []) + solid.transforms)
         } else {
             var formula = formulas[settings.fractalType], values = numbers(settings.formulaParams)
             if settings.fractalType == .custom, let own = settings.formulaDefinition, case .formula(let file) = try file(own, "fractal") { formula = file }
-            guard var formula else { throw Missing() }
+            guard var formula = partway?.formula ?? formula else { throw Missing() }
             // The app keeps a Mandelbox's numbers apart from other fractals'.
             if settings.fractalType == .mandelbox { values = [0: settings.minDistance, 1: settings.foldingLimit, 2: settings.sphereRadius, 3: settings.fractalScale, 4: toBall, 5: settings.sphereProjectionRadius] }
             var iterations = max(settings.fractalIterations, 2), step: Float = 1
-            if let partway = try stepped?(settings) { formula = partway.formula; iterations = partway.iterations; step = partway.step }
+            if let partway { formula = partway.formula; iterations = partway.iterations; step = partway.step }
             var shape = formula.formula(values, iterations: iterations, turn: turn, container: far, step: step)
             // A formula that says how its rays step gets the app's own steps, which its look was made with.
             if let u, var steps = shape.steps {
                 steps.start *= min(max(u.marchEpsilonScale, 1e-12), 1); steps.floor *= u.marchEpsilonScale; steps.cone = u.coneMarchScale; steps.count = Int(u.maxRaySteps); shape.steps = steps
             }
-            node.content = .formula(shape); node.transforms = chain
+            node.content = .formula(partway?.wrap?(shape) ?? shape); node.transforms = chain
         }
         var scene = VerifiedEngine.Scene(nodes: [node], clearing: Clearing(radius: 1))
         scene.mirrors = settings.headMirrors.map { HeadMirrors.mirrors($0, head: head, time: u?.time ?? 0) }

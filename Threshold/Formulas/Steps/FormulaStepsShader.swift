@@ -157,6 +157,17 @@ enum FormulaStepsShader {
             FORCE_INLINE float seedSize(FormulaParams fp) { return 1.0f; }
 
             """
+        case .constructionPrimitive: TransformStepsShader.text(EmbeddedMetalSources.fractalFormulasH, from: "FORCE_INLINE float DE_ConstructionPyramid_Dist(", to: "FORCE_INLINE float primitiveShellHalf(") + """
+
+            constant float kTrap = 1e20f; constant bool kTrapsFirst = false, kCountsEscape = true;
+            FORCE_INLINE int steps(FormulaParams fp, thread int* k) { return 0; }
+            FORCE_INLINE bool guarded(FormulaParams fp) { return false; }
+            FORCE_INLINE bool escaped(int pass, Walk z, FormulaParams fp) { return false; }
+            FORCE_INLINE void one(int kind, float f, thread Walk& z, FormulaParams fp, float3x3 rot) {}
+            FORCE_INLINE float shape(Walk z, FormulaParams fp, float passed) { return DE_ConstructionPrimitive_Shape(hasRot1Precomputed(fp) ? fp.rotMatrix1 * z.q.xyz : z.q.xyz, fp.params[0], fp.params[1], fp.params[2]); }
+            FORCE_INLINE float seedSize(FormulaParams fp) { return max(fp.params[1], 0.05f); }
+
+            """
         default: """
             constant float kTrap = 1e20f; constant bool kTrapsFirst = false, kCountsEscape = false;
             FORCE_INLINE int steps(FormulaParams fp, thread int* k) { k[0] = k_power; k[1] = k_add; return 2; }
@@ -181,7 +192,7 @@ enum FormulaStepsShader {
     FORCE_INLINE Walk went(float3 pos, FormulaParams fp, float3x3 rot, int code, int colorIterations, thread OrbitData& orbit, bool gathers, thread float& passed) {
         const int at = code % \(SteppedFormula.seedUnit), whole = at / \(SteppedFormula.placesInStep);
         const float part = float(at % \(SteppedFormula.placesInStep)) / \(SteppedFormula.placesInStep).0f;
-        int kinds[5]; const int count = steps(fp, kinds), last = whole + (part > 0.0f ? 1 : 0); passed = (float(whole) + part) / float(count);
+        int kinds[5]; const int count = steps(fp, kinds), last = whole + (part > 0.0f ? 1 : 0); passed = (float(whole) + part) / float(max(count, 1));
         Walk z; z.q = float4(pos, 0.0f); z.w = z.near = z.inverse = 1.0f; z.from = pos; z.done = false; if (guarded(fp)) z.near = 1e20f;
         float trap = kTrap; int trapStep = 0, pass = 0; float3 trapPosition = pos;
         for (int i = 0, k = 0; i < last; ++i) {
@@ -193,7 +204,8 @@ enum FormulaStepsShader {
             if (++k == count) { k = 0; ++pass; }
         }
         if (gathers) {
-            orbit.trap = trap; orbit.trapIteration = trapStep; orbit.trapPosition = trapPosition; orbit.finalP = z.q.xyz;
+            if (count == 0) trap = dot(z.q, z.q);
+            orbit.trap = trap; orbit.trapIteration = trapStep; orbit.trapPosition = count == 0 ? z.q.xyz : trapPosition; orbit.finalP = z.q.xyz;
             // The Quaternion Julia does not count the pass in which a point got away.
             orbit.iterationsUsed = pass - (!kCountsEscape && escaped(pass, z, fp) ? 1 : 0);
         }
@@ -214,15 +226,18 @@ enum FormulaStepsShader {
 
     /// The two pictures of the page beside `formula`, which was made from this file: a block of the space, and a flat cut.
     /// Both are the website's, WebExport/out/experiments/formula.html.
-    static func pictures(function name: String, prelude: String, source: String) -> String {
-        "#include <metal_stdlib>\nusing namespace metal;\n\(prelude)\n\(source)\n" + """
+    /// - Parameter function: of the formula in that file. `wrapper` is what TransformStepsShader put before it, which `source` then has too.
+    static func pictures(function inner: String, wrapper: String?, prelude: String, source: String) -> String {
+        let name = wrapper ?? inner
+        return "#include <metal_stdlib>\nusing namespace metal;\n\(prelude)\n\(source)\n" + """
         struct Look { float4 eye, right, up, back, mid, ax, ay, size, more; };
         struct Corner { float4 at [[position]]; };
         vertex Corner corner(uint i [[vertex_id]]) { return { float4(float2(i & 1, i >> 1) * 4.0f - 1.0f, 0.0f, 1.0f) }; }
         static float4 landed(float3 p, constant float* v) {
             formula_support::FormulaParams fp; for (int i = 0; i < 16; ++i) fp.params[i] = v[i + 1];
             fp.rotMatrix1 = float3x3(float3(v[17], v[18], v[19]), float3(v[20], v[21], v[22]), float3(v[23], v[24], v[25])); fp.rotMatrix2 = float3x3(1.0f); fp.rotationFlags = v[26] > 0 ? 1u : 0u;
-            return \(name)_file::landed(p, fp, fp.rotMatrix1, int(v[0]));
+            \(wrapper == nil ? "const float4 carried = float4(p, 1.0f);" : "const float4 carried = \(name)_carried(p, v);")
+            const float4 to = \(inner)_file::landed(carried.xyz, fp, fp.rotMatrix1, int(v[0])); return float4(to.xyz, to.w * carried.w);
         }
         static float3 tint(float w) { const float k = log2(max(w, 1.0f)); return mix(0.5f + 0.5f * cos(6.2832f * (k * 0.085f + float3(0.02f, 0.17f, 0.36f)) + 0.6f), float3(0.80f, 0.72f, 0.62f), exp(-k * 1.2f)); }
         // Only a block of the space is drawn, since some shapes go on for ever.

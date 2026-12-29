@@ -38,7 +38,7 @@ final class FormulaStepsMode {
     }
     /// From outside a few passes show it all, and more would only be finer than the picture. The scene shows its own number.
     func limited(_ steps: SteppedFormula, _ isOutside: Bool? = nil) -> SteppedFormula {
-        var s = steps; if isOutside ?? self.isOutside { s.passes = min(s.passes, 8, 18 / s.kinds.count) }; return s
+        var s = steps; if isOutside ?? self.isOutside { s.passes = min(s.passes, 8, 18 / max(s.kinds.count, 1)) }; return s
     }
     private var current: SteppedFormula? { steps().map { limited($0) } }
     /// The numbers the scene had when it was opened here, to go back to.
@@ -50,8 +50,10 @@ final class FormulaStepsMode {
     static let coversScene = true
     #endif
     var isInScene: Bool { isOn && !(isOutside && Self.coversScene) }
-    /// The point that is followed through the steps, in the formula's own space.
-    var point = SIMD3<Double>(1.25, 0.6, -0.9)
+    /// The point that is followed through the steps, in the space the scene is drawn in.
+    var point = FormulaStepsMode.home
+    /// Where it fits the small graphs beside the transformations.
+    private static let home = SIMD3<Double>(1.25, 0.6, -0.9)
 
     @ObservationIgnored private var following: Task<Void, Never>?
     /// The formula of the open scene. Asked again and again, since the scene can change while it plays.
@@ -62,7 +64,7 @@ final class FormulaStepsMode {
         self.steps = steps; isOutside = true; isOn = true; seed = .own; position = Double(limited(now).count); publish()
     }
     func stop() {
-        following?.cancel(); following = nil; isPlaying = false; isOn = false; FormulaStepping.publish(nil)
+        following?.cancel(); following = nil; isPlaying = false; isOn = false; point = Self.home; FormulaStepping.publish(nil)
     }
 
     /// From the start again, if it is at the end.

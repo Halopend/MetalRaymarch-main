@@ -1432,7 +1432,8 @@ struct TransformationsSection: View {
         let d = kind.descriptor
         VStack(alignment: .leading, spacing: 6) {
             LiveTransformOperation(cache: cache, id: op.id) { live in
-                TransformMathCards(op: live) { fields in
+                let now = TransformSteps.arriving(at: op.id, in: cache.spaceWarpStack, from: FormulaStepsMode.shared.point)
+                TransformMathCards(op: live, arriving: now.place, start: now.start) { fields in
                     update(op.id) { step in for (field, value) in fields { step[field] = value } }
                 }
             }

@@ -39648,16 +39648,6 @@
         }
       }
     },
-    "This works with the app’s own formulas: %@. Open a scene that uses one of them." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce mode fonctionne avec les formules de l’app : %@. Ouvrez une scène qui utilise l’une d’elles."
-          }
-        }
-      }
-    },
     "The followed point has landed inside: solid." : {
       "localizations" : {
         "fr-CA" : {
@@ -40054,6 +40044,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Modifiez les transformations et voyez les étapes de la formule de la scène, avec leurs graphiques et leurs calculs."
+          }
+        }
+      }
+    },
+    "Shape: %@" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forme : %@"
+          }
+        }
+      }
+    },
+    "The transformations above bring every point to this shape." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les transformations ci-dessus amènent chaque point à cette forme."
+          }
+        }
+      }
+    },
+    "This works with the app’s own formulas: %@. It also works with a plain solid that has transformations. Open a scene that uses one of them." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cela fonctionne avec les formules de l’app : %@. Cela fonctionne aussi avec un solide simple qui a des transformations. Ouvrez une scène qui utilise l’un d’eux."
+          }
+        }
+      }
+    },
+    "Your transformations stretched the space around the point ×%@ before that, so in the scene the distance is that much smaller." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos transformations ont étiré l’espace autour du point ×%@ avant cela, donc dans la scène la distance est d’autant plus petite."
+          }
+        }
+      }
+    },
+    "s is how far the point is from this shape now." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "s est la distance actuelle entre le point et cette forme."
+          }
+        }
+      }
+    },
+    "Your transformations come first, then the formula. Their numbers are in the graphs." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos transformations viennent d’abord, puis la formule. Leurs nombres sont dans les graphiques."
           }
         }
       }
