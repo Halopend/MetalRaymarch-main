@@ -14,9 +14,11 @@ extension ControlStateStore {
         switch target {
         case .workspace(.shape), .route(.shape(.primitives)):
             return hasActivePrimitives
+        case .route(.shape(.formula)):
+            return FormulaStepsMode.shared.isOn
         case .route(.shape(.transformations)):
             _ = spaceWarpStructureRevision
-            return spaceWarpStack.contains { $0.isEffectivelyEnabled } || isSphericalInversionActive || FormulaStepsMode.shared.isOn
+            return spaceWarpStack.contains { $0.isEffectivelyEnabled } || isSphericalInversionActive
         case .route(.shape(.space)):
             return safetyBubble.enabled
         case .route(.shape(.bounding)):

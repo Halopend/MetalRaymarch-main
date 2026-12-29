@@ -7557,16 +7557,6 @@
         }
       }
     },
-    "Choose the fractal formula, or edit one in Metal Studio." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisissez la formule fractale ou modifiez-en une dans Metal Studio."
-          }
-        }
-      }
-    },
     "Choose the fractal formula, or edit one in the Metal DE Studio." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -38778,16 +38768,6 @@
         }
       }
     },
-    "Play Step by Step" : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lire étape par étape"
-          }
-        }
-      }
-    },
     "From Outside" : {
       "localizations" : {
         "fr-CA" : {
@@ -39928,16 +39908,6 @@
         }
       }
     },
-    "After the transformations above, the formula repeats these steps %lld times." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Après les transformations ci-dessus, la formule répète ces étapes %lld fois."
-          }
-        }
-      }
-    },
     "%@, graph and math" : {
       "localizations" : {
         "fr-CA" : {
@@ -40048,32 +40018,12 @@
         }
       }
     },
-    "Edit the transformations, and see the steps of the scene’s formula with their graphs and math." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modifiez les transformations et voyez les étapes de la formule de la scène, avec leurs graphiques et leurs calculs."
-          }
-        }
-      }
-    },
     "Shape: %@" : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Forme : %@"
-          }
-        }
-      }
-    },
-    "The transformations above bring every point to this shape." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les transformations ci-dessus amènent chaque point à cette forme."
           }
         }
       }
@@ -40114,6 +40064,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vos transformations viennent d’abord, puis la formule. Leurs nombres sont dans les graphiques."
+          }
+        }
+      }
+    },
+    "Step by Step" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Étape par étape"
+          }
+        }
+      }
+    },
+    "See how the shape is made, one step at a time: the scene’s transformations first, then the formula, which repeats its steps %lld times." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voyez comment la forme se construit, une étape à la fois : d’abord les transformations de la scène, puis la formule, qui répète ses étapes %lld fois."
+          }
+        }
+      }
+    },
+    "See how the scene’s transformations make the shape, one step at a time." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voyez comment les transformations de la scène construisent la forme, une étape à la fois."
+          }
+        }
+      }
+    },
+    "Choose the fractal formula, see how it works step by step, or edit one in Metal Studio." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez la formule fractale, voyez comment elle fonctionne étape par étape ou modifiez-en une dans Metal Studio."
           }
         }
       }

@@ -335,9 +335,6 @@ struct TransformationsSection: View {
                 // and VoiceOver focus after a successful map.
                 .id(refresh)
             }
-
-            // What comes out of the stack goes through the formula, which is a stack of its own.
-            FormulaStackSection(cache: cache, renderSettings: renderSettings)
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.mint.opacity(0.07)))

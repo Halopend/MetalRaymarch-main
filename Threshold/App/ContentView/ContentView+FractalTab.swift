@@ -104,7 +104,7 @@ extension ContentView {
 
             #if os(visionOS)
             // The page has the window to itself, beside the scene.
-            case .shape(.transformations) where FormulaStepsMode.shared.isOn && FormulaStepsMode.shared.isOutside:
+            case .shape(.formula) where FormulaStepsMode.shared.isOn && FormulaStepsMode.shared.isOutside:
                 FormulaStepsWorkspace()
             #endif
 
@@ -317,6 +317,8 @@ extension ContentView {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
+
+            FormulaStackSection(cache: cache, renderSettings: appModel.renderSettings)
 
             FractalFormulaGrid(
                 cache: cache,

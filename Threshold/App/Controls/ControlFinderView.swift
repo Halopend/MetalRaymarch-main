@@ -108,8 +108,8 @@ struct ControlFinderDestination: Identifiable {
         // Shape
         destination(
             ShapeRailSection.formula,
-            description: String(localized: "Choose the fractal formula, or edit one in Metal Studio."),
-            keywords: ["formula", "fractal type", "distance estimator", "metal studio", "metal de studio", "mandelbox", "mandelbulb", "menger", "julia"]
+            description: String(localized: "Choose the fractal formula, see how it works step by step, or edit one in Metal Studio."),
+            keywords: ["formula", "fractal type", "distance estimator", "metal studio", "metal de studio", "mandelbox", "mandelbulb", "menger", "julia", "step by step", "steps", "playback", "learn", "math", "graph", "how it works", "starting shape"]
         ),
         destination(
             ShapeRailSection.primitives,
@@ -139,8 +139,8 @@ struct ControlFinderDestination: Identifiable {
         ),
         destination(
             ShapeRailSection.transformations,
-            description: String(localized: "Edit the transformations, and see the steps of the scene’s formula with their graphs and math."),
-            keywords: ["transform", "warp", "sphere projection", "inversion", "twist", "fold stack", "space cut", "icosahedral", "coxeter", "step by step", "steps", "playback", "learn", "math", "graph", "how it works", "starting shape"]
+            description: String(localized: "Edit the full transformation catalog directly."),
+            keywords: ["transform", "warp", "sphere projection", "inversion", "twist", "fold stack", "space cut", "icosahedral", "coxeter", "math", "graph"]
         ),
         destination(
             ShapeRailSection.bounding,
