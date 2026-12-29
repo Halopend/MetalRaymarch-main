@@ -286,7 +286,7 @@ ${v.hueAmount > 0 ? `  {   // around the colour wheel
     vec3 y = vec3(dot(c, vec3(0.299, 0.587, 0.114)), dot(c, vec3(0.596, -0.274, -0.322)), dot(c, vec3(0.211, -0.523, 0.312))); float i = y.y * hue.x - y.z * hue.y, q = y.y * hue.y + y.z * hue.x;
     c = mix(c, clamp(vec3(y.x + 0.956 * i + 0.621 * q, y.x - 0.272 * i - 0.647 * q, y.x - 1.106 * i + 1.703 * q), 0.0, 1.0), ${literal(v.hueAmount)});
   }` : ''}
-  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, ${literal(v.saturation)}); c = (c - 0.5) * ${literal(v.contrast)} + 0.5;
+  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, ${literal(v.saturation)}${v.pulseAmount > 0 ? ` * (1.0 + ${literal(0.5 * v.pulseAmount)} * sin(6.2831853 * ${literal(v.pulseRate)} * time))` : ''});   // the app's Pulse swells the colours and lets them go c = (c - 0.5) * ${literal(v.contrast)} + 0.5;
 ${through(true)}
 ${v.bloomStrength > 1e-3 ? `  { float bright = dot(c, vec3(0.299, 0.587, 0.114)), from = ${literal(0.52 - 0.3 * v.bloomStrength)}, amount = smoothstep(from - 0.18, from + 0.18, bright) * ${literal(0.18 + 1.25 * v.bloomStrength)};
     ${passing ? `if (hit) amount += smoothstep(0.04, 0.35, clamp(passing.x * ${literal(v.bloomPassing)}, 0.0, 1.0)) * ${literal(0.25 + 0.95 * v.bloomStrength)};` : ''}
@@ -298,6 +298,6 @@ ${v.vignette > 1e-3 ? `  { vec2 at = clamp(0.5 + 0.5 * vec2(dot(rd, right), dot(
 ${bounds?.fade > 0 ? `  if (hit) c *= 1.0 - smoothstep(${literal(-bounds.fade)}, 0.0, ${edgeAt}(eye + t * rd - ${vec(bounds.centre)}, ${literal(bounds.radius)}, ${literal(bounds.shape)}));` : ''}
   shown = vec4(c, 1);   // linear light: the picture is stored as sRGB
 }`;
-  const isMoving = v.cycling !== 0 || (v.hueAmount > 0 && v.hueSpeed !== 0) || [surface, ...atmospheres].some((e) => e && /\.\s*time\b/.test(e.file.source));
+  const isMoving = v.cycling !== 0 || (v.pulseAmount > 0 && v.pulseRate !== 0) || (v.hueAmount > 0 && v.hueSpeed !== 0) || [surface, ...atmospheres].some((e) => e && /\.\s*time\b/.test(e.file.source));
   return { blocks, picture, filter: filterFor(scene), isMoving };
 }

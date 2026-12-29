@@ -114,7 +114,9 @@ the Smooth (Spline) path. A testing page takes `?at=2.5` to hold an animation ha
 its third and fourth keyframes.
 
 
-**Movement in the hero.** The front page frames the viewer with `spin=`, which asks for movement. A scene whose file lets music move its formula's numbers sways those numbers, as the app would to a steady pretend song (`vr/sway.js`, after MusicReactiveEngine.swift); every other scene turns slowly. In the viewer itself a scene stands as in silence.
+**Movement in the hero.** The front page frames the viewer with `spin=`, which asks for movement. A scene whose file lets music move its formula's numbers sways those numbers, as the app would to a steady pretend song (`vr/sway.js`, after MusicReactiveEngine.swift); a scene with the app's Pulse on swells its colours and lets them go (the viewer shows Pulse everywhere); neither is turned as well. Every other scene turns slowly. In the viewer itself a scene stands as in silence.
+
+**Something dark behind the hero's words.** A scene's entry in `out/views.json` is its view alone, or `{ "view": "…", "underlay": "tone" }` for a scene too bright or busy to read the words over: `tone` is one flat tone across, `side` is dark at the words and clear to their right, `pane` is a pane around the words. `&underlay=` in an address tries one on the scene that address names.
 
 Saved views of the hero: `out/views.json` holds the view each scene opens on behind the headline,
 by the scene's file (`"Scenes/Kettle_8FF3A67F.thresh": "x,y,z,w,size,x,y,z"`). With `?save` in the
