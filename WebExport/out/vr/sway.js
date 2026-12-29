@@ -29,6 +29,9 @@ export function take(scene) {
   }
 }
 
+/// How fast the numbers sway, against the app's pace to music. Behind a page's words the app's pace is restless.
+const CALM = 0.55;
+
 /// How loud each part of the pretend song is, 0 to 1, at a time in seconds.
 function levels(t) {
   const wave = (period, phase) => 0.5 + 0.5 * Math.sin(2 * Math.PI * (t / period + phase));
@@ -41,7 +44,7 @@ export function move(scene, time, by) {
   const sway = scene.sway; if (!sway?.isTaken) return false; const heard = levels(time); let isMoved = false;
   for (const m of sway.moved) {
     if (!m.group) continue; const level = Math.min(Math.max((heard[m.source] ?? 0) * m.scale + m.offset, 0), 1);
-    m.phase = (m.phase + (2 + 4 * level) * sway.pace * by) % 1;
+    m.phase = (m.phase + (2 + 4 * level) * sway.pace * CALM * by) % 1;
     const values = [...m.group.values]; values[m.place] = m.base + Math.sin(2 * Math.PI * m.phase) * level * m.reach; m.group.values = m.group.aim = values; isMoved = true;
   }
   return isMoved;
