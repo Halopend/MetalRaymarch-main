@@ -61,7 +61,7 @@ if (isInside) document.querySelector('.hint').textContent = depth < DEEPEST ? `T
   });
 }
 /// What the hero frames for a scene: the viewer, or this page one level further in.
-const framed = (s) => isInside && depth < DEEPEST ? `./?within=${depth + 1}&scene=${encodeURIComponent(s.id)}` : `vr/?embed&spin=0.12${version ? `&v=${version}` : ''}&shift=0.42,0.06${place(s)}`;
+const framed = (s) => isInside && depth < DEEPEST ? `./?within=${depth + 1}&scene=${encodeURIComponent(s.id)}` : `vr/?embed&spin=0.12${version ? `&v=${version}` : ''}${place(s)}`;
 
 /// A scene's picture: the one saved for this version of its file, or else one drawn here.
 const saved = (s) => drawn.get(s) ?? `media/stills/${s.sha}.jpg`;
