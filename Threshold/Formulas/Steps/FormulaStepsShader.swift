@@ -15,7 +15,9 @@ enum FormulaStepsShader {
     private static let common = """
     struct Walk { float4 q; float w, near, inverse; float3 from; bool done; };
     \(FormulaStepKind.allCases.map { "constant int k_\($0) = \($0.rawValue);" }.joined(separator: " "))
-    FORCE_INLINE void boxed(thread Walk& z, float3 a, float3 b, float f) { z.q.xyz = mix(z.q.xyz, 2.0f * min(max(z.q.xyz, a), b) - z.q.xyz, f); }
+    // A whole step lands exactly: later passes magnify any rounding, and it would show in the colours.
+    FORCE_INLINE float3 moved(float3 from, float3 to, float f) { return f == 1.0f ? to : mix(from, to, f); }
+    FORCE_INLINE void boxed(thread Walk& z, float3 a, float3 b, float f) { z.q.xyz = moved(z.q.xyz, 2.0f * min(max(z.q.xyz, a), b) - z.q.xyz, f); }
     FORCE_INLINE void grown(thread Walk& z, float k) { z.q.xyz *= k; z.w *= k; }
     FORCE_INLINE void turned(thread Walk& z, float3x3 rot, float f) {
         const float3 to = rot * z.q.xyz, middle = mix(z.q.xyz, to, f);
@@ -122,11 +124,11 @@ enum FormulaStepsShader {
             FORCE_INLINE bool escaped(int pass, Walk z, FormulaParams fp) { return false; }
             FORCE_INLINE void one(int kind, float f, thread Walk& z, FormulaParams fp, float3x3 rot) {
                 if (kind == k_turn) turned(z, rot, f);
-                else if (kind == k_mirror) z.q.xyz = mix(z.q.xyz, inOrder(z.q.xyz), f);
+                else if (kind == k_mirror) z.q.xyz = moved(z.q.xyz, inOrder(z.q.xyz), f);
                 else if (kind == k_grow) {
-                    const float s = fp.params[0]; const float3 o = float3(fp.params[1], fp.params[2], fp.params[3]) * (s - 1.0f); float3 a = z.q.xyz * s - o;
+                    const float s = fp.params[0]; const float3 o = float3(fp.params[1], fp.params[2], fp.params[3]) * (s - 1.0f); float3 a = fma(z.q.xyz, float3(s), -o);
                     if (kJumps && a.z < -0.5f * o.z) a.z += o.z;
-                    z.q.xyz = mix(z.q.xyz, a, f); z.w *= mix(1.0f, abs(s), f); if (!hasBall(fp)) z.w += f;
+                    z.q.xyz = moved(z.q.xyz, a, f); z.w *= mix(1.0f, abs(s), f); if (!hasBall(fp)) z.w += f;
                 } else { const float r2 = dot(z.q.xyz, z.q.xyz); if (r2 > 1e-6f && r2 < 1.0f) grown(z, mix(1.0f, 1.0f / r2, f)); z.w += f; }
             }
             FORCE_INLINE float shape(Walk z, FormulaParams fp, float passed) { return (length(z.q.xyz) - 1.0f) / z.w; }

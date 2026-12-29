@@ -39,6 +39,7 @@ struct FormulaStepsTests {
         return Array(UnsafeBufferPointer(start: out.contents().bindMemory(to: SIMD4<Float>.self, capacity: n), count: n))
     }
     private func formula(_ settings: RenderSettingsSnapshot, _ trial: EngineTrial, _ stepping: FormulaStepping?) throws -> Formula {
+        trial.keep(Dictionary(trial.unread(settings).map { ($0.key, trial.read($0)) }) { a, _ in a })
         FormulaStepping.publish(stepping); defer { FormulaStepping.publish(nil) }
         guard case .formula(let f) = try trial.scene(settings, nil, viewer: .zero, head: .unknown).nodes[0].content else { throw CancellationError() }
         return f
@@ -55,7 +56,8 @@ struct FormulaStepsTests {
         let trial = try EngineTrial(device: device)
         for (name, settings) in Self.scenes() {
             let own = try measured(formula(settings, trial, nil), device), stepped = try measured(formula(settings, trial, FormulaStepping()), device)
-            agree(zip(stepped, own).map { (Double($0.x), Double($1.x)) }, within: 1e-3, "\(name), distance")
+            // Where the engine's formula overflows and has no distance, this one has none either.
+            agree(zip(stepped, own).filter { !($0.x.isNaN && $1.x.isNaN) }.map { (Double($0.x), Double($1.x)) }, within: 1e-3, "\(name), distance")
             for k in 1..<3 { agree(zip(stepped, own).map { (Double($0[k]), Double($1[k])) }, within: 1e-2, "\(name), colour \(k)") }
         }
     }

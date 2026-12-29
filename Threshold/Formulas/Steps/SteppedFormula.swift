@@ -68,7 +68,7 @@ struct SteppedFormula: Sendable, Equatable {
     }
 
     /// Whether Kleinian keeps rays out of the empty middle of its spheres, as it does when a Min is above its Max.
-    var guardsMiddle: Bool { type == .kleinian && p[13] < 0.5 && (0..<3).contains { p[$0] > p[$0 + 4] } }
+    var guardsMiddle: Bool { type == .kleinian && p[13] < 0.5 && p[3] > 0 && (0..<3).contains { p[$0] > p[$0 + 4] } }
     /// The two walls of the box fold along each axis.
     var walls: (SIMD3<Double>, SIMD3<Double>) {
         switch type {
@@ -138,7 +138,7 @@ struct SteppedFormula: Sendable, Equatable {
             if type == .quaternionJulia {
                 let m = 1 + f, r = max(simd_length_squared(z.q), 1e-30).squareRoot(), v = SIMD3(z.q.y, z.q.z, z.q.w), b = simd_length(v), a = atan2(b, z.q.x) * m, rn = pow(r, m)
                 z.w = min(z.w * m * pow(r, f), 1e15)
-                z.q = rn * SIMD4(cos(a), b > 1e-20 ? sin(a) * v / b : .zero)
+                let side = b > 1e-20 ? sin(a) * v / b : .zero; z.q = rn * SIMD4(cos(a), side.x, side.y, side.z)
             } else {
                 let m = mix(1, p[0]), back = 1 / (r2 + 1e-6).squareRoot(), rn = pow(r2, 0.5 * m), cosine = p[5] > 0.5
                 var a = asin(min(max(z.q.z * back, -1), 1)); if cosine { a = .pi / 2 - a }
@@ -161,9 +161,12 @@ struct SteppedFormula: Sendable, Equatable {
         return z
     }
 
+    /// How many passes the picture is through at a place, the step under way counted as far as it has moved.
+    func passed(_ position: Double) -> Double { let whole = position.rounded(.down); return (whole + Self.ease(position - whole)) / Double(kinds.count) }
+
     /// The distance to the starting shape as the formula reckons it, back where the point began.
     func distance(_ z: Point, after position: Double, seed: FormulaSeed = .own) -> Double {
-        let passed = position / Double(kinds.count)
+        let passed = passed(position)
         if seed != .own {
             let d = 0.6 * Self.distance(to: seed, z.place, size: seedSize) / max(z.w, 1e-16)
             return guardsMiddle ? min(d, 0.5 * z.near.squareRoot()) : d

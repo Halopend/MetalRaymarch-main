@@ -18,7 +18,7 @@ struct StepCard: Identifiable {
     let id: String, title: String
     /// Nil is the starting shape.
     let kind: FormulaStepKind?
-    let graph: Graph
+    var graph: Graph
     /// Which of the formula's numbers it reads, for sliders.
     var numbers: [Int] = []
     var note: String?
@@ -139,7 +139,7 @@ extension SteppedFormula {
             var place = Point(SIMD3(v.x, isRound ? 0 : z.q.y, v.y), near: type == .mandelbox ? 1 : 1e20); if isJulia { place.q = SIMD4(v.x, v.y, 0, 0) }
             if type == .theliPseudoKleinian, seed == .own { let (a, n) = sponge(place.place); return (a - p[13]) / pow(max(abs(p[12]), 1e-4), Double(n)) }
             // Later the Mandelbox's ball is a little larger, which its own distance knows.
-            if type == .mandelbox, seed == .own { return simd_length(place.place) - abs(p[3] - 1) - z.w * pow(max(abs(p[3]), 1e-6), 1 - position / Double(kinds.count)) }
+            if type == .mandelbox, seed == .own { return simd_length(place.place) - abs(p[3] - 1) - z.w * pow(max(abs(p[3]), 1e-6), 1 - passed(position)) }
             return plain.distance(place, after: 0, seed: seed)
         }
         var card = StepCard(id: "start", title: String(localized: "The Starting Shape"), kind: nil, graph: .cut(range: 2.6, at: at, knob: nil, distance: distance), sums: StepSums(rows: []))
@@ -160,8 +160,8 @@ extension SteppedFormula {
             card.sums = StepSums(numbers: [Known("Scale", p[12]), Known("Offset", p[13]), Known("Skin", p[7])], also: ["m": .number(a), "j": .number(Double(n))], rows: [("d", "abs(0.5*(m-Offset)/(Scale^j*w)-Skin)")],
                                  note: String(localized: "m is what is left of the point after j rounds of the sponge’s own mirrors and growth."))
         case .mandelbox:
-            card.graph = cut(1.25 * (abs(p[3] - 1) + min(z.w * pow(max(abs(p[3]), 1e-6), 1 - position / Double(kinds.count)), 40)))
-            card.sums = StepSums(numbers: [Known("Scale", p[3])], also: ["j": .number(position / Double(kinds.count))], rows: [("r", "len(p)"), ("d", p[4] > 0 ? "(r-abs(Scale-1)-w*abs(Scale)^(1-j))/max(n,w)" : "(r-abs(Scale-1))/w-abs(Scale)^(1-j)")], note: String(localized: "j is the number of rounds so far."))
+            card.graph = cut(1.25 * (abs(p[3] - 1) + min(z.w * pow(max(abs(p[3]), 1e-6), 1 - passed(position)), 40)))
+            card.sums = StepSums(numbers: [Known("Scale", p[3])], also: ["j": .number(passed(position))], rows: [("r", "len(p)"), ("d", p[4] > 0 ? "(r-abs(Scale-1)-w*abs(Scale)^(1-j))/max(n,w)" : "(r-abs(Scale-1))/w-abs(Scale)^(1-j)")], note: String(localized: "j is the number of rounds so far."))
         case .mandelbulb:
             card.graph = cut(2.2); card.sums = StepSums(numbers: [Known("Step", max(p[2], 0.01)), Known("Limit", p[1])], rows: [("r", "len(p)"), ("d", "0.5*Step*r*ln(r)/w")] + (simd_length(z.place) > p[1] ? [("d'", "min(d,r-0.9*Limit)")] : []))
         case .quaternionJulia: card.graph = cut(2.2); card.sums = StepSums(rows: [("r", "len(q)"), ("d", "0.25*r*ln(r^2)/w")])

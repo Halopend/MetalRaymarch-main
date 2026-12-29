@@ -67,7 +67,8 @@ final class FormulaStepsMode {
     /// Puts the shape in front of the viewer again.
     func bringInFront() { outsideID += 1; publish() }
 
-    @ObservationIgnored private var startedAt = 0.0, startedFrom = 0.0
+    @ObservationIgnored private var startedAt = 0.0
+    @ObservationIgnored private var startedFrom = 0.0
     private func run() {
         if isPlaying { follow() }
         startedAt = CACurrentMediaTime(); startedFrom = position; isPlaying = true; publish()
