@@ -93,8 +93,9 @@ struct AnimationSceneStateTests {
                 #expect(sampled.baseFractalIterations == (t < 0.5 ? 9 : 18))
                 #expect(sampled.colorSchemeSaturation == 1 + 2 * t)
                 #expect(sampled.formulaParamValues == [1 + 2 * t, 2 + 6 * t])
-                #expect(sampled.glowEffect?.enabled == (t >= 0.5))
-                #expect(sampled.glowEffect?.intensity == 1 + 2 * t)
+                // Off at the start, so it fades in from nothing instead of switching on halfway.
+                #expect(sampled.glowEffect?.enabled == (t > 0))
+                #expect(sampled.glowEffect?.intensity == (t > 0 ? 3 * t : 1))
                 let expected = simd_quatf(angle: .pi / 2 * t, axis: SIMD3<Float>(0, 1, 0))
                 #expect(abs(simd_dot(sampled.worldRotation.vector, expected.vector)) > 0.99999)
             }
@@ -104,6 +105,38 @@ struct AnimationSceneStateTests {
         #expect(a.interpolated(to: b, t: 0.5).formulaParamValues == b.formulaParamValues)
         #expect(a.interpolated(to: b, t: -1).scale == a.scale)
         #expect(a.interpolated(to: b, t: 2).scale == b.scale)
+    }
+
+    @Test("Different gradients and mappings blend, and both ends keep their own")
+    func gradientsBlend() throws {
+        var a = keyframe(name: "A", scale: 1), b = keyframe(name: "B", scale: 1)
+        a.gradientPreset = .rainbow; a.colorMappingMode = .iterations; a.colorMix = 0.2
+        b.gradientPreset = .classic; b.colorMappingMode = .blended; b.colorMix = 0.6
+        for (t, end) in [(Float(0), a), (1, b)] {
+            let sampled = a.interpolated(to: b, t: t)
+            #expect(sampled.gradientPreset == end.gradientPreset && sampled.gradientStops == nil)
+            #expect(sampled.colorMappingMode == end.colorMappingMode && sampled.colorMix == end.colorMix)
+        }
+        let half = a.interpolated(to: b, t: 0.5)
+        #expect(half.gradientPreset == nil && half.colorMappingMode == .blended)
+        #expect(abs((half.colorMix ?? 0) - 0.8) < 1e-5)
+        // Close to an end, the colors are nearly that end's.
+        for (t, preset) in [(Float(1e-4), GradientPreset.rainbow), (1 - 1e-4, .classic)] {
+            let stops = try #require(a.interpolated(to: b, t: t).gradientStops), own = preset.makeGradient().stops
+            #expect(stops.count == 7)
+            for stop in stops {
+                #expect(own.contains { abs($0.position - stop.position) < 1e-3 && simd_length($0.color - stop.color) < 1e-3 })
+            }
+        }
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed {
+            half.applyVisualOverrides(to: settings, previous: nil)
+            #expect(settings.gradientPreset == nil && settings.gradientColorMap.stops == half.gradientStops)
+            b.applyVisualOverrides(to: settings, previous: half)
+            #expect(settings.gradientPreset == .classic)
+        }
+        b.gradientPreset = .rainbow
+        #expect(a.interpolated(to: b, t: 0.5).gradientPreset == .rainbow)
     }
 
     @Test("Captured channel values retain the flat keyframe wire contract")

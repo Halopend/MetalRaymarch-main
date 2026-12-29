@@ -169,6 +169,12 @@ class AppModel {
     @ObservationIgnored lazy var controlAccessService = ControlAccessService(store: controlStateStore)
     let immersiveSpaceID = "ImmersiveSpace"
     let menuWindowID = "MenuWindow"
+    #if os(visionOS)
+    /// The one value of the menu's window group, so that opening the menu brings the open window forward.
+    static let menuWindowValue = "Menu"
+    /// The menu window that appeared last. Any other closes itself.
+    var newestMenuWindow: UUID?
+    #endif
     static let onboardingWindowID = "OnboardingWindow"
     static let fractalBrowserWindowID = "FractalBrowserWindow"
     static let animationEditorWindowID = "AnimationEditorWindow"

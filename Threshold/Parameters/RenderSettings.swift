@@ -2366,6 +2366,15 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
     
+    /// The colors of an animation between two gradients, which belong to no preset. Mapping, repeats and grading stay.
+    func setAnimatedGradientStops(_ stops: [GradientStop]) {
+        withLock {
+            dynamics.paletteBeforeCycling = nil
+            authored.color.gradientState.gradient.stops = stops
+            authored.color.gradientState.gradientPreset = nil
+        }
+    }
+
     /// Current gradient preset (nil if custom)
     var gradientPreset: GradientPreset? {
         get { withLock { authored.color.gradientState.gradientPreset } }
