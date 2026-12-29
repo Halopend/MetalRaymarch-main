@@ -148,9 +148,14 @@ struct FormulaStepsWorkspace: View {
                 HStack(alignment: .top, spacing: 20) {
                     let width = (box.size.width - 20) * 0.58
                     VStack(alignment: .leading, spacing: 10) {
-                        solid(steps)
-                        // As tall as they are wide, unless the window is low.
-                        HStack(spacing: 10) { ForEach(0..<3, id: \.self) { StepCutView(steps: steps, room: room, cut: $0, write: write) } }.frame(maxHeight: min((width - 20) / 3, 0.27 * box.size.height)).frame(maxWidth: .infinity)
+                        let cuts = ForEach(0..<3, id: \.self) { StepCutView(steps: steps, room: room, cut: $0, write: write) }
+                        // In a low window the cuts stand beside the shape, which keeps it tall.
+                        if box.size.height < 760 {
+                            HStack(spacing: 10) { solid(steps); VStack(spacing: 6) { cuts }.frame(width: 0.17 * box.size.height) }
+                        } else {
+                            solid(steps)
+                            HStack(spacing: 10) { cuts }.frame(maxHeight: min((width - 20) / 3, 0.27 * box.size.height)).frame(maxWidth: .infinity)
+                        }
                         controls(steps, isWide: true)
                     }
                     .frame(width: width)
