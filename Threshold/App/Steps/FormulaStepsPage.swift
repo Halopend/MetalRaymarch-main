@@ -142,7 +142,7 @@ struct FormulaStepsWorkspace: View {
     private func write(_ values: [Int: Double]) { for (i, value) in values { cache.setFormulaValue(i, value) } }
 
     @ViewBuilder private func controls(_ steps: SteppedFormula, isWide: Bool) -> some View {
-        Text(steps.lead > 0 ? "Your transformations come first, then the formula. Their numbers are in the graphs." : steps.ball == nil ? "This formula has no box to drag. Its numbers are in the graphs." : "Drag the walls of the yellow box and the blue sphere, here or in the flat cuts.").font(.caption).foregroundStyle(.secondary)
+        Text(steps.solid != nil ? "Every step is one of your transformations. Their numbers are in the graphs." : steps.lead > 0 ? "Your transformations come first, then the formula. Their numbers are in the graphs." : steps.ball == nil ? "This formula has no box to drag. Its numbers are in the graphs." : "Drag the walls of the yellow box and the blue sphere, here or in the flat cuts.").font(.caption).foregroundStyle(.secondary)
         StepBar(steps: steps)
         StepTransport(steps: steps, showsSeeds: true)
         StepWords(steps: steps, shown: steps.shown(at: min(mode.position, Double(steps.count)))).frame(minHeight: isWide ? 66 : nil, alignment: .top)

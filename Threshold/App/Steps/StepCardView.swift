@@ -268,7 +268,7 @@ struct StepGraph: View {
             // The way round is drawn as it goes, more than once round where it does.
             let turns = min(abs(after - before) / (2 * .pi), 6), n = max(Int(turns * 90), 2)
             line((0...n).map { let t = Double($0) / Double(n); return ray(before + t * (after - before), 0.3 + 0.4 * t) }, tint, 2)
-            line([.zero, ray(before)], grey, 1.5, dash: [4, 4]); line([.zero, ray(after)], point, 2); ink.dot(f.at(ray(after)), 5.5, point); ink.text(String(localized: "before"), f.at(ray(before, 1.1)), .secondary, anchor: .center)
+            line([.zero, ray(before)], grey, 1.5, dash: [4, 4]); line([.zero, ray(after)], point, 2); ink.dot(f.at(ray(after)), 5.5, point); ink.text(String(localized: "before"), f.inside(ray(before, 1.1), 22), .secondary, anchor: .center)
         case .cut(_, let at, _, let distance):
             // Soft at the edge, by how much of each little square is inside.
             let n = 75, w = f.size.width / Double(n), one = (high - low) / Double(n)

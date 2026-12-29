@@ -13127,6 +13127,16 @@
         }
       }
     },
+    "Every step is one of your transformations. Their numbers are in the graphs." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque étape est l’une de vos transformations. Leurs nombres sont dans les graphiques."
+          }
+        }
+      }
+    },
     "Evicted %lld stale pipeline(s) from cache" : {
       "extractionState" : "manual",
       "localizations" : {

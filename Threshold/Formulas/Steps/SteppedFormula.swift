@@ -295,8 +295,8 @@ struct SteppedFormula: Sendable, Equatable {
                 }
             }
         }
-        // Transformations can fill all of space, and then a piece of it has to do.
-        return min(max(1.08 * far, 1.1), lead > 0 ? 8 : 30)
+        // Transformations can fill all of space, so that every line ends where it sets out. Then a piece of it has to do.
+        return lead > 0 && far > 30 ? 8 : min(max(1.08 * far, 1.1), 30)
     }
 
     /// Whether a ray may move by the whole distance. Between two steps, from another shape and behind transformations, some of which
