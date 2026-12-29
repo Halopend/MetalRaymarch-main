@@ -1,9 +1,10 @@
+import { swayOf } from './sway.js?v=';
 // Reads a scene the app saved (.thresh, .threshx) into what the page draws. This follows the
 // engine's own reader, step for step: SceneFile.swift, TransformStep.swift, Transform.swift and
 // Polytope.swift in the Threshold-engine repository. Where that reader leaves something out
 // that the app gives the engine itself (EngineTrial.swift), it is noted here.
 //
-// A scene stands as in silence: music does not move it.
+// A scene stands as in silence: music does not move it. What music would move is kept in `sway`, for a page that wants movement (sway.js).
 
 // ── Three numbers, and turns. A turn is [x, y, z, w]. ──
 export const add = (a, b) => a.map((x, k) => x + b[k]);
@@ -414,5 +415,6 @@ export async function readScene(body, effect) {
     steps: steps && { start: steps.start * Math.min(looseness, 1) * size, floor: steps.floor * looseness * size, slope: steps.slope * looseness, count: Math.trunc(body.maxRaySteps ?? 100) },
     hitSize: body.sceneState?.quality?.hitDistance ?? 0.5, castsShadows: body.withoutShadows !== true, countedSteps: Math.max(body.maxRaySteps ?? 100, 1), nearnessFade: glow?.fadesWithFog ? density : 0,
     rows: rows(undone(rotation), 1 / size).map((r) => [...r, -dot(r, position)]),
+    sway: formula ? swayOf(body, formula, formula.values(given)) : null,
   };
 }
