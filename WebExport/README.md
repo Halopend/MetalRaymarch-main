@@ -83,7 +83,8 @@ Experiments are pages of their own in `out/experiments/`. Each has a card in the
 with a 1280 by 720 picture in `out/media/experiments/`. `stability-map.html` maps any
 example scene or opened file: it reads them with `vr/`'s scene reader and wraps the formula from `vr/shader.js` (`distanceOf`),
 with the formula's numbers live in `knob[]`, so a new formula needs no change there. It also has 3D maps of three
-numbers at a time and a walker, which finds a morph between two scenes of one formula by comparing tiny pictures of small steps. Save keyframe collects
+numbers at a time and a walker, which finds a morph between two scenes of one formula by comparing tiny pictures of small steps. The walker shows as a page of its own at `walk.html`, which
+opens the same file. Save keyframe collects
 spots by hand; the saved morph then has exactly those keyframes. `fly-through.html` is such a map of the Kleinian formula as a block of space, also in VR, with the formula written out in
 its shader. After a change to `Kleinian.h`, change `de()` there too. Its scene list is a copy of the examples' numbers, not read from GitHub.
 
