@@ -11,6 +11,7 @@ import * as overrides from './overrides.js?v=';
 const $ = (id) => document.getElementById(id), canvas = $('picture'), options = new URLSearchParams(location.search);
 const api = document.body.dataset.api ?? 'webgl2';   // what the page draws with: webgpu/ says otherwise
 const isEmbedded = options.has('embed'), spin = Number(options.get('spin')) || 0;   // only the picture, for a page that frames it; and turning by itself, in radians a second
+const shift = isEmbedded ? [0, 1].map((k) => Math.min(Math.max(Number((options.get('shift') ?? '').split(',')[k]) || 0, -1), 1)) : [0, 0];   // where the scene's middle sits in a framed picture: 0.4,0 is well right of centre
 const EYE = [0, 0, 3], HALF = Math.tan(Math.PI / 6);   // the app's camera: 60 degrees high
 
 const page = {
@@ -107,7 +108,7 @@ function paint(scale) {
   const { renderer, ready } = page, sharp = overrides.isMeasured ? devicePixelRatio || 1 : Math.min(devicePixelRatio || 1, 2), width = Math.max(Math.round(canvas.clientWidth * sharp), 1), height = Math.max(Math.round(canvas.clientHeight * sharp), 1);
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
   if (!ready) return renderer.blank();
-  const h = HALF, w = h * width / height; renderer.draw(ready, page.motion.view(EYE, [1, 0, 0], [0, 1, 0], [0, 0, -1], [-w, -h, 2 * w, 2 * h]), [width, height].map((x) => Math.max(Math.round(x * scale), 16)), renderer.onto(width, height), { time: page.clock, ...(overrides.steps ? { steps: overrides.steps } : {}) });
+  const h = HALF, w = h * width / height; renderer.draw(ready, page.motion.view(EYE, [1, 0, 0], [0, 1, 0], [0, 0, -1], [-w * (1 + shift[0]), -h * (1 + shift[1]), 2 * w, 2 * h]), [width, height].map((x) => Math.max(Math.round(x * scale), 16)), renderer.onto(width, height), { time: page.clock, ...(overrides.steps ? { steps: overrides.steps } : {}) });
 }
 
 /// On a testing page: how long one picture takes at full detail, whatever the screen's own pace. It is said under the picture.

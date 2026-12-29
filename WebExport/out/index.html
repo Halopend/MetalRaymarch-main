@@ -50,6 +50,27 @@
   /* A dark underlay as tall as the words, so they read over a bright scene. It fades in above the words in a straight line, then holds one flat tone behind them, the same across the whole width. */
   .hero .copy::before { content: ""; position: absolute; z-index: -1; inset: -6.5rem 0 -2.5rem; pointer-events: none;
                         background: linear-gradient(180deg, rgba(7,7,11,0) 0, rgba(7,7,11,.78) 6rem); }
+  /* Trials of the hero without an underlay (gallery.js, ?hero=). */
+  .hero[data-layer] .copy::before { display: none; }
+  .hero[data-layer] .shade { background: linear-gradient(180deg, rgba(7,7,11,.55) 0%, rgba(7,7,11,0) 22%); }
+  .hero[data-layer=glass] .wrap { position: relative; }
+  .hero[data-layer=glass] .wrap::before { content: ""; position: absolute; z-index: -1; inset: -1.5rem auto -1.5rem 0; width: min(100%, 47rem); border-radius: 1.5rem;
+                                         -webkit-backdrop-filter: brightness(.26) saturate(1.35); backdrop-filter: brightness(.26) saturate(1.35); border: 1px solid rgba(255,255,255,.14); }
+  @media (min-width: 861px) {
+    .hero[data-layer=split] { background: var(--bg, #07070b); }
+    .hero[data-layer=split] > img, .hero[data-layer=split] iframe { left: 46%; width: 54%; }
+    .hero[data-layer=split] .shade { left: 46%; }
+    .hero[data-layer=split] .wrap > * { max-width: calc(46vw - 5.5rem); }
+    .hero[data-layer=aside] .wrap > * { max-width: min(40rem, 44vw); }
+    .hero[data-layer=aside] .appicon, .hero[data-layer=split] .appicon { display: none; }
+  }
+  @media (max-width: 860px) {
+    .hero[data-layer=aside], .hero[data-layer=split] { height: auto; min-height: 0; display: flex; flex-direction: column; background: var(--bg, #07070b); }
+    .hero[data-layer=aside] > img, .hero[data-layer=aside] iframe, .hero[data-layer=split] > img, .hero[data-layer=split] iframe { position: relative; inset: auto; height: 46vh; flex: none; }
+    .hero[data-layer=aside] .copy, .hero[data-layer=split] .copy { position: static; padding: 1.6rem 0 2rem; }
+    .hero[data-layer=aside] .shade, .hero[data-layer=split] .shade { height: 46vh; }
+    .hero[data-layer=aside] > img, .hero[data-layer=split] > img { display: none; }
+  }
   .hero h1, .hero .lede, .hero .eyebrow, .hero .now > span { text-shadow: 0 1px 2px rgba(0,0,0,.7), 0 0 14px rgba(0,0,0,.55); }
   /* Only what can be pressed takes the pointer. A drag that begins on the words turns the scene behind them, and selects nothing. */
   .hero .copy { -webkit-user-select: none; user-select: none; }
