@@ -55,11 +55,18 @@ struct FormulaStepsTests {
     func whole() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { return }
         let trial = try EngineTrial(device: device); trial.stepped = FormulaStepping.stepper()
-        for (name, settings) in Self.scenes() {
-            let own = try measured(formula(settings, trial, nil), device), stepped = try measured(formula(settings, trial, FormulaStepping()), device)
+        for (name, scene) in Self.scenes() {
+            // The engine's formula knows nothing of the scene's transformations, so here it is met without them.
+            var settings = scene; settings.warpSteps = []
+            let formula = try formula(settings, trial, nil), own = try measured(formula, device), stepped = try measured(self.formula(settings, trial, FormulaStepping()), device)
             // Where the engine's formula overflows and has no distance, this one has none either.
             agree(zip(stepped, own).filter { !($0.x.isNaN && $1.x.isNaN) }.map { (Double($0.x), Double($1.x)) }, within: 1e-3, "\(name), distance")
             for k in 1..<3 { agree(zip(stepped, own).map { (Double($0[k]), Double($1[k])) }, within: 1e-2, "\(name), colour \(k)") }
+            // With them, it is the engine's formula at the place they bring each point to.
+            guard !TransformSteps(scene.warpSteps).steps.isEmpty else { continue }
+            let all = try self.formula(scene, trial, FormulaStepping()), brought = try measured(all, device, as: "\(all.function)_carried(at[i].xyz, v)").map { SIMD3($0.x, $0.y, $0.z) }
+            let there = try measured(formula, device, at: brought), here = try measured(all, device)
+            for k in 1..<3 { agree(zip(here, there).map { (Double($0[k]), Double($1[k])) }, within: 1e-2, "\(name) behind its transformations, colour \(k)") }
         }
     }
 
@@ -84,9 +91,11 @@ struct FormulaStepsTests {
             let steps = try #require(SteppedFormula(settings))
             for from in Self.points.prefix(20) {
                 var z = steps.point(SIMD3<Double>(from), after: 0)
-                for i in 0..<min(steps.count, 2 * steps.kinds.count) {
+                for i in 0..<min(steps.count, steps.lead + 2 * steps.kinds.count) {
                     var after = z; steps.take(i, 1, &after); if after.isDone { break }
-                    for card in steps.cards(steps.kinds[i % steps.kinds.count], before: z) {
+                    // The scene's own transformations come first. They have cards of their own, see transformations().
+                    guard let kind = steps.kind(i) else { z = after; continue }
+                    for card in steps.cards(kind, before: z) {
                         for line in card.sums.lines(z) {
                             let amount = try #require(line.amount, "\(name), \(card.title): \(line.letters)"), to: [Double]
                             switch line.name {
@@ -102,7 +111,7 @@ struct FormulaStepsTests {
                         }
                     }
                     z = after
-                    let place = Double(i + 1), last = steps.startCard(z, after: place, seed: .own).sums.lines(z).last?.amount, distance = steps.distance(z, after: place)
+                    let place = Double(i + 1), last = steps.startCard(z, after: place, seed: .own).sums.lines(z).last?.amount, distance = steps.distance(z, after: place) * z.stretch   // the card reckons without them, and says so
                     if case .number(let d)? = last { #expect(abs(d - distance) <= 1e-3 * (1 + abs(distance)), "\(name), distance \(d), not \(distance)") } else { Issue.record("\(name) has no distance") }
                 }
             }
