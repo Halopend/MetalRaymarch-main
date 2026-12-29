@@ -40068,18 +40068,18 @@
         }
       }
     },
-    "Start Step by Step" : {
+    "How Step by Step" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Start"
+            "value" : "How"
           }
         },
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Commencer"
+            "value" : "Comment"
           }
         }
       }

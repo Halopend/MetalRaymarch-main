@@ -23,7 +23,7 @@ struct StepByStepButton: View {
 
     var body: some View {
         if !mode.isOn, cache.steppedFormula(renderSettings.snapshot()) != nil {
-            Button(action: play) { Label(String(localized: "Start Step by Step", defaultValue: "Start"), systemImage: "play.fill").lineLimit(1) }
+            Button(action: play) { Label(String(localized: "How Step by Step", defaultValue: "How"), systemImage: "questionmark.circle").lineLimit(1) }
                 .controlSize(.small)
                 .fixedSize()
                 .layoutPriority(1)
