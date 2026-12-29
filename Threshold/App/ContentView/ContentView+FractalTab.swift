@@ -273,7 +273,7 @@ extension ContentView {
                 // The short title keeps the row on one line in narrow panels.
                 ViewThatFits(in: .horizontal) {
                     Label("Fractal Formula", systemImage: AppIcons.function)
-                    Label("Formula", systemImage: AppIcons.function)
+                    Label("Formula", systemImage: AppIcons.function).fixedSize()   // The formula's name gives way first.
                 }
                 .font(.headline)
                 .lineLimit(1)
