@@ -81,7 +81,7 @@ takes none of them. The VR menu shows the frame time beside Detail, so two addre
 
 Experiments are pages of their own in `out/experiments/`. Each has a card in the Experiments section of `out/index.html`,
 with a 960 by 540 picture and a short silent video in `out/media/experiments/`, and is in the row of links at the top of
-each experiment. `formula.html` plays ten formulas one step at a time, with the box and the sphere to drag; each entry in its `FORMULAS` holds the steps twice, in GLSL and in the page's script, following the files in Threshold-engine's `Formulas`, and has to be changed with them. `stability-map.html` maps any
+each experiment. `formula.html` plays ten formulas one step at a time, with the box and the sphere to drag; each entry in its `FORMULAS` holds the steps twice, in GLSL and in the page's script, and `MATH` holds them once more as the text on the cards, following the files in Threshold-engine's `Formulas`, and has to be changed with them. `stability-map.html` maps any
 example scene or opened file: it reads them with `vr/`'s scene reader and wraps the formula from `vr/shader.js` (`distanceOf`),
 with the formula's numbers live in `knob[]`, so a new formula needs no change there. It also has 3D maps of three
 numbers at a time and a walker, which finds a morph between two scenes of one formula by comparing tiny pictures of small steps. The walker shows as a page of its own at `walk.html`, which
