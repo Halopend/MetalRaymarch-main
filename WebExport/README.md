@@ -113,6 +113,9 @@ looping and ping-pong follow the app (`out/vr/animation-file.js`). Followed in s
 the Smooth (Spline) path. A testing page takes `?at=2.5` to hold an animation half way between
 its third and fourth keyframes.
 
+
+**Movement in the hero.** The front page frames the viewer with `spin=`, which asks for movement. A scene whose file lets music move its formula's numbers sways those numbers, as the app would to a steady pretend song (`vr/sway.js`, after MusicReactiveEngine.swift); every other scene turns slowly. In the viewer itself a scene stands as in silence.
+
 Saved views of the hero: `out/views.json` holds the view each scene opens on behind the headline,
 by the scene's file (`"Scenes/Kettle_8FF3A67F.thresh": "x,y,z,w,size,x,y,z"`). With `?save` in the
 front page's address there is a "Save this view" button: turn the scene, press it, and the view goes
