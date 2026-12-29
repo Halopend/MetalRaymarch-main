@@ -60,8 +60,12 @@ if (isInside) document.querySelector('.hint').textContent = depth < DEEPEST ? `T
     const address = new URL(location.href); if (address.searchParams.has('recursion')) address.searchParams.delete('recursion'); else address.searchParams.set('recursion', ''); location.assign(address);
   });
 }
+/// A trial: ?hero=aside, glass or split lays the hero's words and its scene out another way, in place of the dark underlay.
+const layer = ['aside', 'glass', 'split'].find((x) => x === new URLSearchParams(location.search).get('hero'));
+if (layer) document.querySelector('.hero').dataset.layer = layer;
+const aside = () => layer === 'aside' && matchMedia('(min-width: 861px)').matches ? '&shift=0.42,0.06' : '';
 /// What the hero frames for a scene: the viewer, or this page one level further in.
-const framed = (s) => isInside && depth < DEEPEST ? `./?within=${depth + 1}&scene=${encodeURIComponent(s.id)}` : `vr/?embed&spin=0.12${version ? `&v=${version}` : ''}${place(s)}`;
+const framed = (s) => isInside && depth < DEEPEST ? `./?within=${depth + 1}&scene=${encodeURIComponent(s.id)}` : `vr/?embed&spin=0.12${version ? `&v=${version}` : ''}${aside()}${place(s)}`;
 
 /// A scene's picture: the one saved for this version of its file, or else one drawn here.
 const saved = (s) => drawn.get(s) ?? `media/stills/${s.sha}.jpg`;
