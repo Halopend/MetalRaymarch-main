@@ -31,7 +31,7 @@ final class HeadlessRenderer: @unchecked Sendable {
 
     init() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw Failure.noDevice }
-        self.device = device; self.queue = queue; engine = try EngineTrial(device: device)
+        self.device = device; self.queue = queue; engine = try EngineTrial(device: device); engine.fixesPasses = false
     }
 
     /// A square picture of a scene, or nil when the engine cannot draw its shape.

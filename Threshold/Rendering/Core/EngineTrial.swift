@@ -48,6 +48,8 @@ final class EngineTrial: @unchecked Sendable {
     private(set) var shaderStatus = ShaderStatus()
     /// See EngineTrialSwitch.
     var sharesGlow = false
+    /// Whether a second program is made with the number of passes in it. Not worth its compile for a single picture.
+    var fixesPasses = true
     /// A scene's formula stopped partway, in place of the whole one. Set by whoever shows one, see FormulaStepping.
     struct Stepped {
         let formula: FormulaFile, iterations: Int, step: Float
@@ -139,7 +141,14 @@ final class EngineTrial: @unchecked Sendable {
         }
         let scene = try scene(settings, u, viewer: viewer, head: head); var options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
         options.sharesPassing = sharesGlow; options.hitSize = settings.hitDistance; options.countedSteps = Int(u?.maxRaySteps ?? 100)
+        // The number of passes is written into the program, which is faster. Music or an animation that moves it would compile at every change.
+        options.fixesPasses = fixesPasses && settings.bakedIterations != nil && !(settings.shaderParameterDrivers.playing && settings.shaderParameterDrivers.keyframeChannels.contains(.iterations))
         chosen = try renderer.ready(scene, options: options)
+        // Until that program is built, the one that reads the number draws: it comes with the app, so it is got ready first.
+        if chosen == nil, options.fixesPasses {
+            var live = options; live.fixesPasses = false
+            if let ready = try renderer.ready(scene, options: live) { build(scene, options); chosen = ready } else { options = live }
+        }
         if chosen != nil { if u != nil { last = scene; lastFractal = Self.fractal(settings); bake(scene, options, build: build) }; return true }
         build(scene, options)
         shaderStatus = ShaderStatus(level: .compiling, isBuilding: true)
