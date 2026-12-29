@@ -183,7 +183,8 @@ struct StepSolidView: View {
     private func folds(_ ink: StepInk, _ lens: Lens, _ position: Double) {
         let n = 11, half = 0.85 * room, middle = simd_length(lens.eye.at); var all: [(at: CGPoint, far: Double, w: Double)] = []
         for i in 0..<n * n * n {
-            let v = SIMD3(Double(i % n), Double(i / n % n), Double(i / n / n)) / Double(n - 1) * 2 - 1, to = steps.point(v * half, after: position)
+            let cell = SIMD3<Double>(Double(i % n), Double(i / n % n), Double(i / n / n)), v: SIMD3<Double> = cell / Double(n - 1) * 2 - 1
+            let to = steps.point(v * half, after: position)
             if let p = lens.at(to.place), p.x > -9, p.y > -9, p.x < lens.size.width + 9, p.y < lens.size.height + 9 { all.append((p, lens.depth(to.place), to.magnified)) }
         }
         for (p, d, w) in all.sorted(by: { $0.far > $1.far }) {

@@ -96,7 +96,7 @@ extension SpaceWarpOpValue {
             let c: Double = cos(angle), w: Double = sin(angle), kept: V = n * (along * (1 - c))
             return p * c + simd_cross(n, p) * w + kept
         }
-        func grown(_ q: V, _ inner: Double, _ outer: Double) -> V { 
+        func grown(_ q: V, _ inner: Double, _ outer: Double) -> V {
             let r2: Double = simd_length_squared(q), far: Double = outer * outer
             guard r2 < far else { return q }
             let by: Double = far / max(r2, inner * inner)

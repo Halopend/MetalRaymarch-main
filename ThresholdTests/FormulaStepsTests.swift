@@ -107,7 +107,8 @@ struct FormulaStepsTests {
                             case "w′": to = [after.w]
                             default: continue
                             }
-                            #expect(amount.numbers.count == to.count && zip(amount.numbers, to).allSatisfy { abs($0 - $1) <= 1e-3 * (1 + abs($1)) }, "\(name), \(card.title): \(line.letters) is \(amount), not \(to)")
+                            let isClose = zip(amount.numbers, to).allSatisfy { (shown: Double, real: Double) -> Bool in abs(shown - real) <= 1e-3 * (1 + abs(real)) }
+                            #expect(amount.numbers.count == to.count && isClose, "\(name), \(card.title): \(line.letters) is \(amount), not \(to)")
                         }
                     }
                     z = after
@@ -222,7 +223,10 @@ struct FormulaStepsTests {
     private static func group(_ ops: [SpaceWarpOpValue], _ rounds: Int, _ mode: SpaceWarpGroupMode = .repeatOutput) -> [SpaceWarpOpValue] {
         let id = UUID(); return ops.map { var op = $0; op.groupID = id; op.groupIterations = rounds; op.groupMode = mode; return op }
     }
-    private static let stacks: [(String, [SpaceWarpOpValue])] = SpaceWarpKind.allCases.map { ("\($0)", [op($0)]) } + SpaceWarpKind.allCases.filter { $0.toggle != nil }.map { ("\($0), option", [op($0) { $0.p2 = 1 }]) } + [
+    private typealias Stack = (String, [SpaceWarpOpValue])
+    private static let alone: [Stack] = SpaceWarpKind.allCases.map { (kind: SpaceWarpKind) -> Stack in ("\(kind)", [op(kind)]) }
+    private static let options: [Stack] = SpaceWarpKind.allCases.filter { $0.toggle != nil }.map { (kind: SpaceWarpKind) -> Stack in ("\(kind), option", [op(kind) { $0.p2 = 1 }]) }
+    private static let mixed: [Stack] = [
         ("coxeter, solid", [op(.coxeter) { $0.p1 = 5; $0.p2 = 3; $0.axis.z = 0.4 }]), ("coxeter, honeycomb", [op(.coxeter) { $0.p1 = 4; $0.p2 = 3; $0.axis.x = 4 }]),
         ("whole Möbius", [.generalMobius(SpaceWarpMobiusValue()), op(.translate) { $0.axis = SIMD3(0.3, -0.2, 0.1) }]),
         ("a few", [op(.twist) { $0.strength = 0.5 }, op(.boxFold) { $0.p1 = 0.7; $0.strength = 0.6 }, op(.scale) { $0.strength = 1.7 }, op(.rotate) { $0.strength = 35 }]),
@@ -230,6 +234,7 @@ struct FormulaStepsTests {
         ("a Mandelbox", [op(.translate) { $0.axis = SIMD3(0.2, 0, 0) }] + group([op(.boxFold), op(.sphereFold) { $0.p1 = 0.5; $0.p2 = 1 }, op(.scale) { $0.strength = 2 }], 3, .mandelboxRecurrence) + [op(.scale) { $0.strength = 0.5 }]),
         ("steps that add the start", [op(.scale) { $0.strength = 0.8 }, op(.mandelboxStep), op(.mandelbulbStep)] + group([op(.mandelboxStep)], 2)),
     ]
+    private static let stacks: [Stack] = alone + options + mixed
 
     @Test("Transformations bring a point where the scene's shader does, whole and partway")
     func ownSteps() async throws {

@@ -124,7 +124,8 @@ struct SteppedFormula: Sendable, Equatable {
             let to = turn * z.place, middle = z.place + (to - z.place) * f, l = simd_length(middle)
             z.place = f == 1 ? to : middle * (r2.squareRoot() / max(l, 1e-9))
         case .box:
-            let (a, b) = walls; z.place += (2 * simd_min(simd_max(z.place, a), b) - 2 * z.place) * f
+            let (a, b) = walls, held: SIMD3<Double> = simd_min(simd_max(z.place, a), b), way: SIMD3<Double> = 2 * held - 2 * z.place
+            z.place += way * f
         case .ball:
             switch type {
             case .mandelbox:
