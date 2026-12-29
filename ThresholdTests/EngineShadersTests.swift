@@ -83,6 +83,20 @@ struct EngineShadersTests {
         #expect(Set(shipped).count > 20); #expect(zip(shipped, compiled).allSatisfy { abs(Int($0) - Int($1)) <= 1 })
     }
 
+    @Test("The number of passes is written into the program, unless music moves it")
+    func fixedPasses() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let trial = try EngineTrial(device: device), preset = try #require(PresetManager.bundledPresetsForBenchmark().first { $0.name == "Pseudo Knightyan" })
+        var settings = Self.snapshot(preset), asked: [Bool] = []
+        trial.keep(Dictionary(trial.unread(settings).map { ($0.key, trial.read($0)) }) { a, _ in a })
+        // The program that reads the number comes with the app, so it draws at once while the other is made.
+        _ = try trial.choose(settings, nil, viewer: .zero) { scene, options in asked.append(options.fixesPasses); _ = try? trial.renderer.prepare(scene, options: options) }
+        #expect(try trial.choose(settings, nil, viewer: .zero) { _, options in asked.append(options.fixesPasses) }); #expect(asked == [false, true])
+        var mapping = MusicReactiveTarget.iterations.defaultMapping(for: settings.fractalType); mapping.isEnabled = true; settings.shaderParameterDrivers.mappings = [mapping]
+        #expect(settings.bakedIterations == nil)
+        #expect(try trial.choose(settings, nil, viewer: .zero) { _, options in asked.append(options.fixesPasses) }); #expect(asked == [false, true], "nothing more to make")
+    }
+
     @Test("A formula opens while the Standard Engine's shader for it still compiles")
     func opensAtOnce() async throws {
         let was = EngineTrialSwitch.shared.enabled; EngineTrialSwitch.shared.enabled = true
