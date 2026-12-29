@@ -41,6 +41,7 @@ canvas{display:block;width:100%}
 #big div{flex:1;position:relative;min-height:0}#big canvas{position:absolute;inset:0;height:100%;border-radius:6px;cursor:crosshair;touch-action:none}
 #note{grid-column:6/9;grid-row:4/6;padding:10px 0 0 14px;font-size:14px;color:var(--dim)}
 #bar{height:10px;border-radius:5px;margin:4px 0;background:linear-gradient(90deg,#15161a,#0e3d7e,#1b64be,#338ced,#84b9f3,#fff)}.ends{display:flex;justify-content:space-between}
+.under{margin-top:22px}
 .how{border-top:1px solid var(--line);padding-top:12px;margin-top:18px;font-size:14px;display:grid;gap:4px}
 .zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}.zoom button{width:44px;font-size:20px;padding:0;background:#1a1c21d0}
 [hidden]{display:none!important}.tabs{margin-bottom:12px}#cloud{height:100%;touch-action:none;cursor:grab}.d{aspect-ratio:1;max-height:min(72vh,760px)}
@@ -72,12 +73,12 @@ a.button{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;b
 <div class="w"><div class="row play"><button id="key">Save keyframe</button><button id="go" disabled>Play the walk</button><input type="range" id="scrub" min="0" max="1" step="0.001" value="0" aria-label="Place along the morph"></div>
 <div class="row length"><label for="secs">Length <select id="secs"><option value="10">10 seconds</option><option value="20" selected>20 seconds</option><option value="40">40 seconds</option><option value="90">90 seconds</option></select></label><button id="save" disabled>Save for the app</button></div><p id="saved" role="status"></p>
 <div id="keys" class="kin keys" hidden></div><p id="keysay" role="status"></p></div>
-<div class="m"><div class="s" id="mult"><label for="scale">Out-of-bounds multiplier</label><div class="t"><input type="range" id="scale" min="-3" max="4" step="0.1" value="0"></div><output id="scaleis" for="scale"></output><div class="r"><span>0.125×</span><span class="one">1×</span><span>16×</span></div></div>
-<div id="sliders"></div></div>
 </section>
 <section>
 <div id="mapview"><div class="row"><button id="flat" aria-pressed="true">2D maps</button><button id="three" aria-pressed="false">3D maps</button></div><h2 id="which" class="m">Each square changes two numbers</h2><p class="lead m" id="lead">Left to right is one number, up and down is the other, and the orange dot is you. Click a square to enlarge it, then drag the dot. Point anywhere to preview the shape there.</p><p class="lead w">Yellow is the walked path, and the fainter line is the straight one. Pink marks are the tries. The bright parts are cliffs, where a small step changes the picture a lot. Click a green dot to walk to that scene.</p><div class="row m" id="vary"><label class="wide" for="wide">Let the other numbers vary<input type="range" id="wide" min="0" max="1" step="0.01" value="0"><output id="wideis" for="wide">not at all</output></label><button id="mean" aria-pressed="true">Average</button><button id="worst" aria-pressed="false">Worst case</button></div>
 <div id="grid"></div><div id="blocks" hidden></div>
+<div class="m under"><div class="s" id="mult"><label for="scale">Out-of-bounds multiplier</label><div class="t"><input type="range" id="scale" min="-3" max="4" step="0.1" value="0"></div><output id="scaleis" for="scale"></output><div class="r"><span>0.125×</span><span class="one">1×</span><span>16×</span></div></div>
+<div id="sliders"></div></div>
 <div class="how">
 <p class="m">Bright lines are cliffs. A straight one depends on one number, a slanted one on both.</p>
 <p class="m">Green dots are example scenes. Click one to go there.</p>
