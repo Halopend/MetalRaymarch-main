@@ -572,6 +572,14 @@ private struct ThresholdMacRootView: View {
                 feedbackLayer
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
+                if !appModel.isViewportChromeHidden {
+                    FormulaStepsBar()
+                        .environment(appModel)
+                        .padding(.bottom, panelPadding)
+                        .padding(.trailing, shouldShowControls ? controlsWidth : 0)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                }
+
                 if launcherStyle == .radial && radialMenu.isPresented && !hasDetachedControls
                     && !appModel.isViewportChromeHidden {
                     RadialMenu(

@@ -335,6 +335,11 @@ private struct ThresholdiOSRootView: View {
                 }
                 .overlay(alignment: .top) { EngineNoticeView().padding(.top, safeAreaInsets.top) }
                 .overlay(alignment: .bottom) { feedbackLayer }
+                .overlay(alignment: .bottom) {
+                    FormulaStepsBar()
+                        .environment(appModel)
+                        .padding(.bottom, isPhone && !usesSidebarPopouts ? HierarchyRail.barHeight + 12 : max(12, safeAreaInsets.bottom + 8))
+                }
                 .modifier(ThresholdiOSControlsPresentation(
                     isShowingControls: $isShowingControls,
                     isPhone: isPhone,

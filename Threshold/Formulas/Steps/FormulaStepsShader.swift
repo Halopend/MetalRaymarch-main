@@ -1,0 +1,203 @@
+import Foundation
+
+/// The built-in fractals for the Verified Engine, stopped partway through their steps. Each is a formula like any other, so the
+/// engine needs to know nothing of it. What stands for the iterations is a place among the steps, see `SteppedFormula.code`.
+/// After the last step it is the formula itself, which FormulaStepsTests checks. SteppedFormula.swift does the same for one point.
+enum FormulaStepsShader {
+    /// The file the engine reads. Its controls are the app's own, so none are declared.
+    static func file(_ type: FractalModelType) throws -> Data {
+        let body: [String: Any] = ["kind": "fractal", "id": "threshold.steps.\(type)", "name": "\(type), step by step", "entry": "DE_Steps", "source": source(type)]
+        return try JSONSerialization.data(withJSONObject: ["threshfx": 2, "effect": body])
+    }
+
+    static func source(_ type: FractalModelType) -> String { common + parts(type) + walk }
+
+    private static let common = """
+    struct Walk { float4 q; float w, near, inverse; float3 from; bool done; };
+    \(FormulaStepKind.allCases.map { "constant int k_\($0) = \($0.rawValue);" }.joined(separator: " "))
+    FORCE_INLINE void boxed(thread Walk& z, float3 a, float3 b, float f) { z.q.xyz = mix(z.q.xyz, 2.0f * min(max(z.q.xyz, a), b) - z.q.xyz, f); }
+    FORCE_INLINE void grown(thread Walk& z, float k) { z.q.xyz *= k; z.w *= k; }
+    FORCE_INLINE void turned(thread Walk& z, float3x3 rot, float f) {
+        const float3 to = rot * z.q.xyz, middle = mix(z.q.xyz, to, f);
+        z.q.xyz = f == 1.0f ? to : middle * (length(z.q.xyz) / max(length(middle), 1e-9f));
+    }
+    FORCE_INLINE float3 inOrder(float3 v) {
+        v = abs(v); const float high = max(max(v.x, v.y), v.z), low = min(min(v.x, v.y), v.z); return float3(high, v.x + v.y + v.z - high - low, low);
+    }
+    // The other shapes to start from.
+    FORCE_INLINE float seeded(int seed, float3 p, float s) {
+        const float3 a = abs(p);
+        if (seed == \(FormulaSeed.ball.rawValue)) return length(p) - s;
+        if (seed == \(FormulaSeed.box.rawValue)) { const float3 q = a - s; return length(max(q, 0.0f)) + min(max(q.x, max(q.y, q.z)), 0.0f); }
+        if (seed == \(FormulaSeed.ring.rawValue)) return length(float2(length(p.xy) - s, p.z)) - 0.35f * s;
+        if (seed == \(FormulaSeed.column.rawValue)) return length(p.xy) - 0.6f * s;
+        if (seed == \(FormulaSeed.octahedron.rawValue)) return (a.x + a.y + a.z - 1.4f * s) * 0.57735f;
+        if (seed == \(FormulaSeed.cross.rawValue)) return min(max(a.x, a.y), min(max(a.y, a.z), max(a.z, a.x))) - 0.35f * s;
+        if (seed == \(FormulaSeed.slab.rawValue)) return a.z - 0.12f * s;
+        const float3 q = p / s; float d = max(a.x, max(a.y, a.z)) / s - 1.0f, k = 1.0f;
+        for (int i = 0; i < 3; ++i) {
+            const float3 r = abs(1.0f - 3.0f * abs(fract(q * k * 0.5f) * 2.0f - 1.0f)); k *= 3.0f;
+            d = max(d, (min(max(r.x, r.y), min(max(r.y, r.z), max(r.z, r.x))) - 1.0f) / k);
+        }
+        return d * s;
+    }
+
+    """
+
+    /// `steps` lists a pass, `one` takes a step or a share of it, `shape` is the distance to the starting shape after `passed` passes.
+    private static func parts(_ type: FractalModelType) -> String {
+        switch type {
+        case .kleinian: """
+            constant float kTrap = 1e20f; constant bool kTrapsFirst = false, kCountsEscape = true;
+            FORCE_INLINE int steps(FormulaParams fp, thread int* k) { int n = 0; if (hasRot1Precomputed(fp)) k[n++] = k_turn; k[n++] = k_box; k[n++] = k_ball; return n; }
+            FORCE_INLINE bool guarded(FormulaParams fp) { return fp.params[13] < 0.5f && (fp.params[0] > fp.params[4] || fp.params[1] > fp.params[5] || fp.params[2] > fp.params[6]) && fp.params[3] > 0.0f; }
+            FORCE_INLINE bool escaped(int pass, Walk z, FormulaParams fp) { return false; }
+            FORCE_INLINE void one(int kind, float f, thread Walk& z, FormulaParams fp, float3x3 rot) {
+                if (kind == k_turn) { turned(z, rot, f); return; }
+                if (kind == k_box) { boxed(z, float3(fp.params[0], fp.params[1], fp.params[2]), float3(fp.params[4], fp.params[5], fp.params[6]), f); return; }
+                const float r2 = dot(z.q.xyz, z.q.xyz), size = fp.params[3];
+                z.near = min(z.near, (r2 * z.inverse) * z.inverse / (f * f)); z.inverse *= mix(1.0f, min(max(r2, 1e-6f) / max(size, 1e-6f), 1.0f), f);
+                grown(z, mix(1.0f, max(size / max(r2, 1e-6f), 1.0f), f));
+            }
+            FORCE_INLINE float shape(Walk z, FormulaParams fp, float passed) {
+                const float flat2 = dot(z.q.xy, z.q.xy), flat = sqrt(flat2);
+                return 0.7f * max(flat - fp.params[7], flat * z.q.z * rsqrt(max(flat2 + z.q.z * z.q.z, 1e-12f))) / max(z.w, 1e-6f);
+            }
+            FORCE_INLINE float seedSize(FormulaParams fp) { return 1.25f * max(sqrt(max(fp.params[3], 0.0f)), 0.4f); }
+
+            """
+        case .theliPseudoKleinian: """
+            constant float kTrap = 1e20f; constant bool kTrapsFirst = false, kCountsEscape = true;
+            FORCE_INLINE int steps(FormulaParams fp, thread int* k) {
+                int n = 0; if (hasRot1Precomputed(fp)) k[n++] = k_turn;
+                k[n++] = k_box; k[n++] = k_ball; if (fp.params[4] != 0.0f || fp.params[5] != 0.0f || fp.params[6] != 0.0f) k[n++] = k_shift; return n;
+            }
+            FORCE_INLINE bool guarded(FormulaParams fp) { return false; }
+            FORCE_INLINE bool escaped(int pass, Walk z, FormulaParams fp) { const float3 a = abs(z.q.xyz); return max(a.x, max(a.y, a.z)) >= 60.0f; }
+            FORCE_INLINE void one(int kind, float f, thread Walk& z, FormulaParams fp, float3x3 rot) {
+                if (kind == k_turn) turned(z, rot, f);
+                else if (kind == k_box) { const float3 b = max(float3(fp.params[1], fp.params[2], fp.params[3]), float3(1e-4f)); boxed(z, -b, b, f); }
+                else if (kind == k_ball) grown(z, mix(1.0f, max(max(fp.params[0], 0.0f) / max(dot(z.q.xyz, z.q.xyz), 1e-6f), 1.0f), f));
+                else z.q.xyz += f * float3(fp.params[4], fp.params[5], fp.params[6]);
+            }
+            FORCE_INLINE float shape(Walk z, FormulaParams fp, float passed) {
+                const float3 o = float3(fp.params[13], fp.params[14], fp.params[15]); const float s = fp.params[12], third = 1.0f / 3.0f, m = o.z * third, back = 1.0f / max(abs(s), 1e-4f);
+                const int rounds = clamp(int(fp.params[11]), 0, 20); float t = 1.0f;
+                float3 a = inOrder(z.q.xyz - float3(fp.params[8], fp.params[9], fp.params[10])); a.z = third + abs(a.z - third);
+                for (int i = 0; i < rounds && dot(a, a) < 100.0f; ++i) { a = inOrder(a * s + (o - s * o)); a.z = m + abs(a.z - m); t *= back; }
+                return abs((a.x - o.x) * t * 0.5f / max(z.w, 1e-6f) - fp.params[7]);
+            }
+            FORCE_INLINE float seedSize(FormulaParams fp) { return 1.25f * max(sqrt(max(fp.params[0], 0.0f)), 0.4f); }
+
+            """
+        case .mandelbox: """
+            constant float kTrap = 1.0f; constant bool kTrapsFirst = true, kCountsEscape = true;
+            FORCE_INLINE int steps(FormulaParams fp, thread int* k) { int n = 0; k[n++] = k_box; k[n++] = k_ball; if (fp.params[4] > 0.0f) k[n++] = k_press; k[n++] = k_grow; return n; }
+            FORCE_INLINE bool guarded(FormulaParams fp) { return false; }
+            FORCE_INLINE bool escaped(int pass, Walk z, FormulaParams fp) { return false; }
+            FORCE_INLINE void one(int kind, float f, thread Walk& z, FormulaParams fp, float3x3 rot) {
+                if (kind == k_box) boxed(z, float3(-fp.params[1]), float3(fp.params[1]), f);
+                else if (kind == k_ball) {
+                    const float inner = max(fp.params[2] * fp.params[2], 1e-8f), k = mix(1.0f, min(max(1.0f / max(dot(z.q.xyz, z.q.xyz), inner), 1.0f), 1.0f / inner), f);
+                    grown(z, k); z.near *= k;
+                } else if (kind == k_press) {
+                    const float k = mix(1.0f, fp.params[5] / max(length(z.q.xyz), 1e-6f), fp.params[4] * f); z.q.xyz *= k; z.near *= max(k, 1.0f - fp.params[4] * f);
+                } else {
+                    const float s = fp.params[3] / max(fp.params[0], 1e-4f), a = mix(1.0f, abs(s), f);
+                    z.q.xyz = z.q.xyz * mix(1.0f, s, f) + f * z.from; z.w = z.w * a + f; z.near = z.near * a + f;
+                }
+            }
+            FORCE_INLINE float shape(Walk z, FormulaParams fp, float passed) {
+                const float inside = powr(max(abs(fp.params[3]), 1e-6f), 1.0f - passed), d = length(z.q.xyz) - abs(fp.params[3] - 1.0f);
+                return fp.params[4] > 0.0f ? (d - z.w * inside) / max(z.near, z.w) : d / z.w - inside;
+            }
+            FORCE_INLINE float seedSize(FormulaParams fp) { return max(abs(fp.params[3] - 1.0f), 0.05f); }
+
+            """
+        case .menger, .mengerSphere, .octahedron: """
+            constant float kTrap = 1e20f; constant bool kTrapsFirst = false, kCountsEscape = true, kJumps = \(type != .octahedron);
+            FORCE_INLINE bool hasBall(FormulaParams fp) { return \(type == .mengerSphere ? "fp.params[4] > 0.5f" : "false"); }
+            FORCE_INLINE int steps(FormulaParams fp, thread int* k) { int n = 0; k[n++] = k_mirror; k[n++] = k_grow; if (hasBall(fp)) k[n++] = k_ball; if (hasRot1Precomputed(fp)) k[n++] = k_turn; return n; }
+            FORCE_INLINE bool guarded(FormulaParams fp) { return false; }
+            FORCE_INLINE bool escaped(int pass, Walk z, FormulaParams fp) { return false; }
+            FORCE_INLINE void one(int kind, float f, thread Walk& z, FormulaParams fp, float3x3 rot) {
+                if (kind == k_turn) turned(z, rot, f);
+                else if (kind == k_mirror) z.q.xyz = mix(z.q.xyz, inOrder(z.q.xyz), f);
+                else if (kind == k_grow) {
+                    const float s = fp.params[0]; const float3 o = float3(fp.params[1], fp.params[2], fp.params[3]) * (s - 1.0f); float3 a = z.q.xyz * s - o;
+                    if (kJumps && a.z < -0.5f * o.z) a.z += o.z;
+                    z.q.xyz = mix(z.q.xyz, a, f); z.w *= mix(1.0f, abs(s), f); if (!hasBall(fp)) z.w += f;
+                } else { const float r2 = dot(z.q.xyz, z.q.xyz); if (r2 > 1e-6f && r2 < 1.0f) grown(z, mix(1.0f, 1.0f / r2, f)); z.w += f; }
+            }
+            FORCE_INLINE float shape(Walk z, FormulaParams fp, float passed) { return (length(z.q.xyz) - 1.0f) / z.w; }
+            FORCE_INLINE float seedSize(FormulaParams fp) { return 1.0f; }
+
+            """
+        case .mandelbulb: """
+            constant float kTrap = 1e20f; constant bool kTrapsFirst = false, kCountsEscape = true;
+            FORCE_INLINE int steps(FormulaParams fp, thread int* k) { int n = 0; k[n++] = k_power; k[n++] = k_add; if (hasRot1Precomputed(fp)) k[n++] = k_turn; return n; }
+            FORCE_INLINE bool guarded(FormulaParams fp) { return false; }
+            FORCE_INLINE bool escaped(int pass, Walk z, FormulaParams fp) { const float r2 = dot(z.q.xyz, z.q.xyz); return r2 >= fp.params[1] * fp.params[1] || r2 <= 1e-12f; }
+            FORCE_INLINE void one(int kind, float f, thread Walk& z, FormulaParams fp, float3x3 rot) {
+                if (kind == k_turn) turned(z, rot, f);
+                else if (kind == k_add) { z.q.xyz += f * (fp.params[8] > 0.5f ? float3(fp.params[9], fp.params[10], fp.params[11]) : z.from); z.w += f; }
+                else {
+                    const float r2 = dot(z.q.xyz, z.q.xyz), m = mix(1.0f, fp.params[0], f), back = rsqrt(r2 + 1e-6f), rn = f == 1.0f ? fastPowFromR2(r2, m) : powr(r2, 0.5f * m);
+                    const bool cosine = fp.params[5] > 0.5f; float a = asin(clamp11(z.q.z * back)); if (cosine) a = 0.5f * M_PI_F - a;
+                    a *= m; const float b = (dot(z.q.xy, z.q.xy) > 1e-30f ? atan2(z.q.y, z.q.x) : 0.0f) * m + fp.params[4] * f;
+                    const float2 t = cosine ? float2(sin(a), cos(a)) : float2(cos(a), sin(a));
+                    z.w *= rn * m * back; z.q.xyz = rn * float3(t.x * cos(b), t.x * sin(b), t.y);
+                }
+            }
+            FORCE_INLINE float shape(Walk z, FormulaParams fp, float passed) {
+                const float r = max(length(z.q.xyz), 1e-6f), d = max(fp.params[2], 0.01f) * 0.5f * r * log(r) / max(z.w, 1e-16f); return r > fp.params[1] ? min(d, r - fp.params[1] * 0.9f) : d;
+            }
+            FORCE_INLINE float seedSize(FormulaParams fp) { return 1.0f; }
+
+            """
+        default: """
+            constant float kTrap = 1e20f; constant bool kTrapsFirst = false, kCountsEscape = false;
+            FORCE_INLINE int steps(FormulaParams fp, thread int* k) { k[0] = k_power; k[1] = k_add; return 2; }
+            FORCE_INLINE bool guarded(FormulaParams fp) { return false; }
+            FORCE_INLINE bool escaped(int pass, Walk z, FormulaParams fp) { return pass > 0 && dot(z.q, z.q) > fp.params[4]; }
+            FORCE_INLINE void one(int kind, float f, thread Walk& z, FormulaParams fp, float3x3 rot) {
+                if (kind == k_add) { z.q += f * float4(fp.params[0], fp.params[1], fp.params[2], fp.params[3]); return; }
+                const float r2 = dot(z.q, z.q);
+                if (f == 1.0f) { z.w = min(z.w * 2.0f * sqrt(r2), 1e15f); z.q = float4(z.q.x * z.q.x - dot(z.q.yzw, z.q.yzw), 2.0f * z.q.x * z.q.yzw); return; }
+                const float m = 1.0f + f, r = sqrt(max(r2, 1e-30f)), b = length(z.q.yzw), a = atan2(b, z.q.x) * m, rn = powr(r, m);
+                z.w = min(z.w * m * powr(r, f), 1e15f); z.q = rn * float4(cos(a), b > 1e-20f ? sin(a) * z.q.yzw / b : float3(0.0f));
+            }
+            FORCE_INLINE float shape(Walk z, FormulaParams fp, float passed) { const float r2 = max(dot(z.q, z.q), 1e-12f); return 0.25f * sqrt(r2) * log(r2) / max(z.w, 1e-16f); }
+            FORCE_INLINE float seedSize(FormulaParams fp) { return 1.0f; }
+
+            """
+        }
+    }
+
+    private static let walk = """
+    // `code`: the place among the steps, and the starting shape. See SteppedFormula.code.
+    FORCE_INLINE float walked(float3 pos, FormulaParams fp, float3x3 rot, int code, int colorIterations, thread OrbitData& orbit, bool gathers) {
+        const int seed = code / \(SteppedFormula.seedUnit), at = code % \(SteppedFormula.seedUnit), whole = at / \(SteppedFormula.placesInStep);
+        const float part = float(at % \(SteppedFormula.placesInStep)) / \(SteppedFormula.placesInStep).0f;
+        int kinds[5]; const int count = steps(fp, kinds), last = whole + (part > 0.0f ? 1 : 0);
+        Walk z; z.q = float4(pos, 0.0f); z.w = z.near = z.inverse = 1.0f; z.from = pos; z.done = false; if (guarded(fp)) z.near = 1e20f;
+        float trap = kTrap; int trapStep = 0, pass = 0; float3 trapPosition = pos;
+        for (int i = 0, k = 0; i < last; ++i) {
+            if (k == 0 && escaped(pass, z, fp)) break;
+            one(kinds[k], i < whole ? 1.0f : part, z, fp, rot);
+            if (gathers && i < whole && k == (kTrapsFirst ? 0 : count - 1) && pass < colorIterations) {
+                const float r2 = dot(z.q, z.q); if (r2 < trap) { trap = r2; trapStep = pass; trapPosition = z.q.xyz; }
+            }
+            if (++k == count) { k = 0; ++pass; }
+        }
+        if (gathers) { orbit.trap = trap; orbit.trapIteration = trapStep; orbit.trapPosition = trapPosition; orbit.finalP = z.q.xyz; 
+            // The Quaternion Julia does not count the pass in which a point got away.
+            orbit.iterationsUsed = pass - (!kCountsEscape && escaped(pass, z, fp) ? 1 : 0);
+        }
+        const float d = seed == 0 ? shape(z, fp, (float(whole) + part) / float(count)) : 0.6f * seeded(seed, z.q.xyz, seedSize(fp)) / max(z.w, 1e-16f);
+        return guarded(fp) ? min(d, 0.5f * sqrt(z.near)) : d;
+    }
+    FORCE_INLINE float DE_Steps(float3 pos, FormulaParams fp, float3x3 rot, int iterations, int colorIterations, thread OrbitData& orbit) { return walked(pos, fp, rot, iterations, colorIterations, orbit, true); }
+    FORCE_INLINE float DE_Steps_Dist(float3 pos, FormulaParams fp, float3x3 rot, int iterations) { OrbitData none; return walked(pos, fp, rot, iterations, 0, none, false); }
+    """
+}

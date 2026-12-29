@@ -1,0 +1,256 @@
+import Foundation
+import simd
+
+/// One step of a formula. The raw value is its number in the shader; see FormulaStepsShader.swift.
+enum FormulaStepKind: Int, CaseIterable, Sendable {
+    case turn, box, ball, mirror, grow, press, shift, power, add
+}
+
+/// Another shape for a formula's steps to start from. 0 in the shader is the formula's own.
+enum FormulaSeed: Int, CaseIterable, Identifiable, Sendable {
+    case own, ball, box, ring, column, octahedron, cross, slab, sponge
+    var id: Int { rawValue }
+}
+
+/// A built-in fractal taken apart: a starting shape, and a few steps that repeat. This side follows one point through the steps,
+/// for the graphs and the numbers. The shader in FormulaStepsShader.swift does the same for the picture; keep the two alike.
+struct SteppedFormula: Sendable, Equatable {
+    static let types: Set<FractalModelType> = [.kleinian, .theliPseudoKleinian, .mandelbox, .menger, .mengerSphere, .octahedron, .mandelbulb, .quaternionJulia]
+
+    let type: FractalModelType
+    /// The formula's sixteen numbers, as the engine gets them.
+    var p: [Double]
+    /// Turned by this in every pass.
+    var turn: simd_double3x3?
+    var passes: Int
+    /// The steps of one pass, in order.
+    let kinds: [FormulaStepKind]
+    var count: Int { passes * kinds.count }
+
+    init?(type: FractalModelType, values: [Float], turn: simd_float3x3? = nil, passes: Int) {
+        guard Self.types.contains(type), values.count == 16 else { return nil }
+        // The shader gets the place among the steps in eleven bits and a fraction.
+        self.type = type; p = values.map(Double.init); self.passes = min(max(passes, 1), 50)
+        // The Mandelbox and the Quaternion Julia have no turn in their passes.
+        self.turn = type == .mandelbox || type == .quaternionJulia ? nil : turn.map { m in simd_double3x3(SIMD3<Double>(m[0]), SIMD3<Double>(m[1]), SIMD3<Double>(m[2])) }
+        let turns: [FormulaStepKind] = self.turn == nil ? [] : [.turn]
+        kinds = switch type {
+        case .kleinian: turns + [.box, .ball]
+        case .theliPseudoKleinian: turns + [.box, .ball] + (p[4] != 0 || p[5] != 0 || p[6] != 0 ? [.shift] : [])
+        case .mandelbox: [.box, .ball] + (p[4] > 0 ? [.press] : []) + [.grow]
+        case .menger, .octahedron: [.mirror, .grow] + turns
+        case .mengerSphere: [.mirror, .grow] + (p[4] > 0.5 ? [.ball] : []) + turns
+        default: [.power, .add] + turns
+        }
+    }
+
+    init?(_ settings: RenderSettingsSnapshot) {
+        let turns = settings.formulaParams.rotationFlags & UInt32(FormulaRotationFlagRot1NonIdentity) != 0
+        self.init(type: settings.fractalType, values: Self.values(settings), turn: turns ? settings.formulaParams.rotMatrix1 : nil, passes: max(settings.fractalIterations, 2))
+    }
+
+    /// The app keeps a Mandelbox's numbers apart from other fractals'.
+    static func values(_ settings: RenderSettingsSnapshot) -> [Float] {
+        guard settings.fractalType == .mandelbox else { return (0..<16).map { FormulaCatalog.getParam(settings.formulaParams, index: $0) } }
+        return [settings.minDistance, settings.foldingLimit, settings.sphereRadius, settings.fractalScale,
+                settings.sphereProjectionEnabled ? settings.sphereProjectionBlend : 0, settings.sphereProjectionRadius] + [Float](repeating: 0, count: 10)
+    }
+
+    // MARK: - One point
+
+    /// A point on its way: where it is, how much the space around it was magnified, and what some formulas also keep.
+    struct Point: Sendable {
+        var q: SIMD4<Double>, w = 1.0, near: Double, inverse = 1.0, isDone = false
+        let from: SIMD3<Double>
+        var place: SIMD3<Double> { get { SIMD3(q.x, q.y, q.z) } set { q = SIMD4(newValue, q.w) } }
+        init(_ from: SIMD3<Double>, near: Double) { self.from = from; q = SIMD4(from, 0); self.near = near }
+        mutating func grow(_ k: Double) { place *= k; w *= k }
+    }
+
+    /// Whether Kleinian keeps rays out of the empty middle of its spheres, as it does when a Min is above its Max.
+    var guardsMiddle: Bool { type == .kleinian && p[13] < 0.5 && (0..<3).contains { p[$0] > p[$0 + 4] } }
+    /// The two walls of the box fold along each axis.
+    var walls: (SIMD3<Double>, SIMD3<Double>) {
+        switch type {
+        case .kleinian: return (SIMD3(p[0], p[1], p[2]), SIMD3(p[4], p[5], p[6]))
+        case .mandelbox: return (SIMD3(repeating: -p[1]), SIMD3(repeating: p[1]))
+        default: let b = simd_max(SIMD3(p[1], p[2], p[3]), SIMD3(repeating: 1e-4)); return (-b, b)
+        }
+    }
+
+    static func sorted(_ v: SIMD3<Double>) -> SIMD3<Double> {
+        let a = simd_abs(v), high = a.max(), low = a.min(); return SIMD3(high, a.sum() - high - low, low)
+    }
+
+    /// Takes step `i`, or a share `f` of it. At 1 it is the engine's own step. In between is only for watching.
+    func take(_ i: Int, _ f: Double = 1, _ z: inout Point) {
+        let kind = kinds[i % kinds.count]
+        func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * f }
+        // Some formulas let go of a point that got away, always at the start of a pass.
+        if i % kinds.count == 0 {
+            let r2 = simd_length_squared(z.q)
+            switch type {
+            case .theliPseudoKleinian: if simd_abs(z.place).max() >= 60 { z.isDone = true }
+            case .mandelbulb: if r2 >= p[1] * p[1] || r2 <= 1e-12 { z.isDone = true }
+            case .quaternionJulia: if i > 0, r2 > p[4] { z.isDone = true }
+            default: break
+            }
+        }
+        if z.isDone { return }
+        let r2 = simd_length_squared(z.place)
+        switch kind {
+        case .turn:
+            guard let turn else { return }
+            let to = turn * z.place, middle = z.place + (to - z.place) * f, l = simd_length(middle)
+            z.place = f == 1 ? to : middle * (r2.squareRoot() / max(l, 1e-9))
+        case .box:
+            let (a, b) = walls; z.place += (2 * simd_min(simd_max(z.place, a), b) - 2 * z.place) * f
+        case .ball:
+            switch type {
+            case .mandelbox:
+                let inner = max(p[2] * p[2], 1e-8), k = mix(1, min(max(1 / max(r2, inner), 1), 1 / inner)); z.grow(k); z.near *= k
+            case .mengerSphere:
+                if r2 > 1e-6, r2 < 1 { z.grow(mix(1, 1 / r2)) }
+                z.w += f
+            default:
+                let size = max(type == .kleinian ? p[3] : p[0], 0)
+                if type == .kleinian {
+                    z.near = min(z.near, r2 * z.inverse * z.inverse / (f * f)); z.inverse *= mix(1, min(max(r2, 1e-6) / max(size, 1e-6), 1))
+                }
+                z.grow(mix(1, max(size / max(r2, 1e-6), 1)))
+            }
+        case .mirror: z.place += (Self.sorted(z.place) - z.place) * f
+        case .grow:
+            if type == .mandelbox {
+                let s = p[3] / max(p[0], 1e-4)
+                z.place = z.place * mix(1, s) + f * z.from; z.w = z.w * mix(1, abs(s)) + f; z.near = z.near * mix(1, abs(s)) + f
+            } else {
+                let o = SIMD3(p[1], p[2], p[3]) * (p[0] - 1); var a = z.place * p[0] - o
+                if type != .octahedron, a.z < -0.5 * o.z { a.z += o.z }
+                z.place += (a - z.place) * f; z.w *= mix(1, abs(p[0]))
+                if !kinds.contains(.ball) { z.w += f }
+            }
+        case .press:
+            let k = 1 + (p[5] / max(r2.squareRoot(), 1e-6) - 1) * p[4] * f
+            z.place *= k; z.near *= max(k, 1 - p[4] * f)
+        case .shift: z.place += f * SIMD3(p[4], p[5], p[6])
+        case .power:
+            if type == .quaternionJulia {
+                let m = 1 + f, r = max(simd_length_squared(z.q), 1e-30).squareRoot(), v = SIMD3(z.q.y, z.q.z, z.q.w), b = simd_length(v), a = atan2(b, z.q.x) * m, rn = pow(r, m)
+                z.w = min(z.w * m * pow(r, f), 1e15)
+                z.q = rn * SIMD4(cos(a), b > 1e-20 ? sin(a) * v / b : .zero)
+            } else {
+                let m = mix(1, p[0]), back = 1 / (r2 + 1e-6).squareRoot(), rn = pow(r2, 0.5 * m), cosine = p[5] > 0.5
+                var a = asin(min(max(z.q.z * back, -1), 1)); if cosine { a = .pi / 2 - a }
+                a *= m; let b = atan2(z.q.y, z.q.x) * m + p[4] * f, t = cosine ? (sin(a), cos(a)) : (cos(a), sin(a))
+                z.w *= rn * m * back; z.place = rn * SIMD3(t.0 * cos(b), t.0 * sin(b), t.1)
+            }
+        case .add:
+            if type == .quaternionJulia { z.q += f * SIMD4(p[0], p[1], p[2], p[3]) } else { z.place += f * (p[8] > 0.5 ? SIMD3(p[9], p[10], p[11]) : z.from); z.w += f }
+        }
+    }
+
+    /// How far into a step the picture is. Each step moves, then rests, so that it can be looked at.
+    static func ease(_ part: Double) -> Double { let t = min(max(part / 0.7, 0), 1); return t * t * (3 - 2 * t) }
+
+    /// Where a point is after so many steps.
+    func point(_ from: SIMD3<Double>, after position: Double) -> Point {
+        var z = Point(from, near: type == .mandelbox ? 1 : 1e20); let whole = min(Int(max(position, 0)), count), part = Self.ease(position - Double(whole))
+        for i in 0..<whole { take(i, 1, &z) }
+        if part > 0, whole < count { take(whole, part, &z) }
+        return z
+    }
+
+    /// The distance to the starting shape as the formula reckons it, back where the point began.
+    func distance(_ z: Point, after position: Double, seed: FormulaSeed = .own) -> Double {
+        let passed = position / Double(kinds.count)
+        if seed != .own {
+            let d = 0.6 * Self.distance(to: seed, z.place, size: seedSize) / max(z.w, 1e-16)
+            return guardsMiddle ? min(d, 0.5 * z.near.squareRoot()) : d
+        }
+        let r = simd_length(z.place)
+        switch type {
+        case .kleinian:
+            let flat = simd_length(SIMD2(z.q.x, z.q.y)), d = 0.7 * max(flat - p[7], flat * z.q.z / max(r, 1e-6)) / max(z.w, 1e-6)
+            return guardsMiddle ? min(d, 0.5 * z.near.squareRoot()) : d
+        case .theliPseudoKleinian:
+            let (a, rounds) = sponge(z.place)
+            return abs((a - p[13]) / pow(max(abs(p[12]), 1e-4), Double(rounds)) * 0.5 / max(z.w, 1e-6) - p[7])
+        case .mandelbox:
+            let inside = pow(max(abs(p[3]), 1e-6), 1 - passed), d = r - abs(p[3] - 1)
+            return p[4] > 0 ? (d - z.w * inside) / max(z.near, z.w) : d / z.w - inside
+        case .mandelbulb:
+            let safe = max(r, 1e-6), d = max(p[2], 0.01) * 0.5 * safe * log(safe) / max(z.w, 1e-16)
+            return r > p[1] ? min(d, r - p[1] * 0.9) : d
+        case .quaternionJulia:
+            let r2 = max(simd_length_squared(z.q), 1e-12); return 0.25 * r2.squareRoot() * log(r2) / max(z.w, 1e-16)
+        default: return (r - 1) / z.w
+        }
+    }
+
+    /// The Menger sponge Theli starts from: what is left of a point after its own rounds, and how many there were.
+    func sponge(_ v: SIMD3<Double>) -> (Double, Int) {
+        let o = SIMD3(p[13], p[14], p[15]), s = p[12]; var a = Self.sorted(v - SIMD3(p[8], p[9], p[10])), n = 0
+        a.z = 1.0 / 3 + abs(a.z - 1.0 / 3)
+        while n < min(max(Int(p[11]), 0), 20), simd_length_squared(a) < 100 { a = Self.sorted(a * s + o - s * o); a.z = o.z / 3 + abs(a.z - o.z / 3); n += 1 }
+        return (a.x, n)
+    }
+
+    /// Folded space keeps out of its own sphere, so another shape has to reach past that to be seen.
+    var seedSize: Double {
+        switch type {
+        case .kleinian: 1.25 * max(max(p[3], 0).squareRoot(), 0.4)
+        case .theliPseudoKleinian: 1.25 * max(max(p[0], 0).squareRoot(), 0.4)
+        case .mandelbox: max(abs(p[3] - 1), 0.05)
+        default: 1
+        }
+    }
+    static func distance(to seed: FormulaSeed, _ v: SIMD3<Double>, size s: Double) -> Double {
+        let a = simd_abs(v)
+        switch seed {
+        case .own, .ball: return simd_length(v) - s
+        case .box: let q = a - s; return simd_length(simd_max(q, .zero)) + min(q.max(), 0)
+        case .ring: return simd_length(SIMD2(simd_length(SIMD2(v.x, v.y)) - s, v.z)) - 0.35 * s
+        case .column: return simd_length(SIMD2(v.x, v.y)) - 0.6 * s
+        case .octahedron: return (a.sum() - 1.4 * s) * 0.57735
+        case .cross: return min(max(a.x, a.y), max(a.y, a.z), max(a.z, a.x)) - 0.35 * s
+        case .slab: return a.z - 0.12 * s
+        case .sponge:
+            let q = v / s; var d = simd_abs(q).max() - 1, k = 1.0
+            for _ in 0..<3 {
+                func side(_ x: Double) -> Double { let t = x * k / 2; return abs(1 - 3 * abs((t - t.rounded(.down)) * 2 - 1)) }
+                let r = SIMD3(side(q.x), side(q.y), side(q.z)); k *= 3
+                d = max(d, (min(max(r.x, r.y), max(r.y, r.z), max(r.z, r.x)) - 1) / k)
+            }
+            return d * s
+        }
+    }
+
+    // MARK: - The view from outside
+
+    /// The ball that is looked at from outside. The Kleinian ones go on for ever, so theirs is a piece. The others end somewhere,
+    /// and are measured from outside along many lines.
+    func room(seed: FormulaSeed) -> Double {
+        if type == .kleinian || type == .theliPseudoKleinian { return 2.8 }
+        var far = 0.0; let turns = Double(kinds.count)
+        for position in Set([0, turns, 2 * turns, Double(count)]) where position <= Double(count) {
+            for k in 0..<48 {
+                let y = 1 - 2 * (Double(k) + 0.5) / 48, r = (1 - y * y).squareRoot(), a = Double(k) * 2.399723, d = SIMD3(r * cos(a), y, r * sin(a)); var x = 40.0
+                for _ in 0..<80 where x > 0.05 {
+                    let e = distance(point(x * d, after: position), after: position, seed: seed)
+                    if e < 0.004 * x { far = max(far, x); break }
+                    x -= min(0.8 * e, 0.3 * x)
+                }
+            }
+        }
+        return min(max(1.1 * far, 1.1), 30)
+    }
+
+    /// The place among the steps, and the starting shape, in the one whole number the engine hands a formula beside its own sixteen.
+    /// It stays below 2²⁴, up to which a Float holds every whole number.
+    static let placesInStep = 2048, seedUnit = 1 << 20
+    func code(at position: Double, seed: FormulaSeed) -> Int {
+        let held = min(max(position, 0), Double(count)), whole = Int(held)
+        return seed.rawValue * Self.seedUnit + min(whole * Self.placesInStep + Int((Self.ease(held - Double(whole)) * Double(Self.placesInStep)).rounded()), count * Self.placesInStep)
+    }
+}

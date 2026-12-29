@@ -102,7 +102,7 @@ extension ContentView {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            case .shape(.formula), .shape(.primitives), .shape(.hands):
+            case .shape(.formula), .shape(.primitives), .shape(.steps), .shape(.hands):
                 ScrollView(.vertical, showsIndicators: true) {
                     Group {
                         switch currentRoute {
@@ -116,6 +116,8 @@ extension ContentView {
                                 onEditPrimitive: primitiveEditAction,
                                 onResetAll: { appModel.resetSceneToFactoryDefaults() }
                             )
+                        case .shape(.steps):
+                            FormulaStepsPage(cache: cache)
                         case .shape(.hands):
                             fractalHandsContent
                         default:

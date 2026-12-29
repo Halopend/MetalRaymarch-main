@@ -1,0 +1,154 @@
+import Foundation
+import Metal
+import Testing
+import VerifiedEngine
+import simd
+@testable import Threshold
+
+/// Step by Step shows a formula's own steps, and says what they do.
+@Suite("Step by Step", .usesSharedStore, .serialized)
+@MainActor
+struct FormulaStepsTests {
+    private static let types = FractalModelType.allCases.filter { SteppedFormula.types.contains($0) }
+    private static func settings(_ type: FractalModelType) -> RenderSettingsSnapshot {
+        var preset = FractalPreset(name: "\(type)"); preset.fractalType = type
+        let settings = RenderSettings(); preset.resolved(in: EffectCatalog.current(library: [])).scene.apply(to: settings, includePerformance: false, resetEnvironment: true); return settings.snapshot()
+    }
+    /// The included scenes that can be shown step by step, for numbers other than the usual ones.
+    private static func scenes() -> [(String, RenderSettingsSnapshot)] {
+        types.map { ("\($0)", settings($0)) } + PresetManager.bundledPresetsForBenchmark().filter { types.contains($0.fractalType) }.map { preset in
+            let settings = RenderSettings(); preset.resolved(in: EffectCatalog.current(library: [])).scene.apply(to: settings, includePerformance: false, resetEnvironment: true); return (preset.name, settings.snapshot())
+        }
+    }
+    private static let points: [SIMD3<Float>] = { var random = Seeded(); return (0..<600).map { _ in SIMD3(.random(in: -2.4...2.4, using: &random), .random(in: -2.4...2.4, using: &random), .random(in: -2.4...2.4, using: &random)) } }()
+    private struct Seeded: RandomNumberGenerator { var state: UInt64 = 7; mutating func next() -> UInt64 { state &+= 0x9E3779B97F4A7C15; var z = state; z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; return z ^ (z >> 31) } }
+
+    /// The distance in `x` and what colours the surface in `yzw`, as the engine's shader works them out.
+    private func measured(_ f: Formula, _ device: MTLDevice) throws -> [SIMD4<Float>] {
+        let source = "#include <metal_stdlib>\nusing namespace metal;\n\(f.prelude)\n\(f.source)\n" + """
+        kernel void measure(device const float4* at [[buffer(0)]], constant float* v [[buffer(1)]], device float4* out [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+            out[i] = float4(\(f.function)(at[i].xyz, v), \(f.orbit.map { "\($0)(at[i].xyz, v, 64)" } ?? "float3(0)"));
+        }
+        """
+        let pipeline = try device.makeComputePipelineState(function: #require(device.makeLibrary(source: source, options: nil).makeFunction(name: "measure"))), points = Self.points.map { SIMD4($0, 0) }, n = points.count
+        let input = try #require(device.makeBuffer(bytes: points, length: 16 * n)), values = try #require(device.makeBuffer(bytes: f.values, length: 4 * f.values.count)), out = try #require(device.makeBuffer(length: 16 * n))
+        let command = try #require(device.makeCommandQueue()?.makeCommandBuffer()), encoder = try #require(command.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline); for (i, b) in [input, values, out].enumerated() { encoder.setBuffer(b, offset: 0, index: i) }
+        encoder.dispatchThreads(MTLSize(width: n, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1)); encoder.endEncoding(); command.commit(); command.waitUntilCompleted()
+        #expect(command.error == nil)
+        return Array(UnsafeBufferPointer(start: out.contents().bindMemory(to: SIMD4<Float>.self, capacity: n), count: n))
+    }
+    private func formula(_ settings: RenderSettingsSnapshot, _ trial: EngineTrial, _ stepping: FormulaStepping?) throws -> Formula {
+        FormulaStepping.publish(stepping); defer { FormulaStepping.publish(nil) }
+        guard case .formula(let f) = try trial.scene(settings, nil, viewer: .zero, head: .unknown).nodes[0].content else { throw CancellationError() }
+        return f
+    }
+    /// Rounding sends a few points another way at an edge, so nearly all have to agree.
+    private func agree(_ pairs: [(Double, Double)], within e: Double, _ name: String) {
+        let off = pairs.filter { !(abs($0 - $1) <= e * (1 + abs($1))) }
+        #expect(off.count <= pairs.count / 50, "\(name): \(off.count) of \(pairs.count) differ, such as \(off.prefix(3))")
+    }
+
+    @Test("After the last step it is the engine's own formula, in every scene")
+    func whole() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let trial = try EngineTrial(device: device)
+        for (name, settings) in Self.scenes() {
+            let own = try measured(formula(settings, trial, nil), device), stepped = try measured(formula(settings, trial, FormulaStepping()), device)
+            agree(zip(stepped, own).map { (Double($0.x), Double($1.x)) }, within: 1e-3, "\(name), distance")
+            for k in 1..<3 { agree(zip(stepped, own).map { (Double($0[k]), Double($1[k])) }, within: 1e-2, "\(name), colour \(k)") }
+        }
+    }
+
+    @Test("Partway through, and from every other shape, the picture and the graphs agree")
+    func partway() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let trial = try EngineTrial(device: device)
+        for type in Self.types {
+            let settings = Self.settings(type), steps = try #require(SteppedFormula(settings))
+            for (place, seed) in [(0.0, FormulaSeed.own), (0.35, .own), (1, .own), (1.4, .own), (Double(steps.kinds.count) + 0.3, .own), (2.3, .own)] + FormulaSeed.allCases.map({ (3.0, $0) }) {
+                var stepping = FormulaStepping(); stepping.place = place; stepping.seed = seed
+                let drawn = try measured(formula(settings, trial, stepping), device)
+                let told = Self.points.map { p in steps.distance(steps.point(SIMD3<Double>(p), after: place), after: place, seed: seed) }
+                agree(zip(drawn, told).map { (Double($0.x), $1) }, within: 4e-3, "\(type) at \(place) from \(seed)")
+            }
+        }
+    }
+
+    @Test("The math on the cards is what the steps do")
+    func math() throws {
+        for (name, settings) in Self.scenes() {
+            let steps = try #require(SteppedFormula(settings))
+            for from in Self.points.prefix(20) {
+                var z = steps.point(SIMD3<Double>(from), after: 0)
+                for i in 0..<min(steps.count, 2 * steps.kinds.count) {
+                    var after = z; steps.take(i, 1, &after); if after.isDone { break }
+                    for card in steps.cards(steps.kinds[i % steps.kinds.count], before: z) {
+                        for line in card.sums.lines(z) {
+                            let amount = try #require(line.amount, "\(name), \(card.title): \(line.letters)"), to: [Double]
+                            switch line.name {
+                            case "p′": to = [after.q.x, after.q.y, after.q.z]
+                            case "q′": to = [after.q.x, after.q.y, after.q.z, after.q.w]
+                            case "x′": to = [after.q.x]
+                            case "y′": to = [after.q.y]
+                            case "z′": to = [after.q.z]
+                            case "w′": to = [after.w]
+                            default: continue
+                            }
+                            #expect(amount.numbers.count == to.count && zip(amount.numbers, to).allSatisfy { abs($0 - $1) <= 1e-3 * (1 + abs($1)) }, "\(name), \(card.title): \(line.letters) is \(amount), not \(to)")
+                        }
+                    }
+                    z = after
+                    let place = Double(i + 1), last = steps.startCard(z, after: place, seed: .own).sums.lines(z).last?.amount, distance = steps.distance(z, after: place)
+                    if case .number(let d)? = last { #expect(abs(d - distance) <= 1e-3 * (1 + abs(distance)), "\(name), distance \(d), not \(distance)") } else { Issue.record("\(name) has no distance") }
+                }
+            }
+        }
+    }
+
+    @Test("Math is written the way it is read")
+    func writing() {
+        #expect(StepMath("2*clamp(p,-Limit,Limit)-p").value(["p": .list([1.5, 0, -3]), "Limit": .number(1)]) == .list([0.5, 0, 1]))
+        #expect(StepMath("(r-1)/w").text() == "(r − 1) / w"); #expect(StepMath("r^(n-1)*w").text() == "r⟨n − 1⟩ · w"); #expect(StepMath("a-b").text(["a": .number(1), "b": .number(-2)]) == "1 − (−2)")
+        #expect(String("x⟨2⟩ + 1".raised.characters) == "x2 + 1")
+    }
+
+    @Test("Every place is a whole number that a Float holds")
+    func places() throws {
+        var steps = try #require(SteppedFormula(Self.settings(.kleinian))); steps.passes = 50
+        for seed in FormulaSeed.allCases {
+            for place in [0, 1.5, 77.7, Double(steps.count)] { let code = steps.code(at: place, seed: seed); #expect(code < 1 << 24 && Int(Float(code)) == code && code / SteppedFormula.seedUnit == seed.rawValue) }
+        }
+        #expect(5 * 50 * SteppedFormula.placesInStep < SteppedFormula.seedUnit)
+    }
+
+    @Test("Play, pause and single steps")
+    func playback() async throws {
+        let steps = try #require(SteppedFormula(Self.settings(.menger))), mode = FormulaStepsMode.shared; defer { mode.stop() }
+        #expect(FormulaStepping.current == nil)
+        mode.start { steps }; #expect(mode.position == Double(steps.count) && FormulaStepping.current?.position(of: steps) == Double(steps.count))
+        mode.back(); #expect(mode.position == Double(steps.count - 1)); mode.go(to: 0.4); mode.next(); #expect(mode.position == 1); mode.go(to: 0.4); mode.back(); #expect(mode.position == 0)
+        mode.speed = .fast; mode.play(); try await Task.sleep(for: .milliseconds(400)); mode.pause()
+        #expect(mode.position > 0.2 && !mode.isPlaying && FormulaStepping.current?.position() == mode.position)
+        mode.go(to: Double(steps.count)); mode.recount(from: steps.count, to: steps.count); #expect(mode.position == Double(steps.count))
+        mode.stop(); #expect(FormulaStepping.current == nil && !mode.isOn); mode.speed = .normal
+    }
+
+    /// Pictures of every formula partway, for a look with one's own eyes: set STEP_PICTURES to a folder.
+    @Test("Every place among the steps draws something")
+    func pictures() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let trial = try EngineTrial(device: device), side = 320, folder = ProcessInfo.processInfo.environment["STEP_PICTURES"]
+        for type in Self.types {
+            let settings = Self.settings(type), steps = try #require(SteppedFormula(settings)), room = Float(steps.room(seed: .own)), n = Double(steps.kinds.count)
+            for place in [0, 0.35, 1, 2, n, 2 * n, Double(steps.count)] {
+                var stepping = FormulaStepping(); stepping.place = place
+                var f = try formula(settings, trial, stepping); f.container = room
+                let eye = simd_normalize(SIMD3<Float>(0.6, 0.45, 0.8)) * room * 2.6
+                try trial.renderer.render(VerifiedEngine.Scene(nodes: [Node(.formula(f))]), camera: Camera(eye: eye), width: side, height: side)
+                let bytes = Data(bytes: trial.renderer.picture.contents(), count: side * side * 4); #expect(Set(bytes).count > 20, "\(type) at \(place)")
+                if let folder { try bytes.write(to: URL(fileURLWithPath: folder).appending(path: "\(type)-\(place).rgba")) }
+            }
+        }
+    }
+}

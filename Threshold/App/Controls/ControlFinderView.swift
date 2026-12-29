@@ -117,6 +117,11 @@ struct ControlFinderDestination: Identifiable {
             keywords: ["primitive", "solid", "sphere", "box", "torus", "capsule", "cylinder", "cone", "hex prism", "pyramid"]
         ),
         destination(
+            ShapeRailSection.steps,
+            description: String(localized: "Watch the open scene’s formula build it, one step at a time, with a graph and the math of each step."),
+            keywords: ["step by step", "playback", "fold", "learn", "math", "graph", "how it works", "starting shape"]
+        ),
+        destination(
             ShapeRailSection.hands,
             description: String(localized: "Shape the fractal around tracked hands and forearms."),
             keywords: ["hand attraction", "tracking", "palm", "forearm", "pocket", "arkit"],
