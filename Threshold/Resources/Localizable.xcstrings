@@ -40068,42 +40068,28 @@
         }
       }
     },
+    "Start Step by Step" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start"
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commencer"
+          }
+        }
+      }
+    },
     "Step by Step" : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Étape par étape"
-          }
-        }
-      }
-    },
-    "See how the shape is made, one step at a time. The formula repeats its steps %lld times." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voyez comment la forme se construit, une étape à la fois. La formule répète ses étapes %lld fois."
-          }
-        }
-      }
-    },
-    "See how the shape is made, one step at a time: the scene’s transformations first, then the formula, which repeats its steps %lld times." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voyez comment la forme se construit, une étape à la fois : d’abord les transformations de la scène, puis la formule, qui répète ses étapes %lld fois."
-          }
-        }
-      }
-    },
-    "See how the scene’s transformations make the shape, one step at a time." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voyez comment les transformations de la scène construisent la forme, une étape à la fois."
           }
         }
       }

@@ -299,6 +299,7 @@ extension ContentView {
                 .fixedSize()
                 .layoutPriority(1)
                 .help("Open Metal Studio")
+                StepByStepButton(cache: cache, renderSettings: appModel.renderSettings)
                 Spacer(minLength: 4)
                 Text(activeCustom?.name ?? cache.fractalType.displayName)
                     .font(.caption.weight(.semibold))
