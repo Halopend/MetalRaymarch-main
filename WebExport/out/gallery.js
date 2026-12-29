@@ -11,11 +11,11 @@ let library, shown;
 // by the scene's file; an address's `?view=` says it for the scene that address names. With `?save` in the address there is a "Save this view" button.
 let views = {}; try { const got = await fetch('views.json'); if (got.ok) views = await got.json(); } catch { /* no saved views */ }
 const read = (text) => { const view = String(text ?? '').split(',').map(Number); return view.length === 8 && view.every(Number.isFinite) ? view : null; };
-/// What `views.json` says of a scene: `{ view, underlay }`. A scene's entry is its view alone, or `{ "view": …, "underlay": "tone" }` where the words need
-/// something dark behind them: "tone" (one flat tone across), "side" (dark at the words, clear to their right) or "pane" (a pane around the words).
+/// What `views.json` says of a scene: `{ view, underlay }`. A scene's entry is its view alone, or `{ "view": …, "underlay": "side" }` where the words
+/// need something dark behind them.
 const said = (s) => (typeof views[s.id] === 'string' ? { view: views[s.id] } : views[s.id] ?? {});
 const viewOf = (s) => (named(location.href) === s ? read(new URL(location.href).searchParams.get('view')) : null) ?? read(said(s).view);
-const underlayOf = (s) => ['tone', 'side', 'pane'].find((x) => x === ((named(location.href) === s ? new URL(location.href).searchParams.get('underlay') : null) ?? said(s).underlay)) ?? '';
+const underlayOf = (s) => (((named(location.href) === s ? new URL(location.href).searchParams.get('underlay') : null) ?? said(s).underlay) === 'side' ? 'side' : '');
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || e.source !== stage.contentWindow || !shown || e.data?.id !== shown.id) return;
   if (e.data.kind === 'threshold-made') { const view = viewOf(shown); if (view) stage.contentWindow.postMessage({ kind: 'threshold-view', id: shown.id, view }, location.origin); }

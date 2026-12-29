@@ -131,7 +131,7 @@ const airMetal = (file, rows) => `${file.source}
     }`;
 
 const SEEN = `
-uniform vec3 eye, right, up, forward; uniform vec4 window; uniform vec2 size, span; uniform float far, time, turned; uniform vec2 hue; uniform int most;
+uniform vec3 eye, right, up, forward; uniform vec4 window; uniform vec2 size, span, lean; uniform float far, time, turned; uniform vec2 hue; uniform int most;
 uniform vec4 viewer, clearing; uniform float reach; uniform vec3 held0, held1;
 `;
 // The middle ray of a block of pixels, and how far from it the block's other rays are. (Aim)
@@ -293,7 +293,7 @@ ${v.bloomStrength > 1e-3 ? `  { float bright = dot(c, vec3(0.299, 0.587, 0.114))
     c += mix(${vec(v.bloom)}, clamp(c + 0.08, 0.0, 1.0), 0.35) * amount; }` : ''}
   c *= ${literal(1 + v.highlights)}; c = mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, 1.0 + (1.0 - max(c.r, max(c.g, c.b))) * ${literal(v.vibrance)}); c += ${literal(v.shadows)} * (1.0 - c);
 ${Math.abs(v.curve) > 1e-3 ? `  { vec3 d = c - 0.5; c = sign(d) * 0.5 * pow(abs(d) * 2.0, vec3(${literal(1 / (1 + 0.7 * v.curve))})) + 0.5; }` : ''}
-${v.vignette > 1e-3 ? `  { vec2 at = clamp(0.5 + 0.5 * vec2(dot(rd, right), dot(rd, up)) / span / max(dot(rd, forward), 1e-6), 0.0, 1.0), q = at * (1.0 - at); c *= mix(1.0, 0.5 + 0.5 * pow(max(16.0 * q.x * q.y, 1e-4), 0.2), ${literal(v.vignette)}); }` : ''}
+${v.vignette > 1e-3 ? `  { vec2 at = clamp(0.5 + 0.5 * (vec2(dot(rd, right), dot(rd, up)) / max(dot(rd, forward), 1e-6) - lean) / span, 0.0, 1.0), q = at * (1.0 - at); c *= mix(1.0, 0.5 + 0.5 * pow(max(16.0 * q.x * q.y, 1e-4), 0.2), ${literal(v.vignette)}); }` : ''}
   c = max(c, 0.0); c = mix(min(c, 1.0), clamp(c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0), ${literal(v.tonemap)}); c = clamp(pow(max(c, 1e-4), vec3(${literal(v.gamma)})), 0.0, 1.0);
 ${bounds?.fade > 0 ? `  if (hit) c *= 1.0 - smoothstep(${literal(-bounds.fade)}, 0.0, ${edgeAt}(eye + t * rd - ${vec(bounds.centre)}, ${literal(bounds.radius)}, ${literal(bounds.shape)}));` : ''}
   shown = vec4(c, 1);   // linear light: the picture is stored as sRGB
