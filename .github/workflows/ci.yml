@@ -1,11 +1,12 @@
 name: CI
 
-# A full run takes over an hour, so a change is tested once, in its pull request.
-# Merging to main repeats only the quick checks. Changes to the website or to
-# notes start nothing. To test any branch in full: gh workflow run CI --ref <branch>
+# A full run takes over an hour, so it runs once for a whole chunk of work: in the
+# pull request from dev to main. Pull requests into dev, and pushes to dev and main,
+# get only the quick checks. Changes to the website or to notes start nothing.
+# To test any branch in full: gh workflow run CI --ref <branch>
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     paths-ignore: &no_app_change
       - WebExport/**
       - .github/workflows/web-export-pages.yml
@@ -50,7 +51,7 @@ jobs:
 
   mac:
     name: Tests, platform builds, Quick Look gate
-    if: github.event_name != 'push'
+    if: github.event_name == 'workflow_dispatch' || github.base_ref == 'main'
     needs: hygiene
     runs-on: macos-26
     timeout-minutes: 90
