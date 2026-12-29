@@ -40078,6 +40078,16 @@
         }
       }
     },
+    "See how the shape is made, one step at a time. The formula repeats its steps %lld times." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voyez comment la forme se construit, une étape à la fois. La formule répète ses étapes %lld fois."
+          }
+        }
+      }
+    },
     "See how the shape is made, one step at a time: the scene’s transformations first, then the formula, which repeats its steps %lld times." : {
       "localizations" : {
         "fr-CA" : {

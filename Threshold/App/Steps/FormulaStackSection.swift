@@ -37,7 +37,10 @@ struct FormulaStackSection: View {
                         Button("Start") { play() }.buttonStyle(.borderedProminent).controlSize(.small)
                     }
                 }
-                Text(steps.solid == nil ? "See how the shape is made, one step at a time: the scene’s transformations first, then the formula, which repeats its steps \(steps.passes) times." : "See how the scene’s transformations make the shape, one step at a time.").font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(steps.solid != nil ? "See how the scene’s transformations make the shape, one step at a time."
+                    : steps.lead > 0 ? "See how the shape is made, one step at a time: the scene’s transformations first, then the formula, which repeats its steps \(steps.passes) times."
+                    : "See how the shape is made, one step at a time. The formula repeats its steps \(steps.passes) times.")
+                    .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 #if os(visionOS)
                 // Elsewhere these are over the scene.
                 if mode.isOn {
