@@ -31,7 +31,7 @@ struct ViewportSurfaceZoomRunTests {
 
         let settings = appModel.renderSettings
         let wasVerified = EngineTrialSwitch.shared.enabled
-        defer { EngineTrialSwitch.shared.enabled = wasVerified; settings.zoomToSurfaceEnabled = false }
+        defer { EngineTrialSwitch.shared.enabled = wasVerified }
         EngineTrialSwitch.shared.enabled = verified
         settings.zoomToSurfaceEnabled = true
 
@@ -47,8 +47,14 @@ struct ViewportSurfaceZoomRunTests {
         let engineReady = { !verified || EngineTrialSwitch.shared.status.isDrawing }
         let found = await draw(until: { renderer.surfaceDistanceAhead != nil && engineReady() }, seconds: 120)
         #expect(found, "no surface found, engine \(EngineTrialSwitch.shared.status)")
-        _ = await draw(until: { false }, seconds: 1)
-        let before = try #require(renderer.surfaceDistanceAhead)
+        // The scene eases in as it opens: wait until the surface has stopped moving.
+        var before = try #require(renderer.surfaceDistanceAhead)
+        for _ in 0..<40 {
+            _ = await draw(until: { false }, seconds: 0.5)
+            let now = try #require(renderer.surfaceDistanceAhead)
+            if abs(now - before) < before * 0.005 { break }
+            before = now
+        }
         let scale = settings.targetDetailScale
         print("Zoom to Surface, verified \(verified): surface \(before) ahead at zoom \(scale)")
 

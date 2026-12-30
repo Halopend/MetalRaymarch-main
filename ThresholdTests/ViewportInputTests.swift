@@ -195,7 +195,6 @@ struct SurfaceZoomTests {
     @Test("The point ahead stays where it is while everything grows around it")
     func pivotStays() {
         let settings = RenderSettings()
-        defer { settings.zoomToSurfaceEnabled = false }
         let eye = SIMD3<Float>(0, 0, 3), limits: ClosedRange<Float> = 0.05...65_536
         #expect(!settings.zoomTowardSurface(distance: 2, logStep: 0.5, zoomLimits: limits))
         settings.zoomToSurfaceEnabled = true

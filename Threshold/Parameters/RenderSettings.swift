@@ -302,6 +302,9 @@ final class RenderSettings: @unchecked Sendable {
     // The local ray frame supports four more doublings. Absolute coordinates
     // inside arbitrary formula code still use Float, so keep camera zoom finite.
     static let infiniteZoomMaxScale: Float = 65_536
+    /// A test or a benchmark, as for `EngineTrialSwitch.atLaunch`.
+    fileprivate static let isUnderTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        || ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK"] != nil
     /// How far the shape may be moved from the origin, along each axis.
     static let positionLimit: Float = 100
     // A scene transaction nests existing property accessors. One recursive lock
@@ -541,7 +544,8 @@ final class RenderSettings: @unchecked Sendable {
         // Off unless turned on: scroll and pinch move the camera, as in
         // every other scene, until the repeat is attached to them.
         var scrollRepeatZoomEnabled = UserDefaults.standard.bool(forKey: "View.scrollRepeatZoom")
-        var zoomToSurfaceEnabled = UserDefaults.standard.bool(forKey: "View.zoomToSurface")
+        // A test or a benchmark draws scenes as they are saved, whatever was last chosen in the app, and leaves that choice alone.
+        var zoomToSurfaceEnabled = !RenderSettings.isUnderTest && UserDefaults.standard.bool(forKey: "View.zoomToSurface")
     }
     private var device = DevicePreferences()
 
@@ -2103,7 +2107,7 @@ final class RenderSettings: @unchecked Sendable {
         get { withLock { device.zoomToSurfaceEnabled } }
         set {
             withLock { device.zoomToSurfaceEnabled = newValue }
-            UserDefaults.standard.set(newValue, forKey: "View.zoomToSurface")
+            if !Self.isUnderTest { UserDefaults.standard.set(newValue, forKey: "View.zoomToSurface") }
         }
     }
 
@@ -3094,7 +3098,8 @@ final class RenderSettings: @unchecked Sendable {
                 geometryState: dynamics.geometryState,
                 isGeometryGestureActive: dynamics.isGeometryGestureActive,
                 stepMultiplier: dynamics.stepMultiplier,
-                leftHandedMode: device.leftHandedMode
+                leftHandedMode: device.leftHandedMode,
+                refinesSurface: device.zoomToSurfaceEnabled && !playback.isAnimationPlaying
             )
         }
     }

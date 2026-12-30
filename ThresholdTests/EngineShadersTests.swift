@@ -100,6 +100,65 @@ struct EngineShadersTests {
         #expect(try trial.choose(settings, nil, viewer: .zero) { _, options in asked.append(options.fixesPasses) }); #expect(asked == [false, true], "nothing more to make")
     }
 
+    @Test("Only a formula proven to expand is refined, by the factor its own loop has")
+    func provenExpansion() {
+        var box = FractalPreset(name: "Box"); box.fractalType = .mandelbox
+        // The shell thins by the Fractal Scale alone, 2.8, which is less than the loop's 2.8 / 0.8.
+        #expect(abs((Self.snapshot(box).provenExpansion ?? 0) - 2.8) < 1e-4)
+        #expect(abs((Self.snapshot(box) { $0.minDistance = 2; $0.targetMinDistance = 2 }.provenExpansion ?? 0) - 1.4) < 1e-4, "the loop's own factor where it is the lesser")
+        // An inner radius beyond 1 turns the sphere fold into a plain shrink.
+        #expect(abs((Self.snapshot(box) { $0.sphereRadius = 1.5; $0.targetSphereRadius = 1.5 }.provenExpansion ?? 0) - 2.8 / 0.8 / 2.25) < 1e-4)
+        #expect(abs((Self.snapshot(box) { $0.fractalScale = -2; $0.targetFractalScale = -2 }.provenExpansion ?? 0) - 2) < 1e-4)
+        #expect(Self.snapshot(box) { $0.fractalScale = 0.9; $0.targetFractalScale = 0.9; $0.minDistance = 0.5; $0.targetMinDistance = 0.5 }.provenExpansion == nil, "its shell would thicken")
+        #expect(Self.snapshot(box) { $0.fractalScale = 0.8; $0.targetFractalScale = 0.8 }.provenExpansion == nil, "it does not expand")
+        #expect(Self.snapshot(box) { $0.sphereProjectionEnabled = true; $0.sphereProjectionBlend = 0.5 }.provenExpansion == nil)
+        #expect(Self.snapshot(box) { $0.sphereProjectionEnabled = true; $0.sphereProjectionBlend = 0 }.provenExpansion != nil)
+        for type in FractalModelType.allCases where type != .mandelbox {
+            var other = FractalPreset(name: "\(type)"); other.fractalType = type
+            var settings = Self.snapshot(other); settings.refinesSurface = true
+            #expect(settings.provenExpansion == nil && settings.surfaceRefinement == nil, "\(type)")
+        }
+        var settings = Self.snapshot(box)
+        #expect(!settings.refinesSurface && settings.surfaceRefinement == nil, "the switch is off")
+        settings.refinesSurface = true
+        #expect(settings.surfaceRefinement.map { abs($0.rate - 2.8) < 1e-4 && $0.most == min(SurfaceRefinement.most, 24 - settings.fractalIterations) } == true)
+        // Nothing to add where the scene already has all the iterations the control allows.
+        var full = Self.snapshot(box) { $0.fractalIterations = 24 }; full.refinesSurface = true; #expect(full.surfaceRefinement == nil)
+    }
+
+    @Test("Zoom to Surface gives the engine the eye and the proven rate as values: the scene keeps its own iterations, and no zoom compiles")
+    func refinesWithoutCompiling() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        var box = FractalPreset(name: "Box"); box.fractalType = .mandelbox
+        let trial = try EngineTrial(device: device); var asked: [Bool] = []
+        func settings(_ zoom: Float, refines: Bool, _ change: (RenderSettings) -> Void = { _ in }) -> RenderSettingsSnapshot {
+            var settings = Self.snapshot(box) { $0.detailScale = zoom; $0.targetDetailScale = zoom; change($0) }; settings.refinesSurface = refines
+            trial.keep(Dictionary(trial.unread(settings).map { ($0.key, trial.read($0)) }) { a, _ in a }); return settings
+        }
+        func values(_ settings: RenderSettingsSnapshot, eye: SIMD3<Float>) throws -> [Float] {
+            guard case .formula(let formula) = try trial.scene(settings, nil, viewer: eye, head: .unknown).nodes[0].content else { throw CocoaError(.featureUnsupported) }
+            return formula.values
+        }
+        let eye = SIMD3<Float>(0.2, -0.1, 0.03), off = settings(50, refines: false), on = settings(50, refines: true), saved = Float(on.fractalIterations)
+        // Off, the engine is told nothing more than today, wherever the eye is.
+        #expect(try values(off, eye: eye)[27...].allSatisfy { $0 == 0 }); #expect(try values(off, eye: eye)[0] == saved)
+        let told = try values(on, eye: eye)
+        let plain = try values(off, eye: eye)
+        #expect(told[0] == saved && Array(told[..<27]) == Array(plain[..<27]), "the scene's own values stay")
+        #expect(Array(told[27...]) == [eye.x, eye.y, eye.z, SurfaceRefinement.reach, 1 / log(Float(2.8)), Float(min(SurfaceRefinement.most, 24 - on.fractalIterations))])
+        #expect(on.fractalIterations == off.fractalIterations && on.bakedIterations == off.bakedIterations)
+        // With a transform between the eye and the shape, their distance is not the shape's own: nothing is added.
+        let bent = settings(50, refines: true) { $0.spaceWarpStack = [SpaceWarpOpValue(kind: .twist)] }
+        #expect(!bent.warpSteps.isEmpty); #expect(try values(bent, eye: eye)[27...].allSatisfy { $0 == 0 })
+        // The program that reads the number draws every depth, and it comes with the app: nothing is asked for.
+        _ = try trial.choose(off, nil, viewer: eye) { scene, options in _ = try? trial.renderer.prepare(scene, options: options) }
+        _ = try trial.choose(off, nil, viewer: eye) { scene, options in _ = try? trial.renderer.prepare(scene, options: options) }
+        for zoom in [1, 2, 25, 300, 4096, 300, 2] as [Float] {
+            #expect(try trial.choose(settings(zoom, refines: true), nil, viewer: eye / zoom) { _, options in asked.append(options.fixesPasses) }, "\(zoom)")
+        }
+        #expect(asked.isEmpty, "\(asked)")
+    }
+
     @Test("A formula opens while the Standard Engine's shader for it still compiles")
     func opensAtOnce() async throws {
         let was = EngineTrialSwitch.shared.enabled; EngineTrialSwitch.shared.enabled = true

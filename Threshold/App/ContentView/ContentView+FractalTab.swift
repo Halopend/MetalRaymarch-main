@@ -661,7 +661,7 @@ extension ContentView {
                 ))
                 .font(.caption)
                 .controlSize(.small)
-                .help("Scrolling or pinching zooms toward the surface in the center of the view, instead of the center of the shape.")
+                .help("Scrolling or pinching zooms toward the surface in the center of the view, instead of the center of the shape. A Mandelbox without transforms, drawn by the Verified Engine, gains iterations where the view comes close to its surface, so it keeps its detail.")
                 #endif
 
                 #if !os(visionOS)
