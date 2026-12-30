@@ -63,7 +63,17 @@ struct ViewportSurfaceZoomRunTests {
             input.addZoom(delta: -3)
             _ = await draw(until: { false }, seconds: 0.05)
         }
-        _ = await draw(until: { false }, seconds: 1.5)
+        // The fingers have stopped: the zoom coasts on for a moment, then rests.
+        let lifted = settings.targetDetailScale
+        _ = await draw(until: { false }, seconds: 0.5)
+        let coasting = settings.targetDetailScale
+        _ = await draw(until: { false }, seconds: 3)
+        let rested = settings.targetDetailScale
+        _ = await draw(until: { false }, seconds: 0.5)
+        print("Zoom to Surface, verified \(verified): zoom \(lifted) as the fingers stop, \(coasting) half a second on, \(rested) at rest")
+        #expect(coasting > lifted * 1.03)
+        #expect(rested > coasting * 1.01)
+        #expect(settings.targetDetailScale == rested)
         let after = try #require(renderer.surfaceDistanceAhead)
         print("Zoom to Surface, verified \(verified): surface \(after) ahead at zoom \(settings.targetDetailScale)")
         #expect(settings.targetDetailScale > scale * 2)

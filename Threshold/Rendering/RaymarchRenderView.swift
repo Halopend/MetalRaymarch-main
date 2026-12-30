@@ -681,6 +681,10 @@ final class ViewportRenderer {
     private static let scrollZoomSpeed: Float = 0.035
     /// How fast a zoom toward a surface catches up with the fingers, per second.
     private static let surfaceZoomRate: Float = 10
+    /// The share of a zoom toward a surface that is left to coast once the fingers stop, and how fast the coast
+    /// dies away, per second: about a second of slowing travel.
+    private static let surfaceZoomCoast: Float = 0.35
+    private static let surfaceZoomCoastRate: Float = 3
 
     private let device: MTLDevice
     private let metalLayer: CAMetalLayer
@@ -929,6 +933,8 @@ final class ViewportRenderer {
     private var surfaceProbeBuffers: [MTLBuffer?] = Array(repeating: nil, count: maxBuffersInFlight)
     /// Zoom still to be applied, so a wheel's notches arrive as a glide.
     private var pendingSurfaceZoom: Float = 0
+    /// The part of it that coasts: the momentum of the gesture.
+    private var coastingSurfaceZoom: Float = 0
     /// The distance one zoom gesture pivots on, taken when it starts and kept
     /// to its end, and how long since it last moved. A distance read again at
     /// each frame shifts as detail comes in, and the view would shake with it.
@@ -3113,7 +3119,10 @@ final class ViewportRenderer {
             } else if settings.zoomToSurfaceEnabled, !settings.isAnimationPlaying,
                       surfacePivot != nil || surfaceDistance.withLock({ $0 }) != nil {
                 // Zoom to Surface takes it, a little each frame, below.
-                pendingSurfaceZoom += logStep
+                // A zoom the other way stops the coast at once.
+                if coastingSurfaceZoom * logStep < 0 { coastingSurfaceZoom = 0 }
+                pendingSurfaceZoom += logStep * (1 - Self.surfaceZoomCoast)
+                coastingSurfaceZoom += logStep * Self.surfaceZoomCoast
                 input.zoomDelta = 0
             } else {
                 targetDetailScale = min(Self.maxDetailScale, max(Self.minDetailScale, targetDetailScale * exp(logStep)))
@@ -3122,10 +3131,14 @@ final class ViewportRenderer {
 
         // Turning or sliding the view ends the gesture: the next zoom finds its own surface.
         if simd_length_squared(input.orbitDelta) > 0 || simd_length_squared(input.panDelta) > 0 { surfacePivot = nil }
-        if pendingSurfaceZoom != 0 {
-            let step = abs(pendingSurfaceZoom) < 1e-4 ? pendingSurfaceZoom
+        if pendingSurfaceZoom != 0 || coastingSurfaceZoom != 0 {
+            let quick = abs(pendingSurfaceZoom) < 1e-4 ? pendingSurfaceZoom
                 : pendingSurfaceZoom * (1 - exp(-Self.surfaceZoomRate * Float(deltaTime)))
-            pendingSurfaceZoom -= step
+            let coast = abs(coastingSurfaceZoom) < 1e-4 ? coastingSurfaceZoom
+                : coastingSurfaceZoom * (1 - exp(-Self.surfaceZoomCoastRate * Float(deltaTime)))
+            pendingSurfaceZoom -= quick
+            coastingSurfaceZoom -= coast
+            let step = quick + coast
             let found = surfaceDistance.withLock { $0 }
             let distance = surfacePivot?.distance ?? found
             // A closer look finds the surface thinner, so further back. It is brought back to the distance it had,
@@ -3142,6 +3155,7 @@ final class ViewportRenderer {
                 targetDetailScale = settings.targetDetailScale
             } else {
                 pendingSurfaceZoom = 0
+                coastingSurfaceZoom = 0
                 surfacePivot = nil
             }
         } else if let pivot = surfacePivot {
@@ -3265,6 +3279,7 @@ final class ViewportRenderer {
         }
         settings.resetDetailTransform()
         pendingSurfaceZoom = 0
+        coastingSurfaceZoom = 0
         surfacePivot = nil
         // Discard temporal history so the camera jump doesn't smear.
         temporalUpscaler.requestReset()
