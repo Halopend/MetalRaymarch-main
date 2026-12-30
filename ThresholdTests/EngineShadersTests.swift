@@ -30,7 +30,10 @@ struct EngineShadersTests {
             var mirrored = flat; mirrored.moveKaleidoscopeIntoSpace()
             for settings in mirrored.headMirrors == nil ? [flat] : [flat, mirrored] {
                 trial.keep(Dictionary(trial.unread(settings).map { ($0.key, trial.read($0)) }) { a, _ in a })
-                let scene = try trial.scene(settings, nil, viewer: .zero, head: .unknown); drawn += 1
+                let scene: VerifiedEngine.Scene
+                // The Standard Engine draws the plain solids this one lacks, such as the box frame in Start Again.
+                do { scene = try trial.scene(settings, nil, viewer: .zero, head: .unknown) } catch where settings.fractalType == .constructionPrimitive { continue }
+                drawn += 1
                 for (k, source) in VerifiedEngine.Renderer.sources(for: scene).enumerated() where EngineTrial.precompiled(source) == nil {
                     missing.append("\(preset.name): \(["own", "shape", "look"][k])\(settings.headMirrors == nil ? "" : " behind mirrors")")
                 }
