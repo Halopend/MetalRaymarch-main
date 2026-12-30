@@ -140,8 +140,11 @@ final class EngineTrial: @unchecked Sendable {
             seenBake = bakeRequest
         }
         let scene = try scene(settings, u, viewer: viewer, head: head); var options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
+        // Zoom to Surface puts the eye among the shape's values, and a Bake holds only while they stay the same: it is not taken.
+        if case .formula(let shape) = scene.nodes.first?.content, shape.eyeValues != nil { baked = nil }
         options.sharesPassing = sharesGlow; options.hitSize = settings.hitDistance; options.countedSteps = Int(u?.maxRaySteps ?? 100)
         // The number of passes is written into the program, which is faster. Music or an animation that moves it would compile at every change.
+        // So would Zoom to Surface, which adds to it nearer the eye: the engine then never writes it in.
         options.fixesPasses = fixesPasses && settings.bakedIterations != nil && !(settings.shaderParameterDrivers.playing && settings.shaderParameterDrivers.keyframeChannels.contains(.iterations))
         chosen = try renderer.ready(scene, options: options)
         // Until that program is built, the one that reads the number draws: it comes with the app, so it is got ready first.
@@ -197,7 +200,9 @@ final class EngineTrial: @unchecked Sendable {
             if settings.fractalType == .mandelbox { values = [0: settings.minDistance, 1: settings.foldingLimit, 2: settings.sphereRadius, 3: settings.fractalScale, 4: toBall, 5: settings.sphereProjectionRadius] }
             var iterations = max(settings.fractalIterations, 2), step: Float = 1
             if let partway { formula = partway.formula; iterations = partway.iterations; step = partway.step }
-            var shape = formula.formula(values, iterations: iterations, turn: turn, container: far, step: step)
+            // Zoom to Surface: more iterations nearer the eye. Only where the eye and the shape share a space, with no transform or mirror between them.
+            let finer = partway == nil && chain.isEmpty && settings.headMirrors == nil ? settings.surfaceRefinement.map { FormulaFile.Finer(eye: viewer, reach: SurfaceRefinement.reach, rate: $0.rate, most: $0.most) } : nil
+            var shape = formula.formula(values, iterations: iterations, finer: finer, turn: turn, container: far, step: step)
             // A formula that says how its rays step gets the app's own steps, which its look was made with.
             if let u, var steps = shape.steps {
                 steps.start *= min(max(u.marchEpsilonScale, 1e-12), 1); steps.floor *= u.marchEpsilonScale; steps.cone = u.coneMarchScale; steps.count = Int(u.maxRaySteps); shape.steps = steps

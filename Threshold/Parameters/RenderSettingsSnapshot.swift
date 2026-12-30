@@ -225,6 +225,54 @@ struct RenderSettingsSnapshot: Sendable {
     let stepMultiplier: Float
 
     let leftHandedMode: Bool
+    /// Zoom to Surface is on and no animation plays: the surface may gain iterations as the zoom deepens.
+    var refinesSurface = false
+}
+
+/// Zoom to Surface: more iterations for what is nearer the eye, so a surface keeps its detail as the zoom deepens.
+///
+/// The Verified Engine counts a hit in pixels (`e < hitSize · pixel · t`), and it marches in the shape's own space, where a
+/// zoom only brings the eye nearer. So a hit is smaller there in proportion, and the hit distance needs nothing. What runs
+/// out is the formula. For one that expands by `A` or more at each iteration, the ceiling on every later estimate is at most
+/// `(M + K) / Aᵏ` after `k` (`pow_le_orbitSlope`, `near_stop` in the engine's Proofs/ThresholdProofs/Iterations.lean). At a
+/// distance `t` the hit is `reach / t` times smaller than at `reach`, and `j` more iterations with `reach / t ≤ c · Aʲ`
+/// bring that ceiling down as much (`zoom_iterations`, `ceiling_le_of_zoom`). The engine takes `j` as
+/// `log(reach / t) / log A` rounded to the nearest whole number, at every point, which keeps `c` at `√A` (`zoom_rounded`).
+/// Assumed, not proven: that the scene's own iterations are right at `reach`, and that orbits stay within one size `M`.
+enum SurfaceRefinement {
+    /// Nearer than this, in the shape's own units, iterations are added. A choice, not a result: one unit is the size of
+    /// the folds these shapes are made of, and about where an unzoomed view has its nearest surface.
+    static let reach: Float = 1
+    /// The most iterations added. Past it the proven margin no longer holds, and the surface smooths as before.
+    static let most = 12
+}
+
+extension RenderSettingsSnapshot {
+    /// The least a scene's formula multiplies sizes by at each iteration, where that is proven. Nil elsewhere.
+    ///
+    /// Only the Mandelbox is (`mandelbox_expands`: box fold, sphere fold, scale `s` beyond ±1, folding limit not below 0).
+    /// Its file's loop is that map: `k = clamp(1 / max(r², inner), 1, 1 / inner)` is the sphere fold's factor for
+    /// `inner ≤ 1`, and with `s = Fractal Scale / Min Distance` it expands by `|s|`. For `inner > 1` the clamp leaves
+    /// `k = 1 / inner` everywhere: the same map with scale `s / inner` and no sphere fold.
+    /// The file then takes a shell off the distance, `|Fractal Scale|^(1 − iterations)`, which thins by `|Fractal Scale|`
+    /// alone at each iteration. A shell that thins more slowly than the hit shrinks would thicken on screen, so the rate
+    /// is the lesser of the two: any `A` below the proven one is proven too. A Fractal Scale within ±1 has no rate.
+    /// Drawn towards a ball in each pass, it is another map, with no proof.
+    var provenExpansion: Float? {
+        guard self.fractalType == .mandelbox, self.foldingLimit >= 0,
+              !(self.sphereProjectionEnabled && self.sphereProjectionBlend > 0) else { return nil }
+        let inner = max(self.sphereRadius * self.sphereRadius, 1e-8)
+        let expansion = min(abs(self.fractalScale / max(self.minDistance, 1e-4)) / max(inner, 1), abs(self.fractalScale))
+        return expansion.isFinite && expansion >= 1.1 ? expansion : nil
+    }
+
+    /// What the engine needs to add iterations near the eye: the proven factor, and how many the control still allows.
+    /// Nil with the switch off, and for a formula with no proof.
+    var surfaceRefinement: (rate: Float, most: Int)? {
+        guard refinesSurface, let rate = provenExpansion else { return nil }
+        let most = min(SurfaceRefinement.most, ControlCatalog.iterations.integerRange.upperBound - max(fractalIterations, 2))
+        return most > 0 ? (rate, most) : nil
+    }
 }
 
 extension RenderSettingsSnapshot {

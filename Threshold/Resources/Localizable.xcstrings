@@ -30257,18 +30257,18 @@
         }
       }
     },
-    "Scrolling or pinching zooms toward the surface in the center of the view, instead of the center of the shape." : {
+    "Scrolling or pinching zooms toward the surface in the center of the view, instead of the center of the shape. A Mandelbox without transforms, drawn by the Verified Engine, gains iterations where the view comes close to its surface, so it keeps its detail." : {
       "localizations" : {
         "en-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scrolling or pinching zooms toward the surface in the centre of the view, instead of the centre of the shape."
+            "value" : "Scrolling or pinching zooms toward the surface in the centre of the view, instead of the centre of the shape. A Mandelbox without transforms, drawn by the Verified Engine, gains iterations where the view comes close to its surface, so it keeps its detail."
           }
         },
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le défilement ou le pincement zoome vers la surface au centre de la vue, plutôt que vers le centre de la forme."
+            "value" : "Le défilement ou le pincement zoome vers la surface au centre de la vue, plutôt que vers le centre de la forme. Un Mandelbox sans transformations, dessiné par le moteur vérifié, gagne des itérations là où la vue s’approche de sa surface, pour qu’il garde ses détails."
           }
         }
       }
