@@ -2,61 +2,58 @@
 //  PrimitiveRepeatPanel.swift
 //  Threshold
 //
-//  Repeat this primitive, on this polytope, at its corners, edges or faces.
+//  Repeats the primitive on a polytope, at its corners, edges or faces.
 //
 
 import SwiftUI
 import simd
 
+/// Everything a repeat has, on one page with nothing to open. With All chosen
+/// the controls set every level; with one level chosen, that level alone.
 struct PrimitiveRepeatPanel: View {
     let cache: ControlStateStore
     let primitive: FractalPrimitiveKind
 
-    @State private var showsMore = false
-    /// Closed until asked for: the panel sits above the shape library, and the
-    /// open editor would push the library off the page.
-    @State private var showsEditor = false
-    /// The level whose own settings are open.
-    @State private var openLevel: Int?
+    /// nil is All.
+    @State private var chosenLevel: Int?
     /// Color mapping to go back to when Color by Level is switched off.
     @State private var mappingBeforeLevels: ColorMappingMode?
+    @State private var width: CGFloat = 420
     private let outline = PrimitiveRepeatOutlineSwitch.shared
 
-    private static let tileColumns = Array(repeating: GridItem(.flexible(minimum: 60), spacing: 8), count: 3)
-
     private var recipe: PrimitiveRepeat { cache.primitiveRepeat ?? PrimitiveRepeat() }
-    private var isOn: Bool { cache.primitiveRepeat?.isEnabled ?? false }
+    private var isOn: Bool { primitive.canRepeat && cache.primitiveRepeat?.isEnabled ?? false }
+    private var lastLevel: Int { Int(recipe.levels.rounded(.up)) }
+    /// The chosen level, while the repeat still has it.
+    private var level: Int? { chosenLevel.flatMap { $0 <= lastLevel ? $0 : nil } }
+    private var gradient: GradientColorMap { cache.color.gradientState.gradient }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle(isOn: Binding(get: { isOn }, set: { on in
-                cache.updatePrimitiveRepeat { $0.isEnabled = on }
-                showsEditor = on
-            })) {
-                Label("Repeat This Primitive", systemImage: "circle.hexagongrid")
-                    .font(.subheadline.weight(.semibold))
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Toggle(isOn: Binding(get: { isOn }, set: { on in cache.updatePrimitiveRepeat { $0.isEnabled = on } })) {
+                    Label("Repeat", systemImage: "circle.hexagongrid")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .toggleStyle(.switch)
+                .fixedSize()
+                .disabled(!primitive.canRepeat)
+                Spacer(minLength: 8)
+                if isOn { presetMenu }
             }
-            .toggleStyle(.switch)
-            .disabled(!primitive.canRepeat)
 
             if !primitive.canRepeat {
                 note(primitive == .mandelbulbSeed
                     ? "Bulb Seed cannot repeat. It needs Mandelbulb Steps to give a true distance."
                     : "This shape cannot repeat, because it goes on without end.")
             } else if isOn {
-                DisclosureGroup(isExpanded: $showsEditor) {
-                    VStack(alignment: .leading, spacing: 10) { editor }
-                        .padding(.top, 8)
-                } label: {
-                    Text("Repeat settings").font(.caption.weight(.semibold))
-                }
+                editor
             } else {
                 note("Grow smaller copies on the shape, then smaller copies on those.")
             }
         }
-        .padding(10)
-        .background(Color.purple.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.purple.opacity(0.22), lineWidth: 1))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onAppear { outline.isPanelVisible = true }
         .onDisappear { outline.isPanelVisible = false }
     }
@@ -72,100 +69,94 @@ struct PrimitiveRepeatPanel: View {
 
     @ViewBuilder
     private var editor: some View {
-        HStack {
-            presetMenu
-            Spacer(minLength: 8)
-            Text("\(recipe.shapeCount.formatted(.number.notation(.compactName).precision(.significantDigits(1...3)))) shapes")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
-
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text("On this polytope").font(.caption.weight(.semibold))
-                if !recipe.isKepler {
-                    let symbol = recipe.polytope.schlafli(sides: recipe.sides)
-                    Text(verbatim: "{\(symbol.p),\(symbol.q)}")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.tertiary)
-                        .help("Schläfli symbol")
-                        .accessibilityHidden(true)
+        HStack(alignment: .top, spacing: 10) {
+            RepeatPicture(recipe: recipe, formula: cache.formulaParams, gradient: gradient, chosen: level) { size, gap in
+                cache.updatePrimitiveRepeat {
+                    if let size { $0.size = size }
+                    if let gap { $0.gap = gap }
                 }
             }
-            LazyVGrid(columns: Self.tileColumns, spacing: 8) {
-                ForEach(RepeatPolytope.allCases) { polytopeTile($0) }
-                keplerTile
-            }
-            if recipe.polytope == .polygon, !recipe.isKepler {
-                slider(label: "Sides", icon: "hexagon", range: Float(PrimitiveRepeat.sidesRange.lowerBound)...Float(PrimitiveRepeat.sidesRange.upperBound),
-                       step: 1, get: { Float($0.sides) }, set: { $0.sides = Int($1.rounded()) },
-                       format: { Int($0.rounded()).formatted() })
-            }
-        }
-
-        VStack(alignment: .leading, spacing: 6) {
-            Text("At its").font(.caption.weight(.semibold))
-            HStack(spacing: 8) {
-                let frames = recipe.isKepler
-                    ? PrimitiveRepeat.keplerSolids.map { PolytopeFrame($0, sides: 6) } : [PolytopeFrame(recipe)]
-                ForEach(RepeatPosition.allCases) { position in
-                    positionButton(position, count: frames.reduce(0) { $0 + $1.directions(position).count })
+            .frame(width: min(width * 0.46, 220), height: 196)
+            VStack(alignment: .leading, spacing: 6) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 33, maximum: 80), spacing: 5)], spacing: 5) {
+                    ForEach(RepeatPolytope.allCases) { polytopeTile($0) }
+                    if level == nil { keplerTile }
                 }
+                ForEach(RepeatPosition.allCases) { positionButton($0) }
             }
+            // The parent sits on nothing.
+            .disabled(level == 0)
+            .opacity(level == 0 ? 0.35 : 1)
         }
 
-        slider(label: "Size", icon: "arrow.up.left.and.arrow.down.right", range: PrimitiveRepeat.sizeRange,
-               get: \.size, set: { $0.size = $1 }, format: Self.percent)
-        // Kepler's solids set their own spacing.
-        if !recipe.isKepler {
-            slider(label: "Gap", icon: "arrow.left.and.right", range: PrimitiveRepeat.gapRange,
-                   get: \.gap, set: { $0.gap = abs($1) < 0.005 ? 0 : $1 },
-                   format: { abs($0) < 0.005 ? String(localized: "Touch") : Self.percent($0) })
-        }
-        slider(label: "Levels", icon: "square.stack.3d.up", range: recipe.levelsLimits, step: 0.1,
-               get: \.levels, set: { $0.levels = $1 },
-               format: { $0.formatted(.number.precision(.fractionLength(1))) })
+        levelStrip
 
-        levelList
-        exactnessNote
+        if let level { levelEditor(level) } else { sharedEditor }
+    }
 
-        DisclosureGroup(isExpanded: $showsMore) {
-            VStack(alignment: .leading, spacing: 8) {
-                slider(label: "Turn", icon: "arrow.clockwise", range: PrimitiveRepeat.turnRange, step: 1,
-                       get: \.turn, set: { $0.turn = $1 }, format: Self.degrees)
-                slider(label: "Tilt", icon: "angle", range: PrimitiveRepeat.tiltRange, step: 1,
-                       get: \.tilt, set: { $0.tilt = $1 }, format: Self.degrees)
-                slider(label: "Show From", icon: "eye", range: recipe.levelsLimits, step: 1,
+    private var sharedEditor: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sliderGrid {
+                slider(label: "Levels", range: recipe.levelsLimits, step: 0.1,
+                       get: \.levels, set: { $0.levels = $1 },
+                       format: { $0.formatted(.number.precision(.fractionLength(1))) })
+                placementSliders(nil)
+                slider(label: "Show From", range: recipe.levelsLimits, step: 1,
                        get: { Float($0.showFrom) }, set: { $0.showFrom = Int($1.rounded()) },
                        format: { $0 < 0.5 ? String(localized: "Parent") : Int($0.rounded()).formatted() })
-                slider(label: "Blend Joins", icon: "drop", range: PrimitiveRepeat.blendRange,
-                       get: \.blend, set: { $0.blend = $1 }, format: Self.percent)
             }
-            .padding(.top, 6)
-        } label: {
-            Group {
-                if moreInUse > 0 { Text("More (\(moreInUse) in use)") } else { Text("More options") }
+            HStack(spacing: 16) {
+                Toggle(isOn: colorByLevel) { Text("Color by Level").font(.caption) }
+                    .help("Color each round of copies differently. This sets the scene's color mapping to Iterations.")
+                Toggle(isOn: Binding(get: { outline.wanted }, set: { outline.wanted = $0 })) {
+                    Text("Show Polytope").font(.caption)
+                }
+                .disabled(recipe.isKepler)
+                .help("Draw the polytope and the places copies go. This guide is not saved with the scene.")
             }
-            .font(.caption.weight(.semibold))
+            HStack(alignment: .firstTextBaseline) {
+                exactnessNote
+                Spacer(minLength: 8)
+                Text("\(recipe.shapeCount.formatted(.number.notation(.compactName).precision(.significantDigits(1...3)))) shapes")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
         }
+    }
 
-        Toggle(isOn: Binding(get: { outline.wanted }, set: { outline.wanted = $0 })) {
-            Text("Show Polytope").font(.caption)
+    private func sliderGrid<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: width < 360 ? 1 : 2), spacing: 8, content: content)
+    }
+
+    /// Size, gap, joins and turns: every level's, or one level's own.
+    @ViewBuilder
+    private func placementSliders(_ level: Int?) -> some View {
+        slider(label: "Size", range: PrimitiveRepeat.sizeRange, level, \.size, \.size, format: Self.percent)
+        // Kepler's solids set their own spacing.
+        if !recipe.isKepler {
+            slider(label: "Gap", range: PrimitiveRepeat.gapRange, level, \.gap, \.gap,
+                   format: { abs($0) < 0.005 ? String(localized: "Touch") : Self.percent($0) })
         }
-        .disabled(recipe.isKepler)
-        .help("Draw the polytope and the places copies go. This guide is not saved with the scene.")
-        Toggle(isOn: colorByLevel) {
-            Text("Color by Level").font(.caption)
+        slider(label: "Blend Joins", range: PrimitiveRepeat.blendRange, level, \.blend, \.blend, format: Self.percent)
+        slider(label: "Turn", range: PrimitiveRepeat.turnRange, step: 1, level, \.turn, \.turn, format: Self.degrees)
+        slider(label: "Tilt", range: PrimitiveRepeat.tiltRange, step: 1, level, \.tilt, \.tilt, format: Self.degrees)
+        if polytope == .polygon, !recipe.isKepler {
+            slider(label: "Sides", range: Float(PrimitiveRepeat.sidesRange.lowerBound)...Float(PrimitiveRepeat.sidesRange.upperBound), step: 1,
+                   get: { r in Float(level.flatMap { r.rule($0).sides } ?? r.sides) },
+                   set: { r, value in
+                       let sides = Int(value.rounded())
+                       if let level { r.updateRule(level) { $0.sides = sides } } else { r.sides = sides }
+                   },
+                   format: { Int($0.rounded()).formatted() })
         }
-        .help("Color each round of copies differently. This sets the scene's color mapping to Iterations.")
     }
 
     // MARK: - Levels
 
-    private var levelList: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Each level").font(.caption.weight(.semibold))
-            ForEach(0...Int(recipe.levels.rounded(.up)), id: \.self) { levelRow($0) }
+    private var levelStrip: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 40), spacing: 5)], spacing: 5) {
+            levelChip(nil)
+            ForEach(0...lastLevel, id: \.self) { levelChip($0) }
         }
     }
 
@@ -174,51 +165,37 @@ struct PrimitiveRepeatPanel: View {
         return recipe.isKepler ? PrimitiveRepeat.keplerSolids[level - 1].title : String(localized: "Level \(level)")
     }
 
-    @ViewBuilder
-    private func levelRow(_ level: Int) -> some View {
-        let rule = recipe.rule(level)
-        let isOpen = openLevel == level
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Button {
-                    openLevel = isOpen ? nil : level
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 10)
-                        Text(levelTitle(level)).font(.caption)
-                        if !Self.overridesNothing(rule) {
-                            Circle().fill(Color.accentColor).frame(width: 5, height: 5)
-                                .accessibilityLabel("Has its own settings")
-                        }
-                    }
-                    .contentShape(Rectangle())
+    private func levelChip(_ number: Int?) -> some View {
+        let isSelected = level == number, rule = number.map { recipe.rule($0) }
+        let isDrawn = number.map { rule?.mode == .draw && $0 >= recipe.showFrom } ?? true
+        return Button {
+            chosenLevel = number
+        } label: {
+            VStack(spacing: 2) {
+                if let number {
+                    let side = max(16 * pow(0.68, CGFloat(number)), 5), color = RepeatPicture.color(of: number, in: recipe, gradient)
+                    Circle().fill(isDrawn ? color : .clear)
+                        .stroke(isDrawn ? Color.primary.opacity(0.3) : .secondary, style: StrokeStyle(lineWidth: 1, dash: isDrawn ? [] : [2, 2]))
+                        .frame(width: side, height: side)
+                        .frame(height: 17)
+                    Text(number == 0 ? String(localized: "Parent") : number.formatted())
+                        .font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+                } else {
+                    Text("All").font(.caption.weight(.semibold))
                 }
-                .buttonStyle(.plain)
-                .accessibilityValue(isOpen ? Text("Open") : Text("Closed"))
-                Spacer(minLength: 4)
-                Picker(levelTitle(level), selection: Binding(
-                    get: { rule.mode },
-                    set: { mode in cache.updatePrimitiveRepeat { $0.updateRule(level) { $0.mode = mode } } }
-                )) {
-                    Text("Draw").tag(RepeatLevelMode.draw)
-                    Text("Hide").tag(RepeatLevelMode.hidden)
-                    // Nothing comes before the parent, so it cannot be skipped.
-                    if level > 0 { Text("Skip").tag(RepeatLevelMode.skip) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
-                .fixedSize()
-                .help("Hide keeps this level's places, so later levels still grow on them. Skip leaves the level out.")
             }
-            if isOpen { levelSettings(level, rule) }
+            .frame(maxWidth: .infinity, minHeight: 42)
+            .overlay(alignment: .topTrailing) {
+                if let rule, !Self.overridesNothing(rule) {
+                    Circle().fill(Color.accentColor).frame(width: 5, height: 5).padding(4)
+                }
+            }
+            .modifier(RepeatChoiceBackground(isSelected: isSelected))
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 6)
-        .background(Color.primary.opacity(isOpen ? 0.05 : 0.025), in: RoundedRectangle(cornerRadius: 7))
+        .buttonStyle(.plain)
+        .accessibilityLabel(number.map(levelTitle) ?? String(localized: "All levels"))
+        .accessibilityValue(rule.map { Self.overridesNothing($0) ? Text(verbatim: "") : Text("Has its own settings") } ?? Text(verbatim: ""))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     /// True when the level only draws, hides or skips, and takes all else from the recipe.
@@ -233,86 +210,109 @@ struct PrimitiveRepeatPanel: View {
     }
 
     @ViewBuilder
-    private func levelSettings(_ level: Int, _ rule: RepeatLevelRule) -> some View {
-        if level > 0 {
-            levelChoice("Combine", selection: Binding(
-                get: { rule.combine ?? .add }, set: { value in setRule(level) { $0.combine = value == .add ? nil : value } }
-            )) {
-                Text("Add").tag(RepeatCombine.add)
-                Text("Subtract").tag(RepeatCombine.subtract)
-                Text("Intersect").tag(RepeatCombine.intersect)
-            }
-            if !recipe.isKepler {
-                levelChoice("Polytope", selection: Binding(
-                    get: { rule.polytope }, set: { value in setRule(level) { $0.polytope = value } }
-                )) {
-                    Text("Same as the recipe").tag(RepeatPolytope?.none)
-                    ForEach(RepeatPolytope.allCases) { Text($0.title).tag(RepeatPolytope?.some($0)) }
+    private func levelEditor(_ level: Int) -> some View {
+        let rule = recipe.rule(level)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(levelTitle(level)).font(.caption.weight(.semibold))
+                Spacer(minLength: 4)
+                HStack(spacing: 4) {
+                    modeButton("Draw", .draw, level)
+                    modeButton("Hide", .hidden, level)
+                    // Nothing comes before the parent, so it cannot be skipped.
+                    if level > 0 { modeButton("Skip", .skip, level) }
                 }
+                .help("Hide keeps this level's places, so later levels still grow on them. Skip leaves the level out.")
             }
-            levelChoice("Position", selection: Binding(
-                get: { rule.position }, set: { value in setRule(level) { $0.position = value } }
-            )) {
-                Text("Same as the recipe").tag(RepeatPosition?.none)
-                Text("Corners").tag(RepeatPosition?.some(.corners))
-                Text("Edges").tag(RepeatPosition?.some(.edges))
-                Text("Faces").tag(RepeatPosition?.some(.faces))
-            }
-            levelChoice("Shape", selection: Binding(
-                get: { rule.shape?.kind },
-                set: { value in setRule(level) { $0.shape = value.map { RepeatLevelShape($0) } } }
-            )) {
-                Text("Same as the primitive").tag(FractalPrimitiveKind?.none)
-                ForEach(FractalPrimitiveKind.allCases.filter(\.canRepeat)) {
-                    Text($0.name.localizedDisplay).tag(FractalPrimitiveKind?.some($0))
+            colorRow(level, rule)
+            if level > 0 {
+                HStack(spacing: 14) {
+                    levelChoice("Combine", selection: Binding(
+                        get: { rule.combine ?? .add }, set: { value in setRule(level) { $0.combine = value == .add ? nil : value } }
+                    )) {
+                        Text("Add").tag(RepeatCombine.add)
+                        Text("Subtract").tag(RepeatCombine.subtract)
+                        Text("Intersect").tag(RepeatCombine.intersect)
+                    }
+                    levelChoice("Shape", selection: Binding(
+                        get: { rule.shape?.kind },
+                        set: { value in setRule(level) { $0.shape = value.map { RepeatLevelShape($0) } } }
+                    )) {
+                        Text("Same as the primitive").tag(FractalPrimitiveKind?.none)
+                        ForEach(FractalPrimitiveKind.allCases.filter(\.canRepeat)) {
+                            Text($0.name.localizedDisplay).tag(FractalPrimitiveKind?.some($0))
+                        }
+                    }
                 }
+                sliderGrid { placementSliders(level) }
             }
-            levelSlider(level, label: "Size", icon: "arrow.up.left.and.arrow.down.right",
-                        range: PrimitiveRepeat.sizeRange, path: \.size, fallback: recipe.size)
-            if !recipe.isKepler {
-                levelSlider(level, label: "Gap", icon: "arrow.left.and.right",
-                            range: PrimitiveRepeat.gapRange, path: \.gap, fallback: recipe.gap)
+            if !Self.overridesNothing(rule) {
+                Button("Use the Shared Settings") {
+                    setRule(level) { $0 = RepeatLevelRule(mode: $0.mode) }
+                }
+                .controlSize(.small)
+                .help("Forget what this level does differently from the others.")
             }
-            levelSlider(level, label: "Blend Joins", icon: "drop",
-                        range: PrimitiveRepeat.blendRange, path: \.blend, fallback: recipe.blend)
         }
-        levelSlider(level, label: "Color", icon: "paintpalette",
-                    range: RepeatLevelRule.colourRange, path: \.colour, fallback: 0.5)
-        if !Self.overridesNothing(rule) {
-            Button("Use the Recipe's Settings") {
-                setRule(level) { $0 = RepeatLevelRule(mode: $0.mode) }
+    }
+
+    private func modeButton(_ title: LocalizedStringKey, _ mode: RepeatLevelMode, _ level: Int) -> some View {
+        choice(title, isSelected: recipe.rule(level).mode == mode) { setRule(level) { $0.mode = mode } }
+    }
+
+    private func choice(_ title: LocalizedStringKey, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.caption).lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(minHeight: Self.buttonHeight)
+                .modifier(RepeatChoiceBackground(isSelected: isSelected))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// The level's color: from the scene, from a chosen place on the gradient, or set by hand.
+    private func colorRow(_ level: Int, _ rule: RepeatLevelRule) -> some View {
+        let count = Float(lastLevel + 1), place = rule.colour ?? (Float(level) + 0.5) / count
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 4) {
+                Text("Color").font(.caption).padding(.trailing, 6)
+                choice("From the scene", isSelected: rule.colour == nil && rule.ownColour == nil) {
+                    setRule(level) { $0.colour = nil; $0.ownColour = nil }
+                }
+                choice("Gradient", isSelected: rule.colour != nil && rule.ownColour == nil) {
+                    setRule(level) { $0.colour = place; $0.ownColour = nil }
+                }
+                choice("Its own", isSelected: rule.ownColour != nil) {
+                    setRule(level) { $0.ownColour = $0.ownColour ?? gradient.evaluate(at: place) }
+                }
+                Spacer(minLength: 4)
+                if let own = rule.ownColour {
+                    PopoverColorPicker(title: String(localized: "\(levelTitle(level)) color"),
+                                       color: Binding(get: { recipe.rule(level).ownColour ?? own },
+                                                      set: { value in setRule(level) { $0.ownColour = value } }),
+                                       swatchSize: CGSize(width: 44, height: 24))
+                }
             }
-            .controlSize(.small)
+            if rule.colour != nil, rule.ownColour == nil {
+                slider(label: "Place on Gradient", range: RepeatLevelRule.colourRange,
+                       get: { $0.rule(level).colour ?? place }, set: { r, value in r.updateRule(level) { $0.colour = value } },
+                       format: Self.percent)
+            }
         }
     }
 
     private func levelChoice<Value: Hashable, Options: View>(
         _ title: LocalizedStringKey, selection: Binding<Value>, @ViewBuilder options: () -> Options
     ) -> some View {
-        HStack {
+        HStack(spacing: 6) {
             Text(title).font(.caption)
-            Spacer(minLength: 8)
             Picker(title, selection: selection, content: options)
+                .pickerStyle(.menu)
                 .labelsHidden()
                 .controlSize(.small)
-                .fixedSize()
         }
-    }
-
-    /// A value the level takes from the recipe until its switch is on.
-    private func levelSlider(_ level: Int, label: String, icon: String, range: ClosedRange<Float>,
-                             path: WritableKeyPath<RepeatLevelRule, Float?>, fallback: Float) -> some View {
-        EffectSliderRow(
-            icon: icon,
-            label: label,
-            value: Binding(get: { recipe.rule(level)[keyPath: path] ?? fallback },
-                           set: { value in setRule(level) { $0[keyPath: path] = value } }),
-            range: range,
-            enabled: Binding(get: { recipe.rule(level)[keyPath: path] != nil },
-                             set: { on in setRule(level) { $0[keyPath: path] = on ? fallback : nil } }),
-            onChanged: {},
-            allowsRangeOverride: false
-        )
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Exactness
@@ -337,10 +337,6 @@ struct PrimitiveRepeatPanel: View {
         }
     }
 
-    private var moreInUse: Int {
-        [recipe.turn != 0, recipe.tilt != 0, recipe.showFrom != 0, recipe.blend != 0].count { $0 }
-    }
-
     private var colorByLevel: Binding<Bool> {
         Binding(
             get: { cache.color.gradientState.gradient.mappingMode == .iterations },
@@ -359,6 +355,8 @@ struct PrimitiveRepeatPanel: View {
         )
     }
 
+    // MARK: - Sliders
+
     private static func percent(_ value: Float) -> String {
         "\(Int((value * 100).rounded()))%"
     }
@@ -367,32 +365,63 @@ struct PrimitiveRepeatPanel: View {
         "\(Int(value.rounded()))°"
     }
 
-    private func slider(label: String, icon: String, range: ClosedRange<Float>, step: Float? = nil,
+    /// One value of the recipe, or of a level where one is chosen. A level that has none of its own shows the recipe's.
+    private func slider(label: String, range: ClosedRange<Float>, step: Float? = nil, _ level: Int?,
+                        _ shared: WritableKeyPath<PrimitiveRepeat, Float>, _ own: WritableKeyPath<RepeatLevelRule, Float?>,
+                        format: @escaping (Float) -> String) -> some View {
+        slider(label: label, range: range, step: step,
+               get: { r in level.flatMap { r.rule($0)[keyPath: own] } ?? r[keyPath: shared] },
+               set: { r, value in
+                   // A gap this close to touching touches.
+                   let value = shared == \.gap && abs(value) < 0.005 ? 0 : value
+                   if let level { r.updateRule(level) { $0[keyPath: own] = value } } else { r[keyPath: shared] = value }
+               }, format: format)
+    }
+
+    @ViewBuilder
+    private func slider(label: String, range: ClosedRange<Float>, step: Float? = nil,
                         get: @escaping (PrimitiveRepeat) -> Float,
                         set: @escaping (inout PrimitiveRepeat, Float) -> Void,
                         format: @escaping (Float) -> String) -> some View {
-        EffectSliderRow(
-            icon: icon,
-            label: label,
-            value: Binding(get: { get(recipe) }, set: { value in cache.updatePrimitiveRepeat { set(&$0, value) } }),
-            range: range,
-            enabled: .constant(true),
-            onChanged: {},
-            showToggle: false,
-            valueFormat: format,
-            allowsRangeOverride: false,
-            step: step
-        )
+        let value = Binding(get: { get(recipe) }, set: { value in cache.updatePrimitiveRepeat { set(&$0, value) } })
+        #if os(iOS)
+        // The name and the number are inside the slider here.
+        EffectSliderRow(icon: "slider.horizontal.3", label: label, value: value, range: range, enabled: .constant(true),
+                        onChanged: {}, showToggle: false, valueFormat: format, allowsRangeOverride: false, step: step)
+        #else
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label.localizedDisplay).font(.caption).accessibilityHidden(true)
+            ParameterSlider(value: value, in: range, step: step, title: label, display: format(value.wrappedValue),
+                            entry: .inferred(format: { format(Float($0)) }, range: Double(range.lowerBound)...Double(range.upperBound)),
+                            allowsRangeOverride: false)
+                .accessibilityLabel(Text(label.localizedDisplay))
+                .accessibilityValue(format(value.wrappedValue))
+        }
+        .parameterSliderPreviewRegion()
+        #endif
     }
 
     // MARK: - Pictures
 
-    private func polytopeTile(_ polytope: RepeatPolytope) -> some View {
-        tile(polytope.title, isSelected: !recipe.isKepler && recipe.polytope == polytope,
-             solids: [.init(polytope: polytope, radius: 1)]) {
-            $0.isKepler = false
-            $0.polytope = polytope
+    private static var buttonHeight: CGFloat {
+        #if os(macOS)
+        26
+        #else
+        36
+        #endif
+    }
+
+    private var polytope: RepeatPolytope { level.flatMap { recipe.rule($0).polytope } ?? recipe.polytope }
+    private var position: RepeatPosition { level.flatMap { recipe.rule($0).position } ?? recipe.position }
+    private var sides: Int { level.flatMap { recipe.rule($0).sides } ?? recipe.sides }
+
+    private func polytopeTile(_ kind: RepeatPolytope) -> some View {
+        tile(kind.title, isSelected: !recipe.isKepler && polytope == kind,
+             solids: [.init(polytope: kind, radius: 1)]) { r in
+            if let level { r.updateRule(level) { $0.polytope = kind } } else { r.isKepler = false; r.polytope = kind }
         }
+        // Kepler's solids are one for each level.
+        .disabled(level != nil && recipe.isKepler)
     }
 
     private var keplerTile: some View {
@@ -408,38 +437,36 @@ struct PrimitiveRepeatPanel: View {
         Button {
             cache.updatePrimitiveRepeat(select)
         } label: {
-            VStack(spacing: 2) {
-                PolytopeThumbnail(solids: solids, sides: recipe.sides, position: recipe.position)
-                    .frame(height: 62)
-                Text(title)
-                    .font(.caption2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(6)
-            .modifier(RepeatChoiceBackground(isSelected: isSelected))
+            PolytopeThumbnail(solids: solids, sides: sides, position: position)
+                .frame(height: 40)
+                .frame(maxWidth: .infinity)
+                .modifier(RepeatChoiceBackground(isSelected: isSelected))
         }
         .buttonStyle(.plain)
+        .help(title)
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private func positionButton(_ position: RepeatPosition, count: Int) -> some View {
-        let selected = recipe.position == position
+    private func positionButton(_ place: RepeatPosition) -> some View {
+        let frames = recipe.isKepler
+            ? PrimitiveRepeat.keplerSolids.map { PolytopeFrame($0, sides: 6) } : [PolytopeFrame(polytope, sides: sides)]
+        let count = frames.reduce(0) { $0 + $1.directions(place).count }, isSelected = position == place
         return Button {
-            cache.updatePrimitiveRepeat { $0.position = position }
+            cache.updatePrimitiveRepeat { r in
+                if let level { r.updateRule(level) { $0.position = place } } else { r.position = place }
+            }
         } label: {
-            Text(position.title(count: count))
+            Text(place.title(count: count))
                 .font(.caption)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-                .frame(maxWidth: .infinity, minHeight: 28)
+                .frame(maxWidth: .infinity, minHeight: Self.buttonHeight)
                 .padding(.horizontal, 4)
-                .modifier(RepeatChoiceBackground(isSelected: selected))
+                .modifier(RepeatChoiceBackground(isSelected: isSelected))
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     // MARK: - Presets
@@ -506,7 +533,7 @@ struct PrimitiveRepeatPreset: Identifiable {
     ]
 }
 
-private struct RepeatChoiceBackground: ViewModifier {
+struct RepeatChoiceBackground: ViewModifier {
     let isSelected: Bool
 
     func body(content: Content) -> some View {

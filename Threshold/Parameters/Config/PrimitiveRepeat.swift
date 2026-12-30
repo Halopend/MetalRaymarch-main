@@ -148,13 +148,15 @@ struct RepeatLevelRule: Codable, Equatable, Sendable {
     var shape: RepeatLevelShape?
     /// Place on the scene's gradient, 0 to 1. nil colours by level number.
     var colour: Float?
+    /// A color of its own, in place of the gradient's: red, green and blue, 0 to 1.
+    var ownColour: SIMD3<Float>?
 
     static let colourRange: ClosedRange<Float> = 0...1
 
     init(mode: RepeatLevelMode = .draw, combine: RepeatCombine? = nil, polytope: RepeatPolytope? = nil,
          sides: Int? = nil, position: RepeatPosition? = nil, size: Float? = nil, gap: Float? = nil,
          turn: Float? = nil, tilt: Float? = nil, blend: Float? = nil, shape: RepeatLevelShape? = nil,
-         colour: Float? = nil) {
+         colour: Float? = nil, ownColour: SIMD3<Float>? = nil) {
         self.mode = mode
         self.combine = combine
         self.polytope = polytope
@@ -167,12 +169,20 @@ struct RepeatLevelRule: Codable, Equatable, Sendable {
         self.blend = blend
         self.shape = shape
         self.colour = colour
+        self.ownColour = ownColour
+    }
+
+    /// What the shader gets: a place on the gradient below 1, or from 2 up a color of its own, a byte for each channel.
+    var packedColour: Float? {
+        guard let own = ownColour else { return colour }
+        let c = (simd_clamp(own, .zero, .one) * 255).rounded(.toNearestOrAwayFromZero)
+        return 2 + c.x * 65536 + c.y * 256 + c.z
     }
 
     var isDefault: Bool { self == RepeatLevelRule() }
 
     private enum CodingKeys: String, CodingKey {
-        case mode, combine, polytope, sides, position, size, gap, turn, tilt, blend, shape, colour
+        case mode, combine, polytope, sides, position, size, gap, turn, tilt, blend, shape, colour, ownColour
     }
 
     /// Never throws: a rule this build cannot read in full keeps what it can
@@ -197,6 +207,7 @@ struct RepeatLevelRule: Codable, Equatable, Sendable {
         blend = number(.blend)
         shape = try? c.decodeIfPresent(RepeatLevelShape.self, forKey: .shape)
         colour = number(.colour)
+        ownColour = (try? c.decodeIfPresent([Float].self, forKey: .ownColour)).flatMap { $0.count == 3 ? SIMD3($0[0], $0[1], $0[2]) : nil }
         self = sanitized
     }
 
@@ -215,6 +226,7 @@ struct RepeatLevelRule: Codable, Equatable, Sendable {
         try c.encodeIfPresent(blend, forKey: .blend)
         try c.encodeIfPresent(shape, forKey: .shape)
         try c.encodeIfPresent(colour, forKey: .colour)
+        try c.encodeIfPresent(ownColour.map { [$0.x, $0.y, $0.z] }, forKey: .ownColour)
     }
 
     /// Every value that is set is finite and inside the recipe's range for it.
@@ -233,6 +245,7 @@ struct RepeatLevelRule: Codable, Equatable, Sendable {
         r.blend = fit(blend, PrimitiveRepeat.blendRange)
         r.shape = shape?.sanitized
         r.colour = fit(colour, Self.colourRange)
+        r.ownColour = ownColour.flatMap { ($0.x + $0.y + $0.z).isFinite ? simd_clamp($0, .zero, .one) : nil }
         return r
     }
 }
@@ -855,7 +868,7 @@ extension PrimitiveRepeat {
                 fold: polytope.foldCode(sides: sides), turn: turn, tilt: tilt, rotation: rotation,
                 ratio: size, centre: u * distance, distance: distance, shape: shape,
                 usesSceneShape: rule.shape == nil, isDrawn: rule.mode == .draw && number >= first,
-                combine: rule.combine ?? .add, blend: rule.blend ?? r.blend, colour: rule.colour,
+                combine: rule.combine ?? .add, blend: rule.blend ?? r.blend, colour: rule.packedColour,
                 isNested: r.isKepler)
         }
 
@@ -908,7 +921,7 @@ extension PrimitiveRepeat {
         return ResolvedRepeat(
             parentShape: scene, parentIsDrawn: r.rule(0).mode == .draw && first == 0,
             parentScale: r.isKepler ? r.size * Self.keplerSpheres[Self.keplerSolids.count] : 1,
-            parentColour: r.rule(0).colour,
+            parentColour: r.rule(0).packedColour,
             primitiveIsRotated: formula.rotationFlags & UInt32(FormulaRotationFlagRot1NonIdentity) != 0,
             levels: levels, guide: guide,
             walkedLevels: newestIsWalked ? r.levels - Float(skipped) : Float(levels.count))

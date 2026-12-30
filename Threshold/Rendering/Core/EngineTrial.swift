@@ -187,7 +187,7 @@ final class EngineTrial: @unchecked Sendable {
         if settings.sphereProjectionEnabled, settings.fractalType != .mandelbox { chain.insert(Transform(.projection(radius: settings.sphereProjectionRadius), amount: toBall), at: 0) }
         let turn = settings.formulaParams.rotationFlags & UInt32(FormulaRotationFlagRot1NonIdentity) != 0 ? simd_quatf(settings.formulaParams.rotMatrix1) : nil
         if settings.fractalType == .constructionPrimitive, partway == nil {
-            let solid = try solid(settings); node.content = solid.content; node.reach = far
+            let solid = try solid(settings); node.content = solid.content; node.levelColors = solid.levelColors; node.reach = far
             node.set(chain, then: (turn.map { [Transform(.similarity(scale: 1, rotation: $0, move: .zero))] } ?? []) + solid.transforms)
         } else {
             var formula = formulas[settings.fractalType], values = numbers(settings.formulaParams)

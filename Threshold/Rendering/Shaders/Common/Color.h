@@ -602,7 +602,12 @@ FORCE_INLINE float MapWithOrbitCacheUnified(float3 pos, FractalParams params,
         orbit.finalP = copy.point;
         orbit.trapIteration = copy.level == kPrimitiveRepeatOutlineLevel ? copy.level : 2 * copy.level + 1;
         orbit.iterationsUsed = 2 * copy.levels;
-        if (copy.level != kPrimitiveRepeatOutlineLevel && copy.colour >= 0.0f) {
+        if (copy.level != kPrimitiveRepeatOutlineLevel && copy.colour >= 2.0f) {
+            // A color in place of the gradient's, packed in a whole number. No
+            // orbit has a negative count, which tells the shading.
+            orbit.iterationsUsed = -1;
+            orbit.trapIteration = int(copy.colour) - 2;
+        } else if (copy.level != kPrimitiveRepeatOutlineLevel && copy.colour >= 0.0f) {
             // A level with its own color: the same ratio, as a fraction of a
             // fixed count. It stops one step short of 1, which the mapping
             // would wrap to the gradient's start.
