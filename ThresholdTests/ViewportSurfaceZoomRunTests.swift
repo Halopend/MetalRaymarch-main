@@ -1,0 +1,68 @@
+#if os(macOS)
+import Foundation
+import Metal
+import QuartzCore
+import Testing
+@testable import Threshold
+
+/// Drives the real viewport renderer with each engine. It takes several
+/// seconds of GPU time, so it runs only when asked:
+/// `TEST_RUNNER_THRESHOLD_SURFACE_ZOOM=1 xcodebuild test -only-testing:ThresholdTests/ViewportSurfaceZoomRunTests …`
+@Suite("Zoom to Surface in the Mac viewport", .serialized,
+       .enabled(if: ProcessInfo.processInfo.environment["THRESHOLD_SURFACE_ZOOM"] == "1"))
+@MainActor
+struct ViewportSurfaceZoomRunTests {
+    @Test("Either engine finds the surface ahead, and a zoom keeps it where it is",
+          .timeLimit(.minutes(3)), arguments: [false, true])
+    func zooms(verified: Bool) async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let appModel = AppModel()
+        let layer = CAMetalLayer()
+        layer.device = device
+        layer.pixelFormat = .rgba16Float
+        let size = CGSize(width: 640, height: 480)
+        layer.drawableSize = size
+        let input = ViewportInputAccumulator()
+        let renderer = try #require(ViewportRenderer(
+            device: device, appModel: appModel, inputController: input, metalLayer: layer,
+            colorPixelFormat: .rgba16Float, depthPixelFormat: .depth32Float,
+            clearColor: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)))
+        renderer.drawableSizeDidChange(size)
+
+        let settings = appModel.renderSettings
+        let wasVerified = EngineTrialSwitch.shared.enabled
+        defer { EngineTrialSwitch.shared.enabled = wasVerified; settings.zoomToSurfaceEnabled = false }
+        EngineTrialSwitch.shared.enabled = verified
+        settings.zoomToSurfaceEnabled = true
+
+        func draw(until done: () -> Bool, seconds: Double) async -> Bool {
+            let deadline = CACurrentMediaTime() + seconds
+            while CACurrentMediaTime() < deadline {
+                renderer.draw(appModel: appModel)
+                try? await Task.sleep(for: .milliseconds(8))
+                if done() { return true }
+            }
+            return false
+        }
+        let engineReady = { !verified || EngineTrialSwitch.shared.status.isDrawing }
+        let found = await draw(until: { renderer.surfaceDistanceAhead != nil && engineReady() }, seconds: 120)
+        #expect(found, "no surface found, engine \(EngineTrialSwitch.shared.status)")
+        _ = await draw(until: { false }, seconds: 1)
+        let before = try #require(renderer.surfaceDistanceAhead)
+        let scale = settings.targetDetailScale
+        print("Zoom to Surface, verified \(verified): surface \(before) ahead at zoom \(scale)")
+
+        // A pinch inward, then time for it to glide out.
+        for _ in 0..<20 {
+            input.addZoom(delta: -3)
+            _ = await draw(until: { false }, seconds: 0.05)
+        }
+        _ = await draw(until: { false }, seconds: 1.5)
+        let after = try #require(renderer.surfaceDistanceAhead)
+        print("Zoom to Surface, verified \(verified): surface \(after) ahead at zoom \(settings.targetDetailScale)")
+        #expect(settings.targetDetailScale > scale * 2)
+        // New detail comes into the middle as it grows, so the distance found shifts a little.
+        #expect(abs(after - before) < before * 0.15)
+    }
+}
+#endif

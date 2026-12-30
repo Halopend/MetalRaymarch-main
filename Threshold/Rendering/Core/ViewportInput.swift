@@ -21,6 +21,30 @@ enum SceneSwipeGesturePolicy {
 
 #if os(macOS) || os(iOS)
 import Synchronization
+
+/// Zoom to Surface: how far ahead the surface in the middle of the view is,
+/// read from the depths the frame drew there.
+enum SurfaceZoom {
+    /// The side of the square of pixels read in the middle of the picture.
+    static let side = 8
+
+    /// The middle one of the distances found, straight ahead of the eye.
+    /// Nil where most of the pixels found nothing, as in a gap or open sky.
+    static func distance(depths: some Sequence<Float>, near: Float, far: Float) -> Float? {
+        var count = 0
+        // depth = far / (near - far) + near * far / ((near - far) * -distance), solved for distance.
+        var found = depths.compactMap { depth -> Float? in
+            count += 1
+            // Either engine marks a miss with the far end of the range.
+            guard depth > 0, depth < 1 - 2e-6 else { return nil }
+            let distance = near * far / (far - depth * (far - near))
+            return distance.isFinite && distance > 0 ? distance : nil
+        }
+        guard count > 0, found.count * 4 >= count else { return nil }
+        found.sort()
+        return found[found.count / 2]
+    }
+}
 #if os(macOS)
 import AppKit
 import MetalKit

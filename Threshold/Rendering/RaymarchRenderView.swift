@@ -919,6 +919,14 @@ final class ViewportRenderer {
     private var smoothedMaxViewDistance: Float = RenderSettings.maxViewDistance
     private var drawableSize: CGSize = .zero
     private var depthTexture: MTLTexture?
+    /// Zoom to Surface: the distance to the surface in the middle of the last
+    /// finished frame, written by its completion handler. Nil with none there.
+    private let surfaceDistance = OSAllocatedUnfairLock<Float?>(initialState: nil)
+    /// For tests: the distance Zoom to Surface last found.
+    var surfaceDistanceAhead: Float? { surfaceDistance.withLock { $0 } }
+    private var surfaceProbeBuffers: [MTLBuffer?] = Array(repeating: nil, count: maxBuffersInFlight)
+    /// Zoom still to be applied, so a wheel's notches arrive as a glide.
+    private var pendingSurfaceZoom: Float = 0
     private var nativePostProcessTexture: MTLTexture?
     private let basicUpscaleTarget = ViewportScaledRenderTarget()
 
@@ -1766,7 +1774,9 @@ final class ViewportRenderer {
 
         // A native-resolution frame needs its depth afterwards for a layer
         // that reads it, or for the motion vectors of a generated frame.
-        let keepsNativeDepth = stackReadsDepth || interpolationTarget != nil
+        let probesSurface = appModel.renderSettings.zoomToSurfaceEnabled
+        if !probesSurface { surfaceDistance.withLock { $0 = nil } }
+        let keepsNativeDepth = stackReadsDepth || interpolationTarget != nil || probesSurface
 
         // The direct (native-resolution) path renders straight into the drawable
         // and needs the drawable-sized depth target.
@@ -2086,6 +2096,11 @@ final class ViewportRenderer {
             wasTemporalActive = false
         }
 
+        if probesSurface {
+            encodeSurfaceProbe(commandBuffer: commandBuffer, slot: frameSlot,
+                               depth: temporalPass?.depth ?? spatialPass?.depth ?? depthTexture)
+        }
+
         // Generate the frame between the last one and this one.
         let interpolationBuffer = encodeInterpolation(
             sceneBuffer: commandBuffer, target: interpolationTarget,
@@ -2099,6 +2114,37 @@ final class ViewportRenderer {
         }
         commandBuffer.commit()
         interpolationBuffer?.commit()
+    }
+
+    /// Zoom to Surface: copies the depths in the middle of the frame, drawn
+    /// by either engine, and turns them into a distance when the frame is done.
+    private func encodeSurfaceProbe(commandBuffer: MTLCommandBuffer, slot: Int, depth: MTLTexture?) {
+        let side = SurfaceZoom.side, bytes = side * side * MemoryLayout<Float>.stride
+        guard let depth, depth.pixelFormat == .depth32Float, depth.storageMode != .memoryless,
+              depth.width >= side, depth.height >= side else { return }
+        if surfaceProbeBuffers[slot] == nil {
+            surfaceProbeBuffers[slot] = device.makeBuffer(length: bytes, options: .storageModeShared)
+        }
+        guard let buffer = surfaceProbeBuffers[slot], let blit = commandBuffer.makeBlitCommandEncoder() else { return }
+        blit.copy(from: depth, sourceSlice: 0, sourceLevel: 0,
+                  sourceOrigin: MTLOrigin(x: (depth.width - side) / 2, y: (depth.height - side) / 2, z: 0),
+                  sourceSize: MTLSize(width: side, height: side, depth: 1),
+                  to: buffer, destinationOffset: 0,
+                  destinationBytesPerRow: side * MemoryLayout<Float>.stride, destinationBytesPerImage: bytes)
+        blit.endEncoding()
+        let contents = UnsafeSendableBuffer(buffer)
+        commandBuffer.addCompletedHandler { [surfaceDistance] finished in
+            guard finished.status == .completed else { return }
+            let depths = UnsafeBufferPointer(start: contents.buffer.contents().assumingMemoryBound(to: Float.self),
+                                             count: side * side)
+            let distance = SurfaceZoom.distance(depths: depths, near: Self.projectionNearZ, far: Self.projectionFarZ)
+            surfaceDistance.withLock { $0 = distance }
+        }
+    }
+
+    private struct UnsafeSendableBuffer: @unchecked Sendable {
+        let buffer: MTLBuffer
+        init(_ buffer: MTLBuffer) { self.buffer = buffer }
     }
 
     /// Screen-space motion from depth: each pixel's position, reprojected
@@ -3058,8 +3104,27 @@ final class ViewportRenderer {
             if settings.scrollRepeatZoom(logStep: logStep) {
                 // The loop took the zoom: the camera stays where it is.
                 input.zoomDelta = 0
+            } else if settings.zoomToSurfaceEnabled, !settings.isAnimationPlaying,
+                      surfaceDistance.withLock({ $0 }) != nil {
+                // Zoom to Surface takes it, a little each frame, below.
+                pendingSurfaceZoom += logStep
+                input.zoomDelta = 0
             } else {
                 targetDetailScale = min(Self.maxDetailScale, max(Self.minDetailScale, targetDetailScale * exp(logStep)))
+            }
+        }
+
+        if pendingSurfaceZoom != 0 {
+            let step = abs(pendingSurfaceZoom) < 1e-4 ? pendingSurfaceZoom
+                : pendingSurfaceZoom * (1 - exp(-18 * Float(deltaTime)))
+            pendingSurfaceZoom -= step
+            // With no surface left in the middle, the rest is dropped.
+            if let distance = surfaceDistance.withLock({ $0 }),
+               settings.zoomTowardSurface(distance: distance, logStep: step,
+                                          zoomLimits: Self.minDetailScale...Self.maxDetailScale) {
+                targetDetailScale = settings.targetDetailScale
+            } else {
+                pendingSurfaceZoom = 0
             }
         }
 
@@ -3178,6 +3243,7 @@ final class ViewportRenderer {
             settings.targetPosition = Self.defaultTargetPosition
         }
         settings.resetDetailTransform()
+        pendingSurfaceZoom = 0
         // Discard temporal history so the camera jump doesn't smear.
         temporalUpscaler.requestReset()
         interpolationCut = true

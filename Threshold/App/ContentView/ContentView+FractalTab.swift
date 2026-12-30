@@ -654,6 +654,16 @@ extension ContentView {
                     onChanged: {},
                     showToggle: false, allowsRangeOverride: false)
 
+                #if os(macOS)
+                Toggle("Zoom to Surface", isOn: Binding(
+                    get: { zoomsToSurface },
+                    set: { zoomsToSurface = $0; appModel.renderSettings.zoomToSurfaceEnabled = $0 }
+                ))
+                .font(.caption)
+                .controlSize(.small)
+                .help("Scrolling or pinching zooms toward the surface in the center of the view, instead of the center of the shape.")
+                #endif
+
                 #if !os(visionOS)
                 Toggle("Zoom Fog Comp", isOn: Binding(
                     get: { cache.quality.zoomFogCompensationEnabled },
