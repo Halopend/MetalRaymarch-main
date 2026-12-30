@@ -2047,27 +2047,33 @@ struct MusicTabContent: View {
     // MARK: - Helpers
 
     private func mappingSourcePicker(_ index: Int) -> some View {
-        Picker("Source", selection: Binding(
+        mappingPicker("Source", options: sourceOptions(for: mappingAt(index)), selection: Binding(
             get: { mappingAt(index)?.source ?? .composite },
             set: { newValue in updateMapping(index) { $0.source = newValue } }
-        )) {
-            ForEach(sourceOptions(for: mappingAt(index)), id: \.self) { source in
-                Text(source.displayName).tag(source)
-            }
-        }
-        .pickerStyle(.segmented)
+        ), name: \.displayName) { Text($0.displayName) }
     }
 
     private func mappingCurvePicker(_ index: Int) -> some View {
-        Picker("Curve", selection: Binding(
+        mappingPicker("Curve", options: ResponseCurve.pickerCases, selection: Binding(
             get: { mappingAt(index)?.responseCurve ?? .drift },
             set: { newValue in updateMapping(index) { $0.responseCurve = newValue } }
-        )) {
-            ForEach(ResponseCurve.pickerCases, id: \.self) { curve in
-                Label(curve.displayName, systemImage: curve.icon).tag(curve)
-            }
+        ), name: \.displayName) { Label($0.displayName, systemImage: $0.icon) }
+    }
+
+    /// The mapping cards sit in a lazy list, where the Mac's segmented control
+    /// can stop the app (see SegmentRow).
+    private func mappingPicker<Value: Hashable, Option: View>(
+        _ title: LocalizedStringKey, options: [Value], selection: Binding<Value>,
+        name: @escaping (Value) -> String, @ViewBuilder option: @escaping (Value) -> Option
+    ) -> some View {
+        #if os(macOS)
+        SegmentRow(title: title, options: options, selection: selection, name: name)
+        #else
+        Picker(title, selection: selection) {
+            ForEach(options, id: \.self) { option($0).tag($0) }
         }
         .pickerStyle(.segmented)
+        #endif
     }
 
     private func sliderRow(label: String, value: Binding<Float>, range: ClosedRange<Float>,
