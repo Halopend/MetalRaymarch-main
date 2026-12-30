@@ -163,3 +163,56 @@ struct ViewportInputTests {
     }
 }
 #endif
+
+#if os(macOS) || os(iOS)
+@Suite("Zoom to Surface")
+struct SurfaceZoomTests {
+    private let near: Float = 0.01, far: Float = 500
+
+    private func depth(at distance: Float) -> Float {
+        let clip = RenderPrecompute.makePerspectiveProjection(fovyRadians: .pi / 3, aspect: 1, nearZ: near, farZ: far)
+            * SIMD4<Float>(0, 0, -distance, 1)
+        return clip.z / clip.w
+    }
+
+    @Test("Depths in the middle of the picture give the distance to the surface")
+    func distanceFromDepths() throws {
+        let found = try #require(SurfaceZoom.distance(depths: [Float](repeating: depth(at: 2.5), count: 64), near: near, far: far))
+        #expect(abs(found - 2.5) < 0.001)
+        // A few pixels through a gap, or on a speck in front, do not move it.
+        var mixed = [Float](repeating: depth(at: 4), count: 64)
+        mixed.replaceSubrange(0..<10, with: repeatElement(1 - 1e-6, count: 10))
+        mixed.replaceSubrange(10..<15, with: repeatElement(depth(at: 0.3), count: 5))
+        let robust = try #require(SurfaceZoom.distance(depths: mixed, near: near, far: far))
+        #expect(abs(robust - 4) < 0.01)
+    }
+
+    @Test("Open sky has no surface", arguments: [1, 1 - 1e-6] as [Float])
+    func misses(depth: Float) {
+        #expect(SurfaceZoom.distance(depths: [Float](repeating: depth, count: 64), near: near, far: far) == nil)
+    }
+
+    @Test("The point ahead stays where it is while everything grows around it")
+    func pivotStays() {
+        let settings = RenderSettings()
+        defer { settings.zoomToSurfaceEnabled = false }
+        let eye = SIMD3<Float>(0, 0, 3), limits: ClosedRange<Float> = 0.05...65_536
+        #expect(!settings.zoomTowardSurface(distance: 2, logStep: 0.5, zoomLimits: limits))
+        settings.zoomToSurfaceEnabled = true
+        let pivot = eye - SIMD3<Float>(0, 0, 2)
+        // The pivot in the shape's own space, before and after.
+        func inShape() -> SIMD3<Float> { (pivot - settings.position) / settings.detailScale }
+        func goalInShape() -> SIMD3<Float> { (pivot - settings.targetPosition) / settings.targetDetailScale }
+        let before = inShape(), scale = settings.targetDetailScale
+        #expect(settings.zoomTowardSurface(distance: 2, logStep: 0.5, zoomLimits: limits))
+        #expect(abs(settings.targetDetailScale / scale - exp(0.5)) < 1e-4)
+        #expect(simd_length(inShape() - before) < 1e-5)
+        #expect(simd_length(goalInShape() - before) < 1e-5)
+        // No surface to aim at, or a zoom past the limits, leaves the view alone.
+        #expect(!settings.zoomTowardSurface(distance: .nan, logStep: 0.5, zoomLimits: limits))
+        let position = settings.targetPosition
+        #expect(settings.zoomTowardSurface(distance: 2, logStep: 12, zoomLimits: limits))
+        #expect(settings.targetPosition == position)
+    }
+}
+#endif
