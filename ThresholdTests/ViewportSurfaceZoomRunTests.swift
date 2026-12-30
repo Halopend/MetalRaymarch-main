@@ -69,6 +69,19 @@ struct ViewportSurfaceZoomRunTests {
         #expect(settings.targetDetailScale > scale * 2)
         // New detail comes into the middle as it grows, so the distance found shifts a little.
         #expect(abs(after - before) < before * 0.15)
+
+        // Far past where the shape's centre used to stop it, the zoom goes on, and the surface is held at its distance
+        // though a closer look finds it thinner.
+        for _ in 0..<130 {
+            input.addZoom(delta: -3)
+            _ = await draw(until: { false }, seconds: 0.03)
+        }
+        _ = await draw(until: { false }, seconds: 2)
+        let deep = renderer.surfaceDistanceAhead
+        print("Zoom to Surface, verified \(verified): surface \(deep.map { "\($0)" } ?? "none") ahead at zoom \(settings.targetDetailScale), position \(settings.targetPosition)")
+        #expect(settings.targetDetailScale > scale * 500)
+        let ahead = try #require(deep)
+        #expect(abs(ahead - before) < before * 0.1)
     }
 }
 #endif

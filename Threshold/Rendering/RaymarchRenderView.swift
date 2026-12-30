@@ -679,6 +679,8 @@ final class ViewportRenderer {
     private static let mouseRotationSpeed: Float = 0.006
     private static let mousePanSpeed: Float = 0.003
     private static let scrollZoomSpeed: Float = 0.035
+    /// How fast a zoom toward a surface catches up with the fingers, per second.
+    private static let surfaceZoomRate: Float = 10
 
     private let device: MTLDevice
     private let metalLayer: CAMetalLayer
@@ -927,6 +929,10 @@ final class ViewportRenderer {
     private var surfaceProbeBuffers: [MTLBuffer?] = Array(repeating: nil, count: maxBuffersInFlight)
     /// Zoom still to be applied, so a wheel's notches arrive as a glide.
     private var pendingSurfaceZoom: Float = 0
+    /// The distance one zoom gesture pivots on, taken when it starts and kept
+    /// to its end, and how long since it last moved. A distance read again at
+    /// each frame shifts as detail comes in, and the view would shake with it.
+    private var surfacePivot: (distance: Float, idle: Float)?
     private var nativePostProcessTexture: MTLTexture?
     private let basicUpscaleTarget = ViewportScaledRenderTarget()
 
@@ -3105,7 +3111,7 @@ final class ViewportRenderer {
                 // The loop took the zoom: the camera stays where it is.
                 input.zoomDelta = 0
             } else if settings.zoomToSurfaceEnabled, !settings.isAnimationPlaying,
-                      surfaceDistance.withLock({ $0 }) != nil {
+                      surfacePivot != nil || surfaceDistance.withLock({ $0 }) != nil {
                 // Zoom to Surface takes it, a little each frame, below.
                 pendingSurfaceZoom += logStep
                 input.zoomDelta = 0
@@ -3114,18 +3120,33 @@ final class ViewportRenderer {
             }
         }
 
+        // Turning or sliding the view ends the gesture: the next zoom finds its own surface.
+        if simd_length_squared(input.orbitDelta) > 0 || simd_length_squared(input.panDelta) > 0 { surfacePivot = nil }
         if pendingSurfaceZoom != 0 {
             let step = abs(pendingSurfaceZoom) < 1e-4 ? pendingSurfaceZoom
-                : pendingSurfaceZoom * (1 - exp(-18 * Float(deltaTime)))
+                : pendingSurfaceZoom * (1 - exp(-Self.surfaceZoomRate * Float(deltaTime)))
             pendingSurfaceZoom -= step
-            // With no surface left in the middle, the rest is dropped.
-            if let distance = surfaceDistance.withLock({ $0 }),
-               settings.zoomTowardSurface(distance: distance, logStep: step,
-                                          zoomLimits: Self.minDetailScale...Self.maxDetailScale) {
+            let found = surfaceDistance.withLock { $0 }
+            let distance = surfacePivot?.distance ?? found
+            // A closer look finds the surface thinner, so further back. It is brought back to the distance it had,
+            // gently, and no faster than twice that distance a second: the middle may be looking through a gap.
+            var approach: Float = 0
+            if let held = distance, let found {
+                let most = 2 * held * Float(deltaTime)
+                approach = simd_clamp((found - held) * (1 - exp(-4 * Float(deltaTime))), -most, most)
+            }
+            // With no surface in the middle when it starts, the rest is dropped.
+            if let distance, settings.zoomTowardSurface(distance: distance, logStep: step, approach: approach,
+                                                        zoomLimits: Self.minDetailScale...Self.maxDetailScale) {
+                surfacePivot = (distance, 0)
                 targetDetailScale = settings.targetDetailScale
             } else {
                 pendingSurfaceZoom = 0
+                surfacePivot = nil
             }
+        } else if let pivot = surfacePivot {
+            let idle = pivot.idle + Float(deltaTime)
+            surfacePivot = idle < 0.4 ? (pivot.distance, idle) : nil
         }
 
         let translationScale = ViewMovement.translationScale(detailScale: targetDetailScale)
@@ -3244,6 +3265,7 @@ final class ViewportRenderer {
         }
         settings.resetDetailTransform()
         pendingSurfaceZoom = 0
+        surfacePivot = nil
         // Discard temporal history so the camera jump doesn't smear.
         temporalUpscaler.requestReset()
         interpolationCut = true

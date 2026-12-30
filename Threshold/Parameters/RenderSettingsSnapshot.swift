@@ -244,7 +244,7 @@ enum SurfaceRefinement {
     /// the folds these shapes are made of, and about where an unzoomed view has its nearest surface.
     static let reach: Float = 1
     /// The most iterations added. Past it the proven margin no longer holds, and the surface smooths as before.
-    static let most = 8
+    static let most = 12
 }
 
 extension RenderSettingsSnapshot {

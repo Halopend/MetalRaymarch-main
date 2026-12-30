@@ -207,10 +207,14 @@ struct SurfaceZoomTests {
         #expect(abs(settings.targetDetailScale / scale - exp(0.5)) < 1e-4)
         #expect(simd_length(inShape() - before) < 1e-5)
         #expect(simd_length(goalInShape() - before) < 1e-5)
-        // No surface to aim at, or a zoom past the limits, leaves the view alone.
+        // No surface to aim at leaves the view alone.
         #expect(!settings.zoomTowardSurface(distance: .nan, logStep: 0.5, zoomLimits: limits))
-        let position = settings.targetPosition
+        // A long zoom goes all the way to the limit of the zoom, about the same point, and stops there.
         #expect(settings.zoomTowardSurface(distance: 2, logStep: 12, zoomLimits: limits))
+        #expect(settings.targetDetailScale == limits.upperBound)
+        #expect(simd_length(goalInShape() - before) < 1e-4)
+        let position = settings.targetPosition
+        #expect(settings.zoomTowardSurface(distance: 2, logStep: 1, zoomLimits: limits))
         #expect(settings.targetPosition == position)
     }
 }

@@ -305,8 +305,11 @@ final class RenderSettings: @unchecked Sendable {
     /// A test or a benchmark, as for `EngineTrialSwitch.atLaunch`.
     fileprivate static let isUnderTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         || ProcessInfo.processInfo.environment["THRESHOLD_BENCHMARK"] != nil
-    /// How far the shape may be moved from the origin, along each axis.
+    /// How far the shape may be moved from the origin, along each axis, at a zoom of 1 or less.
     static let positionLimit: Float = 100
+    /// The same at any zoom. A zoom toward a surface moves the shape's centre away in step with the zoom, so the
+    /// limit grows with it: the point looked at stays as near the shape as it was.
+    static func positionLimit(detailScale: Float) -> Float { positionLimit * max(1, detailScale) }
     // A scene transaction nests existing property accessors. One recursive lock
     // protects both individual accesses and complete scene/evaluation commits;
     // readers cannot capture the middle of a preset or keyframe application.
@@ -2114,22 +2117,23 @@ final class RenderSettings: @unchecked Sendable {
     /// Zooms by `logStep` (natural log of the zoom factor, positive inward)
     /// about the point `distance` straight ahead of the eye: that point stays
     /// where it is on screen and in depth, and everything grows around it.
+    /// `approach` then brings the whole shape that much nearer the eye: the caller uses it to hold the surface at the
+    /// distance it had, since a closer look finds it thinner and further back.
     /// Returns false when it does not apply, so the caller zooms as usual.
-    func zoomTowardSurface(distance: Float, logStep: Float, zoomLimits: ClosedRange<Float>) -> Bool {
+    func zoomTowardSurface(distance: Float, logStep: Float, approach: Float = 0, zoomLimits: ClosedRange<Float>) -> Bool {
         withLock {
             guard device.zoomToSurfaceEnabled, !playback.isAnimationPlaying,
-                  logStep.isFinite, distance.isFinite, distance > 0 else { return false }
+                  logStep.isFinite, distance.isFinite, distance > 0, approach.isFinite else { return false }
             let scale = dynamics.targetDetailScale
             let factor = min(max(scale * exp(logStep), zoomLimits.lowerBound), zoomLimits.upperBound) / max(scale, 1e-6)
             // The renderer adds the rail translation after the authored
             // position, so the eye the point is measured from excludes it.
             let pivot = _orbitCameraPosition - linearRailPositionLocked(from: .zero) - SIMD3<Float>(0, 0, distance)
-            let goal = pivot + factor * (dynamics.targetPosition - pivot)
-            // The shape's centre moves away as the zoom deepens. It stops
-            // where the position does.
-            guard simd_reduce_max(simd_abs(goal)) <= Self.positionLimit else { return true }
+            let nearer = SIMD3<Float>(0, 0, approach)
+            let goal = pivot + factor * (dynamics.targetPosition - pivot) + nearer
+            guard simd_reduce_max(simd_abs(goal)) <= Self.positionLimit(detailScale: scale * factor) else { return true }
             // The live pose and its goal move together, so nothing eases apart.
-            authored.geometry.position = pivot + factor * (authored.geometry.position - pivot)
+            authored.geometry.position = pivot + factor * (authored.geometry.position - pivot) + nearer
             dynamics.targetPosition = goal
             dynamics.velocityPosition *= factor
             authored.geometry.detailScale *= factor
@@ -4148,7 +4152,7 @@ final class RenderSettings: @unchecked Sendable {
             authored.geometry.fractalScale = ControlCatalog.fractalScale.clamp(authored.geometry.fractalScale)
             
             // Clamp position to prevent drifting to infinity
-            let maxPos = Self.positionLimit
+            let maxPos = Self.positionLimit(detailScale: authored.geometry.detailScale)
             authored.geometry.position.x = max(-maxPos, min(maxPos, authored.geometry.position.x))
             authored.geometry.position.y = max(-maxPos, min(maxPos, authored.geometry.position.y))
             authored.geometry.position.z = max(-maxPos, min(maxPos, authored.geometry.position.z))
