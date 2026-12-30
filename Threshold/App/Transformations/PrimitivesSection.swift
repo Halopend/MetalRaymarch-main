@@ -44,16 +44,21 @@ struct PrimitivesSection: View {
     private func seedGroup<Content: View>(title: String, subtitle: String,
                                           @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title.localizedDisplay)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
+            columnTitle(title.localizedDisplay)
                 .help(subtitle.localizedDisplay)
                 .accessibilityHint(subtitle.localizedDisplay)
             LazyVGrid(columns: Self.columns, spacing: 6) {
                 content()
             }
         }
+    }
+
+    /// The small heading over a group of cards.
+    private func columnTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(.secondary)
+            .textCase(.uppercase)
     }
 
     var body: some View {
@@ -71,7 +76,12 @@ struct PrimitivesSection: View {
                     .frame(width: 300)
                     Divider()
                     VStack(alignment: .leading, spacing: 14) {
-                        if let object { scenePrimitiveEditor(object) } else { mainSettings; mainRepeat }
+                        // The same heading as over the library, so that the cards of both columns start at one height.
+                        VStack(alignment: .leading, spacing: 5) {
+                            columnTitle(object == nil ? mainName : String(localized: "Added"))
+                            if let object { scenePrimitiveEditor(object) } else { mainSettings }
+                        }
+                        if object == nil { mainRepeat }
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
@@ -396,7 +406,9 @@ struct PrimitivesSection: View {
     private func dimensionsEditor(for primitive: FractalPrimitiveKind) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Label("\(primitive.name.localizedDisplay) Dimensions", systemImage: "ruler")
+                // Beside the library its name is in the heading above.
+                Label(isWide ? String(localized: "Dimensions") : String(localized: "\(primitive.name.localizedDisplay) Dimensions"),
+                      systemImage: "ruler")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 Button {
