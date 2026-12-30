@@ -181,9 +181,15 @@ inline FragmentOutput fragmentMain(ColorInOut in,
             // A folded orbit point can jump between neighboring pixels.
             // Normal coloring follows the visible face for both sponge paths.
             const bool useSurfaceNormal = warpedPrimitive || fractalType == FractalTypeMenger;
+            if (hitCache.iterationsUsed < 0) {
+                // A repeat's level with a color of its own (MapWithOrbitCacheUnified).
+                const int own = hitCache.trapIteration;
+                baseColor = half3(half(own >> 16 & 255), half(own >> 8 & 255), half(own & 255)) / 255.0h;
+            } else {
             baseColor = ColourWithScheme(p, SCENE_PARAM(uniforms, colorMix), uniforms.colorScheme,
                 hitCache.trap, hitCache.trapIteration, hitCache.trapPosition, hitCache.iterationsUsed,
                 useSurfaceNormal ? nor : normalize(hitCache.trapPosition));
+            }
         }
 
         if (surfaceEffectActive) {

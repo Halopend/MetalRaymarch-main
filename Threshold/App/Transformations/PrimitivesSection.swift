@@ -2,9 +2,10 @@
 //  PrimitivesSection.swift
 //  Threshold
 //
-//  Dedicated analytic-solid library. Primitive selection changes the base
-//  distance estimator while deliberately preserving the composable Transform
-//  stack that is edited in TransformationsSection.
+//  The shapes of a scene: the main one and how it repeats, and the ones added
+//  beside it. Where there is room, the shapes stay on the left and the chosen
+//  one's settings are on the right. Choosing a primitive changes the base
+//  distance estimator and keeps the Transform stack.
 //
 
 import SwiftUI
@@ -20,10 +21,19 @@ struct PrimitivesSection: View {
     /// Returns the whole scene to its defaults around the current base shape.
     var onResetAll: (() -> Void)? = nil
     @State private var showsShapeNames = false
+    /// The added shape whose settings are open. nil is the main shape.
+    @State private var chosenObject: UUID?
+    /// Where there is no room for both: the main shape's repeat, or its library.
+    @State private var showsRepeat = false
+    @State private var isWide = false
+    /// Room for the library beside the repeat's controls.
+    private static let wideEnough: CGFloat = 700
 
     private var selectedPrimitive: FractalPrimitiveKind? { cache.selectedPrimitive }
 
-    private static let columns = [GridItem(.adaptive(minimum: 145), spacing: 8)]
+    private var object: ScenePrimitive? { cache.scenePrimitives.first { $0.id == chosenObject } }
+
+    private static let columns = [GridItem(.adaptive(minimum: 84), spacing: 6)]
 
     /// Library formulas marked `// @primitive`, by name.
     private var userPrimitives: [EmbeddedFormula] {
@@ -33,18 +43,14 @@ struct PrimitivesSection: View {
 
     private func seedGroup<Content: View>(title: String, subtitle: String,
                                           @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title.localizedDisplay)
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.tertiary)
-                    .textCase(.uppercase)
-                Text(subtitle.localizedDisplay)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            LazyVGrid(columns: Self.columns, spacing: 8) {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title.localizedDisplay)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
+                .help(subtitle.localizedDisplay)
+                .accessibilityHint(subtitle.localizedDisplay)
+            LazyVGrid(columns: Self.columns, spacing: 6) {
                 content()
             }
         }
@@ -52,68 +58,73 @@ struct PrimitivesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Label("Primitives", systemImage: "cube.transparent")
-                        .font(.headline)
-                    Spacer(minLength: 4)
-                    Button {
-                        showsShapeNames.toggle()
-                    } label: {
-                        // Icon only: the title stays as the accessibility label.
-                        // A filled book marks the open guide.
-                        Label(String(localized: "Shape names", table: "Learning"),
-                              systemImage: showsShapeNames ? "book.fill" : "book")
-                            .labelStyle(.iconOnly)
-                            .font(.subheadline.weight(.medium))
-                            .frame(minWidth: 26, minHeight: 26)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityValue(showsShapeNames ? Text("Expanded", tableName: "Learning") : Text("Collapsed", tableName: "Learning"))
-                    .help(Text("Explore polygons, polyhedra and cross-polytopes", tableName: "Learning"))
-                }
-                Text("Choose a seed shape. Switching seeds keeps your transformations.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let onResetAll {
-                    resetControl(onResetAll)
-                        .padding(.top, 3)
-                }
-            }
-
+            header
             if showsShapeNames {
                 ShapeNameGuide(primitive: selectedPrimitive)
             }
-
-            // The chosen shape's own settings come before the library, so they
-            // are in view without scrolling past every card.
-            if cache.activeFormulaIsUserPrimitive {
-                Text("This primitive's parameters are in the Formula section.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else if let selectedPrimitive {
-                dimensionsEditor(for: selectedPrimitive)
-                PrimitiveRepeatPanel(cache: cache, primitive: selectedPrimitive)
-            } else {
-                HStack(alignment: .top, spacing: 9) {
-                    Image(systemName: "cursorarrow.click.2")
-                        .foregroundStyle(Color.accentColor)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Choose a primitive to begin")
-                            .font(.subheadline.weight(.semibold))
-                        Text("This replaces the active formula with an analytic solid; it does not clear Transform, color, lighting, or animation settings.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+            if isWide {
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        library
+                        addedShapes
                     }
+                    .frame(width: 300)
+                    Divider()
+                    VStack(alignment: .leading, spacing: 14) {
+                        if let object { scenePrimitiveEditor(object) } else { mainSettings; mainRepeat }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
-                .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            } else {
+                shapesRow
+                if let object {
+                    scenePrimitiveEditor(object)
+                } else {
+                    if selectedPrimitive != nil {
+                        HStack(spacing: 6) {
+                            pageButton("Shape", isSelected: !showsRepeat) { showsRepeat = false }
+                            pageButton("Repeat", isSelected: showsRepeat) { showsRepeat = true }
+                        }
+                    }
+                    if showsRepeat, selectedPrimitive != nil { mainRepeat } else { mainSettings; library }
+                }
             }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= Self.wideEnough } action: { isWide = $0 }
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.blue.opacity(0.06)))
+    }
 
+    private var header: some View {
+        HStack(spacing: 10) {
+            Label("Primitives", systemImage: "cube.transparent")
+                .font(.headline)
+                .help("Choose a seed shape. Switching seeds keeps your transformations.")
+            Spacer(minLength: 4)
+            if let onResetAll { resetControl(onResetAll) }
+            Button {
+                showsShapeNames.toggle()
+            } label: {
+                // Icon only: the title stays as the accessibility label.
+                // A filled book marks the open guide.
+                Label(String(localized: "Shape names", table: "Learning"),
+                      systemImage: showsShapeNames ? "book.fill" : "book")
+                    .labelStyle(.iconOnly)
+                    .font(.subheadline.weight(.medium))
+                    .frame(minWidth: 26, minHeight: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityValue(showsShapeNames ? Text("Expanded", tableName: "Learning") : Text("Collapsed", tableName: "Learning"))
+            .help(Text("Explore polygons, polyhedra and cross-polytopes", tableName: "Learning"))
+        }
+    }
+
+    // MARK: - Main shape
+
+    private var library: some View {
+        VStack(alignment: .leading, spacing: 12) {
             ForEach(FractalPrimitiveKind.Family.allCases) { family in
                 let members = family.members
                 if !members.isEmpty {
@@ -124,7 +135,6 @@ struct PrimitivesSection: View {
                     }
                 }
             }
-
             if !userPrimitives.isEmpty || onNewPrimitive != nil {
                 seedGroup(title: String(localized: "Your Primitives"),
                           subtitle: String(localized: "Written in Metal Studio. Right-click or long-press one to edit it.")) {
@@ -136,17 +146,155 @@ struct PrimitivesSection: View {
                     }
                 }
             }
-
-            sceneAssemblyEditor
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.blue.opacity(0.06)))
     }
+
+    @ViewBuilder
+    private var mainSettings: some View {
+        if cache.activeFormulaIsUserPrimitive {
+            Text("This primitive's parameters are in the Formula section.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if let selectedPrimitive {
+            dimensionsEditor(for: selectedPrimitive)
+        } else {
+            HStack(alignment: .top, spacing: 9) {
+                Image(systemName: "cursorarrow.click.2")
+                    .foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Choose a primitive to begin")
+                        .font(.subheadline.weight(.semibold))
+                    Text("This replaces the active formula with an analytic solid; it does not clear Transform, color, lighting, or animation settings.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    @ViewBuilder
+    private var mainRepeat: some View {
+        if let selectedPrimitive { PrimitiveRepeatPanel(cache: cache, primitive: selectedPrimitive) }
+    }
+
+    private func pageButton(_ title: LocalizedStringKey, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                .frame(maxWidth: .infinity, minHeight: Self.rowHeight)
+                .modifier(RepeatChoiceBackground(isSelected: isSelected))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private static var rowHeight: CGFloat {
+        #if os(macOS)
+        28
+        #else
+        44
+        #endif
+    }
+
+    private var mainName: String {
+        if let selectedPrimitive { return selectedPrimitive.name.localizedDisplay }
+        return userPrimitives.first { cache.fractalType == .custom && cache.activeCustomFormulaHash == $0.shortHash }?.name
+            ?? String(localized: "Fractal")
+    }
+
+    // MARK: - Shapes beside it
+
+    /// Every shape of the scene, for a narrow page.
+    private var shapesRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Shapes in this scene").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 6)], spacing: 6) {
+                mainChip
+                ForEach(cache.scenePrimitives) { objectChip($0) }
+                addMenu
+            }
+        }
+    }
+
+    /// The same for the left column, where the library already shows the main shape.
+    private var addedShapes: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("More shapes").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                .help("They join the main shape where they touch it. Only the main shape can repeat.")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 6)], spacing: 6) {
+                if !cache.scenePrimitives.isEmpty { mainChip }
+                ForEach(cache.scenePrimitives) { objectChip($0) }
+                addMenu
+            }
+        }
+    }
+
+    private var mainChip: some View {
+        chip(mainName, icon: selectedPrimitive?.icon ?? "cube.transparent",
+             note: cache.primitiveRepeat?.isEnabled == true && selectedPrimitive?.canRepeat == true
+                ? String(localized: "Main, repeats") : String(localized: "Main"),
+             isSelected: object == nil) { chosenObject = nil }
+    }
+
+    private func objectChip(_ shape: ScenePrimitive) -> some View {
+        chip(shape.kind.displayName, icon: shape.kind.icon, note: String(localized: "Added"),
+             isSelected: object?.id == shape.id) { chosenObject = shape.id }
+    }
+
+    private func chip(_ name: String, icon: String, note: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Image(systemName: icon).frame(width: 18)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(name).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(note).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .modifier(RepeatChoiceBackground(isSelected: isSelected))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var addMenu: some View {
+        Menu {
+            ForEach(ScenePrimitiveKind.allCases, id: \.self) { kind in
+                Button {
+                    cache.addScenePrimitive(kind)
+                    chosenObject = cache.scenePrimitives.last?.id
+                } label: {
+                    Label(kind.displayName, systemImage: kind.icon)
+                }
+            }
+        } label: {
+            Label("Add", systemImage: "plus")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .modifier(RepeatChoiceBackground(isSelected: false))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .disabled(cache.scenePrimitives.count >= ScenePrimitive.maximumCount)
+        .help("Add a shape beside the main one, up to \(ScenePrimitive.maximumCount).")
+    }
+
+    // MARK: - Cards
 
     private func primitiveCard(_ primitive: FractalPrimitiveKind) -> some View {
         seedCard(icon: primitive.icon, name: primitive.name.localizedDisplay, summary: primitive.summary,
                  isSelected: selectedPrimitive == primitive,
                  accessibilityName: String(localized: "Primitive: \(primitive.name.localizedDisplay)")) {
+            chosenObject = nil
             cache.pushConstructionPrimitive(primitive)
         }
     }
@@ -157,6 +305,7 @@ struct PrimitivesSection: View {
                  isSelected: cache.fractalType == .custom
                     && cache.activeCustomFormulaHash == formula.shortHash,
                  accessibilityName: String(localized: "Your primitive: \(formula.name)")) {
+            chosenObject = nil
             cache.pushCustomFormula(formula)
         }
         .contextMenu {
@@ -169,7 +318,7 @@ struct PrimitivesSection: View {
     /// One lozenge in two halves: clear the transforms, or the whole scene.
     private func resetControl(_ resetAll: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
-            Label("Reset", systemImage: AppIcons.arrowCounterclockwise)
+            Label { if isWide { Text("Reset") } } icon: { Image(systemName: AppIcons.arrowCounterclockwise) }
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
@@ -213,57 +362,29 @@ struct PrimitivesSection: View {
                  isAddCard: true, action: action)
     }
 
-    /// One card of the grid. Every card is one name line and two summary
-    /// lines, so the rows are all the same height; the full summary is in the
-    /// hover help and the accessibility hint.
+    /// One card of the grid: a picture and a name. The summary is in the hover
+    /// help and the accessibility hint.
     private func seedCard(icon: String, name: String, summary: String, isSelected: Bool,
                           accessibilityName: String, isAddCard: Bool = false,
                           action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(alignment: .top, spacing: 9) {
+            VStack(spacing: 4) {
                 Image(systemName: icon)
                     .font(.title3)
-                    .frame(width: 24, height: 24)
+                    .frame(height: 22)
                     .foregroundStyle(isSelected || isAddCard ? Color.accentColor : Color.secondary)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 5) {
-                        Text(name)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(isAddCard ? Color.accentColor : Color.primary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                        Spacer(minLength: 0)
-                        // Always laid out, so selecting a card cannot change its size.
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(Color.accentColor)
-                            .opacity(isSelected ? 1 : 0)
-                            .accessibilityHidden(true)
-                    }
-                    Text(summary)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2, reservesSpace: true)
-                }
+                Text(name)
+                    .font(.caption2)
+                    .foregroundStyle(isAddCard ? Color.accentColor : Color.primary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(minHeight: 14)
             }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .padding(9)
-            .background(
-                RoundedRectangle(cornerRadius: 9).fill(
-                    isSelected ? Color.accentColor.opacity(0.14)
-                        : isAddCard ? Color.accentColor.opacity(0.05) : Color.primary.opacity(0.045)
-                )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 9).stroke(
-                    isSelected ? Color.accentColor.opacity(0.7)
-                        : isAddCard ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08),
-                    style: StrokeStyle(lineWidth: 1, dash: isAddCard ? [4, 3] : [])
-                )
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 9))
+            .padding(.vertical, 7)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity)
+            .modifier(RepeatChoiceBackground(isSelected: isSelected))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityName)
@@ -369,56 +490,6 @@ struct PrimitivesSection: View {
         )
     }
 
-    private var sceneAssemblyEditor: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Scene Objects", systemImage: "square.3.layers.3d")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                Text("\(cache.scenePrimitives.count)/\(ScenePrimitive.maximumCount)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.tertiary)
-                Menu {
-                    ForEach(ScenePrimitiveKind.allCases, id: \.self) { kind in
-                        Button {
-                            cache.addScenePrimitive(kind)
-                        } label: {
-                            Label(kind.displayName, systemImage: kind.icon)
-                        }
-                    }
-                } label: {
-                    Label("Add", systemImage: "plus")
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(cache.scenePrimitives.count >= ScenePrimitive.maximumCount)
-            }
-
-            Text("Objects are unioned with the active fractal in model space. Enter X, Y, and Z directly for exact placement.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if cache.scenePrimitives.isEmpty {
-                Text("No scene objects yet. Add an analytic solid.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 6)
-            } else {
-                ForEach(cache.scenePrimitives) { primitive in
-                    scenePrimitiveEditor(primitive)
-                }
-            }
-        }
-        .padding(10)
-        .background(Color.indigo.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.indigo.opacity(0.2), lineWidth: 1)
-        )
-    }
-
     private func scenePrimitiveEditor(_ primitive: ScenePrimitive) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
@@ -427,6 +498,7 @@ struct PrimitivesSection: View {
                 Spacer()
                 Button(role: .destructive) {
                     cache.removeScenePrimitive(id: primitive.id)
+                    chosenObject = nil
                 } label: {
                     Image(systemName: "trash")
                 }
@@ -465,8 +537,9 @@ struct PrimitivesSection: View {
                 }
             }
         }
-        .padding(9)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
+        .padding(10)
+        .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.accentColor.opacity(0.22), lineWidth: 1))
     }
 
     private func exactField(_ label: String, value: Binding<Float>) -> some View {

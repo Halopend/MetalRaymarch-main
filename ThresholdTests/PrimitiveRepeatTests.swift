@@ -1192,6 +1192,40 @@ struct PrimitiveRepeatTests {
         #expect(try probe.distances(carved, formula, [rim, inner]).map { ($0 * 1e4).rounded() } == [-1_000, -500])
     }
 
+    @Test("A level's own color reaches the shader whole, wins over its place on the gradient, and is saved")
+    func ownColour() async throws {
+        let probe = try await Probe()
+        let formula = Self.formula(.sphere)
+        let recipe = PrimitiveRepeat(size: 0.5, levels: 2, rules: [
+            RepeatLevelRule(colour: 0.5, ownColour: SIMD3(1, 0, 0.2)), RepeatLevelRule(ownColour: SIMD3(0, 1, 0))])
+        let hits: [SIMD4<Float>] = try probe.dispatch(
+            probe.sample, [SIMD3(0.5, 0, 0), SIMD3(1.5, 0, 0), SIMD3(2.25, 0, 0)],
+            uniforms: Probe.uniforms(formula, #require(recipe.gpuRecord(for: formula))), as: SIMD4<Float>.self)
+        // A count of -1 says the number before it is red, green and blue. Level 2 keeps the gradient.
+        #expect(hits.map(\.z) == [Float(255 << 16 | 51), Float(255 << 8), 5] && hits.map(\.w) == [-1, -1, 6])
+
+        let saved = try JSONDecoder().decode(PrimitiveRepeat.self, from: JSONEncoder().encode(recipe))
+        #expect(saved == recipe)
+        let odd = #"{"rules":[{"ownColour":[2,-1,0.5]},{"ownColour":[1]},{"ownColour":"red","size":0.3}]}"#
+        let read = try JSONDecoder().decode(PrimitiveRepeat.self, from: Data(odd.utf8))
+        #expect(read.rules.map(\.ownColour) == [SIMD3(1, 0, 0.5), nil, nil] && read.rules[2].size == 0.3)
+    }
+
+    @Test("The picture's copies are where the shader draws them, turned and tilted too")
+    func pictureMatchesShader() async throws {
+        let probe = try await Probe()
+        let formula = Self.formula(.sphere)
+        for recipe in [PrimitiveRepeat(size: 0.4, levels: 2), PrimitiveRepeat(polytope: .octahedron, position: .corners, size: 0.35, gap: 0.3, turn: 25, tilt: 20, levels: 2),
+                       PrimitiveRepeat(polytope: .icosahedron, position: .corners, size: 0.2, levels: 1), PrimitiveRepeat(polytope: .polygon, sides: 5, position: .edges, size: 0.3, levels: 2),
+                       PrimitiveRepeat(size: 0.3, levels: 2, rules: [RepeatLevelRule(), RepeatLevelRule(), RepeatLevelRule(polytope: .octahedron, position: .corners)])] {
+            let balls = RepeatPicture.model(recipe, formula).balls
+            #expect(balls.count > 10)
+            // At the middle of any ball the scene is at least that ball's radius deep.
+            let depths = try probe.distances(recipe, formula, balls.map(\.place))
+            for (ball, depth) in zip(balls, depths) { #expect(depth <= -ball.radius * 0.98, "\(recipe.polytope) level \(ball.level): \(depth) for \(ball.radius)") }
+        }
+    }
+
     // MARK: - Kepler's solids
 
     @Test("Kepler's solids each fit between two spheres, with his ratios")

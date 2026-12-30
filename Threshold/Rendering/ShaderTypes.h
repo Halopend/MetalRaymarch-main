@@ -425,7 +425,7 @@ typedef struct
     vector_float4 centre;   // xyz = copy centre, w = blend width per unit of this level's scale
     vector_float4 step0;    // xyz = column 0 of turn / size, w = reach of this level and all after it
     vector_float4 step1;    // xyz = column 1, w = shape selector (negative = the scene's primitive, as -1 - its selector)
-    vector_float4 step2;    // xyz = column 2, w = place on the gradient (negative = by level)
+    vector_float4 step2;    // xyz = column 2, w = place on the gradient (negative = by level, 2 and up = its own color)
     // x, y = the shape's params[1], params[2]; z = widest blend still to come,
     // per unit of the scale before this level; w = 0 when the walk goes on
     // from any distance, else the least share of the way to
