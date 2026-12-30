@@ -90,8 +90,29 @@ struct ViewportSurfaceZoomRunTests {
         let deep = renderer.surfaceDistanceAhead
         print("Zoom to Surface, verified \(verified): surface \(deep.map { "\($0)" } ?? "none") ahead at zoom \(settings.targetDetailScale), position \(settings.targetPosition)")
         #expect(settings.targetDetailScale > scale * 500)
-        let ahead = try #require(deep)
-        #expect(abs(ahead - before) < before * 0.1)
+        let held = try #require(deep)
+        #expect(abs(held - before) < before * 0.1)
+
+        // A slow zoom, however long, stays in front of the surface. A fast one goes through it: the point of the
+        // shape that was in the middle of the view ends up behind the eye.
+        let eye = Float(3)
+        func spot() -> Float { (eye - held - settings.targetPosition.z) / settings.targetDetailScale }
+        func ahead(_ spot: Float) -> Float { eye - settings.targetPosition.z - settings.targetDetailScale * spot }
+        let slowly = spot()
+        for _ in 0..<12 {
+            input.addZoom(delta: -3)
+            _ = await draw(until: { false }, seconds: 0.03)
+        }
+        _ = await draw(until: { false }, seconds: 2)
+        let slow = ahead(slowly), fast = spot()
+        for _ in 0..<12 {
+            input.addZoom(delta: -14)
+            _ = await draw(until: { false }, seconds: 0.012)
+        }
+        _ = await draw(until: { false }, seconds: 2)
+        print("Zoom to Surface, verified \(verified): the point in the middle is \(slow) ahead after a slow zoom and \(ahead(fast)) after a fast one, zoom \(settings.targetDetailScale)")
+        #expect(slow > held * 0.5)
+        #expect(ahead(fast) < 0)
     }
 }
 #endif

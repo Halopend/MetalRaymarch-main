@@ -685,6 +685,10 @@ final class ViewportRenderer {
     /// dies away, per second: about a second of slowing travel.
     private static let surfaceZoomCoast: Float = 0.35
     private static let surfaceZoomCoastRate: Float = 3
+    /// A zoom inward faster than this, in natural-log units a second, pushes through the surface instead of
+    /// stopping in front of it. The view then travels this many times the distance to the surface a second.
+    private static let surfacePushRate: Float = 5
+    private static let surfacePushSpeed: Float = 3
 
     private let device: MTLDevice
     private let metalLayer: CAMetalLayer
@@ -935,6 +939,9 @@ final class ViewportRenderer {
     private var pendingSurfaceZoom: Float = 0
     /// The part of it that coasts: the momentum of the gesture.
     private var coastingSurfaceZoom: Float = 0
+    /// How far the view has travelled while pushing through a surface, as a share of the distance it was at.
+    /// Nil while it is not pushing.
+    private var surfacePush: Float?
     /// The distance one zoom gesture pivots on, taken when it starts and kept
     /// to its end, and how long since it last moved. A distance read again at
     /// each frame shifts as detail comes in, and the view would shake with it.
@@ -3130,8 +3137,11 @@ final class ViewportRenderer {
         }
 
         // Turning or sliding the view ends the gesture: the next zoom finds its own surface.
-        if simd_length_squared(input.orbitDelta) > 0 || simd_length_squared(input.panDelta) > 0 { surfacePivot = nil }
-        if pendingSurfaceZoom != 0 || coastingSurfaceZoom != 0 {
+        if simd_length_squared(input.orbitDelta) > 0 || simd_length_squared(input.panDelta) > 0 {
+            surfacePivot = nil
+            surfacePush = nil
+        }
+        if pendingSurfaceZoom != 0 || coastingSurfaceZoom != 0 || surfacePush != nil {
             let quick = abs(pendingSurfaceZoom) < 1e-4 ? pendingSurfaceZoom
                 : pendingSurfaceZoom * (1 - exp(-Self.surfaceZoomRate * Float(deltaTime)))
             let coast = abs(coastingSurfaceZoom) < 1e-4 ? coastingSurfaceZoom
@@ -3148,6 +3158,16 @@ final class ViewportRenderer {
                 let most = 2 * held * Float(deltaTime)
                 approach = simd_clamp((found - held) * (1 - exp(-4 * Float(deltaTime))), -most, most)
             }
+            // Slow, the surface holds its distance and the view never reaches it. Fast enough once, the view
+            // travels on through it, with nothing pushing it back, until it has gone at least that distance and
+            // sees open space ahead again. Six times the distance without finding any, and it gives up.
+            if surfacePush == nil, step / max(Float(deltaTime), 1e-4) > Self.surfacePushRate { surfacePush = 0 }
+            if let travelled = surfacePush, let held = distance {
+                let more = Self.surfacePushSpeed * Float(deltaTime)
+                approach = more * held
+                let out = travelled + more >= 1 && (found ?? held) >= held * 0.9
+                surfacePush = out || travelled + more > 6 ? nil : travelled + more
+            }
             // With no surface in the middle when it starts, the rest is dropped.
             if let distance, settings.zoomTowardSurface(distance: distance, logStep: step, approach: approach,
                                                         zoomLimits: Self.minDetailScale...Self.maxDetailScale) {
@@ -3157,6 +3177,7 @@ final class ViewportRenderer {
                 pendingSurfaceZoom = 0
                 coastingSurfaceZoom = 0
                 surfacePivot = nil
+                surfacePush = nil
             }
         } else if let pivot = surfacePivot {
             let idle = pivot.idle + Float(deltaTime)
@@ -3281,6 +3302,7 @@ final class ViewportRenderer {
         pendingSurfaceZoom = 0
         coastingSurfaceZoom = 0
         surfacePivot = nil
+        surfacePush = nil
         // Discard temporal history so the camera jump doesn't smear.
         temporalUpscaler.requestReset()
         interpolationCut = true
