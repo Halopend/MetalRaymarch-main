@@ -17,6 +17,43 @@
 		5908837C22E4E141B8B4C9C9 /* ThresholdQLPreview.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 11AA65335B2C07FEACA59B69 /* ThresholdQLPreview.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		6D4A41E9060CBC948EEC18C1 /* Quartz.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 461F910BC79EBF63B5C29573 /* Quartz.framework */; };
 		89672D44809A52DF2DD11E53 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 37D3A3272F51BBE19A3CDAD7 /* MetalKit.framework */; };
+		9A1C0000000000000000000D /* RenderKitStubs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0000000000000000000B /* RenderKitStubs.swift */; };
+		9A1C0000000000000000000E /* InteractiveFractalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0000000000000000000C /* InteractiveFractalView.swift */; };
+		9A1C0000000000000000000F /* VerifiedEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 9A1C0000000000000000000A /* VerifiedEngine */; };
+		9A1C00000000000000000010 /* libThresholdPreviewKit.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000002 /* libThresholdPreviewKit.a */; };
+		9A1C00000000000000000011 /* libThresholdPreviewKit.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000002 /* libThresholdPreviewKit.a */; };
+		9A1C00000000000000000017 /* EmbeddedMetalSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91DE710F7BB2749FB8800C0F /* EmbeddedMetalSources.swift */; };
+		9A1C00000000000000000036 /* catalog.json in Copy Formula Catalog */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000031 /* catalog.json */; };
+		9A1C00000000000000000037 /* Formulas in Copy Formula Catalog */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000032 /* Formulas */; };
+		9A1C00000000000000000039 /* Kleinian.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000004 /* Kleinian.threshfx */; };
+		9A1C0000000000000000003A /* Cel Shading.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000210 /* Cel Shading.threshfx */; };
+		9A1C0000000000000000003B /* Mandelbox.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000200 /* Mandelbox.threshfx */; };
+		9A1C0000000000000000003C /* Mandelbulb.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000201 /* Mandelbulb.threshfx */; };
+		9A1C0000000000000000003D /* Menger Sponge.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000202 /* Menger Sponge.threshfx */; };
+		9A1C0000000000000000003E /* Menger Sphere.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000203 /* Menger Sphere.threshfx */; };
+		9A1C0000000000000000003F /* Quaternion Julia.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000204 /* Quaternion Julia.threshfx */; };
+		9A1C00000000000000000040 /* Octahedron.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000205 /* Octahedron.threshfx */; };
+		9A1C00000000000000000041 /* Theli Pseudo Kleinian.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000206 /* Theli Pseudo Kleinian.threshfx */; };
+		9A1C00000000000000000042 /* Fog.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000007 /* Fog.threshfx */; };
+		9A1C00000000000000000043 /* Glow.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000009 /* Glow.threshfx */; };
+		9A1C00000000000000000044 /* Shaders.pack in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000034 /* Shaders.pack */; };
+		9A1C00000000000000000045 /* Filters.metal in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000033 /* Filters.metal */; };
+		9A1C00000000000000000047 /* catalog.json in Copy Formula Catalog */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000031 /* catalog.json */; };
+		9A1C00000000000000000048 /* Formulas in Copy Formula Catalog */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000032 /* Formulas */; };
+		9A1C0000000000000000004A /* Kleinian.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000004 /* Kleinian.threshfx */; };
+		9A1C0000000000000000004B /* Cel Shading.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000210 /* Cel Shading.threshfx */; };
+		9A1C0000000000000000004C /* Mandelbox.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000200 /* Mandelbox.threshfx */; };
+		9A1C0000000000000000004D /* Mandelbulb.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000201 /* Mandelbulb.threshfx */; };
+		9A1C0000000000000000004E /* Menger Sponge.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000202 /* Menger Sponge.threshfx */; };
+		9A1C0000000000000000004F /* Menger Sphere.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000203 /* Menger Sphere.threshfx */; };
+		9A1C00000000000000000050 /* Quaternion Julia.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000204 /* Quaternion Julia.threshfx */; };
+		9A1C00000000000000000051 /* Octahedron.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000205 /* Octahedron.threshfx */; };
+		9A1C00000000000000000052 /* Theli Pseudo Kleinian.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000206 /* Theli Pseudo Kleinian.threshfx */; };
+		9A1C00000000000000000053 /* Fog.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000007 /* Fog.threshfx */; };
+		9A1C00000000000000000054 /* Glow.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000009 /* Glow.threshfx */; };
+		9A1C00000000000000000055 /* Shaders.pack in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000034 /* Shaders.pack */; };
+		9A1C00000000000000000056 /* Filters.metal in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000033 /* Filters.metal */; };
+		9A1C00000000000000000057 /* Shaders.pack in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000034 /* Shaders.pack */; };
 		A1B2C3D4E5F6000000000001 /* EmbeddedMetalSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91DE710F7BB2749FB8800C0F /* EmbeddedMetalSources.swift */; };
 		A1B2C3D4E5F6000000000002 /* EmbeddedMetalSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91DE710F7BB2749FB8800C0F /* EmbeddedMetalSources.swift */; };
 		A1B2C3D4E5F6000000000003 /* EmbeddedMetalSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91DE710F7BB2749FB8800C0F /* EmbeddedMetalSources.swift */; };
@@ -58,43 +95,6 @@
 		E7A100000000000000000341 /* Cel Shading.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000210 /* Cel Shading.threshfx */; };
 		E7A100000000000000000342 /* Cel Shading.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000210 /* Cel Shading.threshfx */; };
 		F88BA773C7D8F0471D54B19D /* ThresholdQLThumbnail.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8BC439643071C561249FAE99 /* ThresholdQLThumbnail.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		9A1C0000000000000000000D /* RenderKitStubs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0000000000000000000B /* RenderKitStubs.swift */; };
-		9A1C0000000000000000000E /* InteractiveFractalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0000000000000000000C /* InteractiveFractalView.swift */; };
-		9A1C0000000000000000000F /* VerifiedEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 9A1C0000000000000000000A /* VerifiedEngine */; };
-		9A1C00000000000000000010 /* libThresholdPreviewKit.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000002 /* libThresholdPreviewKit.a */; };
-		9A1C00000000000000000011 /* libThresholdPreviewKit.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000002 /* libThresholdPreviewKit.a */; };
-		9A1C00000000000000000017 /* EmbeddedMetalSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91DE710F7BB2749FB8800C0F /* EmbeddedMetalSources.swift */; };
-		9A1C00000000000000000036 /* catalog.json in Copy Formula Catalog */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000031 /* catalog.json */; };
-		9A1C00000000000000000037 /* Formulas in Copy Formula Catalog */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000032 /* Formulas */; };
-		9A1C00000000000000000039 /* Kleinian.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000004 /* Kleinian.threshfx */; };
-		9A1C0000000000000000003A /* Cel Shading.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000210 /* Cel Shading.threshfx */; };
-		9A1C0000000000000000003B /* Mandelbox.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000200 /* Mandelbox.threshfx */; };
-		9A1C0000000000000000003C /* Mandelbulb.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000201 /* Mandelbulb.threshfx */; };
-		9A1C0000000000000000003D /* Menger Sponge.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000202 /* Menger Sponge.threshfx */; };
-		9A1C0000000000000000003E /* Menger Sphere.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000203 /* Menger Sphere.threshfx */; };
-		9A1C0000000000000000003F /* Quaternion Julia.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000204 /* Quaternion Julia.threshfx */; };
-		9A1C00000000000000000040 /* Octahedron.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000205 /* Octahedron.threshfx */; };
-		9A1C00000000000000000041 /* Theli Pseudo Kleinian.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000206 /* Theli Pseudo Kleinian.threshfx */; };
-		9A1C00000000000000000042 /* Fog.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000007 /* Fog.threshfx */; };
-		9A1C00000000000000000043 /* Glow.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000009 /* Glow.threshfx */; };
-		9A1C00000000000000000044 /* Shaders.pack in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000034 /* Shaders.pack */; };
-		9A1C00000000000000000045 /* Filters.metal in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000033 /* Filters.metal */; };
-		9A1C00000000000000000047 /* catalog.json in Copy Formula Catalog */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000031 /* catalog.json */; };
-		9A1C00000000000000000048 /* Formulas in Copy Formula Catalog */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000032 /* Formulas */; };
-		9A1C0000000000000000004A /* Kleinian.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000004 /* Kleinian.threshfx */; };
-		9A1C0000000000000000004B /* Cel Shading.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000210 /* Cel Shading.threshfx */; };
-		9A1C0000000000000000004C /* Mandelbox.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000200 /* Mandelbox.threshfx */; };
-		9A1C0000000000000000004D /* Mandelbulb.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000201 /* Mandelbulb.threshfx */; };
-		9A1C0000000000000000004E /* Menger Sponge.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000202 /* Menger Sponge.threshfx */; };
-		9A1C0000000000000000004F /* Menger Sphere.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000203 /* Menger Sphere.threshfx */; };
-		9A1C00000000000000000050 /* Quaternion Julia.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000204 /* Quaternion Julia.threshfx */; };
-		9A1C00000000000000000051 /* Octahedron.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000205 /* Octahedron.threshfx */; };
-		9A1C00000000000000000052 /* Theli Pseudo Kleinian.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000206 /* Theli Pseudo Kleinian.threshfx */; };
-		9A1C00000000000000000053 /* Fog.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000007 /* Fog.threshfx */; };
-		9A1C00000000000000000054 /* Glow.threshfx in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = E7A100000000000000000009 /* Glow.threshfx */; };
-		9A1C00000000000000000055 /* Shaders.pack in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000034 /* Shaders.pack */; };
-		9A1C00000000000000000056 /* Filters.metal in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000033 /* Filters.metal */; };
-		9A1C00000000000000000057 /* Shaders.pack in Copy Engine Formula */ = {isa = PBXBuildFile; fileRef = 9A1C00000000000000000034 /* Shaders.pack */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -104,20 +104,6 @@
 			proxyType = 1;
 			remoteGlobalIDString = DD69FEC9ED614D038EB3F6A4;
 			remoteInfo = ThresholdQLPreview;
-		};
-		9A8518BF56E718E7EC051C05 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = D7D716892CEAC4B100CEEA51 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 1131485DB6616ED62E9C1BE0;
-			remoteInfo = ThresholdQLThumbnail;
-		};
-		D8A000072D00000000000001 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = D7D716892CEAC4B100CEEA51 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = D7D716B62CEAC4B200CEEA51;
-			remoteInfo = ThresholdMac;
 		};
 		9A1C00000000000000000013 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -133,6 +119,20 @@
 			remoteGlobalIDString = 9A1C00000000000000000001;
 			remoteInfo = ThresholdPreviewKit;
 		};
+		9A8518BF56E718E7EC051C05 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D7D716892CEAC4B100CEEA51 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1131485DB6616ED62E9C1BE0;
+			remoteInfo = ThresholdQLThumbnail;
+		};
+		D8A000072D00000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D7D716892CEAC4B100CEEA51 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D7D716B62CEAC4B200CEEA51;
+			remoteInfo = ThresholdMac;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -146,70 +146,6 @@
 				5908837C22E4E141B8B4C9C9 /* ThresholdQLPreview.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		E7A100000000000000000006 /* Copy Engine Formula */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = VerifiedEngine;
-			dstSubfolderSpec = 7;
-			files = (
-				E7A100000000000000000005 /* Kleinian.threshfx in Copy Engine Formula */,
-				E7A100000000000000000340 /* Cel Shading.threshfx in Copy Engine Formula */,
-				E7A100000000000000000300 /* Mandelbox.threshfx in Copy Engine Formula */,
-				E7A100000000000000000301 /* Mandelbulb.threshfx in Copy Engine Formula */,
-				E7A100000000000000000302 /* Menger Sponge.threshfx in Copy Engine Formula */,
-				E7A100000000000000000303 /* Menger Sphere.threshfx in Copy Engine Formula */,
-				E7A100000000000000000304 /* Quaternion Julia.threshfx in Copy Engine Formula */,
-				E7A100000000000000000305 /* Octahedron.threshfx in Copy Engine Formula */,
-				E7A100000000000000000306 /* Theli Pseudo Kleinian.threshfx in Copy Engine Formula */,
-				E7A100000000000000000008 /* Fog.threshfx in Copy Engine Formula */,
-				E7A10000000000000000000A /* Glow.threshfx in Copy Engine Formula */,
-			);
-			name = "Copy Engine Formula";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		E7A100000000000000000116 /* Copy Engine Formula */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = VerifiedEngine;
-			dstSubfolderSpec = 7;
-			files = (
-				E7A100000000000000000112 /* Kleinian.threshfx in Copy Engine Formula */,
-				E7A100000000000000000341 /* Cel Shading.threshfx in Copy Engine Formula */,
-				E7A100000000000000000310 /* Mandelbox.threshfx in Copy Engine Formula */,
-				E7A100000000000000000311 /* Mandelbulb.threshfx in Copy Engine Formula */,
-				E7A100000000000000000312 /* Menger Sponge.threshfx in Copy Engine Formula */,
-				E7A100000000000000000313 /* Menger Sphere.threshfx in Copy Engine Formula */,
-				E7A100000000000000000314 /* Quaternion Julia.threshfx in Copy Engine Formula */,
-				E7A100000000000000000315 /* Octahedron.threshfx in Copy Engine Formula */,
-				E7A100000000000000000316 /* Theli Pseudo Kleinian.threshfx in Copy Engine Formula */,
-				E7A100000000000000000113 /* Fog.threshfx in Copy Engine Formula */,
-				E7A100000000000000000114 /* Glow.threshfx in Copy Engine Formula */,
-				9A1C00000000000000000057 /* Shaders.pack in Copy Engine Formula */,
-			);
-			name = "Copy Engine Formula";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		E7A100000000000000000126 /* Copy Engine Formula */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = VerifiedEngine;
-			dstSubfolderSpec = 7;
-			files = (
-				E7A100000000000000000122 /* Kleinian.threshfx in Copy Engine Formula */,
-				E7A100000000000000000342 /* Cel Shading.threshfx in Copy Engine Formula */,
-				E7A100000000000000000320 /* Mandelbox.threshfx in Copy Engine Formula */,
-				E7A100000000000000000321 /* Mandelbulb.threshfx in Copy Engine Formula */,
-				E7A100000000000000000322 /* Menger Sponge.threshfx in Copy Engine Formula */,
-				E7A100000000000000000323 /* Menger Sphere.threshfx in Copy Engine Formula */,
-				E7A100000000000000000324 /* Quaternion Julia.threshfx in Copy Engine Formula */,
-				E7A100000000000000000325 /* Octahedron.threshfx in Copy Engine Formula */,
-				E7A100000000000000000326 /* Theli Pseudo Kleinian.threshfx in Copy Engine Formula */,
-				E7A100000000000000000123 /* Fog.threshfx in Copy Engine Formula */,
-				E7A100000000000000000124 /* Glow.threshfx in Copy Engine Formula */,
-			);
-			name = "Copy Engine Formula";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		9A1C00000000000000000035 /* Copy Formula Catalog */ = {
@@ -280,6 +216,70 @@
 			name = "Copy Engine Formula";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E7A100000000000000000006 /* Copy Engine Formula */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = VerifiedEngine;
+			dstSubfolderSpec = 7;
+			files = (
+				E7A100000000000000000005 /* Kleinian.threshfx in Copy Engine Formula */,
+				E7A100000000000000000340 /* Cel Shading.threshfx in Copy Engine Formula */,
+				E7A100000000000000000300 /* Mandelbox.threshfx in Copy Engine Formula */,
+				E7A100000000000000000301 /* Mandelbulb.threshfx in Copy Engine Formula */,
+				E7A100000000000000000302 /* Menger Sponge.threshfx in Copy Engine Formula */,
+				E7A100000000000000000303 /* Menger Sphere.threshfx in Copy Engine Formula */,
+				E7A100000000000000000304 /* Quaternion Julia.threshfx in Copy Engine Formula */,
+				E7A100000000000000000305 /* Octahedron.threshfx in Copy Engine Formula */,
+				E7A100000000000000000306 /* Theli Pseudo Kleinian.threshfx in Copy Engine Formula */,
+				E7A100000000000000000008 /* Fog.threshfx in Copy Engine Formula */,
+				E7A10000000000000000000A /* Glow.threshfx in Copy Engine Formula */,
+			);
+			name = "Copy Engine Formula";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E7A100000000000000000116 /* Copy Engine Formula */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = VerifiedEngine;
+			dstSubfolderSpec = 7;
+			files = (
+				E7A100000000000000000112 /* Kleinian.threshfx in Copy Engine Formula */,
+				E7A100000000000000000341 /* Cel Shading.threshfx in Copy Engine Formula */,
+				E7A100000000000000000310 /* Mandelbox.threshfx in Copy Engine Formula */,
+				E7A100000000000000000311 /* Mandelbulb.threshfx in Copy Engine Formula */,
+				E7A100000000000000000312 /* Menger Sponge.threshfx in Copy Engine Formula */,
+				E7A100000000000000000313 /* Menger Sphere.threshfx in Copy Engine Formula */,
+				E7A100000000000000000314 /* Quaternion Julia.threshfx in Copy Engine Formula */,
+				E7A100000000000000000315 /* Octahedron.threshfx in Copy Engine Formula */,
+				E7A100000000000000000316 /* Theli Pseudo Kleinian.threshfx in Copy Engine Formula */,
+				E7A100000000000000000113 /* Fog.threshfx in Copy Engine Formula */,
+				E7A100000000000000000114 /* Glow.threshfx in Copy Engine Formula */,
+				9A1C00000000000000000057 /* Shaders.pack in Copy Engine Formula */,
+			);
+			name = "Copy Engine Formula";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E7A100000000000000000126 /* Copy Engine Formula */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = VerifiedEngine;
+			dstSubfolderSpec = 7;
+			files = (
+				E7A100000000000000000122 /* Kleinian.threshfx in Copy Engine Formula */,
+				E7A100000000000000000342 /* Cel Shading.threshfx in Copy Engine Formula */,
+				E7A100000000000000000320 /* Mandelbox.threshfx in Copy Engine Formula */,
+				E7A100000000000000000321 /* Mandelbulb.threshfx in Copy Engine Formula */,
+				E7A100000000000000000322 /* Menger Sponge.threshfx in Copy Engine Formula */,
+				E7A100000000000000000323 /* Menger Sphere.threshfx in Copy Engine Formula */,
+				E7A100000000000000000324 /* Quaternion Julia.threshfx in Copy Engine Formula */,
+				E7A100000000000000000325 /* Octahedron.threshfx in Copy Engine Formula */,
+				E7A100000000000000000326 /* Theli Pseudo Kleinian.threshfx in Copy Engine Formula */,
+				E7A100000000000000000123 /* Fog.threshfx in Copy Engine Formula */,
+				E7A100000000000000000124 /* Glow.threshfx in Copy Engine Formula */,
+			);
+			name = "Copy Engine Formula";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -292,6 +292,14 @@
 		4DA7785505659F31A7C4B3A4 /* ThumbnailProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ThumbnailProvider.swift; path = ThresholdQuickLook/Thumbnail/ThumbnailProvider.swift; sourceTree = SOURCE_ROOT; };
 		8BC439643071C561249FAE99 /* ThresholdQLThumbnail.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ThresholdQLThumbnail.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		8FC809342FFFD04F00C1D435 /* Threshold.profdata */ = {isa = PBXFileReference; lastKnownFileType = file; path = Threshold.profdata; sourceTree = "<group>"; };
+		91DE710F7BB2749FB8800C0F /* EmbeddedMetalSources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmbeddedMetalSources.swift; sourceTree = DERIVED_FILE_DIR; };
+		9A1C00000000000000000002 /* libThresholdPreviewKit.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libThresholdPreviewKit.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		9A1C0000000000000000000B /* RenderKitStubs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RenderKitStubs.swift; path = ThresholdQuickLook/Shared/RenderKitStubs.swift; sourceTree = SOURCE_ROOT; };
+		9A1C0000000000000000000C /* InteractiveFractalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = InteractiveFractalView.swift; path = ThresholdQuickLook/Shared/InteractiveFractalView.swift; sourceTree = SOURCE_ROOT; };
+		9A1C00000000000000000031 /* catalog.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = catalog.json; path = Threshold/Formulas/catalog.json; sourceTree = SOURCE_ROOT; };
+		9A1C00000000000000000032 /* Formulas */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Formulas; path = Threshold/Examples/Formulas; sourceTree = SOURCE_ROOT; };
+		9A1C00000000000000000033 /* Filters.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = Filters.metal; path = ThresholdQuickLook/Shared/Filters.metal; sourceTree = SOURCE_ROOT; };
+		9A1C00000000000000000034 /* Shaders.pack */ = {isa = PBXFileReference; name = Shaders.pack; path = ThresholdPreviewKit/Shaders.pack; sourceTree = BUILT_PRODUCTS_DIR; };
 		B1131A122AD8E8C61F00CF65 /* PreviewViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PreviewViewController.swift; path = ThresholdQuickLook/Preview/PreviewViewController.swift; sourceTree = SOURCE_ROOT; };
 		C2C60FE2AC612DBC45321348 /* QuickLookThumbnailing.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuickLookThumbnailing.framework; path = System/Library/Frameworks/QuickLookThumbnailing.framework; sourceTree = SDKROOT; };
 		D0EDB56E9FA9F376FA88AA0D /* ThresholdQLPreview.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = ThresholdQLPreview.entitlements; path = ThresholdQuickLook/Preview/ThresholdQLPreview.entitlements; sourceTree = SOURCE_ROOT; };
@@ -312,17 +320,65 @@
 		E7A100000000000000000210 /* Cel Shading.threshfx */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "Cel Shading.threshfx"; path = "Engine/Formulas/Surfaces/Cel Shading.threshfx"; sourceTree = SOURCE_ROOT; };
 		EAF2282263D070672E42B13C /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = Info.plist; path = ThresholdQuickLook/Preview/Info.plist; sourceTree = SOURCE_ROOT; };
 		EF5389F308D1C9F5F8A2750B /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = Info.plist; path = ThresholdQuickLook/Thumbnail/Info.plist; sourceTree = SOURCE_ROOT; };
-		9A1C00000000000000000002 /* libThresholdPreviewKit.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libThresholdPreviewKit.a; sourceTree = BUILT_PRODUCTS_DIR; };
-		9A1C0000000000000000000B /* RenderKitStubs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RenderKitStubs.swift; path = ThresholdQuickLook/Shared/RenderKitStubs.swift; sourceTree = SOURCE_ROOT; };
-		9A1C0000000000000000000C /* InteractiveFractalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = InteractiveFractalView.swift; path = ThresholdQuickLook/Shared/InteractiveFractalView.swift; sourceTree = SOURCE_ROOT; };
-		91DE710F7BB2749FB8800C0F /* EmbeddedMetalSources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmbeddedMetalSources.swift; sourceTree = DERIVED_FILE_DIR; };
-		9A1C00000000000000000031 /* catalog.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = catalog.json; path = Threshold/Formulas/catalog.json; sourceTree = SOURCE_ROOT; };
-		9A1C00000000000000000032 /* Formulas */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Formulas; path = Threshold/Examples/Formulas; sourceTree = SOURCE_ROOT; };
-		9A1C00000000000000000033 /* Filters.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = Filters.metal; path = ThresholdQuickLook/Shared/Filters.metal; sourceTree = SOURCE_ROOT; };
-		9A1C00000000000000000034 /* Shaders.pack */ = {isa = PBXFileReference; lastKnownFileType = file; name = Shaders.pack; path = ThresholdPreviewKit/Shaders.pack; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		9A1C00000000000000000009 /* Exceptions for "Threshold" folder in "ThresholdPreviewKit" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				App/Catalog/FormulaCatalog.swift,
+				App/Catalog/FractalModelType.swift,
+				App/Catalog/FractalTypeDescriptor.swift,
+				App/Catalog/LightingTypes.swift,
+				Audio/MusicReactiveTypes.swift,
+				Formulas/BundledFilterEffects.swift,
+				Formulas/BundledFormulaLibrary.swift,
+				Formulas/EffectLinking.swift,
+				Formulas/EmbeddedFormula.swift,
+				Formulas/FormulaSourcePragmas.swift,
+				Gestures/FingerGestureAction.swift,
+				Gestures/MenuToggleGestureMode.swift,
+				Parameters/Config/AudioReactiveConfig.swift,
+				Parameters/Config/ColorConfig.swift,
+				Parameters/Config/ConfigField.swift,
+				Parameters/Config/DisplayConfig.swift,
+				Parameters/Config/GeometryConfig.swift,
+				Parameters/Config/GestureConfig.swift,
+				Parameters/Config/GestureDefaults.swift,
+				Parameters/Config/HandAttractionConfig.swift,
+				Parameters/Config/LightingConfig.swift,
+				Parameters/Config/PerFractalGestureStore.swift,
+				Parameters/Config/PrimitiveRepeat.swift,
+				Parameters/Config/QualityConfig.swift,
+				Parameters/Config/SafetyBubbleConfig.swift,
+				Parameters/ControlSpec.swift,
+				Parameters/FractalPreset.swift,
+				Parameters/GradientColorSystem.swift,
+				Parameters/Module.swift,
+				Parameters/ModuleRegistry.swift,
+				Parameters/ParameterRangeOverrides.swift,
+				Parameters/ParameterTargetID.swift,
+				Parameters/QualityPreset.swift,
+				Parameters/RenderParameterCatalog.swift,
+				Parameters/RenderSettings.swift,
+				Parameters/RenderSettingsSnapshot.swift,
+				Parameters/SettingsPersistence.swift,
+				Parameters/SpaceWarpStackModel.swift,
+				Parameters/SpaceWarpStackSimplifier.swift,
+				Parameters/SurfaceEffectConfig.swift,
+				Rendering/Core/EngineTrial.swift,
+				Rendering/Core/HeadMirrors.swift,
+				Rendering/Core/RendererMath.swift,
+				Rendering/Core/RenderModes.swift,
+				Rendering/Core/RenderPrecompute.swift,
+				Rendering/Core/ShaderStatus.swift,
+				Rendering/Core/UniformsBuilder.swift,
+				Rendering/Core/ViewportBlitParams.swift,
+				Rendering/QuickLook/HeadlessRenderer.swift,
+				Rendering/QuickLook/ThresholdPreviewRender.swift,
+			);
+			target = 9A1C00000000000000000001 /* ThresholdPreviewKit */;
+		};
 		D7D716932CEAC4B100CEEA52 /* Exceptions for "Threshold" folder in "Threshold" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -378,62 +434,6 @@
 			);
 			target = D7E0000F2E00000000000001 /* ThresholdiOS */;
 		};
-		9A1C00000000000000000009 /* Exceptions for "Threshold" folder in "ThresholdPreviewKit" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				App/Catalog/FormulaCatalog.swift,
-				App/Catalog/FractalModelType.swift,
-				App/Catalog/FractalTypeDescriptor.swift,
-				App/Catalog/LightingTypes.swift,
-				Audio/MusicReactiveTypes.swift,
-				Formulas/BundledFilterEffects.swift,
-				Formulas/BundledFormulaLibrary.swift,
-				Formulas/EffectLinking.swift,
-				Formulas/EmbeddedFormula.swift,
-				Formulas/FormulaSourcePragmas.swift,
-				Gestures/FingerGestureAction.swift,
-				Gestures/MenuToggleGestureMode.swift,
-				Parameters/Config/AudioReactiveConfig.swift,
-				Parameters/Config/ColorConfig.swift,
-				Parameters/Config/ConfigField.swift,
-				Parameters/Config/DisplayConfig.swift,
-				Parameters/Config/GeometryConfig.swift,
-				Parameters/Config/GestureConfig.swift,
-				Parameters/Config/GestureDefaults.swift,
-				Parameters/Config/HandAttractionConfig.swift,
-				Parameters/Config/LightingConfig.swift,
-				Parameters/Config/PerFractalGestureStore.swift,
-				Parameters/Config/PrimitiveRepeat.swift,
-				Parameters/Config/QualityConfig.swift,
-				Parameters/Config/SafetyBubbleConfig.swift,
-				Parameters/ControlSpec.swift,
-				Parameters/FractalPreset.swift,
-				Parameters/GradientColorSystem.swift,
-				Parameters/Module.swift,
-				Parameters/ModuleRegistry.swift,
-				Parameters/ParameterRangeOverrides.swift,
-				Parameters/ParameterTargetID.swift,
-				Parameters/QualityPreset.swift,
-				Parameters/RenderParameterCatalog.swift,
-				Parameters/RenderSettings.swift,
-				Parameters/RenderSettingsSnapshot.swift,
-				Parameters/SettingsPersistence.swift,
-				Parameters/SpaceWarpStackModel.swift,
-				Parameters/SpaceWarpStackSimplifier.swift,
-				Parameters/SurfaceEffectConfig.swift,
-				Rendering/Core/EngineTrial.swift,
-				Rendering/Core/HeadMirrors.swift,
-				Rendering/Core/RenderModes.swift,
-				Rendering/Core/RenderPrecompute.swift,
-				Rendering/Core/RendererMath.swift,
-				Rendering/Core/ShaderStatus.swift,
-				Rendering/Core/UniformsBuilder.swift,
-				Rendering/Core/ViewportBlitParams.swift,
-				Rendering/QuickLook/HeadlessRenderer.swift,
-				Rendering/QuickLook/ThresholdPreviewRender.swift,
-			);
-			target = 9A1C00000000000000000001 /* ThresholdPreviewKit */;
-		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -465,6 +465,14 @@
 				099D69EE64114830CE6B54E2 /* QuickLookThumbnailing.framework in Frameworks */,
 				E2C2EBDC13E13B2EBBE534F1 /* Metal.framework in Frameworks */,
 				89672D44809A52DF2DD11E53 /* MetalKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9A1C00000000000000000004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9A1C0000000000000000000F /* VerifiedEngine in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -508,14 +516,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		9A1C00000000000000000004 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				9A1C0000000000000000000F /* VerifiedEngine in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -654,6 +654,27 @@
 			productReference = 8BC439643071C561249FAE99 /* ThresholdQLThumbnail.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		9A1C00000000000000000001 /* ThresholdPreviewKit */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9A1C00000000000000000005 /* Build configuration list for PBXNativeTarget "ThresholdPreviewKit" */;
+			buildPhases = (
+				9A1C00000000000000000018 /* Generate Metal Embeds */,
+				9A1C00000000000000000003 /* Sources */,
+				9A1C00000000000000000004 /* Frameworks */,
+				E7A100000000000000000502 /* Precompile Engine Shaders */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ThresholdPreviewKit;
+			packageProductDependencies = (
+				9A1C0000000000000000000A /* VerifiedEngine */,
+			);
+			productName = ThresholdPreviewKit;
+			productReference = 9A1C00000000000000000002 /* libThresholdPreviewKit.a */;
+			productType = "com.apple.product-type.library.static";
+		};
 		D7D716902CEAC4B100CEEA51 /* Threshold */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = D7D716AC2CEAC4B200CEEA51 /* Build configuration list for PBXNativeTarget "Threshold" */;
@@ -777,27 +798,6 @@
 			productReference = 11AA65335B2C07FEACA59B69 /* ThresholdQLPreview.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
-		9A1C00000000000000000001 /* ThresholdPreviewKit */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 9A1C00000000000000000005 /* Build configuration list for PBXNativeTarget "ThresholdPreviewKit" */;
-			buildPhases = (
-				9A1C00000000000000000018 /* Generate Metal Embeds */,
-				9A1C00000000000000000003 /* Sources */,
-				9A1C00000000000000000004 /* Frameworks */,
-				E7A100000000000000000502 /* Precompile Engine Shaders */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			name = ThresholdPreviewKit;
-			packageProductDependencies = (
-				9A1C0000000000000000000A /* VerifiedEngine */,
-			);
-			productName = ThresholdPreviewKit;
-			productReference = 9A1C00000000000000000002 /* libThresholdPreviewKit.a */;
-			productType = "com.apple.product-type.library.static";
-		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -892,6 +892,26 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		9A1C00000000000000000018 /* Generate Metal Embeds */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"$(SRCROOT)/Scripts/metal_embed_inputs.xcfilelist",
+			);
+			inputPaths = (
+			);
+			name = "Generate Metal Embeds";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/EmbeddedMetalSources.swift",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/Scripts/generate_metal_embeds.sh\" --output \"${DERIVED_FILE_DIR}/EmbeddedMetalSources.swift\"\n";
+		};
 		A1B2C3D4E5F6000000000011 /* Generate Metal Embeds */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -1046,7 +1066,31 @@
 			shellPath = /bin/sh;
 			shellScript = "\"${SRCROOT}/Scripts/precompile_engine_shaders.sh\"\n";
 		};
-
+		E7A100000000000000000502 /* Precompile Engine Shaders */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Scripts/precompile_engine_shaders.sh",
+				"$(SRCROOT)/Scripts/precompile_engine_shaders.swift",
+				"$(SRCROOT)/Engine/Sources/VerifiedEngine",
+				"$(SRCROOT)/Engine/Formulas",
+				"$(SRCROOT)/Threshold/Examples",
+			);
+			name = "Precompile Engine Shaders";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/ThresholdPreviewKit/Shaders.pack",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/Scripts/precompile_engine_shaders.sh\" \"\" \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+		};
 		E7A100000000000000000503 /* Precompile Engine Shaders */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -1072,51 +1116,7 @@
 			shellPath = /bin/sh;
 			shellScript = "\"${SRCROOT}/Scripts/precompile_engine_shaders.sh\"\n";
 		};
-		9A1C00000000000000000018 /* Generate Metal Embeds */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-				"$(SRCROOT)/Scripts/metal_embed_inputs.xcfilelist",
-			);
-			inputPaths = (
-			);
-			name = "Generate Metal Embeds";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-				"$(DERIVED_FILE_DIR)/EmbeddedMetalSources.swift",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "\"${SRCROOT}/Scripts/generate_metal_embeds.sh\" --output \"${DERIVED_FILE_DIR}/EmbeddedMetalSources.swift\"\n";
-		};
-		E7A100000000000000000502 /* Precompile Engine Shaders */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-				"$(SRCROOT)/Scripts/precompile_engine_shaders.sh",
-				"$(SRCROOT)/Scripts/precompile_engine_shaders.swift",
-				"$(SRCROOT)/Engine/Sources/VerifiedEngine",
-				"$(SRCROOT)/Engine/Formulas",
-				"$(SRCROOT)/Threshold/Examples",
-			);
-			name = "Precompile Engine Shaders";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-				"$(BUILT_PRODUCTS_DIR)/ThresholdPreviewKit/Shaders.pack",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "\"${SRCROOT}/Scripts/precompile_engine_shaders.sh\" \"\" \"${SCRIPT_OUTPUT_FILE_0}\"\n";
-		};/* End PBXShellScriptBuildPhase section */
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		53FBA8BCE2F72B9B2DED4EAA /* Sources */ = {
@@ -1125,6 +1125,16 @@
 			files = (
 				9A1C00000000000000000056 /* Filters.metal in Sources */,
 				522D0EBE5B4AD8DB253BD23B /* PreviewViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9A1C00000000000000000003 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9A1C0000000000000000000D /* RenderKitStubs.swift in Sources */,
+				9A1C0000000000000000000E /* InteractiveFractalView.swift in Sources */,
+				9A1C00000000000000000017 /* EmbeddedMetalSources.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1168,16 +1178,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		9A1C00000000000000000003 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				9A1C0000000000000000000D /* RenderKitStubs.swift in Sources */,
-				9A1C0000000000000000000E /* InteractiveFractalView.swift in Sources */,
-				9A1C00000000000000000017 /* EmbeddedMetalSources.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -1193,11 +1193,6 @@
 			target = DD69FEC9ED614D038EB3F6A4 /* ThresholdQLPreview */;
 			targetProxy = 8DAA520A87949DC082FB5B9D /* PBXContainerItemProxy */;
 		};
-		D8A000082D00000000000001 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = D7D716B62CEAC4B200CEEA51 /* ThresholdMac */;
-			targetProxy = D8A000072D00000000000001 /* PBXContainerItemProxy */;
-		};
 		9A1C00000000000000000012 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 9A1C00000000000000000001 /* ThresholdPreviewKit */;
@@ -1207,6 +1202,11 @@
 			isa = PBXTargetDependency;
 			target = 9A1C00000000000000000001 /* ThresholdPreviewKit */;
 			targetProxy = 9A1C00000000000000000015 /* PBXContainerItemProxy */;
+		};
+		D8A000082D00000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D7D716B62CEAC4B200CEEA51 /* ThresholdMac */;
+			targetProxy = D8A000072D00000000000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -1419,6 +1419,51 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = Threshold/Rendering/ShaderTypes.h;
+				SWIFT_VERSION = 6.0;
+			};
+			name = PGO;
+		};
+		9A1C00000000000000000006 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = PMHYFM3SU4;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_OBJC_BRIDGING_HEADER = Threshold/Rendering/ShaderTypes.h;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		9A1C00000000000000000007 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = PMHYFM3SU4;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_OBJC_BRIDGING_HEADER = Threshold/Rendering/ShaderTypes.h;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		9A1C00000000000000000008 /* PGO */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = PMHYFM3SU4;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_OBJC_BRIDGING_HEADER = Threshold/Rendering/ShaderTypes.h;
 				SWIFT_VERSION = 6.0;
 			};
@@ -2051,51 +2096,6 @@
 			};
 			name = Release;
 		};
-		9A1C00000000000000000006 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = PMHYFM3SU4;
-				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
-				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = macosx;
-				SWIFT_OBJC_BRIDGING_HEADER = Threshold/Rendering/ShaderTypes.h;
-				SWIFT_VERSION = 6.0;
-			};
-			name = Debug;
-		};
-		9A1C00000000000000000007 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = PMHYFM3SU4;
-				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
-				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = macosx;
-				SWIFT_OBJC_BRIDGING_HEADER = Threshold/Rendering/ShaderTypes.h;
-				SWIFT_VERSION = 6.0;
-			};
-			name = Release;
-		};
-		9A1C00000000000000000008 /* PGO */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = PMHYFM3SU4;
-				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
-				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = macosx;
-				SWIFT_OBJC_BRIDGING_HEADER = Threshold/Rendering/ShaderTypes.h;
-				SWIFT_VERSION = 6.0;
-			};
-			name = PGO;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -2115,6 +2115,16 @@
 				D62FD293A234F9123AEFA26A /* Release */,
 				3F28FDBD186D40BED1A3967E /* Debug */,
 				8FC801212FFFCBFC00C1D435 /* PGO */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		9A1C00000000000000000005 /* Build configuration list for PBXNativeTarget "ThresholdPreviewKit" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9A1C00000000000000000006 /* Debug */,
+				9A1C00000000000000000007 /* Release */,
+				9A1C00000000000000000008 /* PGO */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -2169,16 +2179,6 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		9A1C00000000000000000005 /* Build configuration list for PBXNativeTarget "ThresholdPreviewKit" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				9A1C00000000000000000006 /* Debug */,
-				9A1C00000000000000000007 /* Release */,
-				9A1C00000000000000000008 /* PGO */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -2189,6 +2189,10 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		9A1C0000000000000000000A /* VerifiedEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VerifiedEngine;
+		};
 		E7A100000000000000000002 /* VerifiedEngine */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = VerifiedEngine;
@@ -2198,10 +2202,6 @@
 			productName = VerifiedEngine;
 		};
 		E7A100000000000000000125 /* VerifiedEngine */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = VerifiedEngine;
-		};
-		9A1C0000000000000000000A /* VerifiedEngine */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = VerifiedEngine;
 		};
