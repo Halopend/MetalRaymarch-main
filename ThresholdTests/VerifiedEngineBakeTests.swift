@@ -55,12 +55,12 @@ struct VerifiedEngineBakeTests {
     }
 
     @Test("Adaptive Sampling takes over while the scene goes on, and a headset's eyes keep their picture, depth, Convolution and outline")
-    @MainActor func adaptiveSampling() async throws {
-        let preset = try #require(PresetManager.bundledPresetsForBenchmark().first { $0.name == "Forward" })
-        guard let scene = try await StereoSceneFixture.make(colorFormat: .bgra8Unorm_srgb, configure: { preset.resolved(in: EffectCatalog.current(library: [])).scene.apply(to: $0, includePerformance: false, resetEnvironment: true) }) else { return }
-        let eyes = scene.eyes(head: SIMD3(0.2, 0.3, 2), yaw: 0.12), u = [eyes.uniforms.0, eyes.uniforms.1], map = try scene.rateMap(layers: FoveatedUpscaleTests.layers(quality: 1)), driver = EngineTrialDriver(); driver.announce = { _ in }
+    func adaptiveSampling() async throws {
+        let saved = try await MainActor.run { try #require(PresetManager.bundledPresetsForBenchmark().first { $0.name == "Forward" }).resolved(in: EffectCatalog.current(library: [])).scene }
+        guard let scene = try await StereoSceneFixture.make(colorFormat: .bgra8Unorm_srgb, configure: { saved.apply(to: $0, includePerformance: false, resetEnvironment: true) }) else { return }
+        let choice = EngineTrialSwitch(), eyes = scene.eyes(head: SIMD3(0.2, 0.3, 2), yaw: 0.12), u = [eyes.uniforms.0, eyes.uniforms.1], map = try scene.rateMap(layers: FoveatedUpscaleTests.layers(quality: 1)), driver = EngineTrialDriver(); driver.announce = { _ in }
         // On only for as long as the driver looks, so that no other test draws with it.
-        func prepare(_ isOn: Bool) -> EngineTrial? { EngineTrialSwitch.shared.adaptiveSampling = isOn; defer { EngineTrialSwitch.shared.adaptiveSampling = false }; return driver.prepare(for: scene.settings, u[0], device: scene.device) }
+        func prepare(_ isOn: Bool) -> EngineTrial? { choice.adaptiveSampling = isOn; defer { choice.adaptiveSampling = false }; return driver.prepare(for: scene.settings, u[0], device: scene.device) }
         func ready(_ isOn: Bool) async throws -> EngineTrial {
             let deadline = Date().addingTimeInterval(60)
             while true {
@@ -69,7 +69,7 @@ struct VerifiedEngineBakeTests {
                 try #require(Date() < deadline, "\(driver.shaderStatus)"); try await Task.sleep(nanoseconds: 5_000_000)
             }
         }
-        #expect(!EngineTrialSwitch.shared.adaptiveSampling)
+        #expect(!choice.adaptiveSampling)
         let pipeline = try StereoConvolutionFilter.buildPipeline(device: scene.device, format: .bgra8Unorm_srgb), effect = try #require(StereoConvolutionFilter().prepare(scene.settings.convolutionEffect, edge: SIMD4(1, 0.6, 0.1, 0.07)))
         let sizes = (0..<2).map { map.physicalSize(layer: $0) }, side = scene.screenSize
         func pictures(_ trial: EngineTrial) async throws -> [(plain: [SIMD4<Float>], filtered: [SIMD4<Float>], depth: [Float])] {
