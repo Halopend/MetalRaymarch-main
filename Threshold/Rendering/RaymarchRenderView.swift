@@ -3110,8 +3110,10 @@ final class ViewportRenderer {
         let gestureSensitivity = max(GestureDefaults.gestureSensitivity / 10.0, 0.1)
 
         if simd_length_squared(input.orbitDelta) > 0 {
-            let yawAngle = -input.orbitDelta.x * Self.mouseRotationSpeed * gestureSensitivity
-            let pitchAngle = -input.orbitDelta.y * Self.mouseRotationSpeed * gestureSensitivity
+            // Near a surface with Zoom to Surface, a turn is cut down to what the surface can take.
+            let turn = settings.surfaceTurnScale(distance: surfacePivot?.distance ?? surfaceDistance.withLock { $0 })
+            let yawAngle = -input.orbitDelta.x * Self.mouseRotationSpeed * gestureSensitivity * turn
+            let pitchAngle = -input.orbitDelta.y * Self.mouseRotationSpeed * gestureSensitivity * turn
             let yawRotation = simd_quatf(angle: yawAngle, axis: SIMD3<Float>(0, 1, 0))
             let pitchRotation = simd_quatf(angle: pitchAngle, axis: SIMD3<Float>(1, 0, 0))
             let rotated = yawRotation * targetRotation * pitchRotation
