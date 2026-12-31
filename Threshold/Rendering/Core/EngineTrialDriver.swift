@@ -68,11 +68,20 @@ final class EngineTrialSwitch {
     var sharesGlow = false {
         didSet { let shares = sharesGlow; Self.sharing.withLock { $0 = shares } }
     }
-    /// Adaptive Sampling: traces every second pixel each way, then the rest only where neighbours differ. Off at launch.
-    private static let sampling = Mutex(false)
+    /// Adaptive Sampling: traces every second pixel each way, then the rest only where neighbours differ. Off until switched on, then kept on this device.
+    static let samplingKey = "adaptiveSamplingEnabled"
+    /// Off for a test or a benchmark, else the saved choice.
+    static func samplesAtLaunch(environment: [String: String] = ProcessInfo.processInfo.environment, store: UserDefaults = .standard) -> Bool {
+        environment["XCTestConfigurationFilePath"] == nil && environment["THRESHOLD_BENCHMARK"] == nil && store.bool(forKey: samplingKey)
+    }
+    /// A test or a benchmark that flips it must not leave its choice behind.
+    static func keepSampling(_ isOn: Bool, environment: [String: String] = ProcessInfo.processInfo.environment, store: UserDefaults = .standard) {
+        if environment["XCTestConfigurationFilePath"] == nil, environment["THRESHOLD_BENCHMARK"] == nil { store.set(isOn, forKey: samplingKey) }
+    }
+    private static let sampling = Mutex(samplesAtLaunch())
     static var adaptiveSampling: Bool { sampling.withLock { $0 } }
-    var adaptiveSampling = false {
-        didSet { let isOn = adaptiveSampling; Self.sampling.withLock { $0 = isOn } }
+    var adaptiveSampling = sampling.withLock { $0 } {
+        didSet { let isOn = adaptiveSampling; Self.sampling.withLock { $0 = isOn }; Self.keepSampling(isOn) }
     }
     var status = Status.unavailable
     /// Whether it draws the scene now.

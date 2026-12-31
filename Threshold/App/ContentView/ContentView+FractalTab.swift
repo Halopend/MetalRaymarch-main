@@ -896,7 +896,7 @@ extension ContentView {
 
             accelToggleCompact("Adaptive Sampling",
                         isOn: engine.adaptiveSampling,
-                        help: "Traces every second pixel, then traces the rest only where neighbors differ. Smooth areas are interpolated. Needs the Verified Engine. Off again at the next launch.") { v in
+                        help: "Traces every second pixel, then traces the rest only where neighbors differ. Smooth areas are interpolated. Needs the Verified Engine.") { v in
                 engine.adaptiveSampling = v
             }
             .disabled(!engine.enabled)
