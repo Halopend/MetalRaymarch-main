@@ -894,6 +894,14 @@ extension ContentView {
             .disabled(!engine.enabled)
             .opacity(engine.enabled ? 1 : 0.45)
 
+            accelToggleCompact("Adaptive Sampling",
+                        isOn: engine.adaptiveSampling,
+                        help: "Traces every second pixel, then traces the rest only where neighbors differ. Smooth areas are interpolated. Needs the Verified Engine. Off again at the next launch.") { v in
+                engine.adaptiveSampling = v
+            }
+            .disabled(!engine.enabled)
+            .opacity(engine.enabled ? 1 : 0.45)
+
             Explained(help: "How near a surface a ray counts as landed in the Verified Engine, in pixels. Wider is faster, and smooths away finer detail. Saved with the scene.") {
                 CompactValueSlider(
                     title: ControlCatalog.hitDistance.name,

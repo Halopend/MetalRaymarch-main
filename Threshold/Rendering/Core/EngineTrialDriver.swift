@@ -68,6 +68,12 @@ final class EngineTrialSwitch {
     var sharesGlow = false {
         didSet { let shares = sharesGlow; Self.sharing.withLock { $0 = shares } }
     }
+    /// Adaptive Sampling: traces every second pixel each way, then the rest only where neighbours differ. Off at launch.
+    private static let sampling = Mutex(false)
+    static var adaptiveSampling: Bool { sampling.withLock { $0 } }
+    var adaptiveSampling = false {
+        didSet { let isOn = adaptiveSampling; Self.sampling.withLock { $0 = isOn } }
+    }
     var status = Status.unavailable
     /// Whether it draws the scene now.
     @MainActor var draws: Bool { (enabled || FormulaStepsMode.shared.isInScene) && status.isDrawing }
@@ -178,7 +184,7 @@ final class EngineTrialDriver {
             }
             publish(.preparing); return nil
         }
-        trial.sharesGlow = EngineTrialSwitch.sharesGlow
+        trial.sharesGlow = EngineTrialSwitch.sharesGlow; trial.adaptiveSampling = EngineTrialSwitch.adaptiveSampling
         let unread = trial.unread(settings)
         if !unread.isEmpty {
             inBackground {

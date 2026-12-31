@@ -3327,6 +3327,16 @@
         }
       }
     },
+    "Adaptive Sampling" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échantillonnage adaptatif"
+          }
+        }
+      }
+    },
     "Add" : {
       "localizations" : {
         "fr-CA" : {
@@ -37043,6 +37053,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Indicateurs tactiles"
+          }
+        }
+      }
+    },
+    "Traces every second pixel, then traces the rest only where neighbors differ. Smooth areas are interpolated. Needs the Verified Engine. Off again at the next launch." : {
+      "localizations" : {
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traces every second pixel, then traces the rest only where neighbours differ. Smooth areas are interpolated. Needs the Verified Engine. Off again at the next launch."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trace un pixel sur deux, puis les autres seulement là où les voisins diffèrent. Les zones lisses sont interpolées. Nécessite le moteur vérifié. Désactivé de nouveau au prochain lancement."
           }
         }
       }
