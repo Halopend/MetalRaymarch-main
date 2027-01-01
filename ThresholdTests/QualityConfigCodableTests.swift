@@ -181,21 +181,21 @@ struct QualityConfigCodableTests {
         #endif
     }
 
-    @Test("Vision Pro defaults: 80% render quality, Auto Quality off, 50% upscale")
+    @Test("Vision Pro defaults: 25% render quality, Auto Quality off, 50% upscale")
     func visionRenderQualityDefaults() throws {
-        #expect(QualityConfig.visionDefaultRenderQuality == 0.8)
-        #expect(QualityConfig().renderQuality == 0.8)
+        #expect(QualityConfig.visionDefaultRenderQuality == 0.25)
+        #expect(QualityConfig().renderQuality == 0.25)
         #expect(QualityConfig().adaptiveRenderQualityEnabled == false)
         #expect(QualityConfig().visionUpscaleScale == 0.5)
 
         // The live settings and the Codable fallback agree, so a settings blob
         // missing the renderQuality key decodes to the same default.
-        #expect(RenderSettings().renderQuality == 0.8)
+        #expect(RenderSettings().renderQuality == 0.25)
         let legacy = try JSONDecoder().decode(QualityConfig.self, from: Data("{}".utf8))
-        #expect(legacy.renderQuality == 0.8)
+        #expect(legacy.renderQuality == 0.25)
 
         // The governor seeds from the ceiling, so a fresh install's first
-        // frame targets the 80% ceiling.
+        // frame targets the 25% ceiling.
         var controller = AdaptiveRenderQualityController()
         let seeded = controller.update(
             smoothedFPS: 90,
@@ -204,7 +204,7 @@ struct QualityConfigCodableTests {
             now: 1.0,
             enabled: true
         )
-        #expect(abs(seeded - 0.8) < 0.0001)
+        #expect(abs(seeded - 0.25) < 0.0001)
     }
 
     @Test("first launch quality is the Low preset")
