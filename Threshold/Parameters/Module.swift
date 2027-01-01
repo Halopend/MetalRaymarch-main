@@ -157,6 +157,8 @@ extension Module {
         ModuleParam("fogIntensity", float: \.fogEffect.intensity, spec: ControlCatalog.fog),
         ModuleParam("fogHueRotateEnabled", bool: \.fogEffect.hueRotateEnabled),
         ModuleParam("fogHueRotateSpeed", float: \.fogEffect.hueRotateSpeed, spec: ControlCatalog.fogHueRotationSpeed),
+        ModuleParam("fogRangeStart", float: \.fogEffect.rangeStart),
+        ModuleParam("fogRangeEnd", float: \.fogEffect.rangeEnd),
         ModuleParam("fogColorR", float: \.fogEffect.color.x),
         ModuleParam("fogColorG", float: \.fogEffect.color.y),
         ModuleParam("fogColorB", float: \.fogEffect.color.z),

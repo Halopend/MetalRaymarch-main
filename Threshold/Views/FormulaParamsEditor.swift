@@ -169,6 +169,11 @@ struct FormulaParamsEditor: View {
         case .color(let color)?:
             EffectColorControl(title: color.title, red: value(at: color.red), green: value(at: color.green),
                                blue: value(at: color.blue))
+        case .range(let range)?:
+            if let lower = params.first(where: { $0.index == range.lower }), let upper = params.first(where: { $0.index == range.upper }) {
+                EffectRangeControl(title: range.title, lower: value(at: range.lower), upper: value(at: range.upper),
+                                   bounds: min(lower.min, upper.min)...max(lower.max, upper.max))
+            }
         case .parameter?, nil:
             EmptyView()
         }

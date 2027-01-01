@@ -72,6 +72,19 @@ struct EffectControlLayoutTests {
         #expect(!result.layout.usesTabs)
     }
 
+    /// Two parameters can be the ends of one bar.
+    @Test func rangesTakeTwoParameters() {
+        let result = layout("""
+        // @group "Depth Range" range min=0 max=1
+        // @group "Half" range min=2
+        // @param 0 "Start" default=1 min=0 max=10
+        // @param 1 "End" default=3 min=0 max=10
+        // @param 2 "Other" default=1 min=0 max=10
+        """)
+        #expect(result.diagnostics.count == 1)
+        #expect(result.layout.leading == [.range(.init(title: "Depth Range", lower: 0, upper: 1)), .parameter(2)])
+    }
+
     /// A pad can span part of its parameters' ranges.
     @Test func padsCanSpanPartOfARange() {
         let result = layout("""

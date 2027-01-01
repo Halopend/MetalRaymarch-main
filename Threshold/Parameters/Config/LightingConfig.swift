@@ -122,6 +122,7 @@ struct LightingConfig: Codable, Equatable, Sendable {
         fogEffect.hueRotateSpeed = fogEffect.hueRotateSpeed.clamped(
             to: ControlCatalog.fogHueRotationSpeed
         )
+        fogEffect.clampRange()
         gradientCycleEffect.speed = gradientCycleEffect.speed.clamped(
             to: ControlCatalog.gradientCycleSpeed
         )
