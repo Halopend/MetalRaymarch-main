@@ -143,6 +143,14 @@ waits for the graphics device to finish each one, and reports pictures a second 
 its address goes to both stacks. Its Enter VR buttons run one stack each in a headset (WebGL 2 without edge smoothing,
 to match WebGPU) and list each session when it ends.
 
+`out/vr/browsers.html` is the browser check, for any phone or computer. It draws the scenes with WebGL 2 and WebGPU,
+compares each picture with `out/vr/browsers-pictures.json`, times it at 1280 by 720, and offers the results to copy. It
+sends nothing. `node tools/check_browsers.mjs chromium firefox Safari --scenes all` runs it in browsers on this computer.
+After a change to how scenes look, or to a scene, write the pictures down again with
+`node tools/check_browsers.mjs chromium --scenes all --stack webgl2 --time 0 --keep`. The workflow "Web viewer in other
+browsers", started by hand, draws every scene in Chrome, Edge and Firefox on Windows and in Firefox on Linux. Its
+machines have no graphics card, so it shows whether the formulas build and draw correctly there, not how fast.
+
 The two stacks are kept doing the same work, so that a test compares the stacks and nothing else: the passes come
 from one `shader.js`, and the headset's pacing, sharp middle and other switches from one `xr.js`. A speed-up goes into
 both renderers in the same change. One difference cannot be closed: in VR a WebGL 2 layer has the browser's edge
