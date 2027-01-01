@@ -47,6 +47,8 @@ input[type=checkbox]:checked::after { transform: translateX(.95rem); }
 .scenes button { width: 100%; text-align: left; }
 .stops { display: grid; gap: .35rem; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } td { padding: .15rem 0; } td + td { text-align: right; }
-#note { position: fixed; right: 1rem; bottom: max(1rem, env(safe-area-inset-bottom)); max-width: 60ch; margin: 0; pointer-events: none; text-align: right; text-shadow: 0 1px 4px #000, 0 0 2px #000; }
-@media (max-width: 700px) { #panel { top: auto; bottom: .75rem; max-height: 48dvh; } #note { bottom: auto; top: 10.8rem; } }
+#note { position: fixed; right: 1rem; bottom: calc(max(.8rem, env(safe-area-inset-bottom)) + 1.4rem); max-width: 60ch; margin: 0; pointer-events: none; text-align: right; text-shadow: 0 1px 4px #000, 0 0 2px #000; }
+#speed { position: fixed; right: .75rem; bottom: max(.8rem, env(safe-area-inset-bottom)); margin: 0; pointer-events: none; font-size: .75rem; font-variant-numeric: tabular-nums; color: var(--dim); background: rgba(0, 0, 0, .5); border-radius: 6px; padding: .1rem .45rem; }
+#speed:empty { display: none; }
+@media (max-width: 700px) { #panel { top: auto; bottom: .75rem; max-height: 48dvh; } #speed { bottom: auto; top: 10.6rem; } #note { bottom: auto; top: 12rem; } }
 @media (prefers-reduced-motion: reduce) { input[type=checkbox]::after { transition: none; } }

@@ -140,7 +140,7 @@ export class Engine {
   /// - Parameter view: { eye, right, up, forward, window, viewer, metre }, as vr/motion.js gives it.
   /// - Parameter sample: 0 begins a picture. 1, 2 and on, up to SAMPLES, each add to it, which smooths its edges: for a view, a scene and a time that stand still.
   /// - Parameter isAdaptive: whether only the pixels that need it are followed. Otherwise every one is.
-  /// `waiting` is how many pictures the graphics device has yet to finish.
+  /// `waiting` is how many pictures the graphics device has yet to finish, and `finished` is called with each one's milliseconds and when it was done.
   /// - Returns: the names of the stages that ran. The others had nothing new to do.
   draw(ready, view, [width, height], { time = 0, steps = 1000, sample = 0, isAdaptive = false } = {}) {
     const { device, kept } = this, { scene } = ready, v = scene.palette, turn = (x) => x - Math.trunc(x); this.fit(width, height); device.queue.writeBuffer(this.shown, 0, new Float32Array([width, height, this.width, this.height]));
@@ -178,7 +178,7 @@ export class Engine {
     }
     render('show', this.context.getCurrentTexture().createView(), this.show, this.showing[ready.filter ? 1 : 0]);
     if (timed) { encoder.resolveQuerySet(this.queries, 0, 2 * ran.length, this.answers, 0); encoder.copyBufferToBuffer(this.answers, 0, this.read, 0, 256); }
-    device.queue.submit([encoder.finish()]); this.waiting = (this.waiting ?? 0) + 1; this.settle().finally(() => { this.waiting--; }); if (timed) this.note([...ran]); return ran;
+    device.queue.submit([encoder.finish()]); this.waiting = (this.waiting ?? 0) + 1; const begun = performance.now(); this.settle().finally(() => { const now = performance.now(); this.waiting--; this.finished?.(now - Math.max(begun, this.last ?? 0), now); this.last = now; }); if (timed) this.note([...ran]); return ran;
   }
   /// Writes a scene's own numbers where its programs read them. - Returns: them, to tell whether they changed.
   fill(which, fields, values) {
