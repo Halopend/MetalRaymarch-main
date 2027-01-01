@@ -6,11 +6,12 @@
 //
 // Each stage writes down what the next one needs (stages.js says which there are). What has not changed since the last
 // picture is kept: while the view and the shape stand still only the look runs, however slow the scene is to march.
+import { lookNumbers, named } from '../vr/look.js?v=';
 import { length, scaled, turned } from '../vr/scene-file.js?v=';
 import { translate } from '../vr/webgpu/wgsl.js?v=';
 import { VIEW_BYTES, lookOf, shapeOf, spread } from './stages.js?v=';
 
-const BLOCKS = [16, 4], GROUP = 8, LOOK_BYTES = 8 * 16 + 16 + 30 * 4 + 8;
+const BLOCKS = [16, 4], GROUP = 8;
 const SHOW = `
 struct Shown { part: vec2f, whole: vec2f }
 @group(0) @binding(0) var<uniform> shown: Shown;
@@ -57,7 +58,7 @@ fn differs(id: vec2u) -> bool {
 }
 @compute @workgroup_size(1) fn plan() { let groups = (atomicLoad(&list.count) + 63) / 64; work[0] = min(groups, 256); work[1] = (groups + 255) / 256; work[2] = 1; }`;
 /// What each stage reads and writes, by the numbers in stages.js.
-const STAGES = { clear: [0, 3, 4, 5], march: [0, 1, 3, 6, 7], nearby: [0, 1, 2, 6, 7], look: [0, 1, 2, 3, 4, 6, 7] };
+const STAGES = { clear: [0, 3, 4, 5], march: [0, 1, 3, 6, 7], nearby: [0, 1, 2, 6, 7], look: [0, 1, 2, 3, 6, 7] };
 /// Which pixels a stage works on, as stages.js reads it: every second one, every one, or those on the list.
 const PARTS = { some: 2, all: 1, rest: 0 };
 
@@ -75,12 +76,12 @@ export class Engine {
     Object.assign(this, { device, context, format, modules: new Map(), width: 0, height: 0, kept: {}, stages: [], times: null, problem: null });
     device.lost.then((why) => { if (why.reason !== 'destroyed') this.lost?.(); }); device.addEventListener('uncapturederror', (e) => { console.error(e.error); this.problem = e.error.message; });
     const uniform = (size) => device.createBuffer({ size: Math.ceil(size / 16) * 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    this.view = uniform(VIEW_BYTES); this.looks = uniform(LOOK_BYTES); this.shown = uniform(16); this.filtering = uniform(16);
+    this.view = uniform(VIEW_BYTES); this.shown = uniform(16); this.filtering = uniform(16);
     this.blocks = BLOCKS.map((block, k) => { const b = uniform(16); device.queue.writeBuffer(b, 0, new Float32Array([block, k ? BLOCKS[k - 1] : 0])); return b; });
     this.numbers = [uniform(1024), uniform(4096)];   // the formula's, and those of its surface and atmospheres
     this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     const entry = (binding, kind) => ({ binding, visibility: GPUShaderStage.COMPUTE, ...kind }), isUniform = { buffer: { type: 'uniform' } }, isRead = { buffer: { type: 'read-only-storage' } }, number = { texture: { sampleType: 'unfilterable-float' } };
-    const kinds = { clear: [isUniform, number, { storageTexture: { format: 'rg32float' } }, isUniform], march: [isUniform, { buffer: { type: 'storage' } }, number, isRead, isUniform], nearby: [isUniform, { buffer: { type: 'storage' } }, { buffer: { type: 'storage' } }, isRead, isUniform], look: [isUniform, isRead, isRead, { storageTexture: { format: 'rgba16float' } }, isUniform, isRead, isUniform] };
+    const kinds = { clear: [isUniform, number, { storageTexture: { format: 'rg32float' } }, isUniform], march: [isUniform, { buffer: { type: 'storage' } }, number, isRead, isUniform], nearby: [isUniform, { buffer: { type: 'storage' } }, { buffer: { type: 'storage' } }, isRead, isUniform], look: [isUniform, isRead, isRead, { storageTexture: { format: 'rgba16float' } }, isRead, isUniform] };
     this.own = device.createBindGroupLayout({ entries: [entry(0, isUniform)] });
     this.layouts = Object.fromEntries(Object.entries(STAGES).map(([name, at]) => [name, device.createBindGroupLayout({ entries: at.map((binding, k) => entry(binding, kinds[name][k])) })]));
     this.values = this.numbers.map((buffer) => device.createBindGroup({ layout: this.own, entries: [{ binding: 0, resource: { buffer } }] }));
@@ -130,7 +131,7 @@ export class Engine {
     const group = (name, resources) => device.createBindGroup({ layout: this.layouts[name], entries: STAGES[name].map((binding, k) => ({ binding, resource: resources[k] })) }), b = (buffer) => ({ buffer }), view = b(this.view), [far, near] = this.clear.map((t) => t.createView());
     const nothing = this.nothing ??= texture('rg32float', 1, 1, 0).createView();
     this.groups = { clear: [group('clear', [view, nothing, far, b(this.blocks[0])]), group('clear', [view, far, near, b(this.blocks[1])])], between: device.createBindGroup({ layout: this.betweenLayout, entries: [b(this.sampling), this.some.createView(), this.drawn.createView(), b(this.list), b(this.work)].map((resource, binding) => ({ binding, resource })) }) };
-    for (const [name, step] of Object.entries(this.parts)) { const which = [b(this.list), b(step)], into = (name === 'some' ? this.some : this.drawn).createView(); this.groups[name] = { march: group('march', [view, b(this.landings), near, ...which]), nearby: group('nearby', [view, b(this.landings), b(this.around), ...which]), look: group('look', [view, b(this.landings), b(this.around), into, b(this.looks), ...which]) }; }
+    for (const [name, step] of Object.entries(this.parts)) { const which = [b(this.list), b(step)], into = (name === 'some' ? this.some : this.drawn).createView(); this.groups[name] = { march: group('march', [view, b(this.landings), near, ...which]), nearby: group('nearby', [view, b(this.landings), b(this.around), ...which]), look: group('look', [view, b(this.landings), b(this.around), into, ...which]) }; }
     const showing = (picture) => device.createBindGroup({ layout: this.show.getBindGroupLayout(0), entries: [{ binding: 0, resource: b(this.shown) }, { binding: 1, resource: picture.createView() }, { binding: 2, resource: this.sampler }] });
     this.gathering = device.createBindGroup({ layout: this.gather.getBindGroupLayout(0), entries: [{ binding: 0, resource: this.drawn.createView() }] }); this.showing = [showing(this.smooth), showing(this.filtered)]; this.filterGroup = null; device.queue.writeBuffer(this.shown, 0, new Float32Array([width, height, width, height]));
   }
@@ -147,11 +148,8 @@ export class Engine {
     const shape = [...view.eye, 0, ...view.right, 0, ...view.up, 0, ...view.forward, 0, ...window, ...view.viewer, 0, radius, c?.squareness ?? 0, fade, c?.strength ?? 0], lights = [...scaled(light, 1 / strong), strong, ...v.spot, 0];
     const rest = [width, height, scene.far * Math.max(m, 1), reach * reach], counts = [steps, scene.hitSize, scene.countedSteps, scene.nearnessFade, scene.size, scene.nearnessClear];
     const knobs = this.fill(0, ready.shape.fields, spread('knob', scene.parameters)), air = scene.atmospheres.map((a, k) => spread(`air${'abcdefgh'[k]}`, a.values));
-    this.fill(1, ready.look.fields, Object.assign({}, scene.surface ? spread('skin', scene.surface.values) : {}, ...air));
-    const hue = turn(v.hueSpeed * time) * 2 * Math.PI, pulse = v.pulseAmount > 0 ? 1 + 0.5 * v.pulseAmount * Math.sin(2 * Math.PI * v.pulseRate * time) : 1, stops = Array.from({ length: 8 }, (_, k) => v.stops[k] ?? [0, 0, 0, 1]).flat();
-    device.queue.writeBuffer(this.looks, 0, new Float32Array([...stops, ...v.bloom, 0, Math.cos(hue), Math.sin(hue), ...(view.lean ?? [0, 0]), window[2] / 2, window[3] / 2, v.stops.length, v.mapping, v.loops ? 1 : 0, v.smoothing, v.mix, v.repeats, turn(v.offset + v.cycling * time), v.corners,
-      v.sunStrength, 0.25 * v.spotStrength, Math.min(Math.max(v.spotWarmth, -1), 1), v.shininess, v.hueAmount, v.saturation * pulse, v.contrast, v.bloomStrength, v.bloomPassing, v.highlights, v.vibrance, v.shadows, v.curve, v.vignette, v.tonemap, v.gamma]));
-
+    const hue = turn(v.hueSpeed * time) * 2 * Math.PI, look = Object.fromEntries(Object.entries(lookNumbers(scene)).map(([name, x]) => [named(name), x]));
+    this.fill(1, ready.look.fields, Object.assign(look, { kStops: v.stops.flat(), hue: [Math.cos(hue), Math.sin(hue)], lean: view.lean ?? [0, 0], span: [window[2] / 2, window[3] / 2], turned: turn(v.offset + v.cycling * time) }, scene.surface && spread('skin', scene.surface.values), ...air));
     const marched = `${shape} ${rest} ${counts} ${knobs}`, isMarched = kept.shape === ready.shape && kept.marched === marched, isNear = isMarched && kept.lights === `${lights}`;
     Object.assign(kept, { shape: ready.shape, marched, lights: `${lights}` });
     // Each view has a number, and each view with its lights, by which a pixel tells whether it was followed for this one.
@@ -182,7 +180,7 @@ export class Engine {
   }
   /// Writes a scene's own numbers where its programs read them. - Returns: them, to tell whether they changed.
   fill(which, fields, values) {
-    const data = new Float32Array((which ? 4096 : 1024) / 4); for (const [name, four] of Object.entries(values)) if (fields[name]) data.set(four, fields[name].offset / 4);
+    const data = new Float32Array((which ? 4096 : 1024) / 4); for (const [name, x] of Object.entries(values)) if (fields[name]) data.set([x].flat(), fields[name].offset / 4);
     this.device.queue.writeBuffer(this.numbers[which], 0, data); return which ? '' : data.slice(0, 16).join();
   }
   /// How long each stage took on the graphics device, in `times`, by name. Only while `isTiming`. A drawing pass may begin before the one before it has ended, and is counted from that end.

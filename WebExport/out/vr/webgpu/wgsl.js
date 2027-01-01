@@ -25,7 +25,7 @@ export async function translate(glsl) {
   let source = glsl.replace(/^#version 300 es/, '').replace(/\bprecision\s+\w+\s+\w+\s*;/g, '');
   source = source.replace(/\buniform\s+(float|int|uint|i?vec[234])\s+([^;]+);/g, (whole, kind, names) => {
     const [align, size] = SIZES[kind] ?? []; if (!align) throw new Error(`The translator has no room for a loose ${kind}.`);
-    for (const name of names.split(',').map((n) => n.trim())) { offset = Math.ceil(offset / align) * align; fields[name] = { offset, kind }; offset += size; }
+    for (const one of names.split(',')) { const [, name, many] = /^\s*(\w+)(?:\[(\d+)\])?\s*$/.exec(one); if (many && kind !== 'vec4') throw new Error(`The translator has no room for a list of ${kind}.`); offset = Math.ceil(offset / align) * align; fields[name] = { offset, kind }; offset += size * (many ?? 1); }
     lines.push(`${kind} ${names};`); return '';
   });
   source = source.replace(/\buniform\s+sampler2D\s+(\w+)\s*;/g, (whole, name) => {
