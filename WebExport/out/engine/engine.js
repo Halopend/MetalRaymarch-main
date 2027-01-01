@@ -11,7 +11,7 @@ import { length, scaled, turned } from '../vr/scene-file.js?v=';
 import { translate } from '../vr/webgpu/wgsl.js?v=';
 import { VIEW_BYTES, lookOf, shapeOf, spread } from './stages.js?v=';
 
-const BLOCKS = [16, 4], GROUP = 8;
+const BLOCKS = [16, 4], GROUP = 8, ROOM = 256;
 const SHOW = `
 struct Shown { part: vec2f, whole: vec2f }
 @group(0) @binding(0) var<uniform> shown: Shown;
@@ -44,7 +44,7 @@ struct List { count: atomic<u32>, at: array<u32> }
 var<workgroup> marked: array<u32, 64>; var<workgroup> begin: u32;
 fn differs(id: vec2u) -> bool {
   let a = id / 2; let b = a + 1; let odd = id & vec2u(1); let c = textureLoad(some, a, 0); if (all(odd == vec2u(0))) { textureStore(drawn, id, c); return false; }
-  if (any(b >= textureDimensions(some))) { return true; }
+  if (any(vec2f(2 * b) >= shown.xy)) { return true; }
   let r = textureLoad(some, vec2u(b.x, a.y), 0); let u = textureLoad(some, vec2u(a.x, b.y), 0); let d = textureLoad(some, b, 0);
   let apart = sqrt(max(max(c.rgb, r.rgb), max(u.rgb, d.rgb))) - sqrt(min(min(c.rgb, r.rgb), min(u.rgb, d.rgb))); let near = min(min(c.a, r.a), min(u.a, d.a)); let far = max(max(c.a, r.a), max(u.a, d.a));
   if (max(apart.r, max(apart.g, apart.b)) > shown.z || (far > 0 && (near <= 0 || far > 1.05 * near))) { return true; }
@@ -121,9 +121,9 @@ export class Engine {
     made.catch(() => this.modules.delete(glsl)); this.modules.set(glsl, made); return made;
   }
 
-  /// Makes room for a picture of exactly this size.
+  /// Makes room for a picture of at least this size. Room that was made is kept: making it anew at each step of a window or of the resolution was a stutter.
   fit(width, height) {
-    if (width === this.width && height === this.height) return; const { device } = this; this.width = width; this.height = height; this.kept = {};
+    if (width <= this.width && height <= this.height) return; const { device } = this; [width, height] = [[width, this.width], [height, this.height]].map(([now, before]) => Math.max(Math.ceil(now / ROOM) * ROOM, before)); this.width = width; this.height = height; this.kept = {};
     for (const old of [this.landings, this.around, ...(this.clear ?? []), this.some, this.list, this.drawn, this.smooth, this.filtered]) old?.destroy();
     const buffer = (bytes) => device.createBuffer({ size: width * height * bytes, usage: GPUBufferUsage.STORAGE }), texture = (format, w, h, usage) => device.createTexture({ format, size: [w, h], usage: GPUTextureUsage.TEXTURE_BINDING | usage });
     this.landings = buffer(16); this.list = device.createBuffer({ size: 4 * (width * height + 1), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }); this.some = texture('rgba16float', Math.ceil(width / 2), Math.ceil(height / 2), GPUTextureUsage.STORAGE_BINDING); this.around = buffer(32); this.clear = BLOCKS.map((b) => texture('rg32float', Math.ceil(width / b), Math.ceil(height / b), GPUTextureUsage.STORAGE_BINDING));
@@ -133,16 +133,17 @@ export class Engine {
     this.groups = { clear: [group('clear', [view, nothing, far, b(this.blocks[0])]), group('clear', [view, far, near, b(this.blocks[1])])], between: device.createBindGroup({ layout: this.betweenLayout, entries: [b(this.sampling), this.some.createView(), this.drawn.createView(), b(this.list), b(this.work)].map((resource, binding) => ({ binding, resource })) }) };
     for (const [name, step] of Object.entries(this.parts)) { const which = [b(this.list), b(step)], into = (name === 'some' ? this.some : this.drawn).createView(); this.groups[name] = { march: group('march', [view, b(this.landings), near, ...which]), nearby: group('nearby', [view, b(this.landings), b(this.around), ...which]), look: group('look', [view, b(this.landings), b(this.around), into, ...which]) }; }
     const showing = (picture) => device.createBindGroup({ layout: this.show.getBindGroupLayout(0), entries: [{ binding: 0, resource: b(this.shown) }, { binding: 1, resource: picture.createView() }, { binding: 2, resource: this.sampler }] });
-    this.gathering = device.createBindGroup({ layout: this.gather.getBindGroupLayout(0), entries: [{ binding: 0, resource: this.drawn.createView() }] }); this.showing = [showing(this.smooth), showing(this.filtered)]; this.filterGroup = null; device.queue.writeBuffer(this.shown, 0, new Float32Array([width, height, width, height]));
+    this.gathering = device.createBindGroup({ layout: this.gather.getBindGroupLayout(0), entries: [{ binding: 0, resource: this.drawn.createView() }] }); this.showing = [showing(this.smooth), showing(this.filtered)]; this.filterGroup = null;
   }
 
   /// Draws a scene and shows it on the canvas.
   /// - Parameter view: { eye, right, up, forward, window, viewer, metre }, as vr/motion.js gives it.
   /// - Parameter sample: 0 begins a picture. 1, 2 and on, up to SAMPLES, each add to it, which smooths its edges: for a view, a scene and a time that stand still.
   /// - Parameter isAdaptive: whether only the pixels that need it are followed. Otherwise every one is.
+  /// `waiting` is how many pictures the graphics device has yet to finish.
   /// - Returns: the names of the stages that ran. The others had nothing new to do.
   draw(ready, view, [width, height], { time = 0, steps = 1000, sample = 0, isAdaptive = false } = {}) {
-    const { device, kept } = this, { scene } = ready, v = scene.palette, turn = (x) => x - Math.trunc(x); this.fit(width, height);
+    const { device, kept } = this, { scene } = ready, v = scene.palette, turn = (x) => x - Math.trunc(x); this.fit(width, height); device.queue.writeBuffer(this.shown, 0, new Float32Array([width, height, this.width, this.height]));
     const c = scene.clearing, m = view.metre, radius = c ? c.radius * m : 0, fade = c ? Math.max(c.fade * m, 1e-4) : 0, reach = radius * (c?.squareness > 0 ? Math.sqrt(3) : 1) + 2 * fade;
     const light = scene.surface?.file.sun ? turned(scene.rotation, scene.surface.file.sun) : v.sun, strong = length(light) || 1, [left, low, wide, high] = view.window, window = sample ? [left + (halton(sample, 2) - 0.5) * wide / width, low + (halton(sample, 3) - 0.5) * high / height, wide, high] : view.window;
     const shape = [...view.eye, 0, ...view.right, 0, ...view.up, 0, ...view.forward, 0, ...window, ...view.viewer, 0, radius, c?.squareness ?? 0, fade, c?.strength ?? 0], lights = [...scaled(light, 1 / strong), strong, ...v.spot, 0];
@@ -169,15 +170,15 @@ export class Engine {
       const pass = encoder.beginComputePass(stamps()); ran.push('between'); pass.setBindGroup(0, this.groups.between); pass.setPipeline(this.between); pass.dispatchWorkgroups(spread8(width), spread8(height)); pass.setPipeline(this.plan); pass.dispatchWorkgroups(1); pass.end();
       follow('rest');
     }
-    const render = (name, view, pipeline, group, share = 1) => { const pass = encoder.beginRenderPass({ colorAttachments: [{ view, loadOp: share < 1 ? 'load' : 'clear', storeOp: 'store' }], ...stamps() }); ran.push(name); pass.setBlendConstant([share, share, share, share]); pass.setPipeline(pipeline); pass.setBindGroup(0, group); pass.draw(3); pass.end(); };
+    const render = (name, view, pipeline, group, share = 1) => { const pass = encoder.beginRenderPass({ colorAttachments: [{ view, loadOp: share < 1 ? 'load' : 'clear', storeOp: 'store' }], ...stamps() }); ran.push(name); pass.setBlendConstant([share, share, share, share]); pass.setPipeline(pipeline); pass.setBindGroup(0, group); if (name !== 'show') pass.setViewport(0, 0, width, height, 0, 1); pass.draw(3); pass.end(); };
     render('gather', this.smooth.createView(), this.gather, this.gathering, 1 / (sample + 1));
     if (ready.filter) {
-      const { fields, pipeline } = ready.filter, data = new Float32Array(4); data.set([width, height], fields.size.offset / 4); if (fields.whole) data.set([width, height], fields.whole.offset / 4); device.queue.writeBuffer(this.filtering, 0, data);
+      const { fields, pipeline } = ready.filter, data = new Float32Array(4); data.set([width, height], fields.size.offset / 4); if (fields.whole) data.set([this.width, this.height], fields.whole.offset / 4); device.queue.writeBuffer(this.filtering, 0, data);
       this.filterGroup ??= device.createBindGroup({ layout: this.filterLayout, entries: [{ binding: 0, resource: { buffer: this.filtering } }, { binding: 1, resource: this.smooth.createView() }, { binding: 2, resource: this.sampler }] }); render('filter', this.filtered.createView(), pipeline, this.filterGroup);
     }
     render('show', this.context.getCurrentTexture().createView(), this.show, this.showing[ready.filter ? 1 : 0]);
     if (timed) { encoder.resolveQuerySet(this.queries, 0, 2 * ran.length, this.answers, 0); encoder.copyBufferToBuffer(this.answers, 0, this.read, 0, 256); }
-    device.queue.submit([encoder.finish()]); if (timed) this.note([...ran]); return ran;
+    device.queue.submit([encoder.finish()]); this.waiting = (this.waiting ?? 0) + 1; this.settle().finally(() => { this.waiting--; }); if (timed) this.note([...ran]); return ran;
   }
   /// Writes a scene's own numbers where its programs read them. - Returns: them, to tell whether they changed.
   fill(which, fields, values) {
