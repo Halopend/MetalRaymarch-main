@@ -175,6 +175,10 @@ Over 42 heavier scenes it took 0.71 times as long as following every pixel (M1 P
 The small readout in the corner says how many pictures a second were finished, the time one took the graphics device, and its size,
 which a drag lowers to keep the rate. A picture at rest is not drawn again, so then it says the time and size of a full one.
 
+Where the browser can show WebGPU in VR (`XRGPUBinding`, and a headset that takes an immersive session: Safari on visionOS 26.2 and later),
+the page has an Enter VR button and loads `headset.js`. Elsewhere neither is there. The session, the hands and the menu are the
+viewer's, and each eye is drawn by this engine, as while the view moves. Tried only with a pretend headset so far.
+
 The colours, the light and the grading are written once, in `vr/look.js`, for the viewer and for this engine. The viewer writes the
 numbers into its shader, and the engine reads them from a buffer.
 
