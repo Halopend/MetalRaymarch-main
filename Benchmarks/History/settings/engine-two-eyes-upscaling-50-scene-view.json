@@ -1,0 +1,11 @@
+{
+  "what": "The engine with the enlarging, no app, both eyes at the size Render Quality 25% gives on Vision Pro",
+  "size": "1728x1664",
+  "eyes": 2,
+  "upscaling": 0.5,
+  "view": "saved with the scene",
+  "engine": "Verified Engine",
+  "sharesGlow": false,
+  "renderQuality": 0.25,
+  "time": "GPU time for both eyes, median of 11 frames, taken in turn with the other ways"
+}

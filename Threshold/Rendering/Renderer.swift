@@ -1077,6 +1077,8 @@ actor Renderer {
         // are left out. The menu and the portal still follow.
         let drawnByEngine = encodeEngineTrial(settings: settingsSnapshot, sceneGeneration: evaluatedFrame.sceneGeneration, drawable: drawable, upscale: upscaleFrame,
                                               colorOverride: convolutionSource, commandBuffer: commandBuffer)
+        let tracesEdges = drawnByEngine && engineTrial.driver.tracedEdges
+        engineTrial.tracesEdges = tracesEdges
         // The landing draws the edge outline on the display's pixels unless
         // the physical-pixel pass has it. The scene then leaves it out, which
         // is settled here, before the uniforms are read for baking.
@@ -1152,7 +1154,7 @@ actor Renderer {
         if drawnByEngine {
             if let upscaleFrame, foveatedUpscale.land(upscaleFrame, commandBuffer: commandBuffer,
                                                       clearColor: renderPass.colorAttachments[0].clearColor,
-                                                      clearDepth: 0) == .landed {
+                                                      clearDepth: 0, tracedEdges: tracesEdges) == .landed {
                 drawnPath = upscaleFrame.plan.path
             }
         } else if let upscaleFrame {
@@ -1236,7 +1238,8 @@ actor Renderer {
         // path's costs, and again when this frame's GPU time arrives (see
         // recordFramePerf), which drops the old path's frames still in flight.
         let upscaleReport = foveatedUpscale.finishFrame(drawn: drawnPath)
-        frameBreakdown.upscalePath = upscaleReport.path.rawValue
+        let upscalePath = tracesEdges && upscaleReport.path != .direct ? "Traced Edges" : upscaleReport.path.rawValue
+        frameBreakdown.upscalePath = upscalePath
         frameBreakdown.upscaleInputWidth = upscaleReport.inputSize?.width
         frameBreakdown.upscaleInputHeight = upscaleReport.inputSize?.height
         frameBreakdown.upscaleTransient = upscaleReport.transient
@@ -1251,7 +1254,7 @@ actor Renderer {
             frameBreakdown.upscaleCostModelReset = true
             adaptiveRenderQuality.resetCostModel()
         }
-        publishUpscalerPath(upscaleReport.path.rawValue)
+        publishUpscalerPath(upscalePath)
 
         if !prepared.stack.isEmpty {
             if !encodeFilterStack(commandBuffer: commandBuffer, drawable: drawable,

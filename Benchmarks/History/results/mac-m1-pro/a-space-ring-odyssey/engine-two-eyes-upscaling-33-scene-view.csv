@@ -1,0 +1,2 @@
+date,session,commit,engine,change,ms,low,high,runs,scene_file,note
+2027-01-01,2027-01-01-vision-upscaling,1269d4b7,174704f7,Edges traced on a 41% grid and enlarged along them,3.34,3.18,3.43,11,4a03da46,Same commit for both ways

@@ -118,6 +118,9 @@ enum FoveatedUpscaleLanding {
     ///     low-resolution image, never from the scaler, which writes 1.
     ///   - edge: the scene's edge outline (ViewportBlitParams.edge) when this
     ///     pass draws it; the scene must then leave it out.
+    ///   - tracedEdges: the low-resolution image is the Verified Engine's,
+    ///     with rays of their own at its edges. This pass then enlarges it
+    ///     itself, whatever the plan's path, and the scalers are not needed.
     ///
     /// Returns false, having encoded nothing, when the plan and entry do not
     /// describe this eye.
@@ -125,17 +128,17 @@ enum FoveatedUpscaleLanding {
                        depthState: MTLDepthStencilState, plan: FoveatedUpscale.FramePlan,
                        entry: StereoSpatialUpscaler.Entry, eye: Int, destination: Destination,
                        clearColor: MTLClearColor, clearDepth: Double = 1.0,
-                       edge: SIMD4<Float> = .zero) -> Bool {
+                       edge: SIMD4<Float> = .zero, tracedEdges: Bool = false) -> Bool {
         guard canEncode(plan: plan, entry: entry, eye: eye, destination: destination) else { return false }
         let eyePlan = plan.eyes[eye]
         let region = eyePlan.landingRegion
-        let output = spatialOutput(plan: plan, entry: entry)
+        let output = tracedEdges ? nil : spatialOutput(plan: plan, entry: entry)
 
         let factor = plan.factor
         var params = FoveatedUpscaleLandingParams(
             factor: SIMD2(Float(factor.x), Float(factor.y)),
             contentSize: SIMD2(Float(eyePlan.contentSize.width), Float(eyePlan.contentSize.height)),
-            eye: UInt32(eye), spatial: output == nil ? 0 : 1,
+            eye: UInt32(eye), spatial: tracedEdges ? 2 : output == nil ? 0 : 1,
             colorEncoding: FoveatedUpscale.colorEncoding(for: entry.key.colorFormat).rawValue,
             edge: edge)
 

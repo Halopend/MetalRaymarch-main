@@ -528,6 +528,62 @@ struct FoveatedUpscaleFrameTests {
         }
     }
 
+    @Test("The grid for traced edges is finer than its Upscaling step, rises with it, and leaves Off alone")
+    func engineGrid() {
+        #expect(FoveatedUpscale.engineGrid(1) == 1 && FoveatedUpscale.engages(FoveatedUpscale.engineGrid(QualityConfig.visionUpscaleScale75)))
+        let grids = QualityConfig.visionUpscaleScaleOptions.reversed().map { FoveatedUpscale.engineGrid($0) }
+        #expect(grids == grids.sorted() && zip(grids, QualityConfig.visionUpscaleScaleOptions.reversed()).dropLast().allSatisfy { $0 > $1 })
+        for step in stride(from: Float(0.2), through: 1, by: 0.01) { #expect((step...1).contains(FoveatedUpscale.engineGrid(step)), "\(step)") }
+    }
+
+    /// Through the headset's own steps, at the default Upscaling. What it was before: half the rows and columns, one ray each.
+    @Test("An upscaled Verified Engine frame is much nearer the full one than one ray for every small pixel", arguments: ["Dancing Math", "Forward", "Mandala"], FoveatedUpscaleTests.formats)
+    func engineFillsEdges(name: String, format: MTLPixelFormat) async throws {
+        let saved = try await MainActor.run { try #require(PresetManager.bundledPresetsForBenchmark().first { $0.name == name }).resolved(in: EffectCatalog.current(library: [])).scene }
+        guard let rig = try await FoveatedUpscaleTests.Rig(format: format, configure: { saved.apply(to: $0, includePerformance: false, resetEnvironment: true) }) else { return }
+        let eyes = rig.scene.eyes(head: SIMD3(0.2, 0.3, 2), yaw: 0.12), u = [eyes.uniforms.0, eyes.uniforms.1], map = try rig.map(quality: 1)
+        let trials = EngineTrialDriver(), clear = rig.clear(passthrough: false), step = QualityConfig.visionDefaultUpscaleScale; trials.announce = { _ in }
+        func picture(grid: Float, upscaling: Float) async throws -> [FoveatedUpscaleTests.EyeImage] {
+            trials.tracesEdges = upscaling < 1; trials.drawnShare = upscaling < 1 ? grid : 1
+            let deadline = Date().addingTimeInterval(60); var trial: EngineTrial?
+            while trial == nil { if let made = trials.prepare(for: rig.scene.settings, u[0], device: rig.device), trials.shaderStatus == ShaderStatus(level: .ready) { trial = made; break }
+                try #require(Date() < deadline, "\(trials.shaderStatus)"); try await Task.sleep(nanoseconds: 5_000_000) }
+            let engine = try #require(trial), drawable = try rig.drawable(), inputs = Self.inputs(rig, maps: [map], scale: grid), viewer = SIMD3<Float>(0.2, 0.3, 2)
+            guard FoveatedUpscale.engages(grid) else {
+                let views = (0..<2).map { k in EyeView(sceneFromEye: u[k].inverseModelViewMatrix, projection: u[k].projectionMatrix, width: inputs.eyes[k].physicalSize.width, height: inputs.eyes[k].physicalSize.height, viewer: viewer, rates: map, layer: k, far: u[k].maxViewDistance) }
+                try await rig.scene.run { command in
+                    try engine.encode(views, to: command)
+                    for k in 0..<2 {
+                        let pass = MTLRenderPassDescriptor(); pass.colorAttachments[0].texture = drawable.color; pass.colorAttachments[0].slice = k; pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store
+                        pass.depthAttachment.texture = drawable.depth; pass.depthAttachment.slice = k; pass.depthAttachment.loadAction = .clear; pass.depthAttachment.clearDepth = 0; pass.depthAttachment.storeAction = .store
+                        try EngineTrial.show(eye: k, views[k], in: pass, with: engine.renderer, to: command)
+                    }
+                }
+                return try await rig.read(drawable, inputs: inputs)
+            }
+            let driver = FoveatedUpscaleDriver(device: rig.device, slotCount: 2); Self.installLanding(rig, on: driver)
+            _ = driver.prepare(inputs: inputs, slot: 0, matrices: Self.matrices(eyes), destinations: nil); try await Self.waitForEntry(driver)
+            let frame = try #require(driver.prepare(inputs: inputs, slot: 0, matrices: Self.matrices(eyes), destinations: FoveatedUpscale.landingDestinations(inputs: inputs, colorTextures: [drawable.color], depthTextures: [drawable.depth], colorOverride: nil)))
+            #expect(frame.plan.path == .spatial && trials.tracedEdges == (upscaling < 1))
+            let views = (0..<2).map { EngineTrial.view(frame, eye: $0, sceneFromEye: u[$0].inverseModelViewMatrix, projection: u[$0].projectionMatrix, viewer: viewer, far: u[$0].maxViewDistance) }
+            var landed = FoveatedUpscaleDriver.Encoded.nothing
+            try await rig.scene.run { command in
+                try engine.encode(views, to: command)
+                for k in 0..<2 { try EngineTrial.show(eye: k, views[k], in: frame, clear: clear, with: engine.renderer, to: command) }
+                landed = driver.land(frame, commandBuffer: command, clearColor: clear, clearDepth: 0, tracedEdges: trials.tracedEdges)
+            }
+            #expect(landed == .landed); return try await rig.read(drawable, inputs: inputs)
+        }
+        let full = try await picture(grid: 1, upscaling: 1), before = try await picture(grid: step, upscaling: 1), now = try await picture(grid: FoveatedUpscale.engineGrid(step), upscaling: step)
+        func error(_ a: [SIMD4<Float>], _ b: [SIMD4<Float>]) -> Double { zip(a, b).reduce(0) { $0 + Double(simd_reduce_max(abs($1.0 - $1.1))) } / Double(a.count) }
+        for k in 0..<2 {
+            let was = error(before[k].color.pixels, full[k].color.pixels), error = error(now[k].color.pixels, full[k].color.pixels)
+            print("Verified Engine at Upscaling \(step), \(name) [\(FoveatedUpscaleTests.name(format))], eye \(k): error \(was) before, \(error) now")
+            #expect(Set(full[k].color.pixels.map(\.x)).count > 20 && error < 0.75 * was, "eye \(k): \(was) \(error)")
+            #expect(now[k].color.pixels.allSatisfy { $0.w == 1 } && now[k].depth.allSatisfy { $0 > 0 }, "eye \(k) has pixels nobody drew")
+        }
+    }
+
     @Test("A landing pipeline that failed to build holds no entries: the pool is dropped and not refilled until a pipeline is installed")
     func landingFailureDropsThePool() async throws {
         guard let rig = try await FoveatedUpscaleTests.rig(.rgba16Float) else { return }

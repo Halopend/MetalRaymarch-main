@@ -18,12 +18,15 @@ import Foundation
         let fog = atmospheres.first { $0.id == SceneFile.fogID }!.atmosphere(), glow = atmospheres.first { $0.id == SceneFile.glowID }!.atmosphere()
         let cel = surfaces.first { $0.name == "Cel Shading" }!.surface()
         var sources = Set<String>()
+        // Vision Pro draws with Upscaling unless it is switched off, and then traces edges, see EngineTrial.choose.
+        var edges = Renderer.Options(); edges.adaptiveSampling = true; edges.sharesQueue = true; edges.overlaps = true
+        let options = CommandLine.arguments.contains("upscaled") ? [Renderer.Options(), edges] : [Renderer.Options()]
         /// As the app draws every scene: with a clearing, a palette and the fog, whether they show or not.
         func add(_ scene: Scene) {
             var scene = scene; scene.clearing = Clearing(radius: 1)
             if scene.palette == nil { scene.palette = Palette() }
             if scene.atmospheres.first?.function != fog.function { scene.atmospheres.insert(fog, at: 0) }
-            sources.formUnion(Renderer.sources(for: scene))
+            for o in options { sources.formUnion(Renderer.sources(for: scene, options: o)) }
         }
         /// By itself, without and with a glow: the two programs it has before anything else changes its shape.
         func add(_ formula: Formula) {
@@ -41,7 +44,7 @@ import Foundation
             for air in [[]] + more {
                 for halo in [[], [glow]] {
                     var scene = Scene(nodes: [Node(.solid(Solid(.cube)))]); scene.palette = Palette(); scene.surface = surface; scene.atmospheres = [fog] + halo + air
-                    sources.insert(Renderer.sources(for: scene)[2])
+                    for o in options { sources.insert(Renderer.sources(for: scene, options: o)[2]) }
                 }
             }
         }

@@ -48,6 +48,11 @@ final class EngineTrial: @unchecked Sendable {
     private(set) var shaderStatus = ShaderStatus()
     /// See EngineTrialSwitch.
     var sharesGlow = false, adaptiveSampling = false, wavefront = false
+    /// With Upscaling on a headset: traces edges with rays of their own and interpolates between the others. `drawnShare` is the fraction
+    /// of the display's rows and columns that the frame has.
+    var tracesEdges = false, drawnShare: Float = 1
+    /// Whether the chosen program does that. Until it is built, one that traces every pixel draws. So does one for a shape that follows the eye.
+    var tracedEdges: Bool { tracesEdges && chosen?.isWavefront == true }
     /// Whether a second program is made with the number of passes in it. Not worth its compile for a single picture.
     var fixesPasses = true
     /// A scene's formula stopped partway, in place of the whole one. Set by whoever shows one, see FormulaStepping.
@@ -143,6 +148,13 @@ final class EngineTrial: @unchecked Sendable {
         // Zoom to Surface puts the eye among the shape's values, and a Bake holds only while they stay the same: it is not taken.
         if case .formula(let shape) = scene.nodes.first?.content, shape.eyeValues != nil { baked = nil }
         options.sharesPassing = sharesGlow; options.adaptiveSampling = adaptiveSampling; options.sharesQueue = wavefront; options.startsCoarse = wavefront; options.hitSize = settings.hitDistance; options.countedSteps = Int(u?.maxRaySteps ?? 100)
+        // Thin shapes are looked for with Upscaling only: Adaptive Sampling by itself keeps its picture and its speed.
+        options.seeksThinShapes = tracesEdges
+        if tracesEdges {
+            options.adaptiveSampling = true; options.sharesQueue = true; options.overlaps = true; options.agreesWithin = 48
+            // Hit Distance stays a distance in the display's pixels. In the larger ones of a small picture every surface would swell.
+            options.hitSize *= drawnShare
+        }
         // The number of passes is written into the program, which is faster. Music or an animation that moves it would compile at every change.
         // So would Zoom to Surface, which adds to it nearer the eye: the engine then never writes it in.
         options.fixesPasses = fixesPasses && settings.bakedIterations != nil && !(settings.shaderParameterDrivers.playing && settings.shaderParameterDrivers.keyframeChannels.contains(.iterations))
@@ -155,6 +167,10 @@ final class EngineTrial: @unchecked Sendable {
         if chosen != nil { if u != nil { last = scene; lastFractal = Self.fractal(settings); bake(scene, options, build: build) }; return true }
         build(scene, options)
         shaderStatus = ShaderStatus(level: .compiling, isBuilding: true)
+        if tracesEdges {   // the one that draws every pixel comes with the app
+            var whole = options; whole.adaptiveSampling = false; whole.sharesQueue = false; whole.startsCoarse = false; whole.overlaps = false; chosen = try renderer.ready(scene, options: whole)
+            if chosen != nil { if u != nil { last = scene; lastFractal = Self.fractal(settings) }; return true }
+        }
         // Until the program for Adaptive Sampling is built, the one that draws every pixel goes on.
         if options.adaptiveSampling {
             var whole = options; whole.adaptiveSampling = false; chosen = try renderer.ready(scene, options: whole)
