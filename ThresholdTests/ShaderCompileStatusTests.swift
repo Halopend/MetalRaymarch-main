@@ -226,3 +226,15 @@ func verifiedEngineAtLaunch() {
     #expect(!EngineTrialSwitch.atLaunch(environment: ["THRESHOLD_BENCHMARK": "1"], saved: true))
     #expect(!EngineTrialSwitch.atLaunch(environment: ["XCTestConfigurationFilePath": "x"], saved: true))
 }
+
+@Test("Adaptive Sampling starts off and keeps the choice, and a test or benchmark neither reads nor changes it")
+func adaptiveSamplingIsRemembered() throws {
+    let name = "AdaptiveSampling-\(UUID().uuidString)", store = try #require(UserDefaults(suiteName: name)); defer { store.removePersistentDomain(forName: name) }
+    #expect(!EngineTrialSwitch.samplesAtLaunch(environment: [:], store: store))
+    EngineTrialSwitch.keepSampling(true, environment: [:], store: store); #expect(EngineTrialSwitch.samplesAtLaunch(environment: [:], store: store))
+    for run in [["XCTestConfigurationFilePath": "x"], ["THRESHOLD_BENCHMARK": "1"]] {
+        #expect(!EngineTrialSwitch.samplesAtLaunch(environment: run, store: store))
+        EngineTrialSwitch.keepSampling(false, environment: run, store: store); #expect(EngineTrialSwitch.samplesAtLaunch(environment: [:], store: store))
+    }
+    EngineTrialSwitch.keepSampling(false, environment: [:], store: store); #expect(!EngineTrialSwitch.samplesAtLaunch(environment: [:], store: store))
+}

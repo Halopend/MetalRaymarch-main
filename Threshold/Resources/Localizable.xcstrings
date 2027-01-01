@@ -3052,26 +3052,6 @@
         }
       }
     },
-    "A trial for the Verified Engine. In scenes with Glow or Bloom, nearby rays start together, which draws the scene faster. The glow can differ a little. Scenes with Iteration Glow stay as they are. Off again at the next launch." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un essai pour le moteur vérifié. Dans les scènes avec Lueur ou Halo lumineux, les rayons voisins partent ensemble, ce qui dessine la scène plus vite. La lueur peut différer un peu. Les scènes avec Lueur d’itération restent telles quelles. Désactivé de nouveau au prochain lancement."
-          }
-        }
-      }
-    },
-    "A trial. Draws a scene with the new engine when it supports everything in it. The platform and Hand Attraction are left out. The Standard Engine draws every other scene." : {
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un essai. Dessine une scène avec le nouveau moteur quand il prend en charge tout ce qu’elle contient. La plateforme et l’attraction des mains sont omises. Le moteur standard dessine toutes les autres scènes."
-          }
-        }
-      }
-    },
     "A versioned JSON container for a standalone custom Metal formula or effect. It carries the Metal source and formula metadata so it can be imported and reused in Threshold." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3302,6 +3282,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La qualité adaptative compense"
+          }
+        }
+      }
+    },
+    "Adaptive Sampling" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échantillonnage adaptatif"
           }
         }
       }
@@ -12134,6 +12124,16 @@
         }
       }
     },
+    "Draws a scene with the new engine when it supports everything in it. The platform and Hand Attraction are left out. The Standard Engine draws every other scene." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dessine une scène avec le nouveau moteur quand il prend en charge tout ce qu’elle contient. La plateforme et l’attraction des mains sont omises. Le moteur standard dessine toutes les autres scènes."
+          }
+        }
+      }
+    },
     "Draws only the surface, with empty space inside." : {
       "localizations" : {
         "fr-CA" : {
@@ -18123,6 +18123,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sur place"
+          }
+        }
+      }
+    },
+    "In scenes with Glow or Bloom, nearby rays start together, which draws the scene faster. The glow can differ a little. Scenes with Iteration Glow stay as they are. Off again at the next launch." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans les scènes avec Lueur ou Halo lumineux, les rayons voisins partent ensemble, ce qui dessine la scène plus vite. La lueur peut différer un peu. Les scènes avec Lueur d’itération restent telles quelles. Désactivé de nouveau au prochain lancement."
           }
         }
       }
@@ -37026,6 +37036,22 @@
         }
       }
     },
+    "Traces every second pixel, then traces the rest only where neighbors differ. Smooth areas are interpolated. Needs the Verified Engine." : {
+      "localizations" : {
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traces every second pixel, then traces the rest only where neighbours differ. Smooth areas are interpolated. Needs the Verified Engine."
+          }
+        },
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trace un pixel sur deux, puis les autres seulement là où les voisins diffèrent. Les zones lisses sont interpolées. Nécessite le moteur vérifié."
+          }
+        }
+      }
+    },
     "Trade a little quality for frame rate with cone marching and other speedups." : {
       "localizations" : {
         "fr-CA" : {
@@ -40128,6 +40154,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Plage de profondeur"
+          }
+        }
+      }
+    },
+    "Wavefront Rendering" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rendu par front d’onde"
+          }
+        }
+      }
+    },
+    "Puts all rays in one queue, so finished ones make room for the next right away. Most scenes get faster. With Adaptive Sampling, it starts from every fourth pixel and can miss a little more fine detail. Needs the Verified Engine." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Place tous les rayons dans une seule file : chaque rayon terminé laisse aussitôt sa place au suivant. La plupart des scènes sont plus rapides. Avec l’échantillonnage adaptatif, le rendu part d’un pixel sur quatre et peut manquer un peu plus de détails fins. Nécessite le moteur vérifié."
           }
         }
       }
