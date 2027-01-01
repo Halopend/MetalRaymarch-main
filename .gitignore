@@ -39,7 +39,6 @@ __pycache__/
 
 # Keys never belong in the repo. Marketing material has a repository of its own.
 *.p8
-./WebExport/*
 # Generated translation exchange files (Scripts/l10n_xcloc.sh, Scripts/xcstrings_xliff.py)
 Localization/Export/
 Localization/XLIFF/

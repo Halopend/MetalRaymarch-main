@@ -10,11 +10,12 @@
 #
 # finish stops when the copy has uncommitted changes, stashes, or files of its
 # own among the ignored ones. Commits that this checkout does not have yet are kept
-# in it under refs/archive/<topic>/, for the app and for Engine.
+# in it under refs/archive/<topic>/, for the app and the repositories inside it.
 set -euo pipefail
 
 MAIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(dirname "$MAIN")/Work"
+PARTS=(Engine WebExport/web)   # the repositories inside this one
 [[ "$MAIN" != */Work/* ]] || { echo "Run this from the main checkout." >&2; exit 1; }
 stop() { echo "Stopped: $*" >&2; exit 1; }
 
@@ -24,25 +25,28 @@ topic_path() {
 }
 
 new_copy() {
-    local copy start url engine_url
+    local copy start url part
     copy="$(topic_path "${1:-}")"; start="${2:-origin/dev}"
     [[ ! -e "$copy" ]] || stop "$copy exists already"
     git -C "$MAIN" fetch -q origin
     start="$(git -C "$MAIN" rev-parse --verify "$start^{commit}")"
     url="$(git -C "$MAIN" remote get-url origin)"
-    engine_url="$(git -C "$MAIN/Engine" remote get-url origin)"
     mkdir -p "$WORK"
     git clone -q --no-tags --no-checkout "$MAIN" "$copy"
     # Files come from here; from then on the copy knows only GitHub.
     git -C "$copy" checkout -q -b "$1" "$start"
-    git -C "$copy" config submodule.Engine.url "$(git -C "$MAIN/Engine" rev-parse --absolute-git-dir)"
-    git -C "$copy" -c protocol.file.allow=always submodule --quiet update --init Engine
+    for part in "${PARTS[@]}"; do
+        # An older commit may not have it.
+        git -C "$copy" ls-files --error-unmatch "$part" >/dev/null 2>&1 || continue
+        git -C "$copy" config "submodule.$part.url" "$(git -C "$MAIN/$part" rev-parse --absolute-git-dir)"
+        git -C "$copy" -c protocol.file.allow=always submodule --quiet update --init "$part"
+        git -C "$copy" config "submodule.$part.url" "$(git -C "$MAIN/$part" remote get-url origin)"
+        git -C "$copy/$part" remote set-url origin "$(git -C "$MAIN/$part" remote get-url origin)"
+        git -C "$copy/$part" fetch -q --prune origin
+    done
     git -C "$copy" remote set-url origin "$url"
-    git -C "$copy" config submodule.Engine.url "$engine_url"
-    git -C "$copy/Engine" remote set-url origin "$engine_url"
     git -C "$copy" config core.hooksPath .githooks
     git -C "$copy" fetch -q --prune origin
-    git -C "$copy/Engine" fetch -q --prune origin
     echo "Ready: $copy (branch $1)"
 }
 
@@ -84,15 +88,16 @@ save_commits() {
 }
 
 finish_copy() {
-    local copy extra
+    local copy extra part
     copy="$(topic_path "${1:-}")"
     [[ -d "$copy/.git" ]] || stop "no copy at $copy"
-    check_files "$copy"; check_files "$copy/Engine"
+    check_files "$copy"
+    for part in "${PARTS[@]}"; do [[ ! -e "$copy/$part/.git" ]] || check_files "$copy/$part"; done
     # Hand-written tools have ended up among the builds before.
     extra="$(find "$copy/.build" -mindepth 1 -maxdepth 1 ! -name '.DS_Store' ! -name 'DerivedData*' ! -name Generated 2>/dev/null || true)"
     [[ -z "$extra" ]] || stop "move or delete these first"$'\n'"$extra"
     save_commits "$copy" "$MAIN" "$1"
-    save_commits "$copy/Engine" "$MAIN/Engine" "$1"
+    for part in "${PARTS[@]}"; do [[ ! -e "$copy/$part/.git" ]] || save_commits "$copy/$part" "$MAIN/$part" "$1"; done
     rm -rf "$copy"
     echo "Deleted $copy"
 }

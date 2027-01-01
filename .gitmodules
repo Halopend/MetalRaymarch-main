@@ -2,3 +2,7 @@
 	path = Engine
 	url = https://github.com/Halopend/Threshold-engine.git
 	branch = main
+[submodule "WebExport/web"]
+	path = WebExport/web
+	url = https://github.com/Halopend/Threshold-web.git
+	branch = main

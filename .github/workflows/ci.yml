@@ -11,7 +11,6 @@ on:
     paths-ignore: &no_app_change
       - WebExport/**
       - .github/workflows/web-export-pages.yml
-      - .github/workflows/web-browsers.yml
       - '**/*.md'
   pull_request:
     paths-ignore: *no_app_change
