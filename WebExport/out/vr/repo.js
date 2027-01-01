@@ -37,6 +37,8 @@ async function read(url, how) {
 
 /// The name a file's own name says, without the tag the app puts behind it.
 const title = (path) => path.split('/').pop().replace(/\.[^.]*$/, '').replace(/_[0-9A-F]{8}$/, '').replace(/_/g, ' ');
+/// A name without its spaces, marks and capitals, to compare.
+const plain = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export class Library {
   /// - Parameter version: a branch, a tag or a commit of the app's repository.
@@ -49,28 +51,45 @@ export class Library {
     made.effectAddresses = [...engine.files.filter(({ path }) => path.startsWith('Formulas/')).map(({ path: p }) => raw(ENGINE, engine.version, p)), ...app.files.filter(({ path }) => path.startsWith(EXAMPLES)).map(({ path: p }) => raw(APP, version, p))].filter((u) => u.endsWith('.threshfx'));
     return made;
   }
-  /// Every effect file there is. A scene says which by its id, and only the files know theirs.
-  effects() {
-    return this.reading ??= Promise.allSettled(this.effectAddresses.map(async (url) => new EffectFile(await read(url, 'json')))).then((all) => {
-      const failed = all.filter((r) => r.status === 'rejected'); if (failed.length) { this.reading = null; console.warn('Some effect files could not be read', failed.map((r) => r.reason.message)); }
-      return all.filter((r) => r.status === 'fulfilled').map((r) => r.value);
-    });
+  /// The effect files at these addresses, each read once and only when it is asked for.
+  async read(addresses) {
+    this.files ??= new Map();
+    const all = await Promise.allSettled(addresses.map((url) => {
+      if (!this.files.has(url)) { const file = read(url, 'json').then((body) => new EffectFile(body)); this.files.set(url, file); file.catch(() => this.files.delete(url)); }
+      return this.files.get(url);
+    }));
+    const failed = all.filter((r) => r.status === 'rejected'); if (failed.length) console.warn('Some effect files could not be read', failed.map((r) => r.reason.message));
+    return all.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  }
+  /// The first file that fits. Only a file knows its id, but its own name mostly says what is in it: those with one of these names are read first,
+  /// then those that begin with one ("Metallic Surface" for Metallic), and the others only if none of them is it.
+  async find(names, fits) {
+    const wanted = names.filter(Boolean).map(plain), called = (url) => plain(title(decodeURIComponent(url)));
+    const tiers = [(url) => wanted.includes(called(url)), (url) => wanted.some((name) => called(url).startsWith(name)), () => true];
+    for (const isLikely of tiers) { const found = (await this.read(this.effectAddresses.filter(isLikely))).find(fits); if (found) return found; }
+    return null;
   }
   /// The file a scene means. Its own copy, where it carries one, comes before the one in the repository.
   async effect(wanted) {
     if (wanted.source ?? wanted.metalSource) return new EffectFile(wanted);
-    const all = (await this.effects()).filter((f) => f.kind === wanted.kind);
-    return all.find((f) => f.id === wanted.id) ?? all.find((f) => wanted.name && f.name === wanted.name) ?? null;
+    const { kind, id, name } = wanted, isNamed = (f) => f.kind === kind && !!name && f.name === name;
+    return (id && await this.find([name, id.split('.').pop()], (f) => f.kind === kind && f.id === id)) || this.find([name], isNamed);
+  }
+  /// The formulas that a scene's own calls. What its file defines itself is not one of them.
+  async helpers(formula) {
+    if (!formula) return [];
+    const names = (pattern) => [...formula.source.matchAll(pattern)].map((m) => m[1]), own = new Set(names(/\b(?!return\b)\w+\s+(DE_\w+?)(?:_Dist)?\s*\(/g)), called = names(/\b(DE_\w+?)(?:_Dist)?\s*\(/g).filter((name) => !own.has(name)), named = formula.dependencies.map((name) => `DE_${name}`), all = new Map([...called, ...named].map((entry) => [entry.toLowerCase(), entry])); all.delete(formula.entry.toLowerCase());
+    return (await Promise.all([...all].map(([lower, entry]) => this.find([entry.slice(3)], (f) => f.kind === 'fractal' && f.entry.toLowerCase() === lower)))).filter(Boolean);
   }
   /// An animation, read: scenes in a row, each with the formulas its own may call.
   async animation(entry) {
-    const animation = await readAnimation(await unpack(await read(entry.url, 'arrayBuffer')), (wanted) => this.effect(wanted)), helpers = await this.effects();
-    for (const k of animation.keyframes) k.scene = { ...k.scene, helpers: k.scene.formula ? helpers : [] }; return animation;
+    const animation = await readAnimation(await unpack(await read(entry.url, 'arrayBuffer')), (wanted) => this.effect(wanted));
+    for (const k of animation.keyframes) k.scene = { ...k.scene, helpers: await this.helpers(k.scene.formula) }; return animation;
   }
   /// A scene, read, with the formulas its own may call. An animation gives its first scene.
   async scene(entry) {
     if (entry.isAnimation) return (await this.animation(entry)).keyframes[0].scene;
     const scene = await readScene(change(await unpack(await read(entry.url, 'arrayBuffer'))), (wanted) => this.effect(wanted));
-    return { ...scene, helpers: scene.formula ? await this.effects() : [] };
+    return { ...scene, helpers: await this.helpers(scene.formula) };
   }
 }
