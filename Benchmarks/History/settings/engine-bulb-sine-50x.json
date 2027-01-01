@@ -1,0 +1,12 @@
+{
+  "what": "The engine alone, engine-demo bulb, sine form, 50 times closer to the surface than the whole shape",
+  "size": "1280x1280",
+  "eyes": 1,
+  "view": "straight at the surface, 1.55 / 50 from it",
+  "engine": "Verified Engine",
+  "adaptiveSampling": false,
+  "wavefront": false,
+  "shadows": false,
+  "renderQuality": 1.0,
+  "time": "GPU time of the geometry pass, median of 9 frames in each run"
+}
