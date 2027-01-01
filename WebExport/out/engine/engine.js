@@ -63,9 +63,10 @@ const STAGES = { clear: [0, 3, 4, 5], march: [0, 1, 3, 6, 7], nearby: [0, 1, 2, 
 const PARTS = { some: 2, all: 1, rest: 0 };
 
 export class Engine {
-  static async open(canvas) {
+  /// - Parameter isWorn: whether its pictures are to be shown in a headset too.
+  static async open(canvas, { isWorn = false } = {}) {
     if (!navigator.gpu) throw new Error('This browser has no WebGPU, which this page draws with.');
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }); if (!adapter) throw new Error('This device gives the page no WebGPU.');
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance', ...(isWorn ? { xrCompatible: true } : {}) }); if (!adapter) throw new Error('This device gives the page no WebGPU.');
     const { maxStorageBufferBindingSize, maxBufferSize } = adapter.limits, canTime = adapter.features.has('timestamp-query');
     const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize, maxBufferSize }, requiredFeatures: canTime ? ['timestamp-query'] : [] });
     const context = canvas.getContext('webgpu'), format = navigator.gpu.getPreferredCanvasFormat(); if (!context) throw new Error('The picture cannot be drawn with WebGPU here.');
@@ -140,9 +141,10 @@ export class Engine {
   /// - Parameter view: { eye, right, up, forward, window, viewer, metre }, as vr/motion.js gives it.
   /// - Parameter sample: 0 begins a picture. 1, 2 and on, up to SAMPLES, each add to it, which smooths its edges: for a view, a scene and a time that stand still.
   /// - Parameter isAdaptive: whether only the pixels that need it are followed. Otherwise every one is.
+  /// - Parameter isShown: whether it goes on the canvas. Otherwise it stays in `smooth`, or in `filtered` where the scene has a filter.
   /// `waiting` is how many pictures the graphics device has yet to finish, and `finished` is called with each one's milliseconds and when it was done.
   /// - Returns: the names of the stages that ran. The others had nothing new to do.
-  draw(ready, view, [width, height], { time = 0, steps = 1000, sample = 0, isAdaptive = false } = {}) {
+  draw(ready, view, [width, height], { time = 0, steps = 1000, sample = 0, isAdaptive = false, isShown = true } = {}) {
     const { device, kept } = this, { scene } = ready, v = scene.palette, turn = (x) => x - Math.trunc(x); this.fit(width, height); device.queue.writeBuffer(this.shown, 0, new Float32Array([width, height, this.width, this.height]));
     const c = scene.clearing, m = view.metre, radius = c ? c.radius * m : 0, fade = c ? Math.max(c.fade * m, 1e-4) : 0, reach = radius * (c?.squareness > 0 ? Math.sqrt(3) : 1) + 2 * fade;
     const light = scene.surface?.file.sun ? turned(scene.rotation, scene.surface.file.sun) : v.sun, strong = length(light) || 1, [left, low, wide, high] = view.window, window = sample ? [left + (halton(sample, 2) - 0.5) * wide / width, low + (halton(sample, 3) - 0.5) * high / height, wide, high] : view.window;
@@ -176,7 +178,7 @@ export class Engine {
       const { fields, pipeline } = ready.filter, data = new Float32Array(4); data.set([width, height], fields.size.offset / 4); if (fields.whole) data.set([this.width, this.height], fields.whole.offset / 4); device.queue.writeBuffer(this.filtering, 0, data);
       this.filterGroup ??= device.createBindGroup({ layout: this.filterLayout, entries: [{ binding: 0, resource: { buffer: this.filtering } }, { binding: 1, resource: this.smooth.createView() }, { binding: 2, resource: this.sampler }] }); render('filter', this.filtered.createView(), pipeline, this.filterGroup);
     }
-    render('show', this.context.getCurrentTexture().createView(), this.show, this.showing[ready.filter ? 1 : 0]);
+    if (isShown) render('show', this.context.getCurrentTexture().createView(), this.show, this.showing[ready.filter ? 1 : 0]);
     if (timed) { encoder.resolveQuerySet(this.queries, 0, 2 * ran.length, this.answers, 0); encoder.copyBufferToBuffer(this.answers, 0, this.read, 0, 256); }
     device.queue.submit([encoder.finish()]); this.waiting = (this.waiting ?? 0) + 1; const begun = performance.now(); this.settle().finally(() => { const now = performance.now(); this.waiting--; this.finished?.(now - Math.max(begun, this.last ?? 0), now); this.last = now; }); if (timed) this.note([...ran]); return ran;
   }

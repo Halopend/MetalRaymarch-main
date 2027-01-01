@@ -8,7 +8,7 @@ import { TABS, cardsOf, read, write } from './controls.js?v=';
 const $ = (id) => document.getElementById(id), canvas = $('picture'), HALF = Math.tan(Math.PI / 6);   // the app's camera: 60 degrees high, 3 in front
 const make = (tag, more = {}, ...inside) => { const e = Object.assign(document.createElement(tag), more); e.append(...inside); return e; };
 const motion = new Motion(), pace = new Pace();
-let engine, library, entry = null, original = null, body = null, scene = null, ready = null, tab = null, page = null;
+let engine, library, headset = null, entry = null, original = null, body = null, scene = null, ready = null, tab = null, page = null;
 let clock = 0, last = 0, isPaused = matchMedia('(prefers-reduced-motion: reduce)').matches, isDirty = false, isAsked = false, stirred = -1e9, changed = -1e9, sample = 0, wasDriven = false, resolution = 1, turnNumber = 0;
 const say = (text) => { $('note').textContent = text; };
 
@@ -38,10 +38,10 @@ function edit(change, isShown = false) {
 /// Something moves that makes every ray start again: the picture is then drawn as fine as there is time for, and in full once it rests.
 function stir() { stirred = performance.now(); redraw(); }
 function redraw() { isDirty = true; changed = performance.now(); ask(); }
-function ask() { if (!isAsked) { isAsked = true; requestAnimationFrame(draw); } }
+function ask() { if (!isAsked && !headset?.session) { isAsked = true; requestAnimationFrame(draw); } }
 function isMoving() { const v = scene.palette; return v.cycling !== 0 || (v.pulseAmount > 0 && v.pulseRate !== 0) || (v.hueAmount > 0 && v.hueSpeed !== 0) || [scene.surface, ...scene.atmospheres].some((e) => e && /\.\s*time\b/.test(e.file.source)); }
 function draw(now) {
-  isAsked = false; if (!ready || document.hidden) return; if (engine.waiting > 1) return ask();   // no picture is begun while two are on their way: they would only come later
+  isAsked = false; if (!ready || document.hidden || headset?.session) return; if (engine.waiting > 1) return ask();   // no picture is begun while two are on their way: they would only come later
   const isStirred = now - stirred < 250, isDriven = isStirred || fingers.size > 0, moves = isMoving() && !isPaused, by = Math.min(Math.max(now - last, 0), 100) / 1000;
   if (moves) clock += by; if (isStirred && now - last < 200) pace.frame(now); else pace.rest(); last = now;
   // Once nothing has changed for a moment, the same picture is drawn again with its rays moved a little, and averaged with the ones before.
@@ -61,7 +61,7 @@ function draw(now) {
 /// lowers. A picture at rest is not drawn again and has no rate: then the time and the size of a full one.
 const speed = { times: [], size: null, isMoving: false, written: 0, timer: 0 };
 function drawn(size, moves) { if (moves !== speed.isMoving) speed.times = []; speed.size = size; speed.isMoving = moves; engine.finished ??= finished; }
-function finished(ms, now) { speed.times.push([now, ms]); clearTimeout(speed.timer); if (now - speed.written > 250) tell(now); else speed.timer = setTimeout(() => tell(now), 250); }
+function finished(ms, now) { if (headset?.session) return; speed.times.push([now, ms]); clearTimeout(speed.timer); if (now - speed.written > 250) tell(now); else speed.timer = setTimeout(() => tell(now), 250); }
 function tell(now) {
   const { times, size, isMoving } = speed; speed.written = performance.now(); while (times.length > 1 && now - times[0][0] > 1000) times.shift(); if (!times.length) return;
   const each = times.map(([, ms]) => ms).sort((a, b) => a - b)[times.length >> 1], past = now - times[0][0], rate = past > 200 ? `${Math.round((times.length - 1) * 1000 / past)} fps` : '';
@@ -136,7 +136,22 @@ $('pause').textContent = isPaused ? 'Play' : 'Pause'; $('pause').onclick = pause
 new ResizeObserver(stir).observe(canvas); document.addEventListener('visibilitychange', redraw);
 function follow() { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* not an address this page wrote */ } const all = library.scenes.filter((s) => !s.isAnimation), found = all.find((s) => s.id === id) ?? (entry ? null : all[0]); if (found && found !== entry) open(found); }
 
+// ── The headset. Its button and its code are only there where the browser can show WebGPU in VR ──
+const canWear = async () => typeof XRGPUBinding === 'function' && !!navigator.xr && await Promise.race([navigator.xr.isSessionSupported('immersive-vr').catch(() => false), new Promise((done) => setTimeout(() => done(false), 2000))]);
+async function offerHeadset() {
+  const { headsetFor } = await import('./headset.js?v='), button = $('enter');
+  headset = headsetFor(engine, {
+    motion, open, get scenes() { return library.scenes.filter((s) => !s.isAnimation); }, get entry() { return entry; }, get ready() { return ready; }, get clock() { return clock; }, get note() { return $('note').textContent; },
+    tick(now) { const by = Math.min(Math.max(now - last, 0), 100) / 1000; last = now; if (ready && isMoving() && !isPaused) clock += by; },
+  });
+  button.onclick = async () => {
+    button.disabled = true;   // pressed once: a headset allows one session
+    try { await headset.enter((report) => { button.disabled = false; say(report); stir(); }); } catch (problem) { console.error(problem); button.disabled = false; say(`The headset did not start: ${problem.message}`); redraw(); }
+  };
+  button.hidden = false;
+}
+
 try {
-  engine = await Engine.open(canvas); engine.lost = () => { ready = null; say('The graphics device was lost. Reload the page to go on.'); };
-  say('Reading the examples folder…'); library = await Library.open(new URLSearchParams(location.search).get('ref') || 'main'); lay(); addEventListener('hashchange', follow); follow();
+  const isWorn = await canWear(); engine = await Engine.open(canvas, { isWorn }); engine.lost = () => { ready = null; say('The graphics device was lost. Reload the page to go on.'); };
+  say('Reading the examples folder…'); library = await Library.open(new URLSearchParams(location.search).get('ref') || 'main'); lay(); addEventListener('hashchange', follow); follow(); if (isWorn) offerHeadset().catch((problem) => console.error(problem));
 } catch (problem) { console.error(problem); say(problem.message); }
