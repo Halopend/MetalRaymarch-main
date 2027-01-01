@@ -150,14 +150,6 @@ enum VisualizationsRailSection: String, CaseIterable, Codable, Hashable, Sendabl
         return self == .lighting ? Self.color.title : nil
     }
 
-    /// A safe destination when opening the top-level Look workspace. Older
-    /// installs can still have the removed `reactive` section in AppStorage;
-    /// that legacy route belongs to Input now and must not make the Look button
-    /// appear to open Music.
-    var lookWorkspaceDestination: VisualizationsRailSection {
-        Self.allCases.contains(self) ? self : .color
-    }
-
     var title: String {
         switch self {
         case .grading:
@@ -258,56 +250,6 @@ enum MusicRailSection: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-/// How a scene is contained in the room. This is the concept that
-/// distinguishes an intentionally *unbounded* Mixed scene from a bounded one:
-///
-///  - `.bounded`      — a bounding shape holds the fractal. The safe default:
-///                      big/overwhelming fractals stay pre-gated behind a shape.
-///  - `.space`        — an authored room-sized box holds the fractal in world
-///                      space without depending on a scanned environment.
-///  - `.free`         — no containment; the fractal fills the space unbounded.
-///
-/// Derived from the underlying enable flags (all scene-persisted), so it needs
-/// no separate saved field — a scene records its mode simply by saving its
-/// Bounding Shape / Bound to Space toggles.
-enum MixedContainment: String, CaseIterable, Identifiable {
-    case bounded = "Shape"
-    case space = "Room"
-    case free = "Open"
-    /// Derived, read-only override state: multiple containment systems are on
-    /// at once. Only reachable by flipping the individual side/quick toggles
-    /// (the top-bar picker is mutually exclusive); tapping it in the picker is a
-    /// no-op. Pick Shape/Room/Open to snap back to a
-    /// single mode.
-    case custom = "Custom"
-
-    var id: String { rawValue }
-
-    var help: String {
-        switch self {
-        case .bounded:
-            return String(localized: "Clip the fractal to a chosen shape to give it a clear outer edge.")
-        case .space:
-            return String(localized: "Fit the fractal to your scanned room. Fallback dimensions apply until room tracking is ready.")
-        case .free:
-            return String(localized: "No outer limit. The fractal can fill outward freely.")
-        case .custom:
-            return String(localized: "More than one bound is active. Choose a setup above to return to one clear boundary.")
-        }
-    }
-
-    /// The Bounding-tab card this picker segment selects: picking a segment
-    /// promotes that card to the top of the tab (the top card follows the
-    /// containment selection). Free selects no card; Custom is derived and
-    /// never picked directly, so it selects none either.
-    var sectionFocus: ContainmentSection? {
-        switch self {
-        case .bounded: return .shape
-        case .space: return .space
-        case .free, .custom: return nil
-        }
-    }
-}
 /// Inner tabs of the Settings panel. Drives the segmented picker in
 /// `ContentView.settingsTabContent` and the corresponding switch dispatch.
 enum SettingsSubTab: String, CaseIterable, Identifiable, Codable, Hashable, Sendable {

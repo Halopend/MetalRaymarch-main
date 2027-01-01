@@ -7,27 +7,6 @@
 
 import SwiftUI
 
-enum FractalBrowseTab: String, CaseIterable, Sendable {
-    case jumpingOff = "Jumping Off"
-    case musicReactive = "Music Reactive"
-    case animated = "Animated"
-    case mixed = "Mixed"
-    case customScenes = "Custom Scenes"
-
-    /// The raw value is the saved tab name and the catalog key.
-    var title: String { rawValue.localizedDisplay }
-
-    var icon: String {
-        switch self {
-        case .jumpingOff: return "photo.on.rectangle.angled"
-        case .musicReactive: return "waveform"
-        case .animated: return "film.stack"
-        case .mixed: return "circle.dashed.inset.filled"
-        case .customScenes: return "chevron.left.forwardslash.chevron.right"
-        }
-    }
-}
-
 /// Category-ordered list of selectable formulas, used by both the Browse and
 /// Shape tabs.
 enum FractalFormulaOrder {

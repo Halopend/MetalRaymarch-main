@@ -728,9 +728,7 @@ actor Renderer {
     var renderPipelineMissKeyCounts: [String: Int] = [:]
     var renderPipelineSelectionCounts: [String: Int] = [:]
     
-    // Track last logged pipeline to avoid spam
-    var lastLoggedPipelineKey: String = ""
-    
+
     /// The frame being prepared: its structural constants and the pipelines
     /// built for them. `selectScenePipeline` picks among them.
     var selectedIdentity: FragmentPipelineIdentity?

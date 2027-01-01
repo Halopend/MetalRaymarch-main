@@ -48,11 +48,6 @@ struct SpatialRadialNavigationState: Equatable {
     return parent.children
   }
 
-  func currentBranch(in hierarchy: NavigationHierarchy) -> NavigationHierarchy.Node? {
-    guard let id = path.last else { return nil }
-    return hierarchy.node(withID: id)
-  }
-
   /// Prepares a requested route without firing it. Branch requests open that
   /// branch in the volume; leaf requests reveal their parent ring and highlight
   /// the leaf for the person's confirming pinch.

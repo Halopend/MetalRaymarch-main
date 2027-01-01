@@ -553,7 +553,7 @@ final class MetalFXModeSetting {
         stored: UserDefaults.standard.object(forKey: frameInterpolationKey) as? Bool,
         environment: ProcessInfo.processInfo.environment)
 
-    /// On unless the person chose otherwise (Yean's choice, Dec 2026): an
+    /// On unless the person chose otherwise: an
     /// install that never touched the switch gets it too. Tests and
     /// benchmark runs measure the renderer without it unless they ask.
     static func frameInterpolationStartsOn(stored: Bool?, environment: [String: String]) -> Bool {

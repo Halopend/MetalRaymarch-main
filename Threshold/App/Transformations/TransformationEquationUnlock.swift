@@ -80,8 +80,6 @@ struct TransformationEquationLesson: Identifiable, Equatable {
 }
 
 enum TransformationEquationCatalog {
-    /// Legacy drafts remain bounded and retain their existing wire values.
-    static let maximumInputLength = 4_096
     static let lessons: [TransformationEquationLesson] = ([
         .twist, .bend, .mirror, .boxFold,
         .sphereFold, .inversion, .kaleidoscope, .ripple,
@@ -241,34 +239,6 @@ enum TransformationEducationPath {
         } ?? current.lessons.first
     }
 
-    /// The deepest currently open level is the actionable blocker for any later
-    /// locked level; pointing at an inaccessible immediate predecessor is misleading.
-    static func blockingLevel(for level: TransformationEducationLevel,
-                              mappedIDs: Set<TransformationLessonID>) -> TransformationEducationLevel? {
-        guard !isUnlocked(level, mappedIDs: mappedIDs) else { return nil }
-        return deepestUnlockedLevel(mappedIDs: mappedIDs)
-    }
-
-    static func mappingsRemainingToAdvance(from level: TransformationEducationLevel,
-                                           mappedIDs: Set<TransformationLessonID>) -> Int {
-        guard let threshold = level.requiredToAdvance else { return 0 }
-        return max(0, threshold - mappedCount(in: level, mappedIDs: mappedIDs))
-    }
-
-    static func newlyUnlockedLevels(before: Set<TransformationLessonID>,
-                                    after: Set<TransformationLessonID>) -> [TransformationEducationLevel] {
-        let previousIDs = unlockedLevelIDs(mappedIDs: before)
-        return levels.filter {
-            !previousIDs.contains($0.id) && isUnlocked($0, mappedIDs: after)
-        }
-    }
-
-    static func unmappedLessonCount(mappedIDs: Set<TransformationLessonID>) -> Int {
-        TransformationEquationCatalog.lessons.reduce(into: 0) { count, lesson in
-            if !mappedIDs.contains(lesson.id) { count += 1 }
-        }
-    }
-
     /// Unlocked levels expose every lesson. A successfully mapped out-of-order
     /// lesson remains visible in its native locked level without opening that level.
     static func guideLessons(
@@ -308,31 +278,6 @@ enum TransformationAccessPolicy {
         TransformationEquationCatalog.lessons.filter {
             canAdd($0.kind, mode: mode, mappedIDs: mappedIDs)
         }
-    }
-
-    static func canInspectSource(for kind: SpaceWarpKind,
-                                 mode: TransformationExperienceMode,
-                                 mappedIDs: Set<Int32>) -> Bool {
-        canInteract(
-            withRawKindID: kind.rawValue,
-            mode: mode,
-            mappedIDs: mappedIDs
-        )
-    }
-
-    static func eligibleKinds<S: Sequence>(from candidates: S,
-                                            mode: TransformationExperienceMode,
-                                            mappedIDs: Set<Int32>) -> Set<SpaceWarpKind>
-    where S.Element == SpaceWarpKind {
-        Set(candidates.filter { canAdd($0, mode: mode, mappedIDs: mappedIDs) })
-    }
-
-    /// Reward/existence checks must use the persisted raw discriminator. The model's
-    /// legacy `kind` convenience falls unknown future IDs back to Twist for rendering;
-    /// treating that fallback as identity would suppress a real Twist unlock.
-    static func hasExactInstance(of kind: SpaceWarpKind,
-                                 in stack: [SpaceWarpOpValue]) -> Bool {
-        stack.contains { $0.type == kind.rawValue }
     }
 }
 
@@ -403,59 +348,4 @@ enum TransformationUnlockProgress {
         })
     }
 
-}
-
-/// Scene-local drafts follow lessons rather than the currently visible text field.
-/// Switching clues cannot submit a retained answer under the wrong prompt, and
-/// unknown pack drafts survive while that pack is not installed.
-enum TransformationEquationDraftStore {
-    private static let maximumStoredDraftLength =
-        TransformationEquationCatalog.maximumInputLength * 2
-
-    static func draft(for lessonID: TransformationLessonID,
-                      in encoded: String) -> String {
-        storedDrafts(encoded)[lessonID] ?? ""
-    }
-
-    static func update(_ draft: String,
-                       for lessonID: TransformationLessonID,
-                       in encoded: String) -> String {
-        var drafts = storedDrafts(encoded)
-        if draft.isEmpty {
-            drafts.removeValue(forKey: lessonID)
-        } else if lessonID.isSafeForLocalStorage {
-            drafts[lessonID] = String(draft.prefix(maximumStoredDraftLength))
-        }
-        return encode(drafts)
-    }
-
-    static func decode(_ encoded: String) -> [TransformationLessonID: String] {
-        storedDrafts(encoded)
-    }
-
-    private static func storedDrafts(
-        _ encoded: String
-    ) -> [TransformationLessonID: String] {
-        guard let data = encoded.data(using: .utf8),
-              let rawDrafts = try? JSONDecoder().decode([String: String].self, from: data) else {
-            return [:]
-        }
-        return rawDrafts.reduce(into: [:]) { result, entry in
-            let lessonID = TransformationLessonID(rawValue: entry.key)
-            guard lessonID.isSafeForLocalStorage,
-                  entry.value.count <= maximumStoredDraftLength else { return }
-            result[lessonID] = entry.value
-        }
-    }
-
-    private static func encode(_ drafts: [TransformationLessonID: String]) -> String {
-        let rawDrafts = Dictionary(uniqueKeysWithValues: drafts.map {
-            ($0.key.rawValue, $0.value)
-        })
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        guard let data = try? encoder.encode(rawDrafts),
-              let encoded = String(data: data, encoding: .utf8) else { return "{}" }
-        return encoded
-    }
 }

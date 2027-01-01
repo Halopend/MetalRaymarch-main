@@ -259,11 +259,6 @@ enum MusicReactiveTarget: String, CaseIterable, Codable, Sendable {
     var spaceWarpSlot: Int? { Self.allSpaceWarpCases.firstIndex(of: self) }
     var isSpaceWarp: Bool { spaceWarpSlot != nil }
 
-    /// Transform-stack targets for the slots that actually exist in a `count`-deep stack.
-    static func availableSpaceWarpCases(count: Int) -> [MusicReactiveTarget] {
-        Array(allSpaceWarpCases.prefix(max(0, min(count, allSpaceWarpCases.count))))
-    }
-
     // MARK: - Availability
 
     /// All formula param cases in slot order.

@@ -121,34 +121,11 @@ struct QualityConfigCodableTests {
         #expect(QualityConfig().resolutionScale == 0.50)
         #expect(ControlCatalog.resolutionScale.defaultValue == 0.50)
         #expect(QualityConfig.minimumResolutionScale == 0.33)
-        #expect(DetailBudgetPreset.low.scale == 0.33)
+        #expect(QualityConfig.lowPresetResolutionScale == 0.33)
 #endif
 
         #if os(macOS) || os(iOS)
         #expect(RenderSettings().resolutionScale == QualityConfig.defaultResolutionScale)
-        #endif
-    }
-
-    @Test("detail budget presets scale from the platform ceiling")
-    func detailBudgetPresetsUsePlatformCeiling() {
-        #if os(iOS)
-        #expect(DetailBudgetPreset.visiblePresets.count == 6)
-        #expect(DetailBudgetPreset.minimum.scale == 0.10)
-        #expect(DetailBudgetPreset.veryLow.scale == 0.20)
-        #expect(DetailBudgetPreset.low.scale == 0.25)
-        #expect(DetailBudgetPreset.medium.scale == 0.50)
-        #expect(DetailBudgetPreset.high.scale == 0.75)
-        #expect(DetailBudgetPreset.full.scale == 1.0)
-        #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.low.scale) == 25)
-        #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.full.scale) == 100)
-        #else
-        #expect(DetailBudgetPreset.visiblePresets.count == 4)
-        #expect(DetailBudgetPreset.low.scale == 0.33)
-        #expect(DetailBudgetPreset.medium.scale == 0.50)
-        #expect(DetailBudgetPreset.high.scale == 0.75)
-        #expect(DetailBudgetPreset.full.scale == 1.0)
-        #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.low.scale) == 33)
-        #expect(QualityConfig.displayedResolutionPercent(DetailBudgetPreset.full.scale) == 100)
         #endif
     }
 

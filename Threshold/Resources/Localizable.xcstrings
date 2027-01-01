@@ -8155,17 +8155,6 @@
         }
       }
     },
-    "Clip the fractal to a chosen shape to give it a clear outer edge." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Découpez la fractale selon une forme choisie pour lui donner un bord extérieur net."
-          }
-        }
-      }
-    },
     "Close %@" : {
       "localizations" : {
         "fr-CA" : {
@@ -14699,17 +14688,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Feu"
-          }
-        }
-      }
-    },
-    "Fit the fractal to your scanned room. Fallback dimensions apply until room tracking is ready." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajustez la fractale à votre pièce balayée. Des dimensions de repli s’appliquent jusqu’à ce que le suivi de la pièce soit prêt."
           }
         }
       }
@@ -22007,17 +21985,6 @@
         }
       }
     },
-    "More than one bound is active. Choose a setup above to return to one clear boundary." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plus d’une limite est active. Choisissez une configuration ci-dessus pour revenir à une seule limite nette."
-          }
-        }
-      }
-    },
     "More Tiles" : {
       "comment" : "Customizer: tiles not currently shown.",
       "extractionState" : "manual",
@@ -23152,17 +23119,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucun point chaud évident dans cet échantillon"
-          }
-        }
-      }
-    },
-    "No outer limit. The fractal can fill outward freely." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "fr-CA" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucune limite extérieure. La fractale peut s’étendre librement."
           }
         }
       }

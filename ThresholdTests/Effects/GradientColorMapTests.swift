@@ -32,26 +32,4 @@ struct GradientColorMapTests {
         #expect(gradient.evaluate(at: 0.25) == SIMD3<Float>(repeating: 0.25))
         #expect(gradient.evaluate(at: 0.75) == SIMD3<Float>(repeating: 0.75))
     }
-
-    @Test("Shader export is capped and position-packed")
-    func shaderStopsAreCappedAndPositionPacked() {
-        var stops: [GradientStop] = []
-        for index in 0..<10 {
-            let position = Float(index) / 9
-            let color = SIMD3<Float>(Float(index), Float(index + 1), Float(index + 2))
-            stops.append(
-                GradientStop(
-                    position: position,
-                    color: color
-                )
-            )
-        }
-        let gradient = GradientColorMap(name: "Packed", stops: stops)
-        let shaderStops = gradient.toShaderStops()
-
-        #expect(shaderStops.count == 8)
-        #expect(shaderStops.colors.count == 8)
-        #expect(shaderStops.colors[0].w == 0)
-        #expect(shaderStops.colors[7].w == Float(7) / 9)
-    }
 }

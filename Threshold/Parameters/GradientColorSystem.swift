@@ -119,22 +119,6 @@ struct GradientColorMap: Codable, Identifiable, Equatable {
         return simd_mix(lower.color, upper.color, SIMD3<Float>(repeating: smoothT))
     }
     
-    /// Convert to shader-compatible stop arrays (colors + positions, padded to MAX_GRADIENT_STOPS)
-    func toShaderStops() -> (colors: [SIMD4<Float>], count: Int) {
-        let maxStops = 8
-        var colors: [SIMD4<Float>] = Array(repeating: SIMD4<Float>(0, 0, 0, 0), count: maxStops)
-        
-        let sorted = stops.sorted { $0.position < $1.position }
-        let count = min(sorted.count, maxStops)
-        
-        for i in 0..<count {
-            // Pack color (xyz) + position (w) into a single float4
-            colors[i] = SIMD4<Float>(sorted[i].color.x, sorted[i].color.y, sorted[i].color.z, sorted[i].position)
-        }
-        
-        return (colors, count)
-    }
-    
     private func fract(_ x: Float) -> Float {
         return x - floor(x)
     }

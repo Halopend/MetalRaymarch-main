@@ -295,12 +295,6 @@ struct RadialSliderBinding {
         return ((value - range.lowerBound) / span).clamped(to: 0...1)
     }
 
-    /// Value for a normalized 0…1 position, clamped into `range`.
-    func denormalized(_ position: Float) -> Float {
-        (range.lowerBound + position.clamped(to: 0...1) * (range.upperBound - range.lowerBound))
-            .clamped(to: range)
-    }
-
     /// Conventional horizontal slider mapping: right increases and left
     /// decreases. `fullRangeTravel` is the point distance that spans min→max.
     func value(

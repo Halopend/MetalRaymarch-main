@@ -595,7 +595,7 @@ struct RadialNavigationProjectionTests {
         #expect(slider.fallbackAction == nil)
     }
 
-    @Test("Slider binding normalization round-trips and clamps")
+    @Test("Slider binding normalization")
     func sliderNormalization() {
         let binding = RadialSliderBinding(range: -2...6, read: { 0 }, write: { _ in })
 
@@ -603,15 +603,9 @@ struct RadialNavigationProjectionTests {
         #expect(abs(binding.normalized(6) - 1) < 0.0001)
         #expect(abs(binding.normalized(2) - 0.5) < 0.0001)
 
-        #expect(abs(binding.denormalized(0) - -2) < 0.0001)
-        #expect(abs(binding.denormalized(1) - 6) < 0.0001)
-        #expect(abs(binding.denormalized(1.7) - 6) < 0.0001)
-        #expect(abs(binding.denormalized(-0.3) - -2) < 0.0001)
-
         // Degenerate range must not divide by zero.
         let flat = RadialSliderBinding(range: 3...3, read: { 3 }, write: { _ in })
         #expect(flat.normalized(3) == 0)
-        #expect(flat.denormalized(0.5) == 3)
     }
 
     @Test("Horizontal slider travel increases to the right")

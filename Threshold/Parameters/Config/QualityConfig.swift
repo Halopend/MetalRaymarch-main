@@ -67,58 +67,6 @@ enum BoundToSpaceMode: Int, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// User-facing render-detail budgets. iPhone and iPad have two more tiers below Low.
-enum DetailBudgetPreset: String, CaseIterable, Identifiable, Sendable {
-    case minimum
-    case veryLow
-    case low
-    case medium
-    case high
-    case full
-
-    var id: String { rawValue }
-
-    static var visiblePresets: [DetailBudgetPreset] {
-        #if os(iOS)
-        [.minimum, .veryLow, .low, .medium, .high, .full]
-        #else
-        [.low, .medium, .high, .full]
-        #endif
-    }
-
-    var title: String {
-        switch self {
-        case .minimum: String(localized: "Minimum")
-        case .veryLow: String(localized: "Very Low")
-        case .low: String(localized: "Low")
-        case .medium: String(localized: "Medium")
-        case .high: String(localized: "High")
-        case .full: String(localized: "Full")
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .minimum: "circle"
-        case .veryLow, .low: "circle.grid.2x2"
-        case .medium: "circle.grid.3x3"
-        case .high: "circle.grid.3x3.fill"
-        case .full: "circle.grid.3x3.circle.fill"
-        }
-    }
-
-    var scale: Float {
-        switch self {
-        case .minimum: return QualityConfig.minimumResolutionScale
-        case .veryLow: return 0.20
-        case .low: return QualityConfig.lowPresetResolutionScale
-        case .medium: return 0.50
-        case .high: return 0.75
-        case .full: return QualityConfig.maximumResolutionScale
-        }
-    }
-}
-
 // SceneQualityTarget (the per-scene "aim for this render quality" hint) was
 // removed with the rest of the per-scene performance profile: a scene-level
 // quality override created a silent disparity between curated scenes and
@@ -130,7 +78,7 @@ struct QualityConfig: Codable, Equatable, Sendable {
     /// anti-aliasing that had the lowest error for its GPU time (Dec 2026,
     /// against a 4x supersampled frame), and at 33% near-horizontal edges
     /// stepped while the camera turned. iPhone and iPad start at full
-    /// resolution, with no upscaling (Yean's choice, Dec 2026). An installed
+    /// resolution, with no upscaling. An installed
     /// app keeps its saved scale.
     static var defaultResolutionScale: Float {
         #if os(iOS)

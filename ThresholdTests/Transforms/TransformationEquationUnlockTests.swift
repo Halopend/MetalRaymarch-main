@@ -68,40 +68,6 @@ struct TransformationEquationUnlockTests {
         ])
     }
 
-    @Test("Equation drafts follow lesson identity and preserve pack drafts")
-    func perLessonDrafts() {
-        let scale = TransformationLessonID.core(.scale)
-        let mirror = TransformationLessonID.core(.mirror)
-        let future = TransformationLessonID(rawValue: "pack.wave")
-
-        var encoded = TransformationEquationDraftStore.update(
-            "p = p * op.strength;",
-            for: scale,
-            in: ""
-        )
-        encoded = TransformationEquationDraftStore.update(
-            "mirror work",
-            for: mirror,
-            in: encoded
-        )
-        encoded = TransformationEquationDraftStore.update(
-            "future work",
-            for: future,
-            in: encoded
-        )
-
-        #expect(TransformationEquationDraftStore.draft(for: scale, in: encoded)
-            == "p = p * op.strength;")
-        #expect(TransformationEquationDraftStore.draft(for: mirror, in: encoded)
-            == "mirror work")
-        encoded = TransformationEquationDraftStore.update("", for: scale, in: encoded)
-        #expect(TransformationEquationDraftStore.draft(for: scale, in: encoded).isEmpty)
-        #expect(TransformationEquationDraftStore.draft(for: mirror, in: encoded)
-            == "mirror work")
-        #expect(TransformationEquationDraftStore.draft(for: future, in: encoded)
-            == "future work")
-    }
-
     @Test("Education levels open at their authored boundaries")
     func educationProgressionBoundaries() {
         func ids(_ kinds: [SpaceWarpKind]) -> Set<TransformationLessonID> {
@@ -165,7 +131,7 @@ struct TransformationEquationUnlockTests {
         ])
     }
 
-    @Test("Education guidance follows the deepest open level and its real blocker")
+    @Test("Education guidance follows the deepest open level")
     func educationGuidance() {
         func ids(_ kinds: [SpaceWarpKind]) -> Set<TransformationLessonID> {
             Set(kinds.map(TransformationLessonID.core))
@@ -179,31 +145,9 @@ struct TransformationEquationUnlockTests {
 
         let openLevelTwo = ids([.mirror, .scale])
         #expect(TransformationEducationPath.preferredLesson(mappedIDs: openLevelTwo)?.kind == .ripple)
-
-        let levelThree = TransformationEducationPath.levels[2]
-        let blockerFromEmpty = TransformationEducationPath.blockingLevel(
-            for: levelThree,
-            mappedIDs: empty
-        )
-        #expect(blockerFromEmpty?.id == 1)
-        #expect(TransformationEducationPath.mappingsRemainingToAdvance(
-            from: blockerFromEmpty!,
-            mappedIDs: empty
-        ) == 2)
-
-        let levelFour = TransformationEducationPath.levels[3]
-        let blockerFromLevelTwo = TransformationEducationPath.blockingLevel(
-            for: levelFour,
-            mappedIDs: openLevelTwo
-        )
-        #expect(blockerFromLevelTwo?.id == 2)
-        #expect(TransformationEducationPath.mappingsRemainingToAdvance(
-            from: blockerFromLevelTwo!,
-            mappedIDs: openLevelTwo
-        ) == 3)
     }
 
-    @Test("One threshold mapping reports every transitively opened level")
+    @Test("One threshold mapping opens every level it reaches")
     func cascadingLevelUnlock() {
         let before: Set<TransformationLessonID> = [
             .core(.mirror),
@@ -221,12 +165,8 @@ struct TransformationEquationUnlockTests {
         after.insert(.core(.scale))
 
         #expect(TransformationEducationPath.unlockedLevelIDs(mappedIDs: before) == [1])
-        #expect(TransformationEducationPath.newlyUnlockedLevels(
-            before: before,
-            after: after
-        ).map(\.id) == [2, 3, 4, 5])
+        #expect(TransformationEducationPath.unlockedLevelIDs(mappedIDs: after) == [1, 2, 3, 4, 5])
         #expect(TransformationEducationPath.preferredLesson(mappedIDs: after)?.kind == .coxeter)
-        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: after) == 20)
 
         let finalLevelComplete = after.union([
             .core(.coxeter),
@@ -239,7 +179,6 @@ struct TransformationEquationUnlockTests {
             TransformationEducationPath.levels[4],
             mappedIDs: finalLevelComplete
         ))
-        #expect(TransformationEducationPath.unmappedLessonCount(mappedIDs: finalLevelComplete) == 15)
     }
 
     @Test("Edit opens the catalog without granting Learn progress")
@@ -276,41 +215,11 @@ struct TransformationEquationUnlockTests {
             mode: .justUse,
             mappedIDs: mapped
         ).map(\.kind) == TransformationEquationCatalog.lessons.map(\.kind))
-        #expect(TransformationAccessPolicy.canInspectSource(
-            for: .mirror,
-            mode: .education,
-            mappedIDs: mapped
-        ))
-        #expect(TransformationAccessPolicy.canInspectSource(
-            for: .twist,
-            mode: .justUse,
-            mappedIDs: mapped
-        ))
-        #expect(!TransformationAccessPolicy.canInspectSource(
-            for: .twist,
-            mode: .education,
-            mappedIDs: mapped
-        ))
         #expect(!TransformationAccessPolicy.canInteract(
             withRawKindID: 999,
             mode: .justUse,
             mappedIDs: [SpaceWarpKind.twist.rawValue]
         ))
-        var unknown = SpaceWarpOpValue(kind: .mirror)
-        unknown.type = 999
-        #expect(!TransformationAccessPolicy.hasExactInstance(
-            of: .twist,
-            in: [unknown]
-        ))
-        #expect(TransformationAccessPolicy.hasExactInstance(
-            of: .twist,
-            in: [unknown, SpaceWarpOpValue(kind: .twist)]
-        ))
-        #expect(TransformationAccessPolicy.eligibleKinds(
-            from: WarpCatalog.randomPalette,
-            mode: .education,
-            mappedIDs: [SpaceWarpKind.twist.rawValue]
-        ) == [.twist])
         #expect(TransformationUnlockProgress.encode(mappedLessons) == encoded)
     }
 

@@ -699,42 +699,6 @@ enum WarpCatalog {
     static func descriptor(for kind: SpaceWarpKind) -> WarpDescriptor {
         byKind[kind] ?? all[0]
     }
-
-    /// A random "Surprise Me" stack (2–4 ops) drawn from a palette weighted toward the
-    /// structure-forming folds/repeats so the result reliably looks like *something*.
-    /// Params and axes are randomized within each op's valid ranges.
-    static let randomPalette: [SpaceWarpKind] = [
-            .mirror, .boxFold, .sphereFold, .inversion, .kaleidoscope, .mengerFold,
-            .tiling, .scaleRepeat, .shells, .compressionShells, .coxeter, .twist,
-            .offsetFold, .circle, .vortex, .spiralRepeat, .pinchBulge, .helicalRepeat,
-            .ringWrap, .rotate4D, .mobius,
-        ]
-
-    /// Eligibility is mandatory so a future pack UI cannot accidentally construct
-    /// locked Education operators. Just Use can pass the complete palette.
-    static func randomStack(
-        from eligibleKinds: Set<SpaceWarpKind>
-    ) -> [SpaceWarpOpValue]? {
-        let palette = randomPalette.filter(eligibleKinds.contains)
-        guard !palette.isEmpty else { return nil }
-        let n = Int.random(in: 2...4)
-        return (0..<n).map { _ in
-            let kind = palette.randomElement()!
-            var op = SpaceWarpOpValue(kind: kind)
-            let sr = kind.strengthRange
-            op.strength = Float.random(in: Swift.max(sr.lowerBound, 0.4)...sr.upperBound)
-            for spec in kind.params {
-                // A band far from the shape would leave the scene empty.
-                if spec.label == "Initial Radius" { continue }
-                op[spec.field] = Float.random(in: spec.range)
-            }
-            if kind.usesAxis {
-                let range = kind.axisRange
-                op.axis = SIMD3<Float>(.random(in: range), .random(in: range), .random(in: range))
-            }
-            return op
-        }
-    }
 }
 
 /// How a repeat group feeds one pass into the next. Ordinary groups simply repeat

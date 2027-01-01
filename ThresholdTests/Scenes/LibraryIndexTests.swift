@@ -174,7 +174,7 @@ struct LibraryIndexTests {
 
     // MARK: Filtering
 
-    @Test("items(in:) includes descendants; itemsDirectly(in:) excludes them")
+    @Test("items(in:) includes descendants")
     func subtreeFiltering() throws {
         let root = try makeRoot()
         defer { teardown(root) }
@@ -187,8 +187,6 @@ struct LibraryIndexTests {
 
         #expect(index.items(in: .scene, categoryPath: []).count == 3)
         #expect(index.items(in: .scene, categoryPath: ["Caverns"]).count == 2)
-        #expect(index.itemsDirectly(in: .scene, categoryPath: ["Caverns"]).count == 1)
-        #expect(index.itemsDirectly(in: .scene, categoryPath: ["Caverns", "Ice Caves"]).count == 1)
     }
 
     // MARK: Single-file lookup

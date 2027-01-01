@@ -595,16 +595,6 @@ struct FractalPresetPersistenceTests {
         #expect(SpaceWarpKind.mandelboxStep.descriptor.gpuApplyFn == "warpMandelboxStep")
     }
 
-    @Test("Random stacks use only eligible kinds")
-    func randomStackRespectsEligibility() {
-        #expect(WarpCatalog.randomStack(from: []).map(\.isEmpty) == nil)
-        for _ in 0..<20 {
-            let stack = WarpCatalog.randomStack(from: [.twist])
-            #expect(stack?.count ?? 0 >= 2)
-            #expect(stack?.allSatisfy { $0.kind == .twist } == true)
-        }
-    }
-
     @Test("cSpaceWarpStack packs enabled ops in order, drops disabled, caps at kMaxSpaceWarpOps")
     func spaceWarpStackPacking() throws {
         var disabled = SpaceWarpOpValue(kind: .twist); disabled.isEnabled = false
@@ -1131,12 +1121,10 @@ struct FractalPresetPersistenceTests {
 
     @Test("Transform-stack music targets resolve dynamically + fold into snapshot strength")
     func spaceWarpMusicTargets() throws {
-        // Slot resolution + availability against the live stack depth.
+        // Slot resolution.
         #expect(MusicReactiveTarget.spaceWarp0.spaceWarpSlot == 0)
         #expect(MusicReactiveTarget.spaceWarp3.spaceWarpSlot == 3)
         #expect(MusicReactiveTarget.glow.spaceWarpSlot == nil)
-        #expect(MusicReactiveTarget.availableSpaceWarpCases(count: 3) == [.spaceWarp0, .spaceWarp1, .spaceWarp2])
-        #expect(MusicReactiveTarget.availableSpaceWarpCases(count: 0).isEmpty)
 
         // DYNAMIC id: static is nil (so it stays out of the routed-node lockstep that
         // validateStartupRouting enforces), resolved one via parameterTargetID(for:).

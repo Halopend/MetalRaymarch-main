@@ -79,9 +79,6 @@ struct LibraryIndexItem: Identifiable, Equatable, Sendable {
     var fileName: String { url.lastPathComponent }
     var displayName: String { url.deletingPathExtension().lastPathComponent }
 
-    /// True when the file sits exactly in `categoryPath`.
-    func isDirectlyIn(_ path: [String]) -> Bool { categoryPath == path }
-
     /// True when the file sits in `path` or any folder beneath it.
     func isUnder(_ path: [String]) -> Bool {
         path.isEmpty || categoryPath.starts(with: path)
@@ -127,11 +124,6 @@ struct LibraryIndex: Equatable, Sendable {
     /// every item of that kind (the section root).
     func items(in kind: LibraryItemKind, categoryPath: [String]) -> [LibraryIndexItem] {
         items(kind).filter { $0.isUnder(categoryPath) }
-    }
-
-    /// Items sitting exactly in `categoryPath`, excluding subfolders.
-    func itemsDirectly(in kind: LibraryItemKind, categoryPath: [String]) -> [LibraryIndexItem] {
-        items(kind).filter { $0.isDirectlyIn(categoryPath) }
     }
 
     var totalItemCount: Int { itemsByKind.values.reduce(0) { $0 + $1.count } }
