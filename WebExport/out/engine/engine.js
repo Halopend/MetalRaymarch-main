@@ -8,7 +8,7 @@
 // picture is kept: while the view and the shape stand still only the look runs, however slow the scene is to march.
 import { length, scaled, turned } from '../vr/scene-file.js?v=';
 import { translate } from '../vr/webgpu/wgsl.js?v=';
-import { VIEW_BYTES, bounded, lookOf, shapeOf, spread } from './stages.js?v=';
+import { VIEW_BYTES, lookOf, shapeOf, spread } from './stages.js?v=';
 
 const BLOCKS = [16, 4], GROUP = 8, LOOK_BYTES = 8 * 16 + 16 + 30 * 4 + 8;
 const SHOW = `
@@ -70,7 +70,7 @@ export class Engine {
   made({ glsl, wgsl }, entries) {
     const key = `${entries} ${glsl} ${wgsl}`; let made = this.modules.get(key); if (made) { this.modules.delete(key); this.modules.set(key, made); return made; }
     made = (async () => {
-      const { device } = this, library = await translate(glsl), module = device.createShaderModule({ code: `${bounded(library.code)}\n${wgsl}` });
+      const { device } = this, library = await translate(glsl), module = device.createShaderModule({ code: `${library.code}\n${wgsl}` });
       try {
         const pipelines = await Promise.all(entries.map((entryPoint) => device.createComputePipelineAsync({ layout: device.createPipelineLayout({ bindGroupLayouts: [this.own, this.layouts[entryPoint]] }), compute: { module, entryPoint } })));
         return { fields: library.fields, ...Object.fromEntries(entries.map((name, k) => [name, pipelines[k]])) };

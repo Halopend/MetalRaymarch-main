@@ -44,20 +44,6 @@ fn unfolded(x: u32) -> vec3f { let p = unpack2x16snorm(x); let z = 1 - abs(p.x) 
 `;
 export const VIEW_BYTES = 9 * 16 + 12 * 4;
 
-/// naga writes every loop without a limit the browser can see. The browser then counts each turn of it in 64 bits, in the
-/// innermost loop of every formula, which cost up to a fifth of a picture. A limit no formula reaches spares it that.
-const MOST_TURNS = 65536;
-export function bounded(wgsl) {
-  const lines = wgsl.split('\n'); let made = 0;
-  for (let at = 0; at < lines.length; at++) {
-    const pad = /^(\s*)loop \{$/.exec(lines[at])?.[1]; if (pad === undefined) continue;
-    const end = lines.indexOf(`${pad}}`, at), step = lines.indexOf(`${pad}    continuing {`, at), hasStep = step >= 0 && step < end, body = lines.slice(at + 1, hasStep ? step : end);
-    if (body.some((line) => line.trim() === 'continue;')) continue;   // it would skip the step
-    const name = `turn_${made++}`; lines.splice(at, end - at + 1, `${pad}for (var ${name} = 0i; ${name} < ${MOST_TURNS}i; ${name}++) {`, ...body, ...(hasStep ? lines.slice(step + 1, lines.indexOf(`${pad}    }`, step)) : []), `${pad}}`);
-  }
-  return lines.join('\n');
-}
-
 /// A formula notes the pass that brought its orbit nearest, and colours by that pass's number. Where two passes come equally
 /// near, rounding picked one or the other from pixel to pixel: grain on plain surfaces. A later pass now has to be clearly nearer.
 const TIES = /(\b\w+)\s*<\s*trap\s*\)/g;
@@ -75,7 +61,10 @@ function needs(scene) {
 /// The scene's shape: GLSL with functions to call, and the WGSL stages that call them.
 export function shapeOf(scene) {
   const { steps, tears, clearing, bounds } = scene, { passes, passing, corners, shadows, levels } = needs(scene);
-  const distance = distanceOf({ ...scene, formula: steady(scene.formula), gathersPasses: passes, live: live('knob') }), { march } = distance, call = (name) => march.entry(name);
+  // A number that a formula counts with is written into the text, like its Iterations: how often a loop turns has to be known when it is compiled.
+  const open = live('knob'), written = () => distanceOf({ ...scene, formula: steady(scene.formula), gathersPasses: passes, live: open }), first = written(), counts = [first.march.entry('marchAll'), first.march.entry('orbitAt'), ...first.glsl.matchAll(/\bint\([^()]*?(knob[a-d]\.[xyzw])/g)].map((m) => m[1]);
+  for (const [k, name] of [...open]) if (counts.includes(name)) open.delete(k);
+  const distance = written(), { march } = distance, call = (name) => march.entry(name);
   // A function is written out when it is first asked for, so all are asked for before the text is taken.
   const all = call('marchAll'), edge = call('edgeAt'), orbit = call('orbitAt'), [jump, faces, fewer] = steps ? ['nextJump', 'facing', 'fewerPasses'].map(call) : [];
   const glsl = `#version 300 es

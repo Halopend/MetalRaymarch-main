@@ -159,7 +159,7 @@ smoothing unless `?smooth=0` asks otherwise, and a WebGPU layer never has it.
 ## The WebGPU engine, experimental
 
 `out/engine/` is an engine of its own for WebGPU, beside the viewer in `out/vr/`. Its page is the experiment
-`out/experiments/controls.html`. It has no WebGL 2 version. `engine.js` is the module and knows nothing of the page; `stages.js` writes its compute stages, in the order of
+`out/experiments/controls.html`, which the home page does not link to. It has no WebGL 2 version. `engine.js` is the module and knows nothing of the page; `stages.js` writes its compute stages, in the order of
 Threshold-engine's (clear, march, nearby, look); `controls.js` lists the Mac app's tabs, names and ranges; `page.js` is the page.
 
 It shares the viewer's readers, `shader.js`'s distance function, and the translator to WGSL. What most sliders
@@ -173,8 +173,12 @@ gives the colour (`TIES` in `stages.js`): rounding used to pick between them, an
 
 Not there yet: Input, View, the controls of transforms and primitives, the layers of Grading, animations, VR.
 
-What was measured on an M1 Pro: naga writes loops without a limit the browser can see, and Chromium then counts every turn in
-64 bits. `bounded` in `stages.js` gives them one, which saves 5 to 15%. Writing the numbers into the shader gained nothing.
+What was measured on an M1 Pro: naga writes every `for` as an endless loop with its test inside. Metal's compiler then does not
+unroll it, and the same rays cost up to twice as much. `vr/webgpu/loops.js` writes the loops back with a plain start and end, for
+both WebGPU pages. Over 42 heavier scenes at 1280×720 the engine took 1.16 times as long as the WebGL 2 viewer before and 0.98 times
+after. Bounds checks, compute stages against drawing, and the browser's relaxed math were each tried alone and cost next to nothing.
+A number that a formula counts with is therefore written into the shader, and moving it compiles. Writing the others in gained nothing.
+Handing idle slots new rays (subgroups and a shared counter) gained a quarter in Pastel and Pseudo Knightyan and nothing in most scenes.
 Neither did following rays in rounds with the unfinished ones packed together, nor other block sizes than 16 and 4.
 
 ## The GitHub Pages site
