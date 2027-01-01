@@ -32,7 +32,7 @@ TRANSLATIONS = ["fr-CA"]
 # Text used as an identifier in code or in saved files, and shown translated.
 FIXED = [
     "Blackout", "Experimental", "Pure Math", "Traditional",  # built-in scene tags
-    "Direct", "Spatial", "Temporal", "Basic",                # render path names
+    "Direct", "Spatial", "Temporal", "Basic", "Traced Edges",                # render path names
     "Value",
 ]
 

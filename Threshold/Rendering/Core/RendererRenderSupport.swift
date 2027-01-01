@@ -345,11 +345,20 @@ extension Renderer {
         #endif
     }
 
-    /// The Upscaling scale this frame is drawn with: Auto Upscaling's stop
-    /// while it runs (`autoUpscale.update` runs first in the frame),
-    /// otherwise `resolvedVisionUpscaleScale()`.
-    func upscaleScaleForFrame() -> Float {
+    /// The Upscaling step in effect: Auto Upscaling's stop while it runs
+    /// (`autoUpscale.update` runs first in the frame), otherwise
+    /// `resolvedVisionUpscaleScale()`.
+    func upscaleStepForFrame() -> Float {
         autoUpscale.stop ?? appModel.renderSettings.resolvedVisionUpscaleScale()
+    }
+
+    /// The fraction of the display's rows and columns this frame is drawn
+    /// with. The finer grid is only for an engine that fills in between its
+    /// rays: one that did so in the last frame. While it gets ready, every
+    /// pixel is traced and the step is taken as it is.
+    func upscaleScaleForFrame() -> Float {
+        let step = upscaleStepForFrame()
+        return engineTrial.tracesEdges && EngineTrialSwitch.tracesEdges ? FoveatedUpscale.engineGrid(step) : step
     }
 
     /// The live Auto Upscaling stop for the Quality page (0 while it is off);

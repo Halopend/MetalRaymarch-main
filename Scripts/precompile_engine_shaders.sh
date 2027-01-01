@@ -30,7 +30,8 @@ if [[ ! -x "$WORK/tool-$STAMP" ]]; then
         -target "$(uname -m)-apple-macos15.0" "${CODE[@]}" -o "$WORK/tool-$STAMP"
 fi
 rm -rf "$WORK/sources"
-"$WORK/tool-$STAMP" "$ROOT" "$WORK/sources"
+UPSCALED=""; case "$SDK" in xros|xrsimulator) UPSCALED="upscaled" ;; esac
+"$WORK/tool-$STAMP" "$ROOT" "$WORK/sources" $UPSCALED
 
 # A file is named after its source, so one that is there already is up to date. Each path goes in as an argument: xargs -I refuses
 # ones over 255 bytes, as those under Xcode's own build folder are.

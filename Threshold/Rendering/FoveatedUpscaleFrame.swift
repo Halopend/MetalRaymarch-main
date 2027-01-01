@@ -26,6 +26,14 @@ extension FoveatedUpscale {
         scale.isFinite && scale > 0 && scale < engageBelowScale
     }
 
+    /// The fraction of an eye's rows and columns that is drawn when the
+    /// Verified Engine traces edges at an Upscaling step.
+    ///
+    /// It traces every second pixel of that grid, then real rays wherever
+    /// neighbours differ, and interpolates the rest, so a finer grid takes
+    /// about the time the step took with one ray for every pixel.
+    static func engineGrid(_ step: Float) -> Float { engages(step) ? min(1.24 * step, 1) : step }
+
     /// One compositor view as its drawable describes it.
     struct ViewTarget {
         /// `textureMap.viewport`: screen space of the view's rate map.
@@ -426,11 +434,11 @@ final class FoveatedUpscaleDriver {
     /// entry's low-resolution textures: the spatial scalers when the plan is
     /// spatial, and each eye's landing.
     func land(_ frame: Frame, commandBuffer: MTLCommandBuffer, clearColor: MTLClearColor, clearDepth: Double = 1.0,
-              edge: SIMD4<Float> = .zero) -> Encoded {
+              edge: SIMD4<Float> = .zero, tracedEdges: Bool = false) -> Encoded {
         let plan = frame.plan
         // The pool may drop the entry on any later frame.
         StereoSpatialUpscaler.retain(frame.entry, until: commandBuffer)
-        if plan.path == .spatial {
+        if plan.path == .spatial, !tracedEdges {
             // False only for an entry without scalers, which a spatial plan
             // never names; the landing then reads bilinear by itself.
             _ = StereoSpatialUpscaler.encode(commandBuffer: commandBuffer, entry: frame.entry)
@@ -439,7 +447,8 @@ final class FoveatedUpscaleDriver {
             guard FoveatedUpscaleLanding.encode(
                 commandBuffer: commandBuffer, pipeline: frame.landing.pipeline,
                 depthState: frame.landing.depthState, plan: plan, entry: frame.entry, eye: eye,
-                destination: frame.destinations[eye], clearColor: clearColor, clearDepth: clearDepth, edge: edge) else {
+                destination: frame.destinations[eye], clearColor: clearColor, clearDepth: clearDepth, edge: edge,
+                tracedEdges: tracedEdges) else {
                 pending.fallbackReason = "landing not encoded for eye \(eye)"
                 return .sceneOnly
             }

@@ -82,8 +82,8 @@ struct FoveatedUpscaleTests {
         var device: MTLDevice { scene.device }
         var format: MTLPixelFormat { scene.colorFormat }
 
-        init?(format: MTLPixelFormat) async throws {
-            guard let scene = try await StereoSceneFixture.make(colorFormat: format) else { return nil }
+        init?(format: MTLPixelFormat, configure: ((RenderSettings) -> Void)? = nil) async throws {
+            guard let scene = try await StereoSceneFixture.make(colorFormat: format, configure: configure) else { return nil }
             self.scene = scene
             // The scene pass's own state: `.less` against a clear of 1.
             sceneDepth = try scene.depthState(.less)

@@ -704,7 +704,7 @@ typedef struct
     vector_float2 factor;       // physical pixels per low-res texel
     vector_float2 contentSize;  // low-res texels that stand for the eye's physical region
     uint32_t eye;               // slice of the low-res and reconstructed arrays
-    uint32_t spatial;           // 1 = colour from the reconstructed array, 0 = bilinear from low-res
+    uint32_t spatial;           // 1 = colour from the reconstructed array, 0 = bilinear from low-res, 2 = enlarged along its edges from low-res
     uint32_t colorEncoding;     // kFoveatedUpscaleEncoding* of both arrays
     // The scene's edge outline, drawn here on physical pixels: x = window
     // radius (0 = off), y = strength, z = threshold, w = softness.

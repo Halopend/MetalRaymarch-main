@@ -31,7 +31,7 @@ inline float foveatedUpscaleLandingLuma(texture2d_array<float> lowColor, texture
     float2 extent = params.contentSize * params.factor;
     position = clamp(position, float2(0.5f), extent - 0.5f);
     float3 stored;
-    if (params.spatial != 0) {
+    if (params.spatial == 1) {
         uint2 last = uint2(reconstructed.get_width(), reconstructed.get_height()) - 1u;
         stored = reconstructed.read(min(uint2(position), last), params.eye).rgb;
     } else {
@@ -46,6 +46,49 @@ struct FoveatedUpscaleLandingOut {
     float4 color [[color(0)]];
     float depth [[depth(any)]];
 };
+
+// Enlarges the picture of an engine that traces edges with rays of their own, in place of the scaler. Where the four texels around
+// this pixel agree they are blended. Elsewhere the surrounding ones are weighted along the edge, which the slopes between them
+// show, and parted into the two sides of it, by the two of the four that differ most. The two sides' colours are then mixed by
+// how much of each is at this pixel, a little steeper than a blend, and held to the range of the four, so nothing rings.
+// It works on the square root of light, and returns light.
+inline float3 enlargedAlongEdges(texture2d_array<float> picture, constant FoveatedUpscaleLandingParams& params, float2 corner) {
+    const int2 first = int2(floor(corner)), last = int2(params.contentSize) - 1; const half2 t = half2(corner - floor(corner));
+    half3 c[16]; half l[16];
+    // Held well inside what half precision squares without running over.
+    #define TEXEL(x, y) half3(min(params.colorEncoding == kFoveatedUpscaleEncodingSquareRoot ? max(picture.read(uint2(clamp(first + int2(x, y), int2(0), last)), params.eye).rgb, 0.0f) \
+                                                                                            : sqrt(max(picture.read(uint2(clamp(first + int2(x, y), int2(0), last)), params.eye).rgb, 0.0f)), 128.0f))
+    c[5] = TEXEL(0, 0); c[6] = TEXEL(1, 0); c[9] = TEXEL(0, 1); c[10] = TEXEL(1, 1);
+    const half3 low = min(min(c[5], c[6]), min(c[9], c[10])), high = max(max(c[5], c[6]), max(c[9], c[10])), wide = high - low;
+    if (max3(wide.x, wide.y, wide.z) <= 0.02h) { const float3 v = float3(mix(mix(c[5], c[6], t.x), mix(c[9], c[10], t.x), t.y)); return v * v; }
+    for (int i = 0; i < 16; ++i) {
+        if (!(i == 5 || i == 6 || i == 9 || i == 10)) c[i] = TEXEL(i % 4 - 1, i / 4 - 1);
+        l[i] = dot(c[i], half3(0.299h, 0.587h, 0.114h));
+    }
+    #undef TEXEL
+    // Which way the edge runs, as the direction of the steepest slope.
+    half3 slopes = 0;
+    for (int y = 0; y < 3; ++y) for (int x = 0; x < 3; ++x) {
+        const int i = y * 4 + x; const half a = l[i + 5] - l[i], b = l[i + 1] - l[i + 4]; const half2 g = half2(a + b, a - b), d = half2(x - 0.5h, y - 0.5h) - t;
+        slopes += max(0.0h, 1.0h - 0.45h * dot(d, d)) * half3(g.x * g.x, g.y * g.y, g.x * g.y);
+    }
+    const float2 twice = float2(slopes.x - slopes.y, 2.0f * slopes.z); const float r = length(twice), clear = r / (slopes.x + slopes.y + 1e-5f);
+    const half2 across = half2(normalize(twice.x < 0.0f ? float2(twice.y, r - twice.x + 1e-9f) : float2(twice.x + r + 1e-9f, twice.y)));
+    const half over = 4.0h, along = over / half((1.0f + 3.0f * clear) * (1.0f + 3.0f * clear));
+    // The two of the four that differ most: one for each side.
+    half3 a = c[10], axis = c[5] - c[10]; half most = dot(axis, axis);
+    const half3 apart[5] = { c[6] - c[9], c[5] - c[6], c[9] - c[10], c[5] - c[9], c[6] - c[10] }, ends[5] = { c[9], c[6], c[10], c[9], c[10] };
+    for (int i = 0; i < 5; ++i) { const half m = dot(apart[i], apart[i]); if (m > most) { most = m; a = ends[i]; axis = apart[i]; } }
+    const float3 share = 2.0f * float3(axis) / (float(most) + 1e-6f); half3 one = 0, other = 0; half ones = 0, others = 0;
+    for (int i = 0; i < 16; ++i) {
+        const int x = i % 4, y = i / 4; const bool side = x == 0 || x == 3, top = y == 0 || y == 3; if (side && top) continue;
+        const half2 d = half2(x - 1, y - 1) - t; const half u = dot(d, across), v = dot(d, half2(-across.y, across.x)), e = u * u * over + v * v * along;
+        half w = exp(-0.5h * e) * (1.0h - 0.15h * e); if (side || top) w *= saturate(2.0h - max(abs(d.x), abs(d.y)));
+        const half z = half(saturate(dot(float3(c[i] - a), share) - 0.5f)); one += w * (1.0h - z) * c[i]; ones += w * (1.0h - z); other += w * z * c[i]; others += w * z;
+    }
+    const half part = saturate(others / (ones + others)), steep = mix(1.0h, 1.5h, smoothstep(0.05h, 0.101h, sqrt(most))), to = saturate((part - 0.5h) * steep + 0.5h);
+    const float3 v = float3(clamp(mix(one / max(ones, 1e-3h), other / max(others, 1e-3h), to), low, high)); return v * v;
+}
 
 // Lands one eye of the foveated upscale in the drawable: the pass has no rate
 // map, so `in.position` is the physical pixel a direct render writes, and
@@ -85,11 +128,15 @@ fragment FoveatedUpscaleLandingOut foveatedUpscaleLandingFragment(
         // The scaler sharpens past its input at strong edges; hold the result
         // to the range of the texels it was built from. (The encoding is
         // monotonic, so the range is the same one in either space.)
-        float3 low = min(min(c00.rgb, c10.rgb), min(c01.rgb, c11.rgb));
-        float3 high = max(max(c00.rgb, c10.rgb), max(c01.rgb, c11.rgb));
-        float3 scaled = foveatedUpscaleDecodeColor(reconstructed.read(uint2(in.position.xy), params.eye).rgb,
-                                                   params.colorEncoding);
-        rgb = clamp(scaled, low, high);
+        if (params.spatial == 2) {
+            rgb = enlargedAlongEdges(lowColor, params, corner);
+        } else {
+            float3 low = min(min(c00.rgb, c10.rgb), min(c01.rgb, c11.rgb));
+            float3 high = max(max(c00.rgb, c10.rgb), max(c01.rgb, c11.rgb));
+            float3 scaled = foveatedUpscaleDecodeColor(reconstructed.read(uint2(in.position.xy), params.eye).rgb,
+                                                       params.colorEncoding);
+            rgb = clamp(scaled, low, high);
+        }
         // The scaler steepens colour across a coverage edge while alpha (below)
         // stays the bilinear ramp, so the two would no longer describe the same
         // coverage: composited over the room that is a bright fringe inside

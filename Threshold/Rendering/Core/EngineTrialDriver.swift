@@ -89,6 +89,10 @@ final class EngineTrialSwitch {
     private static let waves = Mutex(samplesAtLaunch(wavefrontKey))
     static var wavefront: Bool { waves.withLock { $0 } }
     var wavefront = waves.withLock { $0 } { didSet { let isOn = wavefront; Self.waves.withLock { $0 = isOn }; Self.keepSampling(isOn, Self.wavefrontKey) } }
+    /// With Upscaling on Vision Pro, the engine traces edges with rays of their own. Off is Upscaling as it was: fewer pixels with one
+    /// ray each, enlarged by Apple's scaler. For comparing the two; it has no control and is not kept.
+    private static let edges = Mutex(true)
+    static var tracesEdges: Bool { get { edges.withLock { $0 } } set { edges.withLock { $0 = newValue } } }
     var status = Status.unavailable
     /// Whether it draws the scene now.
     @MainActor var draws: Bool { (enabled || FormulaStepsMode.shared.isInScene) && status.isDrawing }
@@ -166,6 +170,10 @@ final class EngineTrialDriver {
     }
     private var trial: EngineTrial?, making: Making?, hasFailed = false
     private var published: EngineTrialSwitch.Status?
+    /// Set before each frame of a headset with Upscaling, see EngineTrial. False everywhere else.
+    var tracesEdges = false, drawnShare: Float = 1
+    /// Whether the last frame the engine was asked for is drawn that way.
+    var tracedEdges: Bool { trial?.tracedEdges ?? false }
     /// Of the engine, for the frames that it draws.
     var shaderStatus: ShaderStatus { trial?.shaderStatus ?? ShaderStatus() }
     /// Told each time another engine takes over, or gets ready to.
@@ -200,6 +208,7 @@ final class EngineTrialDriver {
             publish(.preparing); return nil
         }
         trial.sharesGlow = EngineTrialSwitch.sharesGlow; trial.adaptiveSampling = EngineTrialSwitch.adaptiveSampling; trial.wavefront = EngineTrialSwitch.wavefront
+        trial.tracesEdges = tracesEdges; trial.drawnShare = drawnShare
         let unread = trial.unread(settings)
         if !unread.isEmpty {
             inBackground {
@@ -251,6 +260,8 @@ struct EngineTrialState {
     let driver = EngineTrialDriver()
     /// Whether it drew the last frame.
     var isDrawing = false
+    /// Whether the last frame was upscaled by tracing its edges.
+    var tracesEdges = false
     /// The GPU's time for a frame, smoothed, whichever renderer drew it.
     var gpuMs = 0.0
     var banner = EngineBanner()
@@ -266,6 +277,7 @@ extension Renderer {
         let driver = engineTrial.driver; var said: String?
         driver.announce = { said = $0 }
         defer { if let said { engineTrial.banner.show(said) } }
+        driver.tracesEdges = EngineTrialSwitch.tracesEdges && FoveatedUpscale.engages(upscaleStepForFrame()); driver.drawnShare = 1
         return driver.prepare(for: settings, device: device) != nil
     }
 
@@ -292,6 +304,8 @@ extension Renderer {
         driver.announce = { said = $0 }
         defer { if let said { engineTrial.banner.show(said) } }
         if settings.headMirrors == nil { engineTrial.heldMirrors = nil }
+        driver.tracesEdges = EngineTrialSwitch.tracesEdges && upscale != nil
+        driver.drawnShare = upscale.map { Float(1 / max($0.plan.factor.x, $0.plan.factor.y, 1)) } ?? 1
         guard let trial = driver.engine(for: settings, uniforms[0].uniforms.0, head: settings.headMirrors.map { mirrorsHead($0, scene: sceneGeneration, drawable) } ?? .unknown, isPlain: !FoveationViewSwitch.isEnabled, bakeRequest: appModel.shaderBakeRequests.load(ordering: .relaxed), device: device) else { return false }
         do {
             let drawn = try trial.encode(uniforms[0], drawable: drawable, upscale: upscale, colorOverride: colorOverride, to: commandBuffer)
