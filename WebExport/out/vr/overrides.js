@@ -32,6 +32,9 @@ const wereAsked = () => ['steps', 'hit', 'iterations', 'colors', 'transforms', '
 export let isChanged = wereAsked();
 /// The scene an address names, and the switches behind it, which go along to the next scene.
 export const named = (hash) => isLive ? hash.split('&')[0] : hash, tail = () => behind() && `&${behind()}`;
+/// The part of the screen's pixels that is drawn each way on a flat screen, where the page holds it: all of them on the fragments page, or what
+/// `detail=0.5` says. Null where the frame rate decides.
+export const held = () => isLive ? number('detail', 0.1, 1) ?? 1 : null;
 /// Reads the address again. - Returns: whether the switches are others than before.
 export function retake() { const before = String(asked); asked = taken(); steps = number('steps', 16, 2000); isChanged = wereAsked(); return String(asked) !== before; }
 

@@ -108,8 +108,8 @@ function redraw() { isDirty = true; clearTimeout(settled); ask(); }
 function ask() { if (!isAsked && !headset?.session) { isAsked = true; requestAnimationFrame(draw); } }
 function draw(now) {
   isAsked = false; if (headset?.session || document.hidden || !isSeen || overrides.isMeasured) return; const { ready, pace } = page, isMoving = (!!ready?.isMoving || isSpinning() || isSwaying()) && !page.isPaused;
-  if (now - last < 200) pace.frame(now); else pace.rest(); page.tick(now);
-  if (isDirty || isMoving) { isDirty = false; paint(pace.scale); settled = setTimeout(() => { if (!isMoving) paint(Math.min(1, 2 * pace.scale)); }, 250); ask(); }
+  const held = overrides.held(); if (held) pace.scale = held; else if (now - last < 200) pace.frame(now); else pace.rest(); page.tick(now);
+  if (isDirty || isMoving) { isDirty = false; paint(pace.scale); if (!held) settled = setTimeout(() => { if (!isMoving) paint(Math.min(1, 2 * pace.scale)); }, 250); ask(); }
 }
 function paint(scale) {
   if (headset?.session || !page.renderer) return;

@@ -99,7 +99,7 @@ whose four neighbours agree, and follows rays only in the others, which a depth 
 Detail in VR by counting late frames instead of averaging them.
 Its page fills the window and has a Full screen button, and the same templates draw on the flat screen and in VR. The settings of a testing page
 (`overrides.js`) also go behind the scene's own address there, `fragments/#Scenes/Kettle_8FF3A67F.thresh&steps=88&glow=0`; changing one puts the
-shader together again without loading the page again, and they stay when another scene is picked.
+shader together again without loading the page again, and they stay when another scene is picked. On the flat screen it always draws every pixel, also while the scene moves, unless `detail=0.5` or the like says otherwise.
 
 `out/vr/webgpu/` draws the same passes with WebGPU (`webgpu/renderer.js`). `webgpu/wgsl.js` turns the GLSL that
 `shader.js` writes into WGSL in the page, with naga, the wgpu project's shader translator. `webgpu/glsl-to-wgsl.wasm`
