@@ -8,7 +8,7 @@ import { TABS, cardsOf, read, write } from './controls.js?v=';
 const $ = (id) => document.getElementById(id), canvas = $('picture'), HALF = Math.tan(Math.PI / 6);   // the app's camera: 60 degrees high, 3 in front
 const make = (tag, more = {}, ...inside) => { const e = Object.assign(document.createElement(tag), more); e.append(...inside); return e; };
 const motion = new Motion(), pace = new Pace();
-let engine, library, helpers = [], entry = null, original = null, body = null, scene = null, ready = null, tab = null, page = null;
+let engine, library, entry = null, original = null, body = null, scene = null, ready = null, tab = null, page = null;
 let clock = 0, last = 0, isPaused = matchMedia('(prefers-reduced-motion: reduce)').matches, isDirty = false, isAsked = false, stirred = -1e9, changed = -1e9, sample = 0, wasDriven = false, resolution = 1, turnNumber = 0;
 const say = (text) => { $('note').textContent = text; };
 
@@ -17,14 +17,14 @@ async function open(wanted) {
   const number = ++turnNumber; entry = wanted; say('Loading…'); history.replaceState(null, '', `#${wanted.id.split('/').map(encodeURIComponent).join('/')}`); document.title = `${wanted.name} · Threshold`;
   try {
     const answer = await fetch(wanted.url); if (!answer.ok) throw new Error(`GitHub has no ${wanted.name} (${answer.status}).`);
-    const file = await unpack(await answer.arrayBuffer()); helpers = await library.effects(); if (number !== turnNumber) return;
+    const file = await unpack(await answer.arrayBuffer()); if (number !== turnNumber) return;
     original = file; body = structuredClone(file); clock = 0; say('Preparing its shader…'); if (await apply(true)) { motion.reset(scene.position); pace.rest(); stir(); say(scene.missing.length ? `Not shown here: ${scene.missing.join(', ')}.` : ''); lay(); }
   } catch (problem) { if (number === turnNumber) { console.error(problem); say(problem.message.split('\n')[0]); } }
 }
 /// Reads the file as it is now and gets its programs. While they are made, the picture goes on with the ones before.
 let applying = 0;
 async function apply(isNew = false) {
-  const number = ++applying, opened = turnNumber, made = await readScene(body, (wanted) => library.effect(wanted)); made.helpers = made.formula ? helpers : [];
+  const number = ++applying, opened = turnNumber, made = await readScene(body, (wanted) => library.effect(wanted)); made.helpers = await library.helpers(made.formula);
   const next = await engine.prepare(made); if (number !== applying || opened !== turnNumber) return false;
   const moves = !ready || next.shape !== ready.shape || `${made.parameters}` !== `${scene?.parameters}`; scene = made; ready = next; if (moves && !isNew) stir(); redraw(); return true;
 }
