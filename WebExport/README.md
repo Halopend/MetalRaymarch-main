@@ -167,6 +167,14 @@ move is read from buffers, so moving one compiles nothing. Iterations and the sw
 with a surface effect, but then only the look. A stage with nothing new to do does not run: a change of colour does not march
 again. Detail > Metrics shows the time of each stage. A control changes the scene's file, which is then read again.
 
+While the view moves, only the pixels that need it are followed: every second one each way, and then those whose four neighbours
+differ. `between` in `engine.js` lists them, and the graphics device starts as much work as the list is long (indirect dispatch). The
+law is the one of `vr/fragments/`. What is thinner than two pixels can be missing, so once the view rests every pixel is followed.
+Over 42 heavier scenes it took 0.71 times as long as following every pixel (M1 Pro, 1280×720).
+
+The colours, the light and the grading are written once, in `vr/look.js`, for the viewer and for this engine. The viewer writes the
+numbers into its shader, and the engine reads them from a buffer.
+
 A picture that stands still is averaged over 16 frames, each with its rays at another place in their pixels, before the scene's
 filters. While something moves there is one frame. Where two passes of a formula come equally near an orbit trap, the earlier one
 gives the colour (`TIES` in `stages.js`): rounding used to pick between them, and a sharpening Convolution made grain of it.

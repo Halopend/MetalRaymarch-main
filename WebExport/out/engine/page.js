@@ -9,7 +9,7 @@ const $ = (id) => document.getElementById(id), canvas = $('picture'), HALF = Mat
 const make = (tag, more = {}, ...inside) => { const e = Object.assign(document.createElement(tag), more); e.append(...inside); return e; };
 const motion = new Motion(), pace = new Pace();
 let engine, library, helpers = [], entry = null, original = null, body = null, scene = null, ready = null, tab = null, page = null;
-let clock = 0, last = 0, isPaused = matchMedia('(prefers-reduced-motion: reduce)').matches, isDirty = false, isAsked = false, stirred = -1e9, changed = -1e9, sample = 0, resolution = 1, turnNumber = 0;
+let clock = 0, last = 0, isPaused = matchMedia('(prefers-reduced-motion: reduce)').matches, isDirty = false, isAsked = false, stirred = -1e9, changed = -1e9, sample = 0, wasDriven = false, resolution = 1, turnNumber = 0;
 const say = (text) => { $('note').textContent = text; };
 
 // ── The scene. A control changes its file, and it is read again from that ──
@@ -41,14 +41,18 @@ function redraw() { isDirty = true; changed = performance.now(); ask(); }
 function ask() { if (!isAsked) { isAsked = true; requestAnimationFrame(draw); } }
 function isMoving() { const v = scene.palette; return v.cycling !== 0 || (v.pulseAmount > 0 && v.pulseRate !== 0) || (v.hueAmount > 0 && v.hueSpeed !== 0) || [scene.surface, ...scene.atmospheres].some((e) => e && /\.\s*time\b/.test(e.file.source)); }
 function draw(now) {
-  isAsked = false; if (!ready || document.hidden) return; const isStirred = now - stirred < 250, moves = isMoving() && !isPaused, by = Math.min(Math.max(now - last, 0), 100) / 1000;
+  isAsked = false; if (!ready || document.hidden) return; if (engine.waiting > 1) return ask();   // no picture is begun while two are on their way: they would only come later
+  const isStirred = now - stirred < 250, isDriven = isStirred || fingers.size > 0, moves = isMoving() && !isPaused, by = Math.min(Math.max(now - last, 0), 100) / 1000;
   if (moves) clock += by; if (isStirred && now - last < 200) pace.frame(now); else pace.rest(); last = now;
   // Once nothing has changed for a moment, the same picture is drawn again with its rays moved a little, and averaged with the ones before.
-  const isFirst = isDirty || moves || isStirred, rests = !moves && !isStirred; if (isFirst) sample = 0; else if (now - changed > 250) sample++;
-  if (isFirst || sample) {
+  if (wasDriven && !isDriven) isDirty = true; wasDriven = isDriven;   // the average begins with a full picture, not with the last one that was made in haste
+  const isFirst = isDirty || moves || isStirred, rests = !moves && !isDriven;   // a hand that pauses may go on: the full picture waits until it lets go
+  if (isFirst) sample = 0; else if (rests && now - changed > 250) sample++;
+  if (isFirst || (rests && sample)) {
     isDirty = false; const sharp = Math.min(devicePixelRatio || 1, 2), [w, h] = [canvas.clientWidth, canvas.clientHeight].map((x) => Math.max(Math.round(x * sharp), 16)); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    const scale = resolution * (isStirred ? pace.scale : 1), wide = HALF * w / h, size = [w, h].map((x) => Math.max(Math.round(x * scale), 16));
-    engine.draw(ready, motion.view([0, 0, 3], [1, 0, 0], [0, 1, 0], [0, 0, -1], [-wide, -HALF, 2 * wide, 2 * HALF]), size, { time: clock, sample }); measured(size);
+    const scale = resolution * (isDriven ? pace.scale : 1), wide = HALF * w / h, size = [w, h].map((x) => Math.max(Math.round(x * scale), 16));
+    // what is thinner than two pixels may be missing while the view moves, never once it rests
+    engine.draw(ready, motion.view([0, 0, 3], [1, 0, 0], [0, 1, 0], [0, 0, -1], [-wide, -HALF, 2 * wide, 2 * HALF]), size, { time: clock, sample, isAdaptive: isDriven }); measured(size);
   }
   if (moves || isStirred || (rests && sample + 1 < SAMPLES)) ask();
 }
@@ -97,7 +101,7 @@ function tuning() {
   const row = make('div', { className: 'row' }, make('label', { htmlFor: 'resolution', textContent: 'Resolution Scale' }));
   return make('section', { className: 'card blue' }, sliderOf({ label: 'Resolution Scale', low: 0.25, high: 1, get: () => resolution }, 'resolution', row, (x) => { resolution = Math.min(Math.max(x, 0.1), 2); redraw(); }));
 }
-const STAGES = { clear: 'Clear the way', march: 'March the rays', nearby: 'Surfaces they land on', look: 'Look', gather: 'Smooth', filter: 'Filters', show: 'Show' };
+const STAGES = { clear: 'Clear the way', march: 'March the rays', nearby: 'Surfaces they land on', look: 'Look', between: 'Choose the pixels', gather: 'Smooth', filter: 'Filters', show: 'Show' };
 function metrics() {
   const rows = Object.entries(STAGES).map(([id, name]) => make('tr', {}, make('td', { textContent: name }), make('td', { id: `t-${id}`, textContent: '–' })));
   return make('section', { className: 'card teal' }, make('h2', { textContent: 'Graphics time' }), make('table', {}, make('tbody', {}, ...rows, make('tr', {}, make('td', { textContent: 'Picture' }), make('td', { id: 't-size' })))), make('p', { textContent: 'The last time each stage ran, in milliseconds. A stage with nothing new to do does not run.' }));
@@ -108,7 +112,7 @@ function measured(size) { if (page !== 'metrics') return; $('t-size').textConten
 // ── Mouse, touch and keys ──
 const fingers = new Map(), turn = (x, y) => { motion.rotate(x, [0, 1, 0]); motion.rotate(y, [1, 0, 0]); stir(); }, zoom = (by) => { motion.zoom(by); stir(); };
 canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); });
-for (const name of ['pointerup', 'pointercancel']) canvas.addEventListener(name, (e) => fingers.delete(e.pointerId));
+for (const name of ['pointerup', 'pointercancel']) canvas.addEventListener(name, (e) => { fingers.delete(e.pointerId); redraw(); });
 canvas.addEventListener('pointermove', (e) => {
   const from = fingers.get(e.pointerId); if (!from) return; const to = [e.clientX, e.clientY], other = [...fingers].find(([id]) => id !== e.pointerId)?.[1];
   if (other) { const [a, b] = [from, to].map((p) => Math.hypot(p[0] - other[0], p[1] - other[1])); if (a > 5 && b > 5) zoom(b / a); } else turn((to[0] - from[0]) * 0.006, (to[1] - from[1]) * 0.006);
@@ -118,7 +122,7 @@ canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(-e.d
 const pause = () => { isPaused = !isPaused; $('pause').textContent = isPaused ? 'Play' : 'Pause'; redraw(); }, KEYS = { ArrowLeft: () => turn(-0.08, 0), ArrowRight: () => turn(0.08, 0), ArrowUp: () => turn(0, -0.08), ArrowDown: () => turn(0, 0.08), '+': () => zoom(1.08), '=': () => zoom(1.08), '-': () => zoom(1 / 1.08), ' ': pause };
 canvas.addEventListener('keydown', (e) => { const act = !e.ctrlKey && !e.metaKey && !e.altKey && KEYS[e.key]; if (act) { e.preventDefault(); act(); } });
 $('pause').textContent = isPaused ? 'Play' : 'Pause'; $('pause').onclick = pause; $('again').onclick = () => { motion.reset(); stir(); }; $('undo').onclick = () => { if (original) { body = structuredClone(original); edit(() => {}, true); } };
-new ResizeObserver(redraw).observe(canvas); document.addEventListener('visibilitychange', redraw);
+new ResizeObserver(stir).observe(canvas); document.addEventListener('visibilitychange', redraw);
 function follow() { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* not an address this page wrote */ } const all = library.scenes.filter((s) => !s.isAnimation), found = all.find((s) => s.id === id) ?? (entry ? null : all[0]); if (found && found !== entry) open(found); }
 
 try {
