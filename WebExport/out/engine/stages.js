@@ -58,6 +58,11 @@ export function bounded(wgsl) {
   return lines.join('\n');
 }
 
+/// A formula notes the pass that brought its orbit nearest, and colours by that pass's number. Where two passes come equally
+/// near, rounding picked one or the other from pixel to pixel: grain on plain surfaces. A later pass now has to be clearly nearer.
+const TIES = /(\b\w+)\s*<\s*trap\s*\)/g;
+const steady = (formula) => formula && { ...formula, source: formula.source.replace(TIES, '$1 < trap * 0.9999f)') };
+
 /// What the scene asks the march to count, whether it has shadows, and the like: all that changes the text of a stage.
 function needs(scene) {
   const { palette: v, surface, atmospheres } = scene, gathers = [0, 1, 3, 5].includes(v.mapping);
@@ -70,7 +75,7 @@ function needs(scene) {
 /// The scene's shape: GLSL with functions to call, and the WGSL stages that call them.
 export function shapeOf(scene) {
   const { steps, tears, clearing, bounds } = scene, { passes, passing, corners, shadows, levels } = needs(scene);
-  const distance = distanceOf({ ...scene, gathersPasses: passes, live: live('knob') }), { march } = distance, call = (name) => march.entry(name);
+  const distance = distanceOf({ ...scene, formula: steady(scene.formula), gathersPasses: passes, live: live('knob') }), { march } = distance, call = (name) => march.entry(name);
   // A function is written out when it is first asked for, so all are asked for before the text is taken.
   const all = call('marchAll'), edge = call('edgeAt'), orbit = call('orbitAt'), [jump, faces, fewer] = steps ? ['nextJump', 'facing', 'fewerPasses'].map(call) : [];
   const glsl = `#version 300 es

@@ -2,14 +2,14 @@
 import { Library } from '../vr/repo.js?v=';
 import { Motion, Pace } from '../vr/motion.js?v=';
 import { readScene, unpack } from '../vr/scene-file.js?v=';
-import { Engine } from './engine.js?v=';
+import { Engine, SAMPLES } from './engine.js?v=';
 import { TABS, cardsOf, read, write } from './controls.js?v=';
 
 const $ = (id) => document.getElementById(id), canvas = $('picture'), HALF = Math.tan(Math.PI / 6);   // the app's camera: 60 degrees high, 3 in front
 const make = (tag, more = {}, ...inside) => { const e = Object.assign(document.createElement(tag), more); e.append(...inside); return e; };
 const motion = new Motion(), pace = new Pace(1);
 let engine, library, helpers = [], entry = null, original = null, body = null, scene = null, ready = null, tab = null, page = null;
-let clock = 0, last = 0, isPaused = matchMedia('(prefers-reduced-motion: reduce)').matches, isDirty = false, isAsked = false, stirred = -1e9, resolution = 1, turnNumber = 0;
+let clock = 0, last = 0, isPaused = matchMedia('(prefers-reduced-motion: reduce)').matches, isDirty = false, isAsked = false, stirred = -1e9, changed = -1e9, sample = 0, resolution = 1, turnNumber = 0;
 const say = (text) => { $('note').textContent = text; };
 
 // ── The scene. A control changes its file, and it is read again from that ──
@@ -37,17 +37,20 @@ function edit(change, isShown = false) {
 // ── The picture ──
 /// Something moves that makes every ray start again: the picture is then drawn as fine as there is time for, and in full once it rests.
 function stir() { stirred = performance.now(); redraw(); }
-function redraw() { isDirty = true; if (!isAsked) { isAsked = true; requestAnimationFrame(draw); } }
+function redraw() { isDirty = true; changed = performance.now(); ask(); }
+function ask() { if (!isAsked) { isAsked = true; requestAnimationFrame(draw); } }
 function isMoving() { const v = scene.palette; return v.cycling !== 0 || (v.pulseAmount > 0 && v.pulseRate !== 0) || (v.hueAmount > 0 && v.hueSpeed !== 0) || [scene.surface, ...scene.atmospheres].some((e) => e && /\.\s*time\b/.test(e.file.source)); }
 function draw(now) {
   isAsked = false; if (!ready || document.hidden) return; const isStirred = now - stirred < 250, moves = isMoving() && !isPaused, by = Math.min(Math.max(now - last, 0), 100) / 1000;
   if (moves) clock += by; if (isStirred && now - last < 200) pace.frame(now); else pace.rest(); last = now;
-  if (isDirty || moves || isStirred) {
+  // Once nothing has changed for a moment, the same picture is drawn again with its rays moved a little, and averaged with the ones before.
+  const isFirst = isDirty || moves || isStirred, rests = !moves && !isStirred; if (isFirst) sample = 0; else if (now - changed > 250) sample++;
+  if (isFirst || sample) {
     isDirty = false; const sharp = Math.min(devicePixelRatio || 1, 2), [w, h] = [canvas.clientWidth, canvas.clientHeight].map((x) => Math.max(Math.round(x * sharp), 16)); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const scale = resolution * (isStirred ? pace.scale : 1), wide = HALF * w / h, size = [w, h].map((x) => Math.max(Math.round(x * scale), 16));
-    engine.draw(ready, motion.view([0, 0, 3], [1, 0, 0], [0, 1, 0], [0, 0, -1], [-wide, -HALF, 2 * wide, 2 * HALF]), size, { time: clock }); measured(size);
-    if (moves || isStirred) redraw();
+    engine.draw(ready, motion.view([0, 0, 3], [1, 0, 0], [0, 1, 0], [0, 0, -1], [-wide, -HALF, 2 * wide, 2 * HALF]), size, { time: clock, sample }); measured(size);
   }
+  if (moves || isStirred || (rests && sample + 1 < SAMPLES)) ask();
 }
 
 // ── The panel ──
@@ -94,7 +97,7 @@ function tuning() {
   const row = make('div', { className: 'row' }, make('label', { htmlFor: 'resolution', textContent: 'Resolution Scale' }));
   return make('section', { className: 'card blue' }, sliderOf({ label: 'Resolution Scale', low: 0.25, high: 1, get: () => resolution }, 'resolution', row, (x) => { resolution = Math.min(Math.max(x, 0.1), 2); redraw(); }));
 }
-const STAGES = { clear: 'Clear the way', march: 'March the rays', nearby: 'Surfaces they land on', look: 'Look', filter: 'Filters', show: 'Show' };
+const STAGES = { clear: 'Clear the way', march: 'March the rays', nearby: 'Surfaces they land on', look: 'Look', gather: 'Smooth', filter: 'Filters', show: 'Show' };
 function metrics() {
   const rows = Object.entries(STAGES).map(([id, name]) => make('tr', {}, make('td', { textContent: name }), make('td', { id: `t-${id}`, textContent: '–' })));
   return make('section', { className: 'card teal' }, make('h2', { textContent: 'Graphics time' }), make('table', {}, make('tbody', {}, ...rows, make('tr', {}, make('td', { textContent: 'Picture' }), make('td', { id: 't-size' })))), make('p', { textContent: 'The last time each stage ran, in milliseconds. A stage with nothing new to do does not run.' }));

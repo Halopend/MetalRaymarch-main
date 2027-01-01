@@ -24,10 +24,10 @@ precision highp float; uniform sampler2D picture; in vec2 at; out vec4 shown; vo
 
 export class Renderer {
   /// A renderer for a page's canvas.
-  static async open(canvas) {
+  static async open(canvas, Kind = Renderer) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', xrCompatible: !!navigator.xr });
     if (!gl) throw new Error('This browser has no WebGL 2, which the page draws with.');
-    const renderer = new Renderer(gl); canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); renderer.lost?.(); }); return renderer;
+    const renderer = new Kind(gl); canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); renderer.lost?.(); }); return renderer;
   }
   /// What a headset's session is asked for, and whether this browser can give it.
   get session() { return { optionalFeatures: ['local', 'hand-tracking'] }; }
@@ -102,7 +102,7 @@ export class Renderer {
         gl.uniform1i(at.block, block); gl.uniform1i(at.coarser, coarser); gl.drawArrays(gl.TRIANGLES, 0, 3); coarser = block;
       });
     }
-    use(ready.picture); gl.bindFramebuffer(gl.FRAMEBUFFER, this.drawn.frame); gl.bindTexture(gl.TEXTURE_2D, this.clear.at(-1).texture); gl.viewport(0, 0, width, height); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    this.follow(ready, use, width, height);
     let picture = this.drawn;
     if (ready.filter) {
       gl.useProgram(ready.filter.program); gl.bindFramebuffer(gl.FRAMEBUFFER, this.filtered.frame); gl.bindTexture(gl.TEXTURE_2D, picture.texture);
@@ -112,6 +112,10 @@ export class Renderer {
     gl.uniform2f(at.part, width, height); gl.uniform2f(at.whole, this.width, this.height); gl.uniform1f(at.depth, target.depth ?? 0);
     if (target.depth !== undefined) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); }
     gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.DEPTH_TEST); gl.bindTexture(gl.TEXTURE_2D, null); this.last = { picture, width, height };
+  }
+  /// Follows every ray to its end and colours what it meets, into `drawn`.
+  follow(ready, use, width, height) {
+    const { gl } = this; use(ready.picture); gl.bindFramebuffer(gl.FRAMEBUFFER, this.drawn.frame); gl.bindTexture(gl.TEXTURE_2D, this.clear.at(-1).texture); gl.viewport(0, 0, width, height); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   /// The page's canvas as a place to draw, and the same emptied.
   onto(width, height) { return { frame: null, x: 0, y: 0, width, height }; }
