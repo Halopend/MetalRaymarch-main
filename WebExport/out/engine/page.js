@@ -7,7 +7,7 @@ import { TABS, cardsOf, read, write } from './controls.js?v=';
 
 const $ = (id) => document.getElementById(id), canvas = $('picture'), HALF = Math.tan(Math.PI / 6);   // the app's camera: 60 degrees high, 3 in front
 const make = (tag, more = {}, ...inside) => { const e = Object.assign(document.createElement(tag), more); e.append(...inside); return e; };
-const motion = new Motion(), pace = new Pace(1);
+const motion = new Motion(), pace = new Pace();
 let engine, library, helpers = [], entry = null, original = null, body = null, scene = null, ready = null, tab = null, page = null;
 let clock = 0, last = 0, isPaused = matchMedia('(prefers-reduced-motion: reduce)').matches, isDirty = false, isAsked = false, stirred = -1e9, changed = -1e9, sample = 0, resolution = 1, turnNumber = 0;
 const say = (text) => { $('note').textContent = text; };

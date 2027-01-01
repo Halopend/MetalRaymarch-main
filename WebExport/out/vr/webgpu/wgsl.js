@@ -4,6 +4,8 @@
 // WebExport/tools/glsl-to-wgsl. It reads the Vulkan kind of GLSL, where loose numbers sit together in one block
 // and a picture and the way to read it are two things. This file rewrites those few lines first.
 
+import { bounded } from './loops.js?v=';
+
 const SIZES = { float: [4, 4], int: [4, 4], uint: [4, 4], vec2: [8, 8], vec3: [16, 12], vec4: [16, 16], ivec2: [8, 8] };   // how each kind lines up, and its bytes
 let ready = null;
 
@@ -35,5 +37,5 @@ export async function translate(glsl) {
   const at = naga.room(text.length); new Uint8Array(naga.memory.buffer, at, text.length).set(text);
   const isMade = naga.translate(at, text.length), code = new TextDecoder().decode(new Uint8Array(naga.memory.buffer, naga.answer(), naga.answer_length()));
   if (!isMade) throw new Error(`The scene's shader does not translate to WGSL: ${code.trim().slice(0, 900)}`);
-  return { code, fields, bytes: Math.ceil(offset / 16) * 16, picture };
+  return { code: bounded(code), fields, bytes: Math.ceil(offset / 16) * 16, picture };
 }
