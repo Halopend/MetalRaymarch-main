@@ -902,6 +902,14 @@ extension ContentView {
             .disabled(!engine.enabled)
             .opacity(engine.enabled ? 1 : 0.45)
 
+            accelToggleCompact("Wavefront Rendering",
+                        isOn: engine.wavefront,
+                        help: "Puts all rays in one queue, so finished ones make room for the next right away. Most scenes get faster. With Adaptive Sampling, it starts from every fourth pixel and can miss a little more fine detail. Needs the Verified Engine.") { v in
+                engine.wavefront = v
+            }
+            .disabled(!engine.enabled)
+            .opacity(engine.enabled ? 1 : 0.45)
+
             Explained(help: "How near a surface a ray counts as landed in the Verified Engine, in pixels. Wider is faster, and smooths away finer detail. Saved with the scene.") {
                 CompactValueSlider(
                     title: ControlCatalog.hitDistance.name,

@@ -47,7 +47,7 @@ final class EngineTrial: @unchecked Sendable {
     private var baked: (values: [Float]?, far: Float)?, seenBake: UInt64?
     private(set) var shaderStatus = ShaderStatus()
     /// See EngineTrialSwitch.
-    var sharesGlow = false, adaptiveSampling = false
+    var sharesGlow = false, adaptiveSampling = false, wavefront = false
     /// Whether a second program is made with the number of passes in it. Not worth its compile for a single picture.
     var fixesPasses = true
     /// A scene's formula stopped partway, in place of the whole one. Set by whoever shows one, see FormulaStepping.
@@ -142,7 +142,7 @@ final class EngineTrial: @unchecked Sendable {
         let scene = try scene(settings, u, viewer: viewer, head: head); var options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
         // Zoom to Surface puts the eye among the shape's values, and a Bake holds only while they stay the same: it is not taken.
         if case .formula(let shape) = scene.nodes.first?.content, shape.eyeValues != nil { baked = nil }
-        options.sharesPassing = sharesGlow; options.adaptiveSampling = adaptiveSampling; options.hitSize = settings.hitDistance; options.countedSteps = Int(u?.maxRaySteps ?? 100)
+        options.sharesPassing = sharesGlow; options.adaptiveSampling = adaptiveSampling; options.sharesQueue = wavefront; options.startsCoarse = wavefront; options.hitSize = settings.hitDistance; options.countedSteps = Int(u?.maxRaySteps ?? 100)
         // The number of passes is written into the program, which is faster. Music or an animation that moves it would compile at every change.
         // So would Zoom to Surface, which adds to it nearer the eye: the engine then never writes it in.
         options.fixesPasses = fixesPasses && settings.bakedIterations != nil && !(settings.shaderParameterDrivers.playing && settings.shaderParameterDrivers.keyframeChannels.contains(.iterations))
@@ -158,6 +158,10 @@ final class EngineTrial: @unchecked Sendable {
         // Until the program for Adaptive Sampling is built, the one that draws every pixel goes on.
         if options.adaptiveSampling {
             var whole = options; whole.adaptiveSampling = false; chosen = try renderer.ready(scene, options: whole)
+            if chosen != nil { if u != nil { last = scene; lastFractal = Self.fractal(settings) }; return true }
+        }
+        if options.sharesQueue {   // nor for Wavefront Rendering
+            var plainer = options; plainer.sharesQueue = false; plainer.startsCoarse = false; chosen = try renderer.ready(scene, options: plainer)
             if chosen != nil { if u != nil { last = scene; lastFractal = Self.fractal(settings) }; return true }
         }
         // Another fractal is another scene, and this one's shape has no place in it.

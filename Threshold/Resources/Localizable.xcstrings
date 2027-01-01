@@ -40157,6 +40157,26 @@
           }
         }
       }
+    },
+    "Wavefront Rendering" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rendu par front d’onde"
+          }
+        }
+      }
+    },
+    "Puts all rays in one queue, so finished ones make room for the next right away. Most scenes get faster. With Adaptive Sampling, it starts from every fourth pixel and can miss a little more fine detail. Needs the Verified Engine." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Place tous les rayons dans une seule file : chaque rayon terminé laisse aussitôt sa place au suivant. La plupart des scènes sont plus rapides. Avec l’échantillonnage adaptatif, le rendu part d’un pixel sur quatre et peut manquer un peu plus de détails fins. Nécessite le moteur vérifié."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

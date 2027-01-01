@@ -71,18 +71,24 @@ final class EngineTrialSwitch {
     /// Adaptive Sampling: traces every second pixel each way, then the rest only where neighbours differ. Off until switched on, then kept on this device.
     static let samplingKey = "adaptiveSamplingEnabled"
     /// Off for a test or a benchmark, else the saved choice.
-    static func samplesAtLaunch(environment: [String: String] = ProcessInfo.processInfo.environment, store: UserDefaults = .standard) -> Bool {
-        environment["XCTestConfigurationFilePath"] == nil && environment["THRESHOLD_BENCHMARK"] == nil && store.bool(forKey: samplingKey)
+    static func samplesAtLaunch(_ key: String = samplingKey, environment: [String: String] = ProcessInfo.processInfo.environment, store: UserDefaults = .standard) -> Bool {
+        environment["XCTestConfigurationFilePath"] == nil && environment["THRESHOLD_BENCHMARK"] == nil && store.bool(forKey: key)
     }
     /// A test or a benchmark that flips it must not leave its choice behind.
-    static func keepSampling(_ isOn: Bool, environment: [String: String] = ProcessInfo.processInfo.environment, store: UserDefaults = .standard) {
-        if environment["XCTestConfigurationFilePath"] == nil, environment["THRESHOLD_BENCHMARK"] == nil { store.set(isOn, forKey: samplingKey) }
+    static func keepSampling(_ isOn: Bool, _ key: String = samplingKey, environment: [String: String] = ProcessInfo.processInfo.environment, store: UserDefaults = .standard) {
+        if environment["XCTestConfigurationFilePath"] == nil, environment["THRESHOLD_BENCHMARK"] == nil { store.set(isOn, forKey: key) }
     }
     private static let sampling = Mutex(samplesAtLaunch())
     static var adaptiveSampling: Bool { sampling.withLock { $0 } }
     var adaptiveSampling = sampling.withLock { $0 } {
         didSet { let isOn = adaptiveSampling; Self.sampling.withLock { $0 = isOn }; Self.keepSampling(isOn) }
     }
+    /// Wavefront Rendering: all rays of an eye wait in one line, and lanes that are done take the next. With Adaptive Sampling the first pass is every
+    /// fourth pixel. Off until switched on, then kept on this device.
+    static let wavefrontKey = "wavefrontRenderingEnabled"
+    private static let waves = Mutex(samplesAtLaunch(wavefrontKey))
+    static var wavefront: Bool { waves.withLock { $0 } }
+    var wavefront = waves.withLock { $0 } { didSet { let isOn = wavefront; Self.waves.withLock { $0 = isOn }; Self.keepSampling(isOn, Self.wavefrontKey) } }
     var status = Status.unavailable
     /// Whether it draws the scene now.
     @MainActor var draws: Bool { (enabled || FormulaStepsMode.shared.isInScene) && status.isDrawing }
@@ -193,7 +199,7 @@ final class EngineTrialDriver {
             }
             publish(.preparing); return nil
         }
-        trial.sharesGlow = EngineTrialSwitch.sharesGlow; trial.adaptiveSampling = EngineTrialSwitch.adaptiveSampling
+        trial.sharesGlow = EngineTrialSwitch.sharesGlow; trial.adaptiveSampling = EngineTrialSwitch.adaptiveSampling; trial.wavefront = EngineTrialSwitch.wavefront
         let unread = trial.unread(settings)
         if !unread.isEmpty {
             inBackground {
