@@ -7,7 +7,7 @@ import Testing
 @Suite("Portable surface effects", .serialized)
 struct SurfaceEffectTests {
     @Test func bundledFileMatchesStaticEffect() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let root = TestFiles.repo
         let container = try EmbeddedFormulaContainer.decode(fromContainerAt:
             root.appendingPathComponent("Threshold/Examples/Formulas/Surface/Simple Surface.threshfx"))
         #expect(container.formula.sourceHash == BundledSurfaceEffects.simple.sourceHash)
@@ -59,7 +59,7 @@ struct SurfaceEffectTests {
     /// or not: the engine swaps nothing in for a particular effect.
     @Test func sceneKeepsTheEffectVersionItWasSavedWith() throws {
         var old = BundledSurfaceEffects.metallic
-        old.metalSource = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        old.metalSource = try String(contentsOf: TestFiles.tests
             .appendingPathComponent("Fixtures/metallic-surface-v1.txt"), encoding: .utf8)
         old.params = FormulaPragmaParser.parse(old.metalSource).params
         #expect(old.params.count == 7)
@@ -142,7 +142,7 @@ struct SurfaceEffectTests {
     /// Every example surface effect opens, validates and compiles into the scene shader.
     @Test func exampleSurfaceEffectsCompile() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
-        let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let examples = TestFiles.repo
             .appendingPathComponent("Threshold/Examples/Formulas/Surface")
         let surfaces = try FileManager.default.contentsOfDirectory(at: examples, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "threshfx" }

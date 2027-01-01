@@ -672,7 +672,7 @@ struct CombineSampleSceneTests {
     /// `SampleScenes/Combine` at the repo root: scenes for trying Combine by
     /// hand. They are not bundled with the app.
     private static var folder: URL {
-        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        TestFiles.repo
             .appendingPathComponent("SampleScenes/Combine")
     }
 

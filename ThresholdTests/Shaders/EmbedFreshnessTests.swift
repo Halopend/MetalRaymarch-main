@@ -28,9 +28,7 @@ struct EmbedFreshnessTests {
     /// Repo root, derived from this source file's compile-time path. Tests for
     /// this project run from the repo (Scripts/build.sh test), so the sources
     /// are always present; a missing file is a real failure, not a skip.
-    private static let repoRoot = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()   // …/ThresholdTests
-        .deletingLastPathComponent()   // repo root
+    private static let repoRoot = TestFiles.repo
 
     /// Every block the generator emits, in generator order.
     private static let blocks: [(name: String, embedded: String, path: String)] = [

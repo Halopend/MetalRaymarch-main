@@ -19,6 +19,9 @@
 //
 //  Backups     : App sandbox  Documents/Backups/   (never synced, auto-managed)
 //
+//  A Mac build without the sandbox uses Application Support/Threshold Unsigned
+//  Builds/Documents/ in place of Documents/.
+//
 
 import Foundation
 import Observation
@@ -90,11 +93,23 @@ final class StorageLocation {
 
     // MARK: - Roots
 
+    /// The Documents folder the app keeps its own files in. A Mac build without
+    /// the sandbox, such as an unsigned one made for a check, would otherwise
+    /// see the person's real Documents folder and fill it with copies of scenes.
+    nonisolated static let documentsRoot: URL = {
+        #if os(macOS)
+        if ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] == nil {
+            return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("Threshold Unsigned Builds/Documents", isDirectory: true)
+        }
+        #endif
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }()
+
     /// Local (sandboxed) store root: Documents/Threshold/.
     var localRoot: URL {
         if let testHostRoot = Self.testHostRoot { return testHostRoot }
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return docs.appendingPathComponent("Threshold", isDirectory: true)
+        return Self.documentsRoot.appendingPathComponent("Threshold", isDirectory: true)
     }
 
     #if DEBUG || THRESHOLD_TESTING
@@ -110,9 +125,25 @@ final class StorageLocation {
         let process = ProcessInfo.processInfo
         guard process.environment["XCTestConfigurationFilePath"] != nil
                 || process.environment["THRESHOLD_HEADLESS_TEST_HOST"] == "1" else { return nil }
-        return FileManager.default.temporaryDirectory
-            .appendingPathComponent("ThresholdTestHost-\(process.processIdentifier)", isDirectory: true)
+        let temporary = FileManager.default.temporaryDirectory
+        removeFinishedTestHosts(in: temporary)
+        return temporary
+            .appendingPathComponent("\(testHostPrefix)\(process.processIdentifier)", isDirectory: true)
     }()
+
+    private nonisolated static let testHostPrefix = "ThresholdTestHost-"
+
+    /// Every test host copies the shipped scenes into its folder. A host can
+    /// end without a chance to clean up, so the next one removes the folders
+    /// of processes that no longer run.
+    nonisolated static func removeFinishedTestHosts(in folder: URL) {
+        let fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(testHostPrefix) {
+            guard let id = pid_t(name.dropFirst(testHostPrefix.count)), id > 0,
+                  kill(id, 0) != 0, errno == ESRCH else { continue }
+            try? fm.removeItem(at: folder.appendingPathComponent(name))
+        }
+    }
     #else
     nonisolated static let testHostRoot: URL? = nil
     #endif
@@ -136,8 +167,7 @@ final class StorageLocation {
         if let testHostRoot = Self.testHostRoot {
             return testHostRoot.appendingPathComponent("Backups", isDirectory: true)
         }
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return docs.appendingPathComponent("Backups", isDirectory: true)
+        return Self.documentsRoot.appendingPathComponent("Backups", isDirectory: true)
     }
 
     /// Whether `url` is a file inside the currently selected library root.

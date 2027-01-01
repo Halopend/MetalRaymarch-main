@@ -21,7 +21,8 @@
 #
 # The containers are MOVED into .build/reset-backups/<timestamp>/ rather than
 # deleted, so a bad test run costs you nothing — restore with --restore
-# (or delete them with --purge-backups when you are done testing).
+# (or delete them with --purge-backups when you are done testing). Only the
+# newest backup that holds any files is kept.
 #
 # Usage:
 #   Scripts/reset_mac_state.sh                 # quit app + stow all state away
@@ -83,6 +84,20 @@ stow() {
     fi
 }
 
+keep_newest_backup() {
+    # $1 = the set just stowed. A reset of an app that was already reset stows
+    # nothing, and must not push out the last set that holds something.
+    local new="$BACKUP_ROOT/$1" old
+    if [[ -z "$(find "$new" -type f -print -quit 2>/dev/null)" ]]; then
+        rm -rf "$new"
+        echo "  nothing to keep: the app had no saved state"
+        return 0
+    fi
+    for old in "$BACKUP_ROOT"/*/; do
+        [[ "${old%/}" == "$new" ]] || { rm -rf "$old" && echo "  removed older backup: $(basename "$old")"; }
+    done
+}
+
 do_reset() {
     local STAMP
     STAMP=$(date '+%Y%m%d-%H%M%S')
@@ -108,10 +123,12 @@ do_reset() {
         tccutil reset Microphone "$MAIN_ID" 2>/dev/null && echo "  reset TCC microphone permission for $MAIN_ID"
     fi
 
+    keep_newest_backup "$STAMP"
+
     echo "Done. The next launch starts with: no onboarding completion, no storage"
     echo "choice, an empty library, and factory render settings."
     echo "Restore the previous state any time with:"
-    echo "  Scripts/reset_mac_state.sh --restore  (newest backup: $STAMP)"
+    echo "  Scripts/reset_mac_state.sh --restore"
 }
 
 do_restore() {

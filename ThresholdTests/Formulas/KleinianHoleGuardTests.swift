@@ -21,8 +21,7 @@ struct KleinianHoleGuardTests {
 
     @Test("The shader turns the guard on from the limits, not from a scene flag")
     func shaderGuardIsAutomatic() throws {
-        let header = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
+        let header = TestFiles.repo
             .appendingPathComponent("Threshold/Formulas/Kleinian/Kleinian.h")
         let source = try String(contentsOf: header, encoding: .utf8)
         let rule = "guardFolds = fp.params[13] < 0.5f && any(mins > maxs) && sphFold > 0.0f;"

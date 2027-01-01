@@ -27,8 +27,7 @@ struct EmbeddedFormulaCompileTests {
 
     /// Repo `Threshold/Examples` directory, located relative to this source file.
     private static var examplesDir: URL {
-        let thisFile = URL(fileURLWithPath: #filePath)
-        let repoRoot = thisFile.deletingLastPathComponent().deletingLastPathComponent()
+        let repoRoot = TestFiles.repo
         return repoRoot.appendingPathComponent("Threshold/Examples")
     }
 

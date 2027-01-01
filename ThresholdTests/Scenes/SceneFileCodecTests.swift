@@ -74,7 +74,7 @@ struct SceneFileCodecTests {
     }
 
     @Test func savedSceneIsSmallerWithoutDroppingFields() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let root = TestFiles.repo
         let original = try Data(contentsOf: root.appendingPathComponent("Threshold/Examples/Scenes/Balanced_CC1AFEC0.thresh"))
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -207,7 +207,7 @@ struct SceneFileCodecTests {
 
     /// Files saved in the earlier private `THRSCN01` envelope keep loading.
     @Test func legacyEnvelopeStillDecodesAndRejectsDamage() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let root = TestFiles.repo
         let example = try Data(contentsOf: root.appendingPathComponent("Threshold/Examples/Scenes/Balanced_CC1AFEC0.thresh"))
         let original = try SceneFileCodec.jsonData(from: example)
         let legacy = try legacyEnvelope(original)

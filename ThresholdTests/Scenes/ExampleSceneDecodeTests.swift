@@ -28,8 +28,7 @@ struct ExampleSceneDecodeTests {
     /// source file so the test is independent of bundle-resource packaging.
     private static var examplesDir: URL {
         // .../ThresholdTests/ExampleSceneDecodeTests.swift -> repo root -> Threshold/Examples
-        let thisFile = URL(fileURLWithPath: #filePath)
-        let repoRoot = thisFile.deletingLastPathComponent().deletingLastPathComponent()
+        let repoRoot = TestFiles.repo
         return repoRoot.appendingPathComponent("Threshold/Examples")
     }
 

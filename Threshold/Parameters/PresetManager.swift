@@ -244,8 +244,7 @@ class PresetManager {
     
     /// URL for the presets directory in the app's documents
     private var presetsDirectory: URL {
-        let documentsPath = StorageLocation.testHostRoot
-            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let documentsPath = StorageLocation.testHostRoot ?? StorageLocation.documentsRoot
         let presetsPath = documentsPath.appendingPathComponent("FractalPresets", isDirectory: true)
         
         // Create directory if it doesn't exist

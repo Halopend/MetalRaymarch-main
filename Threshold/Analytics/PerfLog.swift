@@ -199,9 +199,7 @@ enum PerfLog {
     @discardableResult
     static func write(_ run: PerfRunRecord) -> String? {
         let fm = FileManager.default
-        guard let docs = try? fm.url(for: .documentDirectory, in: .userDomainMask,
-                                     appropriateFor: nil, create: true) else { return nil }
-        let dir = docs.appendingPathComponent("PerfLog", isDirectory: true)
+        let dir = StorageLocation.documentsRoot.appendingPathComponent("PerfLog", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
 
         let jsonlURL = dir.appendingPathComponent("perf-log.jsonl")

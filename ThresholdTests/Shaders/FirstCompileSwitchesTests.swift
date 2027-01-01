@@ -78,7 +78,7 @@ struct FirstCompileSwitchesTests {
     #if os(macOS)
     @Test("The switches read from settings equal those of the frame's uniforms, in every bundled scene")
     func predictedFromSettings() throws {
-        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let folder = TestFiles.repo
             .appendingPathComponent("Threshold/Examples")
         let files = try #require(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil))
             .compactMap { $0 as? URL }.filter { $0.pathExtension == "thresh" }

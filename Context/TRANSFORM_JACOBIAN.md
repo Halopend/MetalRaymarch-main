@@ -1,6 +1,6 @@
 # Normals through the transform stack
 
-Code: `Threshold/Rendering/Shaders/Common/SpaceWarpJacobian.h`. Tests: `ThresholdTests/SpaceWarpJacobianTests.swift`.
+Code: `Threshold/Rendering/Shaders/Common/SpaceWarpJacobian.h`. Tests: `ThresholdTests/Transforms/SpaceWarpJacobianTests.swift`.
 
 ## What is computed
 

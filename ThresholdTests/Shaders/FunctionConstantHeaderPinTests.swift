@@ -84,9 +84,7 @@ struct FunctionConstantHeaderPinTests {
     // MARK: - Header parsing
 
     static func parseHeaderEnum() throws -> [String: Int] {
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()              // ThresholdTests/
-            .deletingLastPathComponent()              // repo root
+        let url = TestFiles.repo
             .appendingPathComponent("Threshold/Rendering/ShaderTypes.h")
         let source = try String(contentsOf: url, encoding: .utf8)
 

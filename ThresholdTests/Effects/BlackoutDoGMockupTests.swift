@@ -88,7 +88,7 @@ struct BlackoutDoGMockupTests {
 
     static func loadScene() throws -> FractalPreset {
         let bundled = Bundle.main.url(forResource: sceneName, withExtension: "thresh")
-        let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = TestFiles.repo
             .appendingPathComponent("Threshold/Examples/Scenes/\(sceneName).thresh")
         let url = try #require(bundled ?? (FileManager.default.fileExists(atPath: source.path) ? source : nil),
                                "\(sceneName).thresh is neither in the app bundle nor next to the tests")

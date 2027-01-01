@@ -8,7 +8,7 @@ import Testing
 /// stack is one saved before layers: opening it builds them from those fields.
 @Suite("Bundled scenes use the layer stack")
 struct BundledSceneLayersTests {
-    static let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    static let examples = TestFiles.repo
         .appendingPathComponent("Threshold/Examples")
 
     static func scenes() -> [URL] {

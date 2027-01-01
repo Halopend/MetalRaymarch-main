@@ -150,8 +150,7 @@ struct EffectLayersTests {
 
 @Suite(".threshfx format 2")
 struct ThreshFXFormatTests {
-    private let examples = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent()
+    private let examples = TestFiles.repo
         .appendingPathComponent("Threshold/Examples/Formulas")
 
     private func files() throws -> [URL] {

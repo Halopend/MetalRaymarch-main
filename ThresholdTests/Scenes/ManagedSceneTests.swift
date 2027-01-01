@@ -10,7 +10,7 @@ import Testing
 @MainActor
 @Suite("Managed scenes store references", .serialized, .usesSharedStore)
 struct ManagedSceneTests {
-    private static let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    private static let examples = TestFiles.repo
         .appendingPathComponent("Threshold/Examples")
 
     private static func decoder() -> JSONDecoder {
@@ -31,7 +31,7 @@ struct ManagedSceneTests {
     /// ship.
     private func fractal(id: String = "test.managed.fractal") throws -> EmbeddedFormula {
         var formula = try EmbeddedFormulaContainer.decode(fromContainerAt:
-            URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            TestFiles.tests
                 .appendingPathComponent("Fixtures/test-distance-estimator.threshfx")).formula
         formula.id = id
         formula.name = "Test Formula"
@@ -593,7 +593,7 @@ struct ManagedSceneTests {
     /// scenes carried (ThresholdTests/Fixtures/bundled_formula_controls.json,
     /// recorded by Scripts/manage_bundled_scenes.sh), or sliders would move.
     @Test func extractedFormulaFilesKeepTheControlsTheirScenesCarried() throws {
-        let record = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let record = TestFiles.tests
             .appendingPathComponent("Fixtures/bundled_formula_controls.json")
         let carried = try JSONDecoder().decode([String: [FormulaParamDescriptor]].self, from: Data(contentsOf: record))
         #expect(!carried.isEmpty)

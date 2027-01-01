@@ -60,4 +60,19 @@ struct StorageLocationContainmentTests {
             in: root
         ))
     }
+
+    @Test("Folders of finished test hosts are removed, those of running ones and other files stay")
+    func finishedTestHostsAreRemoved() throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TestHostFolders-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let running = "ThresholdTestHost-\(ProcessInfo.processInfo.processIdentifier)"
+        // Above the highest process number macOS gives out.
+        for name in ["ThresholdTestHost-9999999", running, "ThresholdTestHost-notes", "Other-9999999"] {
+            try FileManager.default.createDirectory(at: base.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        StorageLocation.removeFinishedTestHosts(in: base)
+        #expect(Set(try FileManager.default.contentsOfDirectory(atPath: base.path))
+                == [running, "ThresholdTestHost-notes", "Other-9999999"])
+    }
 }
