@@ -148,6 +148,8 @@ final class EngineTrial: @unchecked Sendable {
         // Zoom to Surface puts the eye among the shape's values, and a Bake holds only while they stay the same: it is not taken.
         if case .formula(let shape) = scene.nodes.first?.content, shape.eyeValues != nil { baked = nil }
         options.sharesPassing = sharesGlow; options.adaptiveSampling = adaptiveSampling; options.sharesQueue = wavefront; options.startsCoarse = wavefront; options.hitSize = settings.hitDistance; options.countedSteps = Int(u?.maxRaySteps ?? 100)
+        // Thin shapes are looked for with Upscaling only: Adaptive Sampling by itself keeps its picture and its speed.
+        options.seeksThinShapes = tracesEdges
         if tracesEdges {
             options.adaptiveSampling = true; options.sharesQueue = true; options.overlaps = true; options.agreesWithin = 48
             // Hit Distance stays a distance in the display's pixels. In the larger ones of a small picture every surface would swell.
