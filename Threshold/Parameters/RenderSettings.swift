@@ -2142,6 +2142,26 @@ final class RenderSettings: @unchecked Sendable {
         }
     }
 
+    /// How much of a turn to keep when the surface in the middle of the view is `distance` ahead, with Zoom to Surface.
+    ///
+    /// The shape turns about its own centre. A point `far` from that centre sweeps an arc of `angle · far`, which
+    /// the eye, `distance` from it, sees as `angle · far / distance` across the view. After a deep zoom toward a
+    /// surface the centre is very far and the surface near, so the least turn throws the view across the shape.
+    /// The turn is cut by `distance / far`, times `surfaceTurnSweep`: the surface then crosses the view at the
+    /// same pace at any zoom. Never more than the turn asked for, so an ordinary view turns as before.
+    func surfaceTurnScale(distance: Float?) -> Float {
+        withLock {
+            guard device.zoomToSurfaceEnabled, !playback.isAnimationPlaying,
+                  let distance, distance.isFinite, distance > 0 else { return 1 }
+            let spot = _orbitCameraPosition - linearRailPositionLocked(from: .zero) - SIMD3<Float>(0, 0, distance)
+            let far = simd_length(spot - dynamics.targetPosition)
+            return far.isFinite ? min(1, Self.surfaceTurnSweep * distance / max(far, 1e-9)) : 1
+        }
+    }
+    /// How many times the angle turned the surface may cross in the view. An unzoomed scene has its nearest surface
+    /// about a fifth as far from the eye as from the centre, and turns as it always has.
+    static let surfaceTurnSweep: Float = 5
+
     var viewportTiltControlEnabled: Bool {
         get { withLock { device.viewportTiltControlEnabled } }
         set {
@@ -3099,6 +3119,8 @@ final class RenderSettings: @unchecked Sendable {
                 fogEnabled: authored.lighting.fogEffect.enabled,
                 fogIntensity: modulatedLocked(.fog, authored.lighting.fogEffect.intensity) * dynamics.mixedFogMultiplier,
                 fogColor: effectiveFogColorLocked(),
+                fogStart: authored.lighting.fogEffect.rangeStart,
+                fogEnd: authored.lighting.fogEffect.rangeEnd,
                 geometryState: dynamics.geometryState,
                 isGeometryGestureActive: dynamics.isGeometryGestureActive,
                 stepMultiplier: dynamics.stepMultiplier,

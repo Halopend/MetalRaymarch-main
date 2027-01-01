@@ -396,7 +396,8 @@ export async function readScene(body, effect) {
   const atmospheres = [], own = body.surfaceEffect;
   async function air(wanted, values) { const file = await effect({ ...wanted, kind: 'atmosphere' }); if (file) atmospheres.push({ file, values: file.values(values) }); else lost.push(wanted.name ?? 'its atmosphere'); }
   const fog = body.fogEffect && (body.fogEffect.enabled ?? true) ? body.fogEffect : null, density = fog ? (fog.intensity ?? 0.32) * clamp(size, 1e-4, 1) : 0, glow = on(body.glowEffect);
-  if (fog) await air({ id: FOG, name: 'Fog' }, [density, ...tint(fog, [0.01, 0.015, 0.02])]);
+  const fogStart = fog?.rangeStart ?? 0.75, fogRate = 4.5 / Math.max((fog?.rangeEnd ?? 3) - fogStart, 0.05);   // as in Fog.threshfx
+  if (fog) await air({ id: FOG, name: 'Fog' }, [density, ...tint(fog, [0.01, 0.015, 0.02]), fog.rangeStart, fog.rangeEnd]);
   if (glow?.intensity > 0) await air({ id: GLOW, name: 'Glow' }, [glow.intensity, ...tint(glow, [0.95, 0.97, 1])]);
   if (own?.atmosphere) await air(own.atmosphere, own.atmosphereValues);
   for (const more of own?.moreAtmospheres ?? []) await air(more.effect, more.values);
@@ -413,7 +414,7 @@ export async function readScene(body, effect) {
     formula, parameters: formula ? formula.values(given) : [], held: formula ? formula.held.map((h) => { const values = h.indices.map((k) => formula.values(given)[k]); return { ...h, values, aim: values, initial: values }; }) : [], iterations: Math.max(Math.trunc(body.fractalIterations ?? formula?.iterations ?? 8), 2), repeat, transforms: chain, isMoved: chain.length > 0 || missing > 0, tears: chain.some(tears) || !!formula?.tears,
     // A formula that says how its rays step gets the app's own steps, which its look was made with.
     steps: steps && { start: steps.start * Math.min(looseness, 1) * size, floor: steps.floor * looseness * size, slope: steps.slope * looseness, count: Math.trunc(body.maxRaySteps ?? 100) },
-    hitSize: body.sceneState?.quality?.hitDistance ?? 0.5, castsShadows: body.withoutShadows !== true, countedSteps: Math.max(body.maxRaySteps ?? 100, 1), nearnessFade: glow?.fadesWithFog ? density : 0,
+    hitSize: body.sceneState?.quality?.hitDistance ?? 0.5, castsShadows: body.withoutShadows !== true, countedSteps: Math.max(body.maxRaySteps ?? 100, 1), nearnessFade: glow?.fadesWithFog ? density * fogRate / 2 : 0, nearnessClear: fogStart * fogRate,
     rows: rows(undone(rotation), 1 / size).map((r) => [...r, -dot(r, position)]),
     sway: formula ? swayOf(body, formula, formula.values(given)) : null,
   };

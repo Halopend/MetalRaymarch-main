@@ -217,5 +217,24 @@ struct SurfaceZoomTests {
         #expect(settings.zoomTowardSurface(distance: 2, logStep: 1, zoomLimits: limits))
         #expect(settings.targetPosition == position)
     }
+
+    @Test("A turn near a surface is cut by how much nearer the eye is than the shape's centre")
+    func turnsSlower() {
+        let settings = RenderSettings()
+        let limits: ClosedRange<Float> = 0.05...65_536
+        #expect(settings.surfaceTurnScale(distance: 0.5) == 1)
+        settings.zoomToSurfaceEnabled = true
+        // The opening view, and one with no surface ahead, turn as before.
+        #expect(settings.surfaceTurnScale(distance: 0.5) == 1)
+        #expect(settings.surfaceTurnScale(distance: nil) == 1)
+        // A hundred times closer, the centre is a hundred times further from the surface, and the surface crosses
+        // the view no faster for the same drag.
+        let far = simd_length(SIMD3<Float>(0, 0, 3 - 0.5) - settings.targetPosition)
+        #expect(settings.zoomTowardSurface(distance: 0.5, logStep: log(100), zoomLimits: limits))
+        let scale = settings.surfaceTurnScale(distance: 0.5)
+        #expect(abs(scale - RenderSettings.surfaceTurnSweep * 0.5 / (100 * far)) < 1e-5)
+        #expect(settings.zoomTowardSurface(distance: 0.5, logStep: log(10), zoomLimits: limits))
+        #expect(abs(settings.surfaceTurnScale(distance: 0.5) - scale / 10) < 1e-5)
+    }
 }
 #endif

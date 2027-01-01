@@ -131,7 +131,6 @@ actor Renderer {
 
     /// One scene drawn by the engine in `Engine/`, while its switch is on; see EngineTrial.swift.
     var engineTrial = EngineTrialState()
-    var frameRateReadout = FrameRateReadout()
 
     var uniformBufferOffset = 0
 
@@ -1273,7 +1272,6 @@ actor Renderer {
             preserveSceneDepth: true
         )
         encodeEngineBanner(commandBuffer: commandBuffer, drawable: drawable)
-        encodeFrameRateReadout(commandBuffer: commandBuffer, drawable: drawable)
         
         frameBreakdown.renderPathEncodeMs = (CACurrentMediaTime() - renderEncodeStart) * 1000.0
 

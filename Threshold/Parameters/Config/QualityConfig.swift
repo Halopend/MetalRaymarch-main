@@ -233,9 +233,12 @@ struct QualityConfig: Codable, Equatable, Sendable {
     static let visionAutoMinRenderQuality: Float = 0.4
 
     /// First-launch compositor Render Quality on Vision Pro. Auto Quality is
-    /// off by default, so this is the quality actually rendered; the 50%
-    /// upscale default (`visionDefaultUpscaleScale`) pays for it.
-    static let visionDefaultRenderQuality: Float = 0.8
+    /// off by default, so this is the quality actually rendered. Chosen on the
+    /// headset (Dec 2026): at 50% Upscaling (`visionDefaultUpscaleScale`),
+    /// Render Quality can go this low with the picture still good, while a
+    /// lower Upscaling falls apart. 25% still draws more than 1664 x 1600
+    /// pixels per eye. Saved settings win over this default.
+    static let visionDefaultRenderQuality: Float = 0.25
 
     /// First-launch Auto Quality (the FPS-holding render-quality governor).
     static let defaultAdaptiveRenderQualityEnabled = false

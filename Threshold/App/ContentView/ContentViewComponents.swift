@@ -435,6 +435,32 @@ struct FPSIndicatorView: View {
     }
 }
 
+#if os(visionOS)
+/// The frame rate and the GPU's time for a frame, small and without a plate at the window's top left corner. Its own
+/// view, so the 2 Hz updates redraw only this.
+struct WindowFrameRateView: View {
+    @Environment(AppModel.self) private var appModel
+
+    var body: some View {
+        let metrics = appModel.renderMetrics
+        if FrameRateReadoutSwitch.shared.enabled, metrics.fps > 0 {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(Int(metrics.fps.rounded())) FPS")
+                if metrics.gpuFrameMs > 0 { Text("\(metrics.gpuFrameMs, specifier: "%.1f") ms") }
+            }
+            .font(.caption2.weight(.medium))
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.6))
+            .shadow(color: .black.opacity(0.7), radius: 2)
+            .fixedSize()
+            .padding(.leading, 22)
+            .padding(.bottom, 12)
+            .allowsHitTesting(false)
+        }
+    }
+}
+#endif
+
 // MARK: - Render Diagnostics (isolated to RenderMetrics observation)
 
 /// Bottom-bar performance strip (menu chrome). A standalone View so the ~2 Hz

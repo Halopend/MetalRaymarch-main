@@ -1,0 +1,3 @@
+date,session,commit,engine,change,ms,low,high,runs,scene_file,note
+2026-12-31,2026-12-31-polychora,0163365f,77a122f7,Before: 60 mirror folds a step,24.20,18.80,26.90,7,423c5a23,Other apps open
+2026-12-31,2026-12-31-polychora,b6e389aa,77a122f7,6 folds and only the nearest edge,10.50,8.60,15.60,7,423c5a23,Other apps open

@@ -294,9 +294,14 @@ struct AtmosphereEffectTests {
     func builtInAtmosphereControls() throws {
         for file in [EngineAtmospheres.fog, EngineAtmospheres.glow] {
             let effect = try #require(file)
-            #expect(effect.effectKind == .atmosphere && effect.params.map(\.index) == [0, 1, 2, 3])
-            #expect(effect.controlLayout.leading.count == 2, "an amount and a color")
+            #expect(effect.effectKind == .atmosphere && Array(effect.params.map(\.index).sorted().prefix(4)) == [0, 1, 2, 3])
         }
+        #expect(try #require(EngineAtmospheres.glow).controlLayout.leading.count == 2, "an amount and a color")
+        let fog = try #require(EngineAtmospheres.fog)
+        #expect(fog.controlLayout.leading.map(\.indices) == [[0], [4, 5], [1, 2, 3]], "an amount, a range and a color")
+        let ends = fog.params.filter { $0.index > 3 }.sorted { $0.index < $1.index }
+        #expect(ends.map(\.default) == [FogEffect.defaultRange.lowerBound, FogEffect.defaultRange.upperBound])
+        #expect(ends.allSatisfy { $0.min...$0.max == FogEffect.rangeBounds })
     }
 
     @Test func bundledAtmospheresCompileIntoTheSceneShader() async throws {

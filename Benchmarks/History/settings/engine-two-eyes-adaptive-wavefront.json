@@ -1,0 +1,11 @@
+{
+  "what": "The engine alone with Adaptive Sampling and Wavefront, no app, both eyes at a headset's size",
+  "size": "2624x2560",
+  "eyes": 2,
+  "view": "saved with the scene",
+  "engine": "Verified Engine",
+  "adaptiveSampling": true,
+  "wavefront": "one line of rays, longer steps, coarser start",
+  "renderQuality": 1.0,
+  "time": "GPU time for both eyes, median of 7 rounds"
+}

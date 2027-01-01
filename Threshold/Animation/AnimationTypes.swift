@@ -1261,7 +1261,9 @@ private enum KeyframeLerp {
                       intensity: a.intensity + (b.intensity - a.intensity) * t,
                       color: a.color + (b.color - a.color) * t,
                       hueRotateEnabled: t < 0.5 ? a.hueRotateEnabled : b.hueRotateEnabled,
-                      hueRotateSpeed: a.hueRotateSpeed + (b.hueRotateSpeed - a.hueRotateSpeed) * t)
+                      hueRotateSpeed: a.hueRotateSpeed + (b.hueRotateSpeed - a.hueRotateSpeed) * t,
+                      rangeStart: a.rangeStart + (b.rangeStart - a.rangeStart) * t,
+                      rangeEnd: a.rangeEnd + (b.rangeEnd - a.rangeEnd) * t)
         }
     }
 

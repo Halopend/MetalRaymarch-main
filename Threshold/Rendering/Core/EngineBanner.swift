@@ -47,17 +47,6 @@ struct EngineBanner {
     }
 }
 
-/// The frame rate and the GPU's time for a frame, in front of the wearer for as long as it is switched on.
-struct FrameRateReadout {
-    static let refreshesEvery = 0.5
-    fileprivate var line = FloatingLine(), written = 0.0
-
-    static func text(fps: Double, gpuMs: Double) -> String {
-        let rate = Int(fps.rounded())
-        return gpuMs > 0 ? String(localized: "\(rate) FPS · GPU \(gpuMs.formatted(.number.precision(.fractionLength(1)))) ms") : String(localized: "\(rate) FPS")
-    }
-}
-
 extension Renderer {
     /// Last over the scene and the menu. Costs nothing while there is no banner.
     func encodeEngineBanner(commandBuffer: MTLCommandBuffer, drawable: LayerRenderer.Drawable) {
@@ -70,25 +59,9 @@ extension Renderer {
             engineTrial.banner.line.texture = made
         }
         if engineTrial.banner.since == nil { engineTrial.banner.since = now }
-        // 6 cm high, and over the frame rate when that shows.
-        let card = engineTrial.banner.line.card(head: head, above: FrameRateReadoutSwitch.isEnabled ? 0.37 : 0.28, halfHeight: 0.03 * EngineBanner.size(at: age), now: now)
+        // 6 cm high.
+        let card = engineTrial.banner.line.card(head: head, above: 0.28, halfHeight: 0.03 * EngineBanner.size(at: age), now: now)
         encodeFloatingLine(card, texture: engineTrial.banner.line.texture, commandBuffer: commandBuffer, drawable: drawable)
-    }
-
-    /// High enough to clear the app's window and its tabs where they open. Costs nothing while it is off, and stays out of benchmark captures.
-    func encodeFrameRateReadout(commandBuffer: MTLCommandBuffer, drawable: LayerRenderer.Drawable) {
-        guard FrameRateReadoutSwitch.isEnabled, !BenchmarkManager.shared.isCapturing else {
-            if frameRateReadout.line.texture != nil { frameRateReadout = FrameRateReadout() }
-            return
-        }
-        guard hasValidDevicePose, let head = drawable.deviceAnchor?.originFromAnchorTransform, ensureSpatialRadialResources() else { return }
-        let now = CACurrentMediaTime()
-        if now - frameRateReadout.written >= FrameRateReadout.refreshesEvery {
-            frameRateReadout.written = now
-            frameRateReadout.line.texture = makeFloatingLineTexture(FrameRateReadout.text(fps: smoothedFPS, gpuMs: engineTrial.gpuMs))
-        }
-        let card = frameRateReadout.line.card(head: head, above: 0.3, halfHeight: 0.022, now: now)
-        encodeFloatingLine(card, texture: frameRateReadout.line.texture, commandBuffer: commandBuffer, drawable: drawable)
     }
 
     private func encodeFloatingLine(_ card: SpatialRadialGPUInstance?, texture: MTLTexture?, commandBuffer: MTLCommandBuffer, drawable: LayerRenderer.Drawable) {

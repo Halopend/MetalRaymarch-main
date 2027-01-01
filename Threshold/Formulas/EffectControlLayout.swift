@@ -10,10 +10,11 @@
 //      // @group "Tint" color r=4 g=5 b=6
 //      // @group "Centre" pad x=3 y=4 flip-y
 //      // @group "Fold" pad x=0 y=1 x-range=0:4 y-range=0:2
+//      // @group "Depth Range" range min=4 max=5
 //
 //  A section is a larger set of loosely related controls: with two or more,
 //  each is a tab. A group is a few controls so tightly tied they are edited as
-//  one: two on a 2D pad, or three as a colour. Everything after a `@section`
+//  one: two on a 2D pad or as the ends of a range bar, or three as a colour. Everything after a `@section`
 //  line belongs to it, in source order; a group sits where its line is and
 //  takes its parameters out of the plain rows.
 //
@@ -59,16 +60,25 @@ struct EffectControlLayout: Equatable, Sendable {
         var offersSceneColors = false
     }
 
+    /// A lowest and a highest value on one bar.
+    struct Range: Equatable, Sendable {
+        var title: String
+        var lower: Int
+        var upper: Int
+    }
+
     enum Item: Equatable, Sendable, Identifiable {
         case parameter(Int)
         case pad(Pad)
         case color(ColorGroup)
+        case range(Range)
 
         var id: String {
             switch self {
             case .parameter(let index): "p\(index)"
             case .pad(let pad): "pad\(pad.x).\(pad.y)"
             case .color(let color): "color\(color.red).\(color.green).\(color.blue)"
+            case .range(let range): "range\(range.lower).\(range.upper)"
             }
         }
 
@@ -78,6 +88,7 @@ struct EffectControlLayout: Equatable, Sendable {
             case .parameter(let index): [index]
             case .pad(let pad): [pad.x, pad.y]
             case .color(let color): [color.red, color.green, color.blue]
+            case .range(let range): [range.lower, range.upper]
             }
         }
     }
@@ -155,7 +166,7 @@ struct EffectControlLayout: Equatable, Sendable {
                 }
                 let words = scanner.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
                 guard let kind = words.first else {
-                    warn(line, String(localized: "@group “\(title)” needs a kind: pad or color."))
+                    warn(line, String(localized: "@group “\(title)” needs a kind: pad, color or range."))
                     continue
                 }
                 var values: [String: String] = [:]
@@ -196,8 +207,14 @@ struct EffectControlLayout: Equatable, Sendable {
                         continue
                     }
                     item = .color(ColorGroup(title: title, red: r, green: g, blue: b, offersSceneColors: words.contains("scene-colors")))
+                case "range":
+                    guard let lower = values["min"].flatMap(Int.init), let upper = values["max"].flatMap(Int.init) else {
+                        warn(line, String(localized: "A range group needs min= and max= parameter indices; ignored."))
+                        continue
+                    }
+                    item = .range(Range(title: title, lower: lower, upper: upper))
                 default:
-                    warn(line, String(localized: "Unknown @group kind “\(kind)”; use pad or color."))
+                    warn(line, String(localized: "Unknown @group kind “\(kind)”; use pad, color or range."))
                     continue
                 }
                 let indices = item.indices

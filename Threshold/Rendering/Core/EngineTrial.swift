@@ -223,7 +223,7 @@ final class EngineTrial: @unchecked Sendable {
         p.stops = withUnsafeBytes(of: c.gradientStops) { Array($0.bindMemory(to: SIMD4<Float>.self).prefix(Int(c.gradientStopCount))) }
         if p.stops.isEmpty { p.stops = [SIMD4(1, 1, 1, 0)] }
         let tint = u?.precomputedFog.color ?? .zero
-        scene.atmospheres = [fog.atmosphere([0: u?.precomputedFog.fog.x ?? 0, 1: tint.x, 2: tint.y, 3: tint.z])]
+        scene.atmospheres = [fog.atmosphere([0: u?.precomputedFog.fog.x ?? 0, 1: tint.x, 2: tint.y, 3: tint.z, 4: settings.fogStart, 5: settings.fogEnd])]
         if c.glowEnabled != 0, c.glowIntensity > 0 { let halo = color(c.glowColorRGB10); scene.atmospheres.append(glow.atmosphere([0: c.glowIntensity, 1: halo.x, 2: halo.y, 3: halo.z])) }
         for (k, layer) in EngineEffects.drawn(config).enumerated() {
             guard case .atmosphere(let file) = try file(layer.effect, "atmosphere") else { continue }
@@ -236,7 +236,8 @@ final class EngineTrial: @unchecked Sendable {
         } else if c.cellShadingEnabled != 0 { scene.surface = cel.surface([0: c.cellShadingLevels]) }
         scene.palette = p
         guard let u else { return scene }
-        scene.nearnessFade = settings.glowFadesWithFog ? u.precomputedFog.fog.x : 0
+        scene.nearnessFade = settings.glowFadesWithFog ? u.precomputedFog.fog.x * settings.fogRate / 2 : 0
+        scene.nearnessClear = settings.fogStart * settings.fogRate
 
         // The room kept clear. Off is a strength of 0: leaving it out would compile another program.
         let clears = u.safetyBubbleEnabled != 0 && u.safetyBubbleRadius > 0
