@@ -1,0 +1,21 @@
+{
+  "what": "The real Mac app, Release build, its own benchmark, one picture, the view turning half a degree a frame",
+  "size": "2560x1440",
+  "eyes": 1,
+  "view": "as the scene opens",
+  "engine": "Verified Engine",
+  "adaptiveSampling": false,
+  "wavefront": false,
+  "renderQuality": 1.0,
+  "time": "GPU time per frame, average of 40 frames after 60 to warm up",
+  "run": {
+    "THRESHOLD_BENCHMARK": "1",
+    "THRESHOLD_VERIFIED_ENGINE": "1",
+    "THRESHOLD_BENCHMARK_FORMAT": "f16",
+    "THRESHOLD_BENCHMARK_SIZE": "2560x1440",
+    "THRESHOLD_BENCHMARK_ORBIT_DEG": "0.5",
+    "THRESHOLD_BENCHMARK_WARMUP": "60",
+    "THRESHOLD_BENCHMARK_FRAMES": "40"
+  },
+  "traps": "Name each scene twice in THRESHOLD_BENCHMARK_SCENES and read the second: the engine is not ready during the first. Without the turning, a still view is not drawn again and every scene reads about 1.3 ms."
+}

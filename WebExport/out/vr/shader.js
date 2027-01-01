@@ -108,7 +108,7 @@ function marchMetal(scene) {
 
 // ── What lies on the surface and in the air ──
 const inShape = (rows) => `static float3 inShape(float3 v, float w) { const float4 x = float4(v, w); return float3(${rows.map((r) => `dot(float4(${r.map(n).join(', ')}), x)`).join(', ')}); }`;
-function surfaceMetal({ file, usesSceneColors }, scene) {
+export function surfaceMetal({ file, usesSceneColors }, scene) {
   const v = scene.palette, to = (p, w) => scene.rows.map((r) => r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3] * w), sun = scaled(to(v.sun, 0), scene.size);
   return `${file.source}
     ${inShape(scene.rows)}
@@ -123,7 +123,7 @@ function surfaceMetal({ file, usesSceneColors }, scene) {
       ${PARAMETERS} return max(${file.entry}(x, fp), 0.0f);
     }`;
 }
-const airMetal = (file, rows) => `${file.source}
+export const airMetal = (file, rows) => `${file.source}
     ${inShape(rows)}
     static float3 airAt(float3 color, float3 eye, float3 rd, bool hit, float distance, float2 passing, float time) {
       AtmosphereInput x; x.color = color; x.rayOrigin = inShape(eye, 1); x.rayDirection = normalize(inShape(rd, 0)); x.hit = hit; x.distance = hit ? distance : 1000.0f; x.time = time; x.glow = passing.x; x.steps = passing.y;
@@ -145,7 +145,7 @@ Aim aim(ivec2 id, int block) {
 const HEAD = '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n';
 
 /// The app's filters over the finished picture, or null. Row 0 is at the bottom here, and at the top in the app.
-function filterFor({ kernel, outline }) {
+export function filterFor({ kernel, outline }) {
   if (!kernel && !outline) return null;
   const places = kernel?.places ?? 0;
   return HEAD + `
@@ -286,7 +286,7 @@ ${v.hueAmount > 0 ? `  {   // around the colour wheel
     vec3 y = vec3(dot(c, vec3(0.299, 0.587, 0.114)), dot(c, vec3(0.596, -0.274, -0.322)), dot(c, vec3(0.211, -0.523, 0.312))); float i = y.y * hue.x - y.z * hue.y, q = y.y * hue.y + y.z * hue.x;
     c = mix(c, clamp(vec3(y.x + 0.956 * i + 0.621 * q, y.x - 0.272 * i - 0.647 * q, y.x - 1.106 * i + 1.703 * q), 0.0, 1.0), ${literal(v.hueAmount)});
   }` : ''}
-  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, ${literal(v.saturation)}${v.pulseAmount > 0 ? ` * (1.0 + ${literal(0.5 * v.pulseAmount)} * sin(6.2831853 * ${literal(v.pulseRate)} * time))` : ''});   // the app's Pulse swells the colours and lets them go c = (c - 0.5) * ${literal(v.contrast)} + 0.5;
+  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, ${literal(v.saturation)}${v.pulseAmount > 0 ? ` * (1.0 + ${literal(0.5 * v.pulseAmount)} * sin(6.2831853 * ${literal(v.pulseRate)} * time))` : ''}); c = (c - 0.5) * ${literal(v.contrast)} + 0.5;   // the app's Pulse swells the colours and lets them go
 ${through(true)}
 ${v.bloomStrength > 1e-3 ? `  { float bright = dot(c, vec3(0.299, 0.587, 0.114)), from = ${literal(0.52 - 0.3 * v.bloomStrength)}, amount = smoothstep(from - 0.18, from + 0.18, bright) * ${literal(0.18 + 1.25 * v.bloomStrength)};
     ${passing ? `if (hit) amount += smoothstep(0.04, 0.35, clamp(passing.x * ${literal(v.bloomPassing)}, 0.0, 1.0)) * ${literal(0.25 + 0.95 * v.bloomStrength)};` : ''}

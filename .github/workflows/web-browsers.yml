@@ -1,0 +1,47 @@
+name: Web viewer in other browsers
+
+# Draws the example scenes in Chrome, Edge and Firefox on Windows and in Firefox on Linux, and compares each picture with
+# WebExport/out/vr/browsers-pictures.json. These machines have no graphics card, so this shows whether the formulas
+# build and draw correctly through the shader compilers of Windows and Mesa. It says nothing about speed.
+
+# Run it by hand after a change to the viewer's shaders: gh workflow run web-browsers.yml --ref BRANCH
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-browsers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Chrome on Windows, os: windows-latest, browser: chrome, switches: --args=--use-angle=d3d11-warp }
+          - { name: Edge on Windows, os: windows-latest, browser: msedge, switches: --args=--use-angle=d3d11-warp }
+          - { name: Firefox on Windows, os: windows-latest, browser: firefox, switches: '' }
+          - { name: Firefox on Linux, os: ubuntu-latest, browser: firefox, switches: '' }
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Draw every scene with WebGL 2
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          npm install --global --no-fund --no-audit playwright@1.66.1
+          export NODE_PATH="$(npm root -g)"
+          ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node WebExport/tools/check_browsers.mjs ${{ matrix.browser }} --scenes all --stack webgl2 --time 0 --patience 300 --save results ${{ matrix.switches }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.name }}
+          path: results
