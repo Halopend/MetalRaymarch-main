@@ -397,21 +397,14 @@ final class MarchHeatmapSwitch {
 }
 
 
-/// The frame rate over the scene on Vision Pro. Saved under the key the Mac's viewport indicator uses. The render
-/// thread reads the plain `isEnabled` mirror.
+/// The frame rate at the window's top left corner on Vision Pro. Saved under the key the Mac's viewport indicator uses.
 @Observable
 final class FrameRateReadoutSwitch {
     @MainActor static let shared = FrameRateReadoutSwitch()
     static let defaultsKey = "ContentView.showFPSInHUD"
 
-    /// Render-thread mirror; written only from the main thread.
-    nonisolated(unsafe) private(set) static var isEnabled = UserDefaults.standard.bool(forKey: defaultsKey)
-
-    var enabled: Bool = FrameRateReadoutSwitch.isEnabled {
-        didSet {
-            Self.isEnabled = enabled
-            UserDefaults.standard.set(enabled, forKey: Self.defaultsKey)
-        }
+    var enabled: Bool = UserDefaults.standard.bool(forKey: FrameRateReadoutSwitch.defaultsKey) {
+        didSet { UserDefaults.standard.set(enabled, forKey: Self.defaultsKey) }
     }
 }
 
