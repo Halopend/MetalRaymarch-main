@@ -27,7 +27,7 @@ export const spread = (name, values) => Object.fromEntries(BLOCKS.map((k) => [`$
 const VIEW = `
 struct View {
   eye: vec4f, right: vec4f, up: vec4f, forward: vec4f, window: vec4f, viewer: vec4f, clearing: vec4f, sun: vec4f, spot: vec4f,
-  size: vec2f, far: f32, reach: f32, time: f32, most: f32, hit: f32, counted: f32, near_fade: f32, unit: f32, spare_a: f32, spare_b: f32,
+  size: vec2f, far: f32, reach: f32, time: f32, most: f32, hit: f32, counted: f32, near_fade: f32, unit: f32, near_clear: f32, spare: f32,
 }
 struct Landing { t: f32, facing: u32, passing: u32, level: u32 }   // level: 0 is a miss, else the repeat's level + 1
 struct Around { orbit: vec4f, shade: vec2f, edge: vec2f }          // orbit.w is how open the corner is, edge.x how much is left at a soft cut
@@ -92,7 +92,7 @@ void main() { unused = vec4(sceneAt(vec3(0), vec4(0), vec4(0), 0.0) + orbitOf(ve
 @group(1) @binding(4) var finer: texture_storage_2d<rg32float, write>;
 @group(1) @binding(5) var<uniform> block: vec2f;   // this one's width in pixels, and the one's before, or 0
 fn at(p: vec3f) -> vec3f { return sceneAt(p, view.viewer, view.clearing, view.reach); }
-fn seen(t: f32) -> f32 { return min(exp(1.5 - 2.0 * t * view.near_fade), 1.0); }
+fn seen(t: f32) -> f32 { return min(exp(view.near_clear - 2.0 * t * view.near_fade), 1.0); }
 
 @compute @workgroup_size(8, 8) fn clear(@builtin(global_invocation_id) id: vec3u) {
   let size = vec2u(ceil(view.size / block.x)); if (any(id.xy >= size)) { return; }

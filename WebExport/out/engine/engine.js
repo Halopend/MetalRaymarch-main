@@ -102,7 +102,7 @@ export class Engine {
     const c = scene.clearing, m = view.metre, radius = c ? c.radius * m : 0, fade = c ? Math.max(c.fade * m, 1e-4) : 0, reach = radius * (c?.squareness > 0 ? Math.sqrt(3) : 1) + 2 * fade;
     const light = scene.surface?.file.sun ? turned(scene.rotation, scene.surface.file.sun) : v.sun, strong = length(light) || 1, window = view.window;
     const shape = [...view.eye, 0, ...view.right, 0, ...view.up, 0, ...view.forward, 0, ...window, ...view.viewer, 0, radius, c?.squareness ?? 0, fade, c?.strength ?? 0], lights = [...scaled(light, 1 / strong), strong, ...v.spot, 0];
-    const rest = [width, height, scene.far * Math.max(m, 1), reach * reach], counts = [steps, scene.hitSize, scene.countedSteps, scene.nearnessFade, scene.size, 0, 0];
+    const rest = [width, height, scene.far * Math.max(m, 1), reach * reach], counts = [steps, scene.hitSize, scene.countedSteps, scene.nearnessFade, scene.size, scene.nearnessClear, 0];
     device.queue.writeBuffer(this.view, 0, new Float32Array([...shape, ...lights, ...rest, time, ...counts]));
     const knobs = this.fill(0, ready.shape.fields, spread('knob', scene.parameters)), air = scene.atmospheres.map((a, k) => spread(`air${'abcdefgh'[k]}`, a.values));
     this.fill(1, ready.look.fields, Object.assign({}, scene.surface ? spread('skin', scene.surface.values) : {}, ...air));
