@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The app’s controls, in the browser · Threshold</title>
+<meta name="description" content="Threshold's scenes and controls, drawn by an engine written for WebGPU.">
+<link rel="icon" type="image/png" href="../media/favicon-64.png">
+<link rel="stylesheet" href="../engine/page.css?v=">
+</head>
+<body>
+<nav class="back" aria-label="Experiments"><a href="../#experiments">Experiments</a><a href="formula.html">Step by step</a><a href="stability-map.html">Stability map</a><a href="walk.html">Walk between scenes</a><a href="fly-through.html">Fly through</a><a href="controls.html" aria-current="page">App controls</a></nav>
+<canvas id="picture" tabindex="0" role="img" aria-label="The scene. Arrow keys turn it, plus and minus resize it."></canvas>
+<div id="bar">
+  <nav id="tabs" aria-label="Controls"></nav>
+  <div class="actions"><button id="pause">Pause</button><button id="again">Reset View</button><button id="undo">Reset Scene</button></div>
+</div>
+<section id="panel" aria-labelledby="title" hidden>
+  <nav id="pages" aria-label="Pages"></nav>
+  <div id="cards"></div>
+</section>
+<p id="note" role="status"></p>
+<noscript>This page draws with JavaScript and WebGPU.</noscript>
+<script type="module" src="../engine/page.js?v="></script>
+</body>
+</html>
