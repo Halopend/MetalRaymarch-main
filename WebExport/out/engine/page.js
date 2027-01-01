@@ -83,7 +83,7 @@ function scenes() {
 }
 /// The gradient's stops. Colours are linear in the file, and a colour well shows them as the app's editor does, as they are.
 function gradient() {
-  const stops = scene.palette.stops.map((s) => [...s]), ramp = make('div', { className: 'ramp' }), paint = () => { ramp.style.background = `linear-gradient(90deg, ${[...stops].sort((a, b) => a[3] - b[3]).map((s) => `${hex(s)} ${100 * s[3]}%`).join(', ')})`; };
+  const stops = scene.palette.stops.map((s) => [...s]), ramp = make('div', { className: 'ramp' }), paint = () => { ramp.style.background = `linear-gradient(90deg, ${[...stops].sort((a, b) => a[3] - b[3]).map((s) => `${hex(s.slice(0, 3))} ${100 * s[3]}%`).join(', ')})`; };
   const put = () => { paint(); edit((b) => write(b, 'gradientState.gradient.stops', stops.map((s) => ({ color: s.slice(0, 3), position: s[3] })))); }; paint();
   return make('section', { className: 'card purple' }, make('h2', { textContent: 'Gradient Coloring' }), ramp, make('div', { className: 'stops' }, ...stops.map((s, k) => {
     const row = make('div', { className: 'row' }), well = make('input', { type: 'color', value: hex(s.slice(0, 3)), oninput: () => { [s[0], s[1], s[2]] = parts(well.value); put(); } }); well.setAttribute('aria-label', `Color ${k + 1}`); row.append(well);
