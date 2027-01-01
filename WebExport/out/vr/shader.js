@@ -6,6 +6,7 @@
 // the view and the time are uniforms.
 import { EFFECT_INPUTS, FORMULA_SUPPORT, SHARED, TRANSFORMS } from './engine-metal.js?v=';
 import { withHelpers } from './effect-file.js?v=';
+import { lookText } from './look.js?v=';
 import { SUPPORT, Translation, literal } from './metal.js?v=';
 import { length, looksAcross, packed, scaled, turned, usesStart } from './scene-file.js?v=';
 
@@ -217,23 +218,15 @@ void main() {
   const effect = (prefix, values, metal, entry) => { const t = new Translation({ prefix, outer: support, parameters: values }).add(metal); return [t.entry(entry), t]; };
   const [surfaceAt, surfaceText] = surface ? effect('l_', surface.values, surfaceMetal(surface, scene), 'surfaceAt') : [];
   const air = atmospheres.map((a, k) => { const [name, t] = effect(`a${k}_`, a.values, airMetal(a.file, scene.rows), 'airAt'); return { name, glsl: t.glsl, late: a.file.followsGrade }; });
-  const through = (late) => air.filter((a) => a.late === late).map((a) => `  c = ${a.name}(c, eye, rd, hit, t * ${inverse}, passing, time);\n`).join('');
-  const place = ['orbit.x', 'orbit.y', `clamp(t * ${inverse} * 0.1, 0.0, 1.0)`, 'orbit.z', 'clamp(n.y * 0.5 + 0.5, 0.0, 1.0)', `mix(orbit.x, orbit.y, ${literal(Math.min(Math.max(v.mix, 0), 1))})`][v.mapping] ?? 'orbit.x';
-  const warmth = Math.min(Math.max(v.spotWarmth, -1), 1), exact = (e) => `${marchAll}(${e}, f, level, tear)`, touching = steps ? `${literal(steps.floor)} + ${literal(steps.slope)} * t` : `${literal(scene.hitSize)} * pixel * t`;
+  const exact = (e) => `${marchAll}(${e}, f, level, tear)`, touching = steps ? `${literal(steps.floor)} + ${literal(steps.slope)} * t` : `${literal(scene.hitSize)} * pixel * t`;
+
+  const look = lookText(scene, { surfaceAt, air, passing, cut: bounds?.fade > 0 && `1.0 - smoothstep(${literal(-bounds.fade)}, 0.0, ${edgeAt}(eye + t * rd - ${vec(bounds.centre)}, ${literal(bounds.radius)}, ${literal(bounds.shape)}))` });
 
   // The picture's shader is put together from fragments, one for each thing it does, and holds only what this scene uses.
   // `assemble` fills in the two slots in which the passes differ: which pixel it draws, and what it hands on.
   const space = HEAD + VIEW + AIM + written() + '\n' + (surfaceText?.glsl ?? '') + air.map((a) => a.glsl).join('\n'), helpers = `${FRAME}
 ${counts}
-const vec4 kStops[${v.stops.length}] = vec4[](${v.stops.map(vec).join(', ')});
-vec3 gradientAt(float t) {
-  const int count = ${v.stops.length}; t = clamp(t, 0.0, 1.0); if (count == 1) return kStops[0].rgb;
-  float first = kStops[0].w, last = kStops[count - 1].w, x = 0.0; int a = count - 1, b = count - 1;
-  if (t < first || t >= last) {
-    ${v.loops ? 'b = 0; float gap = 1.0 - last + first; x = gap > 0.0 ? (t >= last ? t - last : t + 1.0 - last) / gap : 0.0;' : 'return t < first ? kStops[0].rgb : kStops[count - 1].rgb;'}
-  } else for (int i = 0; i < count - 1; ++i) if (t >= kStops[i].w && t <= kStops[i + 1].w) { a = i; b = i + 1; float gap = kStops[b].w - kStops[a].w; x = gap > 0.0 ? (t - kStops[a].w) / gap : 0.0; break; }
-  return mix(kStops[a].rgb, kStops[b].rgb, mix(x, x * x * (3.0 - 2.0 * x), ${literal(v.smoothing)}));
-}
+${look.gradient}
 vec3 slope(vec3 p, float e, ${Frame} f) {
   int level; float tear; const vec2 k = vec2(1, -1);
   vec3 g = k.xyy * ${exact('p + k.xyy * e')} + k.yyx * ${exact('p + k.yyx * e')} + k.yxy * ${exact('p + k.yxy * e')} + k.xxx * ${exact('p + k.xxx * e')};
@@ -273,30 +266,8 @@ ${steps ? `    // Not at the wall of the cleared room, which the formula knows n
     vec4 orbit = vec4(${orbitAt}(p), 1);${levels > 1 ? ` orbit.y = (float(level) + 0.5) / ${literal(levels)};` : ''}
 ${corners ? `    { float open = 1.0, share = 1.0; for (int k = 0; k < 5; ++k) { float h = (0.01 + 0.02 * float(k * k)) * kUnit; int other; open -= (h - ${marchAll}(p + h * n, f, other, tear)) / kUnit * share; share *= 0.7; } orbit.w = clamp(open, 0.0, 1.0); }` : ''}
     vec2 shade = ${shadows ? `vec2(shadeTo(p, ${vec(towards)}, n, f), shadeTo(p, normalize(${vec(v.spot)} - p), n, f))` : 'vec2(1)'};
-    vec3 own = gradientAt(fract((${place}) * ${literal(v.repeats)} + turned));
-${surface ? `    c = ${surfaceAt}(own, p, n, rd, orbit, shade, time, right, up, forward);` : `    const vec3 sun = ${vec(v.sun)}, warm = ${vec([1 + 0.25 * warmth, 1, 1 - 0.45 * warmth])};
-    vec3 to = (${vec(v.spot)} - p) * ${inverse}; float away = max(length(to), 1e-6); vec3 spot = to / away;
-    float bright = max(dot(spot, n), 0.0) * pow(away, -2.25) * ${literal(0.25 * v.spotStrength)} * shade.y, sunny = max(dot(sun, n), 0.0) * ${literal(v.sunStrength)} * shade.x;
-    float ambient = (0.15 + 0.1 * (n.y * 0.5 + 0.5)) * mix(1.0, orbit.w, ${literal(v.corners)}); c = own * (bright * warm + sunny + ambient);
-    float edge = max(1.0 - clamp(-dot(n, rd), 0.0, 1.0), 0.0), glance = 0.04 + 0.96 * edge * edge * edge * edge * edge;
-    c += 2.0 * glance * (pow(max(dot(n, normalize(spot - rd)), 1e-6), ${literal(v.shininess)}) * bright * warm + pow(max(dot(n, normalize(sun - rd)), 1e-6), ${literal(v.shininess)}) * sunny);`}
-  }
-`, finish = `${through(false)}  c = clamp(c, 0.0, 8.0);
-${v.hueAmount > 0 ? `  {   // around the colour wheel
-    vec3 y = vec3(dot(c, vec3(0.299, 0.587, 0.114)), dot(c, vec3(0.596, -0.274, -0.322)), dot(c, vec3(0.211, -0.523, 0.312))); float i = y.y * hue.x - y.z * hue.y, q = y.y * hue.y + y.z * hue.x;
-    c = mix(c, clamp(vec3(y.x + 0.956 * i + 0.621 * q, y.x - 0.272 * i - 0.647 * q, y.x - 1.106 * i + 1.703 * q), 0.0, 1.0), ${literal(v.hueAmount)});
-  }` : ''}
-  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, ${literal(v.saturation)}${v.pulseAmount > 0 ? ` * (1.0 + ${literal(0.5 * v.pulseAmount)} * sin(6.2831853 * ${literal(v.pulseRate)} * time))` : ''}); c = (c - 0.5) * ${literal(v.contrast)} + 0.5;   // the app's Pulse swells the colours and lets them go
-${through(true)}
-${v.bloomStrength > 1e-3 ? `  { float bright = dot(c, vec3(0.299, 0.587, 0.114)), from = ${literal(0.52 - 0.3 * v.bloomStrength)}, amount = smoothstep(from - 0.18, from + 0.18, bright) * ${literal(0.18 + 1.25 * v.bloomStrength)};
-    ${passing ? `if (hit) amount += smoothstep(0.04, 0.35, clamp(passing.x * ${literal(v.bloomPassing)}, 0.0, 1.0)) * ${literal(0.25 + 0.95 * v.bloomStrength)};` : ''}
-    c += mix(${vec(v.bloom)}, clamp(c + 0.08, 0.0, 1.0), 0.35) * amount; }` : ''}
-  c *= ${literal(1 + v.highlights)}; c = mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, 1.0 + (1.0 - max(c.r, max(c.g, c.b))) * ${literal(v.vibrance)}); c += ${literal(v.shadows)} * (1.0 - c);
-${Math.abs(v.curve) > 1e-3 ? `  { vec3 d = c - 0.5; c = sign(d) * 0.5 * pow(abs(d) * 2.0, vec3(${literal(1 / (1 + 0.7 * v.curve))})) + 0.5; }` : ''}
-${v.vignette > 1e-3 ? `  { vec2 at = clamp(0.5 + 0.5 * (vec2(dot(rd, right), dot(rd, up)) / max(dot(rd, forward), 1e-6) - lean) / span, 0.0, 1.0), q = at * (1.0 - at); c *= mix(1.0, 0.5 + 0.5 * pow(max(16.0 * q.x * q.y, 1e-4), 0.2), ${literal(v.vignette)}); }` : ''}
-  c = max(c, 0.0); c = mix(min(c, 1.0), clamp(c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0), ${literal(v.tonemap)}); c = clamp(pow(max(c, 1e-4), vec3(${literal(v.gamma)})), 0.0, 1.0);
-${bounds?.fade > 0 ? `  if (hit) c *= 1.0 - smoothstep(${literal(-bounds.fade)}, 0.0, ${edgeAt}(eye + t * rd - ${vec(bounds.centre)}, ${literal(bounds.radius)}, ${literal(bounds.shape)}));` : ''}
-  shown = vec4(c, 1);   // linear light: the picture is stored as sRGB
+${look.lit}  }
+`, finish = `${look.finish}  shown = vec4(c, 1);   // linear light: the picture is stored as sRGB
 `;
   const assemble = ({ outputs = '', pixel = 'ivec2 id = ivec2(gl_FragCoord.xy);', handOn = '' } = {}) => `${space}
 uniform sampler2D cleared; layout(location = 0) out vec4 shown;${outputs}

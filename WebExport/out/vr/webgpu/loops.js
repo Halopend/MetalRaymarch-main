@@ -37,6 +37,7 @@ function counted(lines, at, body, steps) {
 }
 
 /// Writes whole numbers and switches that never change where they are read. A formula's Iterations reaches its loop through a parameter, which every call gives the same number.
+/// Calls added to the text later are not seen here, so a function for those must not also be called with a fixed number or switch.
 function settled(wgsl) {
   for (let round = 0; round < 6; round++) {
     const before = wgsl; wgsl = wgsl.replace(/\b(clamp|min|max)\((-?\d+)i, (-?\d+)i(?:, (-?\d+)i)?\)/g, (_, name, a, b, c) => `${name === 'clamp' ? Math.min(Math.max(a, b), c) : Math[name](a, b)}i`);

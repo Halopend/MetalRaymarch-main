@@ -1,3 +1,5 @@
 date,session,commit,engine,change,ms,low,high,runs,scene_file,note
 2027-01-01,2027-01-01-web-loops,ce1cbfde,,Before: loops as naga writes them,55.70,55.70,55.70,3,5c3cf5cb,Only the median was kept; WebGL 2 viewer in the same run 56.8 ms; other apps and a visionOS simulator were open
 2027-01-01,2027-01-01-web-loops,d3f3c9ac,,Loops with a plain start and end,44.50,44.50,44.50,3,5c3cf5cb,Only the median was kept; WebGL 2 viewer in the same run 56.8 ms; other apps and a visionOS simulator were open
+2027-01-01,2027-01-01-web-fewer-pixels,0826a5e2,,Before: every pixel followed,40.20,40.20,40.20,5,5c3cf5cb,Only the median was kept; WebGL 2 viewer in the same run 44.8 ms
+2027-01-01,2027-01-01-web-fewer-pixels,e381dc76,,"While the view moves: every second pixel, then those that differ, by indirect dispatch",26.50,26.50,26.50,5,5c3cf5cb,Only the median was kept; WebGL 2 viewer in the same run 44.8 ms
