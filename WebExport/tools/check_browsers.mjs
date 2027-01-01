@@ -37,9 +37,10 @@ async function open(browser, url) {
     const page = await made.newPage({ viewport: { width: 1280, height: 800 } }); page.on('pageerror', (e) => console.error(e.message)); await page.goto(url); return () => made.close();
   }
   if (browser === 'firefox') {
-    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'check-firefox-')); fs.writeFileSync(path.join(profile, 'user.js'), 'user_pref("browser.aboutwelcome.enabled", false); user_pref("datareporting.policy.dataSubmissionEnabled", false); user_pref("browser.shell.checkDefaultBrowser", false); user_pref("termsofuse.bypassNotification", true); user_pref("app.update.enabled", false); user_pref("widget.macos.window-occlusion-tracking.enabled", false);');
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'check-firefox-')); fs.writeFileSync(path.join(profile, 'user.js'), 'user_pref("browser.aboutwelcome.enabled", false); user_pref("datareporting.policy.dataSubmissionEnabled", false); user_pref("browser.shell.checkDefaultBrowser", false); user_pref("termsofuse.bypassNotification", true); user_pref("app.update.enabled", false); user_pref("widget.macos.window-occlusion-tracking.enabled", false);'
+      + (process.env.CI ? ' user_pref("webgl.force-enabled", true); user_pref("webgl.angle.force-warp", true);' : ''));
     const child = spawn(FIREFOX, ['-no-remote', '-profile', profile, '-new-window', url], { stdio: 'ignore' }); child.on('error', (e) => heard({ kind: 'done', report: { rows: [], problem: e.message } }));
-    return async () => { if (child.exitCode === null) { child.kill(); await new Promise((next) => { child.once('exit', next); setTimeout(next, 5000); }); } fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); };
+    return async () => { if (child.exitCode === null) { child.kill(); await new Promise((next) => { child.once('exit', next); setTimeout(next, 5000); }); } try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (problem) { console.warn(problem.message); } };
   }
   if (browser.includes(path.sep)) { const child = spawn(browser, [url], { stdio: 'inherit' }); return () => child.kill(); }
   execFileSync('open', ['-a', browser, url]); return () => {};
