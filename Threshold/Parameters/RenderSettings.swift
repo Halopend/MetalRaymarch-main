@@ -3119,6 +3119,8 @@ final class RenderSettings: @unchecked Sendable {
                 fogEnabled: authored.lighting.fogEffect.enabled,
                 fogIntensity: modulatedLocked(.fog, authored.lighting.fogEffect.intensity) * dynamics.mixedFogMultiplier,
                 fogColor: effectiveFogColorLocked(),
+                fogStart: authored.lighting.fogEffect.rangeStart,
+                fogEnd: authored.lighting.fogEffect.rangeEnd,
                 geometryState: dynamics.geometryState,
                 isGeometryGestureActive: dynamics.isGeometryGestureActive,
                 stepMultiplier: dynamics.stepMultiplier,

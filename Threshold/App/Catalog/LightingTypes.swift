@@ -941,24 +941,47 @@ struct FogEffect: LightingEffect {
     var hueRotateEnabled: Bool = false
     /// Fog-tint hue cycle speed (0–0.5), independent of the global hue rotation.
     var hueRotateSpeed: Float = 0.1
+    /// Where the fog begins and where it hides everything, in distance times
+    /// density, so a denser fog brings both closer. The defaults are the fog
+    /// every scene had before there was a range.
+    var rangeStart: Float = Self.defaultRange.lowerBound
+    var rangeEnd: Float = Self.defaultRange.upperBound
+
+    static let defaultRange: ClosedRange<Float> = 0.75...3
+    static let rangeBounds: ClosedRange<Float> = 0...10
+    /// How fast the fog thickens past its start: about 1% of a surface is left at the end.
+    static func rate(from start: Float, to end: Float) -> Float { 4.5 / max(end - start, 0.05) }
+
+    /// Both ends within bounds, and the end never before the start.
+    mutating func clampRange() {
+        func bounded(_ value: Float, _ fallback: Float) -> Float {
+            value.isFinite ? min(max(value, Self.rangeBounds.lowerBound), Self.rangeBounds.upperBound) : fallback
+        }
+        rangeStart = bounded(rangeStart, Self.defaultRange.lowerBound)
+        rangeEnd = max(bounded(rangeEnd, Self.defaultRange.upperBound), rangeStart)
+    }
 
     static let defaultColor = SIMD3<Float>(0.01, 0.015, 0.02)
 
     enum CodingKeys: String, CodingKey {
         case enabled, intensity, colorRed, colorGreen, colorBlue
-        case hueRotateEnabled, hueRotateSpeed
+        case hueRotateEnabled, hueRotateSpeed, rangeStart, rangeEnd
     }
 
     init(enabled: Bool = true,
          intensity: Float = 0.32,
          color: SIMD3<Float> = FogEffect.defaultColor,
          hueRotateEnabled: Bool = false,
-         hueRotateSpeed: Float = 0.1) {
+         hueRotateSpeed: Float = 0.1,
+         rangeStart: Float = FogEffect.defaultRange.lowerBound,
+         rangeEnd: Float = FogEffect.defaultRange.upperBound) {
         self.enabled = enabled
         self.intensity = intensity
         self.color = color
         self.hueRotateEnabled = hueRotateEnabled
         self.hueRotateSpeed = hueRotateSpeed
+        self.rangeStart = rangeStart
+        self.rangeEnd = rangeEnd
     }
 
     init(from decoder: Decoder) throws {
@@ -972,6 +995,9 @@ struct FogEffect: LightingEffect {
         )
         hueRotateEnabled = try container.decodeIfPresent(Bool.self, forKey: .hueRotateEnabled) ?? false
         hueRotateSpeed = try container.decodeIfPresent(Float.self, forKey: .hueRotateSpeed) ?? 0.1
+        rangeStart = try container.decodeIfPresent(Float.self, forKey: .rangeStart) ?? Self.defaultRange.lowerBound
+        rangeEnd = try container.decodeIfPresent(Float.self, forKey: .rangeEnd) ?? Self.defaultRange.upperBound
+        clampRange()
     }
 
     func encode(to encoder: Encoder) throws {
@@ -983,6 +1009,11 @@ struct FogEffect: LightingEffect {
         try container.encode(color.z, forKey: .colorBlue)
         try container.encode(hueRotateEnabled, forKey: .hueRotateEnabled)
         try container.encode(hueRotateSpeed, forKey: .hueRotateSpeed)
+        // Only a range someone set, so other scenes are saved as before.
+        if rangeStart != Self.defaultRange.lowerBound || rangeEnd != Self.defaultRange.upperBound {
+            try container.encode(rangeStart, forKey: .rangeStart)
+            try container.encode(rangeEnd, forKey: .rangeEnd)
+        }
     }
     
     var primaryValue: Float {

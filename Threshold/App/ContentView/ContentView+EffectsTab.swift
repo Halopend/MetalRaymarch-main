@@ -249,7 +249,11 @@ extension ContentView {
                 }
             } controls: {
                 builtInAtmosphere(EngineAtmospheres.fog, spec: ControlCatalog.fog, musicTargetID: ParameterTargetID.Effect.fog,
-                                  icon: "cloud.fog.fill", color: applied(\.lighting.fogEffect.color) { $0.commitFogEffect() })
+                                  icon: "cloud.fog.fill", color: applied(\.lighting.fogEffect.color) { $0.commitFogEffect() },
+                                  more: [4: applied(\.lighting.fogEffect.rangeStart) { $0.commitFogEffect() },
+                                         5: applied(\.lighting.fogEffect.rangeEnd) { $0.commitFogEffect() }])
+                Text("Depth Range sets where fog begins and where it hides everything. More Density brings both closer.")
+                    .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 zoomFogToggle
             }
             AtmosphereCard(name: "Glow", icon: "light.max", enabled: applied(\.lighting.glowEffect.enabled) { $0.commitGlowEffect() }) {
@@ -309,15 +313,15 @@ extension ContentView {
     }
 
     /// Fog or glow by its file's own designations. Its first parameter is the amount, which keeps the slider that music and
-    /// waves already know, and the next three are its colour.
+    /// waves already know, and the next three are its colour. `more` holds any others by index.
     @ViewBuilder
     private func builtInAtmosphere(_ file: EmbeddedFormula?, spec: ControlSpec, musicTargetID: String, icon: String,
-                                   color: Binding<SIMD3<Float>>) -> some View {
+                                   color: Binding<SIMD3<Float>>, more: [Int: Binding<Float>] = [:]) -> some View {
         if let file {
             EffectControlLayoutView(effect: file, value: { index in
                 (1...3).contains(index)
                     ? Binding(get: { color.wrappedValue[index - 1] }, set: { color.wrappedValue[index - 1] = $0 })
-                    : .constant(0)   // the amount has its own row
+                    : more[index] ?? .constant(0)   // the amount has its own row
             }) { parameter in
                 CatalogSliderRow(spec: spec, cache: cache, label: parameter.name, icon: icon, musicTargetID: musicTargetID)
             }

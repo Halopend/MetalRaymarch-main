@@ -210,6 +210,10 @@ struct RenderSettingsSnapshot: Sendable {
     let fogEnabled: Bool
     let fogIntensity: Float
     let fogColor: SIMD3<Float>
+    /// Where fog begins and where it hides everything, in distance times density.
+    let fogStart: Float
+    let fogEnd: Float
+    var fogRate: Float { FogEffect.rate(from: fogStart, to: fogEnd) }
     
     // ═══════════════════════════════════════════════════════════════════════════
     // GEOMETRY STABILITY STATE

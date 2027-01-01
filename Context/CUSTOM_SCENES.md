@@ -249,7 +249,8 @@ A parameter that picks one of a few named values is drawn as a menu: add a
 the parameter's range. `// @section "Name"` starts a section for the parameters
 after it: one is a heading, two or more are tabs. `// @group "Name" pad x=1 y=2`
 adds a 2D pad over two sliders; where their whole ranges are too coarse to drag,
-`x-range=0:4 y-range=0:2` sets the part the pad spans. Builds that know none of
+`x-range=0:4 y-range=0:2` sets the part the pad spans. `// @group "Name" range
+min=4 max=5` makes two parameters the ends of one bar. Builds that know none of
 these show plain sliders.
 
 Built-in formulas use the same lines, in the `layout` list of their entry in

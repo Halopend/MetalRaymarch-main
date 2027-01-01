@@ -301,7 +301,7 @@ enum RenderPrecompute {
         let fogIntensity = settings.fogEnabled ? settings.fogIntensity : 0.0
         let invFog = fogIntensity > 1e-6 ? 1.0 / fogIntensity : 0.0
         return PrecomputedFog(
-            fog: SIMD4<Float>(fogIntensity, invFog, 0.0, 0.0),
+            fog: SIMD4<Float>(fogIntensity, invFog, settings.fogStart, settings.fogRate),
             color: SIMD4<Float>(settings.fogColor.x, settings.fogColor.y, settings.fogColor.z, 0.0)
         )
     }
@@ -323,7 +323,7 @@ enum RenderPrecompute {
         let fogIntensity = baseFog * fogScale
         let invFog = fogIntensity > 1e-6 ? 1.0 / fogIntensity : 0.0
         return PrecomputedFog(
-            fog: SIMD4<Float>(fogIntensity, invFog, 0.0, 0.0),
+            fog: SIMD4<Float>(fogIntensity, invFog, fog.fog.z, fog.fog.w),
             color: fog.color
         )
     }

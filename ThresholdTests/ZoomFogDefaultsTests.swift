@@ -24,6 +24,28 @@ struct ZoomFogDefaultsTests {
         #expect(amount(true, 2) == 0.8)
     }
 
+    @Test("The depth range is saved only once set, and without one fog is what it always was")
+    func depthRange() throws {
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        let untouched = FogEffect(enabled: true, intensity: 0.5)
+        #expect(!String(decoding: try encoder.encode(untouched), as: UTF8.self).contains("range"))
+        #expect(try decoder.decode(FogEffect.self, from: encoder.encode(untouched)) == untouched)
+        var set = untouched; set.rangeStart = 2; set.rangeEnd = 4
+        #expect(try decoder.decode(FogEffect.self, from: encoder.encode(set)) == set)
+        let wrong = try decoder.decode(FogEffect.self, from: Data(#"{"rangeStart": 5, "rangeEnd": 1}"#.utf8))
+        #expect(wrong.rangeStart == 5 && wrong.rangeEnd == 5)
+
+        // The law was exp(1.5 - 2 * distance * density).
+        let settings = RenderSettings()
+        settings.withPersistenceSuppressed { settings.fogEffect = untouched }
+        var fog = RenderPrecompute.makePrecomputedFog(from: settings.snapshot()).fog
+        #expect(fog.w == 2 && fog.z * fog.w == 1.5)
+        settings.withPersistenceSuppressed { settings.fogEffect = set }
+        let packed = RenderPrecompute.makePrecomputedFog(from: settings.snapshot())
+        fog = RenderPrecompute.applyZoomFogCompensation(packed, enabled: true, effectiveScale: 0.5).fog
+        #expect(fog.x == 0.25 && fog.z == 2 && fog.w == 2.25, "zooming out moves both ends, by way of the density")
+    }
+
     @Test("Older quality settings and scenes without a fog choice keep model-space fog")
     func legacyDefaults() throws {
         let decoder = JSONDecoder()
