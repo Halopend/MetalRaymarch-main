@@ -7,9 +7,12 @@
 //   clear    how far whole blocks of rays are free, 16 and then 4 pixels wide
 //   march    where each ray lands
 //   nearby   for the rays that landed: the direction the surface faces, its orbit, dark corners and shadows
-//   look     the colour of every pixel, from what the stages before wrote down
+//   look     the colour of a pixel, from what the stages before wrote down
+//   between  (engine.js) fills a pixel from the four around it where they agree, and lists it where they do not
 //   filter   the app's Convolution and Edge Detection, where a scene has them
 //   show     the picture on the page's canvas
+//
+// `march`, `nearby` and `look` run twice: on every second pixel each way, and then on the list, as many as it holds.
 //
 // `march` and `nearby` are one module, the shape, and `look` another, so that a new look never compiles the shape again.
 // The numbers a person moves are read from buffers, not written into the text: moving one compiles nothing.
@@ -27,11 +30,21 @@ export const spread = (name, values) => Object.fromEntries(BLOCKS.map((k) => [`$
 const VIEW = `
 struct View {
   eye: vec4f, right: vec4f, up: vec4f, forward: vec4f, window: vec4f, viewer: vec4f, clearing: vec4f, sun: vec4f, spot: vec4f,
-  size: vec2f, far: f32, reach: f32, time: f32, most: f32, hit: f32, counted: f32, near_fade: f32, unit: f32, near_clear: f32, spare: f32,
+  size: vec2f, far: f32, reach: f32, time: f32, most: f32, hit: f32, counted: f32, near_fade: f32, unit: f32, near_clear: f32, lit: f32, seen: u32, half_w: u32, s1: u32, s2: u32,
 }
-struct Landing { t: f32, facing: u32, passing: u32, level: u32 }   // level: 0 is a miss, else the repeat's level + 1
-struct Around { orbit: vec4f, shade: vec2f, edge: vec2f }          // orbit.w is how open the corner is, edge.x how much is left at a soft cut
+struct Landing { t: f32, facing: u32, passing: u32, level: u32 }   // level: 0 is a miss, else the repeat's level + 1. Above its low 8 bits: the view it was followed for
+struct Around { orbit: vec4f, shade: vec2f, edge: vec2f }          // orbit.w is how open the corner is, edge.x how much is left at a soft cut, edge.y the lights it was made for
 @group(1) @binding(0) var<uniform> view: View;
+struct List { count: u32, at: array<u32> }
+@group(1) @binding(6) var<storage, read> list: List;
+@group(1) @binding(7) var<uniform> part: vec4u;   // x: 2 for every second pixel, 1 for every one, 0 for those on the list
+const NONE = vec2u(0xffffffffu);
+/// Which pixel this is the work for, or NONE.
+fn pixel_of(id: vec3u, group: vec3u, k: u32) -> vec2u {
+  var at = id.xy * part.x;
+  if (part.x == 0) { let n = (group.y * 256 + group.x) * 64 + k; if (n >= list.count) { return NONE; } let p = list.at[n]; at = vec2u(p & 0xffffu, p >> 16u); }
+  return select(NONE, at, all(at < vec2u(view.size)));
+}
 struct Aim { rd: vec3f, spread: f32, pixel: f32 }
 // The middle ray of a block of pixels, and how far from it the block's other rays are.
 fn aimed(id: vec2u, block: f32) -> Aim {
@@ -42,7 +55,7 @@ fn aimed(id: vec2u, block: f32) -> Aim {
 fn folded(n: vec3f) -> u32 { let p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z)); return pack2x16snorm(select((1 - abs(p.yx)) * select(vec2f(-1), vec2f(1), p >= vec2f(0)), p, n.z >= 0)); }
 fn unfolded(x: u32) -> vec3f { let p = unpack2x16snorm(x); let z = 1 - abs(p.x) - abs(p.y); let t = max(-z, 0.0); return normalize(vec3f(p - t * select(vec2f(-1), vec2f(1), p >= vec2f(0)), z)); }
 `;
-export const VIEW_BYTES = 9 * 16 + 12 * 4;
+export const VIEW_BYTES = 9 * 16 + 16 * 4;
 
 /// A formula notes the pass that brought its orbit nearest, and colours by that pass's number. Where two passes come equally
 /// near, rounding picked one or the other from pixel to pixel: grain on plain surfaces. A later pass now has to be clearly nearer.
@@ -101,10 +114,11 @@ fn seen(t: f32) -> f32 { return min(exp(view.near_clear - 2.0 * t * view.near_fa
   textureStore(finer, id.xy, vec4f(t, taken, 0, 0));
 }
 
-@compute @workgroup_size(8, 8) fn march(@builtin(global_invocation_id) id: vec3u) {
-  let size = vec2u(view.size); if (any(id.xy >= size)) { return; }
-  let look = aimed(id.xy, 1); let rd = look.rd; let pixel = look.pixel; let most = i32(${steps ? steps.count : 'view.most'});
-  let begun = ${steps ? 'vec2f(0)' : 'textureLoad(coarse, id.xy / 4, 0).xy'}; var t = ${steps ? literal(steps.start) : 'begun.x'}; var level = 0u;
+@compute @workgroup_size(8, 8) fn march(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) k: u32) {
+  let size = vec2u(view.size); let here = pixel_of(id, group, k); if (here.x == NONE.x) { return; } let place = here.y * size.x + here.x;
+  if ((landings[place].level >> 8) == view.seen) { return; }   // followed before, for this view
+  let look = aimed(here, 1); let rd = look.rd; let pixel = look.pixel; let most = i32(${steps ? steps.count : 'view.most'});
+  let begun = ${steps ? 'vec2f(0)' : 'textureLoad(coarse, here / 4, 0).xy'}; var t = ${steps ? literal(steps.start) : 'begun.x'}; var level = 0u;
   var count = 0.0; var before = 0.0; var last = 0.0; var over = 1.0; var taken = begun.y; var part = 0.0;
   for (var i = 0; i < 4096; i++) {
     if (i >= most || t >= view.far) { break; }
@@ -115,7 +129,7 @@ ${passing ? `    let near = 0.0008 * t; let touch = max(near + 0.0005 * view.uni
     count += counted * min(e / touch, 1.0); before += last; part = min(e / touch, 1.0); taken += part * min((view.far - t) / e, 1.0);` : ''}
 ${steps ? '    let jump = jumpOf(view.eye.xyz + t * rd, rd); if (e >= jump) { t += jump; t += 2e-6 * max(t, length(view.eye.xyz)); } else { t += e; }' : `    t += ${tears ? 'min(e, d.y + 0.25 * pixel * t + 1e-5)' : 'e'};`}
   }
-  landings[id.y * size.x + id.x] = Landing(t, 0, pack2x16float(vec2f(0.25 * select(count, before, level > 0), min(taken / view.counted, 1.0))), level);
+  landings[place] = Landing(t, 0, pack2x16float(vec2f(0.25 * select(count, before, level > 0), min(taken / view.counted, 1.0))), (view.seen << 8) | level);
 }
 
 fn slope(p: vec3f, e: f32) -> vec3f {
@@ -137,16 +151,16 @@ fn shade_to(p: vec3f, way: vec3f, n: vec3f) -> f32 {
   }
   return max(clamp(s, 0.0, 1.0), 0.2);
 }` : ''}
-@compute @workgroup_size(8, 8) fn nearby(@builtin(global_invocation_id) id: vec3u) {
-  let size = vec2u(view.size); if (any(id.xy >= size)) { return; }
-  let place = id.y * size.x + id.x; let landed = landings[place]; if (landed.level == 0) { return; }
-  let look = aimed(id.xy, 1); let t = landed.t; let p = view.eye.xyz + t * look.rd; var n: vec3f;
+@compute @workgroup_size(8, 8) fn nearby(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) k: u32) {
+  let size = vec2u(view.size); let here = pixel_of(id, group, k); if (here.x == NONE.x) { return; } let place = here.y * size.x + here.x;
+  let landed = landings[place]; let level = landed.level & 255; if (level == 0 || around[place].edge.y == view.lit) { return; }
+  let look = aimed(here, 1); let t = landed.t; let p = view.eye.xyz + t * look.rd; var n: vec3f;
 ${steps ? `  // Not at the wall of the cleared room, which the formula knows nothing of.
   if (${clearing ? 'view.clearing.w < 0.001 || edgeOf(p - view.viewer.xyz, view.clearing.x, view.clearing.y) > view.clearing.z + 0.15' : 'true'}) { n = facingOf(p, t); } else { n = slope(p, 0.5 * look.pixel * t); }` : '  n = slope(p, 0.5 * look.pixel * t);'}
-  var orbit = vec4f(orbitOf(p), 1);${levels > 1 ? ` orbit.y = (f32(landed.level) - 0.5) / ${literal(levels)};` : ''}
+  var orbit = vec4f(orbitOf(p), 1);${levels > 1 ? ` orbit.y = (f32(level) - 0.5) / ${literal(levels)};` : ''}
 ${corners ? '  var open = 1.0; var share = 1.0; for (var k = 0; k < 5; k++) { let h = (0.01 + 0.02 * f32(k * k)) * view.unit; open -= (h - at(p + h * n).x) / view.unit * share; share *= 0.7; } orbit.w = clamp(open, 0.0, 1.0);' : ''}
   landings[place].facing = folded(n);
-  around[place] = Around(orbit, ${shadows ? 'vec2f(shade_to(p, view.sun.xyz, n), shade_to(p, normalize(view.spot.xyz - p), n))' : 'vec2f(1)'}, vec2f(${bounds?.fade > 0 ? `1 - smoothstep(${literal(-bounds.fade)}, 0.0, edgeOf(p - vec3f(${bounds.centre.map(literal).join(', ')}), ${literal(bounds.radius)}, ${literal(bounds.shape)}))` : '1'}));
+  around[place] = Around(orbit, ${shadows ? 'vec2f(shade_to(p, view.sun.xyz, n), shade_to(p, normalize(view.spot.xyz - p), n))' : 'vec2f(1)'}, vec2f(${bounds?.fade > 0 ? `1 - smoothstep(${literal(-bounds.fade)}, 0.0, edgeOf(p - vec3f(${bounds.centre.map(literal).join(', ')}), ${literal(bounds.radius)}, ${literal(bounds.shape)}))` : '1'}, view.lit));
 }`;
   return { glsl, wgsl, clears: !steps };
 }
@@ -185,9 +199,9 @@ fn gradient_at(x: f32) -> vec3f {
   return mix(a.rgb, b.rgb, mix(part, part * part * (3 - 2 * part), v.smoothing));
 }
 fn light_of(c: vec3f) -> f32 { return dot(c, vec3f(0.299, 0.587, 0.114)); }
-@compute @workgroup_size(8, 8) fn look(@builtin(global_invocation_id) id: vec3u) {
-  let size = vec2u(view.size); if (any(id.xy >= size)) { return; }
-  let place = id.y * size.x + id.x; let landed = landings[place]; let hit = landed.level > 0; let t = landed.t; let rd = aimed(id.xy, 1).rd; let passing = unpack2x16float(landed.passing); var c = vec3f(0);
+@compute @workgroup_size(8, 8) fn look(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) k: u32) {
+  let size = vec2u(view.size); let here = pixel_of(id, group, k); if (here.x == NONE.x) { return; } let place = here.y * size.x + here.x;
+  let landed = landings[place]; let hit = (landed.level & 255) > 0; let t = landed.t; let rd = aimed(here, 1).rd; let passing = unpack2x16float(landed.passing); var c = vec3f(0);
   if (hit) {
     let near = around[place]; let orbit = near.orbit; let shade = near.shade; let n = unfolded(landed.facing); let p = view.eye.xyz + t * rd;
     var where_to = orbit.x;
@@ -217,7 +231,7 @@ ${passing ? '    if (hit) { amount += smoothstep(0.04, 0.35, clamp(passing.x * v
   if (v.vignette > 1e-3) { let a = clamp(0.5 + 0.5 * (vec2f(dot(rd, view.right.xyz), dot(rd, view.up.xyz)) / max(dot(rd, view.forward.xyz), 1e-6) - v.lean) / v.span, vec2f(0), vec2f(1)); let q = a * (1 - a); c *= mix(1.0, 0.5 + 0.5 * pow(max(16 * q.x * q.y, 1e-4), 0.2), v.vignette); }
   c = max(c, vec3f(0)); c = mix(min(c, vec3f(1)), clamp(c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), vec3f(0), vec3f(1)), v.tonemap); c = clamp(pow(max(c, vec3f(1e-4)), vec3f(v.gamma)), vec3f(0), vec3f(1));
 ${bounds?.fade > 0 ? '  if (hit) { c *= around[place].edge.x; }' : ''}
-  textureStore(drawn, id.xy, vec4f(c, 1));
+  textureStore(drawn, here / max(part.x, 1), vec4f(c, select(0.0, t, hit)));
 }`;
   return { glsl, wgsl, filter: filterFor(scene) };
 }
