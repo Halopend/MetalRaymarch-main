@@ -1,0 +1,10 @@
+{
+  "what": "The web engine with the app's controls, its module alone in Chromium on the Mac, every stage run again for each picture",
+  "size": "1280x720",
+  "eyes": 1,
+  "view": "the app's camera, looking straight ahead",
+  "engine": "WebExport/web/engine, WebGPU",
+  "steps": 1000,
+  "detail": 1.0,
+  "time": "one picture until the GPU is done; median of 20 after four to warm up, with the WebGL 2 viewer and the version before and after in turn"
+}
