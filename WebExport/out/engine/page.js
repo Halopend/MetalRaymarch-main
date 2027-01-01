@@ -48,7 +48,8 @@ function draw(now) {
   if (isFirst || sample) {
     isDirty = false; const sharp = Math.min(devicePixelRatio || 1, 2), [w, h] = [canvas.clientWidth, canvas.clientHeight].map((x) => Math.max(Math.round(x * sharp), 16)); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const scale = resolution * (isStirred ? pace.scale : 1), wide = HALF * w / h, size = [w, h].map((x) => Math.max(Math.round(x * scale), 16));
-    engine.draw(ready, motion.view([0, 0, 3], [1, 0, 0], [0, 1, 0], [0, 0, -1], [-wide, -HALF, 2 * wide, 2 * HALF]), size, { time: clock, sample, isAdaptive: isStirred });   // what is thinner than two pixels may be missing while the view moves, never once it rests measured(size);
+    // what is thinner than two pixels may be missing while the view moves, never once it rests
+    engine.draw(ready, motion.view([0, 0, 3], [1, 0, 0], [0, 1, 0], [0, 0, -1], [-wide, -HALF, 2 * wide, 2 * HALF]), size, { time: clock, sample, isAdaptive: isStirred }); measured(size);
   }
   if (moves || isStirred || (rests && sample + 1 < SAMPLES)) ask();
 }
