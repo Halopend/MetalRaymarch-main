@@ -26,11 +26,15 @@ import Foundation
             sources.formUnion(Renderer.sources(for: scene))
         }
         /// By itself, without and with a glow: the two programs it has before anything else changes its shape.
-        func add(_ formula: FormulaFile) {
-            var scene = Scene(nodes: [Node(.formula(formula.formula()))])
+        func add(_ formula: Formula) {
+            var scene = Scene(nodes: [Node(.formula(formula))])
             add(scene); scene.atmospheres = [fog, glow]; add(scene)
         }
+        func add(_ formula: FormulaFile) { add(formula.formula()) }
         for formula in formulas { add(formula) }
+        // The Mandelbulb for Zoom to Surface: its usual settings in both forms, and any others.
+        let bulbs = ([[:], [5: 1], [0: 7]] as [[Int: Float]]).map { Formula.mandelbulb($0) }
+        for bulb in bulbs { add(bulb) }
         // The look is a program of its own, the same for every shape: each surface with each atmosphere, for one that is picked in any scene.
         let more = atmospheres.filter { $0.id != SceneFile.fogID && $0.id != SceneFile.glowID }.map { [$0.atmosphere()] }
         for surface in [nil] + surfaces.map({ Optional($0.surface()) }) {
@@ -59,6 +63,7 @@ import Foundation
                 scene.atmospheres.append(file.atmosphere())
             }
             add(scene)
+            if saved["fractalType"] as? String == "mandelbulb", scene.nodes.count == 1, scene.nodes[0].transforms.isEmpty { for bulb in bulbs { var near = scene; near.nodes[0].content = .formula(bulb); add(near) } }
             // Vision Pro draws a Kaleidoscope as mirrors.
             if String(decoding: try JSONSerialization.data(withJSONObject: saved), as: UTF8.self).contains("threshold.filter.kaleidoscope") {
                 scene.mirrors = Mirrors(centre: .zero, axis: SIMD3(0, 0, 1), start: SIMD3(1, 0, 0), count: 6); add(scene)
