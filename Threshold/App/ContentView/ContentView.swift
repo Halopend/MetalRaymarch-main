@@ -1433,6 +1433,9 @@ struct ContentView: View {
         macTopDockBar
         #else
         HStack(spacing: 10) {
+            #if os(visionOS)
+            TopDockFrameRateView()
+            #endif
             ForEach(navigationHierarchy.workspaceRoots) { node in
                 workspaceRootPill(node)
             }

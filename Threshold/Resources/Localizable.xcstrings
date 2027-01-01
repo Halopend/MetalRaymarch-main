@@ -19161,12 +19161,12 @@
         }
       }
     },
-    "Keeps the frame rate and GPU time in front of you while a scene is drawing, even with this window closed. Also available in the %@ tab." : {
+    "Shows the frame rate and GPU time beside Explore while a scene is drawing. Also available in the %@ tab." : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Garde la fréquence d’images et le temps GPU devant vous pendant l’affichage d’une scène, même quand cette fenêtre est fermée. Aussi offert dans l’onglet %@."
+            "value" : "Affiche la fréquence d’images et le temps GPU à côté d’Explorer pendant l’affichage d’une scène. Aussi offert dans l’onglet %@."
           }
         }
       }
@@ -31383,12 +31383,12 @@
         }
       }
     },
-    "Show Frame Rate in the Scene" : {
+    "Show Frame Rate Above the Window" : {
       "localizations" : {
         "fr-CA" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Afficher la fréquence d’images dans la scène"
+            "value" : "Afficher la fréquence d’images au-dessus de la fenêtre"
           }
         }
       }

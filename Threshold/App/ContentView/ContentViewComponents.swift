@@ -435,6 +435,33 @@ struct FPSIndicatorView: View {
     }
 }
 
+#if os(visionOS)
+/// The frame rate and the GPU's time for a frame, left of Explore above the window. Its own view, so the 2 Hz
+/// updates redraw only this.
+struct TopDockFrameRateView: View {
+    @Environment(AppModel.self) private var appModel
+
+    var body: some View {
+        let metrics = appModel.renderMetrics
+        if FrameRateReadoutSwitch.shared.enabled, metrics.fps > 0 {
+            Text(Self.text(fps: metrics.fps, gpuMs: metrics.gpuFrameMs))
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.leading, 6)
+            Divider()
+                .frame(height: 24)
+        }
+    }
+
+    static func text(fps: Double, gpuMs: Double) -> String {
+        let rate = Int(fps.rounded())
+        return gpuMs > 0 ? String(localized: "\(rate) FPS · GPU \(gpuMs.formatted(.number.precision(.fractionLength(1)))) ms") : String(localized: "\(rate) FPS")
+    }
+}
+#endif
+
 // MARK: - Render Diagnostics (isolated to RenderMetrics observation)
 
 /// Bottom-bar performance strip (menu chrome). A standalone View so the ~2 Hz
