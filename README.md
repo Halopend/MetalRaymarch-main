@@ -210,7 +210,6 @@ If you feel we have missed a credit or you would like to add your own work to th
 This file is the fast orientation for a fresh clone. Deeper docs:
 [`Context/CUSTOM_SCENES.md`](Context/CUSTOM_SCENES.md) (custom-scene and embedded-DE guide) ·
 [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) (current data practices) ·
-[`Context/CLEANUP_AUDIT.md`](Context/CLEANUP_AUDIT.md) (cleanup audit) ·
 [`Context/PERF_PUSH.md`](Context/PERF_PUSH.md) (perf backlog) · [`Context/`](Context/) (architecture).
 
 ## Requirements

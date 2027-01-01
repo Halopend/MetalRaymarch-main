@@ -539,7 +539,6 @@ Rewriting and verification
 
 Project files
 - `Threshold/Parameters/SpaceWarpStackSimplifier.swift` (built rules and their proofs), `Threshold/Parameters/SpaceWarpStackModel.swift` (packer floors, `coxeterMirrors`), `Threshold/Rendering/Shaders/Common/FractalCommon.h` (step formulas), `Threshold/Rendering/Shaders/Rendering/SceneRaymarch.h`, `Threshold/Rendering/Shaders/Temporal/MarchGuide.h`, `ThresholdTests/Transforms/SpaceWarpFusionTests.swift`, `ThresholdTests/Transforms/CoxeterFoldPassTests.swift`, `Scripts/check_transform_evaluation.swift`, `SampleScenes/Combine/`, `Context/PERF_TECHNIQUES.md`, `Context/PERF_PUSH.md`, `Context/SPECIALIZATION_FINDINGS.md`.
-- Survey journal: `~/.claude/projects/-Users-jeanfradet-Documents-Threshold-DEV-MetalRaymarch-main/1b270f63-2860-4484-a992-bcd78cd26b60/subagents/workflows/wf_6da268d3-096/journal.jsonl`.
 - Numeric checks quoted above were run by the researchers and checkers in Python double precision on transcribed formulas, not on Metal. Their scripts lived in a session scratchpad and are not kept; re-create them as unit tests when a rule is built.
 
 ## 7. Open corrections to this file

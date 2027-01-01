@@ -1,10 +1,10 @@
 # Threshold generation core: audit verdict and recommendation
 
-> Status: recommendation, 2026-12-24. Produced by a read-only multi-agent audit (9 subsystem audits, 3 independent designs, 3 adversarial reviews, 1 synthesis). Nothing was built or run to produce it. Line numbers refer to commit `1e4a9fa0`. The reviewers' numeric checks are CPU re-implementations, not runs of the app. The evidence behind each statement is in [GENERATION_CORE_AUDIT.md](GENERATION_CORE_AUDIT.md).
+> Status: recommendation, 2026-12-24. Produced by a read-only multi-agent audit (9 subsystem audits, 3 independent designs, 3 adversarial reviews, 1 synthesis). Nothing was built or run to produce it. Line numbers refer to commit `1e4a9fa0`. The reviewers' numeric checks are CPU re-implementations, not runs of the app.
 >
 > Owner's direction this answers: primitives, repetitions within a polytope (in any dimension, including above 3-D), levels that can be skipped, coloured and combined, then transformations, with music driving any parameter and distance estimates in closed form. Generation comes first, transformations after.
 
-Read-only: nothing was built, run or edited. Paths are relative to `/Users/jeanfradet/Documents/Threshold-DEV/MetalRaymarch-main`. I re-read every line cited in section 1 and hand-computed the pyramid value. The critics' numeric checks (fold pass counts, the exactness threshold) are CPU re-implementations that I did not rerun.
+Read-only: nothing was built, run or edited. Paths are relative to the repository. I re-read every line cited in section 1 and hand-computed the pyramid value. The critics' numeric checks (fold pass counts, the exactness threshold) are CPU re-implementations that I did not rerun.
 
 The three critics each ranked a different design first. I take the renderer-first Level Program as the base, because its GPU architecture is the one the repo's measurements support. Chamber Calculus supplies the mathematics and the migration-first design supplies the file-format rules.
 
@@ -150,7 +150,7 @@ Decisions:
 
 1. Has any build with the repeat shipped? If not, do we freeze the Level format before build 60 and skip dual-writing?
 2. When a copy crosses a mirror, do you accept the clipped, mirrored picture with a visible label, or pay several evaluations per level for rigid copies?
-3. Do you accept this as an additive engine beside the formulas, and lift the parking rule at `Context/CONSOLIDATION_REVIEW_2026-07-11.md:23-24` for it?
+3. Do you accept this as an additive engine beside the formulas, and lift the parking rule at `CONSOLIDATION_REVIEW_2026-07-11.md` (lines 23-24, in git history) for it?
 4. What B/A ratio against the Menger formula, and what reflections-per-sample budget per device, decide whether deep H3 and H4 programs ship?
 5. Is a flat slice the first meaning of "higher dimensions", with stereographic views deferred to phase 6, and is music limited to continuous values?
 
