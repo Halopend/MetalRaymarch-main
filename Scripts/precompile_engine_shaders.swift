@@ -26,11 +26,14 @@ import Foundation
             sources.formUnion(Renderer.sources(for: scene))
         }
         /// By itself, without and with a glow: the two programs it has before anything else changes its shape.
-        func add(_ formula: FormulaFile) {
-            var scene = Scene(nodes: [Node(.formula(formula.formula()))])
+        func add(_ formula: Formula) {
+            var scene = Scene(nodes: [Node(.formula(formula))])
             add(scene); scene.atmospheres = [fog, glow]; add(scene)
         }
+        func add(_ formula: FormulaFile) { add(formula.formula()) }
         for formula in formulas { add(formula) }
+        // The Mandelbulb for Zoom to Surface: its usual settings in both forms, and any others.
+        for values in [[:], [5: 1], [0: 7]] as [[Int: Float]] { add(Formula.mandelbulb(values)) }
         // The look is a program of its own, the same for every shape: each surface with each atmosphere, for one that is picked in any scene.
         let more = atmospheres.filter { $0.id != SceneFile.fogID && $0.id != SceneFile.glowID }.map { [$0.atmosphere()] }
         for surface in [nil] + surfaces.map({ Optional($0.surface()) }) {

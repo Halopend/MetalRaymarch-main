@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import Metal
 import Testing
+import VerifiedEngine
 import simd
 @testable import Threshold
 
@@ -45,5 +46,21 @@ struct MandelbulbZoomTests {
             #expect(Set(stride(from: 0, to: data.count, by: 4).map { max(data[$0], data[$0 + 1], data[$0 + 2]) }).count > 8, "\(zoom) \(refines)")
             if let folder, let out = CGImageDestinationCreateWithURL(folder.appending(path: "app-\(Int(zoom))-\(refines ? "on" : "off").png") as CFURL, "public.png" as CFString, 1, nil) { CGImageDestinationAddImage(out, image, nil); #expect(CGImageDestinationFinalize(out)) }
         } }
+    }
+
+    @Test("Its programs for Zoom to Surface come with the app")
+    func programs() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let trial = try EngineTrial(device: device); var plain = FractalPreset(name: "Mandelbulb"); plain.fractalType = .mandelbulb
+        let bulbs = PresetManager.bundledPresetsForBenchmark().filter { $0.fractalType == .mandelbulb }; #expect(!bulbs.isEmpty); var near = 0
+        for (preset, cosine) in [(plain, false), (plain, true)] + bulbs.map({ ($0, false) }) {
+            let settings = RenderSettings(); preset.resolved(in: EffectCatalog.current(library: [])).scene.apply(to: settings, includePerformance: false, resetEnvironment: true)
+            var s = settings.snapshot(); s.refinesSurface = true; trial.keep(Dictionary(trial.unread(s).map { ($0.key, trial.read($0)) }) { a, _ in a })
+            var scene = try trial.scene(s, nil, viewer: SIMD3(0, 0, 3), head: .unknown)
+            guard case .formula(let formula) = scene.nodes[0].content, formula.follows != nil else { continue }
+            if cosine { scene.nodes[0].content = .formula(.mandelbulb([5: 1])) }
+            near += 1; #expect(VerifiedEngine.Renderer.sources(for: scene).allSatisfy { EngineTrial.precompiled($0) != nil }, "\(preset.name), cosine \(cosine)")
+        }
+        #expect(near >= 3, "both forms, and Jelly Bulb")
     }
 }
