@@ -541,7 +541,7 @@ extension ContentView {
                 get: { FrameRateReadoutSwitch.shared.enabled },
                 set: { FrameRateReadoutSwitch.shared.enabled = $0 }
             ))
-            Text("Shows the frame rate and GPU time beside Explore while a scene is drawing. Also available in the \(AppRoute.quickToggles.title) tab.")
+            Text("Shows the frame rate and GPU time at the window's top left corner while a scene is drawing. Also available in the \(AppRoute.quickToggles.title) tab.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

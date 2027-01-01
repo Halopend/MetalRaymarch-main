@@ -397,7 +397,7 @@ final class MarchHeatmapSwitch {
 }
 
 
-/// The frame rate beside Explore, above the window on Vision Pro. Saved under the key the Mac's viewport indicator uses.
+/// The frame rate at the window's top left corner on Vision Pro. Saved under the key the Mac's viewport indicator uses.
 @Observable
 final class FrameRateReadoutSwitch {
     @MainActor static let shared = FrameRateReadoutSwitch()

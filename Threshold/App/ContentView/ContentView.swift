@@ -452,6 +452,13 @@ struct ContentView: View {
                 .allowsHitTesting(!isSliderWindowFading)
                 .animation(motionSensitiveAnimation(.easeInOut(duration: 0.18)), value: isSliderWindowFading)
         }
+        #if os(visionOS)
+        .ornament(visibility: isShortcutOrnamentVisible ? .visible : .hidden,
+                  attachmentAnchor: .scene(.topLeading), contentAlignment: .bottomLeading) {
+            WindowFrameRateView()
+                .opacity(isSliderWindowFading ? 0 : 1)
+        }
+        #endif
         .onHover { hovering in
             // Treat gaze-hover as active UI interaction for robust gesture suppression.
             appModel.setMenuHovering(hovering)
@@ -1433,9 +1440,6 @@ struct ContentView: View {
         macTopDockBar
         #else
         HStack(spacing: 10) {
-            #if os(visionOS)
-            TopDockFrameRateView()
-            #endif
             ForEach(navigationHierarchy.workspaceRoots) { node in
                 workspaceRootPill(node)
             }

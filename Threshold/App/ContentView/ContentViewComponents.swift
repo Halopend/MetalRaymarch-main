@@ -436,28 +436,27 @@ struct FPSIndicatorView: View {
 }
 
 #if os(visionOS)
-/// The frame rate and the GPU's time for a frame, left of Explore above the window. Its own view, so the 2 Hz
-/// updates redraw only this.
-struct TopDockFrameRateView: View {
+/// The frame rate and the GPU's time for a frame, small and without a plate at the window's top left corner. Its own
+/// view, so the 2 Hz updates redraw only this.
+struct WindowFrameRateView: View {
     @Environment(AppModel.self) private var appModel
 
     var body: some View {
         let metrics = appModel.renderMetrics
         if FrameRateReadoutSwitch.shared.enabled, metrics.fps > 0 {
-            Text(Self.text(fps: metrics.fps, gpuMs: metrics.gpuFrameMs))
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.leading, 6)
-            Divider()
-                .frame(height: 24)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(Int(metrics.fps.rounded())) FPS")
+                if metrics.gpuFrameMs > 0 { Text("\(metrics.gpuFrameMs, specifier: "%.1f") ms") }
+            }
+            .font(.caption2.weight(.medium))
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.6))
+            .shadow(color: .black.opacity(0.7), radius: 2)
+            .fixedSize()
+            .padding(.leading, 22)
+            .padding(.bottom, 12)
+            .allowsHitTesting(false)
         }
-    }
-
-    static func text(fps: Double, gpuMs: Double) -> String {
-        let rate = Int(fps.rounded())
-        return gpuMs > 0 ? String(localized: "\(rate) FPS · GPU \(gpuMs.formatted(.number.precision(.fractionLength(1)))) ms") : String(localized: "\(rate) FPS")
     }
 }
 #endif
