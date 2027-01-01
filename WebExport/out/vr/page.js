@@ -28,8 +28,8 @@ const page = {
   },
   say(text) { this.note = text; $('note').textContent = text; },
   /// Loads a scene and shows it once its shader is ready. Until then the one before goes on.
-  async open(entry) {
-    if (!entry || entry === this.entry) return; const number = ++this.turnNumber, isLatest = () => number === this.turnNumber; this.entry = entry; mark(); this.say('Loading…');
+  async open(entry, isAgain = false) {
+    if (!entry || (entry === this.entry && !isAgain)) return; const number = ++this.turnNumber, isLatest = () => number === this.turnNumber; this.entry = entry; mark(); this.say('Loading…');
     try {
       const playing = entry.isAnimation ? new Playing(await this.library.animation(entry)) : null, scene = playing ? playing.animation.keyframes[0].scene : await this.library.scene(entry);
       if (spin && !playing) sway.take(scene);   // a page that asks for movement gets the scene's own, where it has some
@@ -49,9 +49,9 @@ class Playing {
   way(from, to) {
     const key = `${from}>${to}`; let way = this.ways.get(key); if (way) return way;
     const frames = this.animation.keyframes, a = frames[from].scene, b = frames[to].scene, own = shadersFor(a), other = from === to ? own : shadersFor(b);
-    const blocks = between(own.blocks, other.blocks), picture = between(own.picture, other.picture), filter = between(own.filter, other.filter), isBlended = picture !== null && (blocks !== null || !own.blocks) && (filter !== null || !own.filter);
+    const blocks = between(own.blocks, other.blocks), picture = between(own.picture, other.picture), filter = between(own.filter, other.filter), sampled = between(own.sampled, other.sampled), isBlended = picture !== null && (blocks !== null || !own.blocks) && (filter !== null || !own.filter);
     way = { isBlended, ready: null }; this.ways.set(key, way);
-    way.made = page.renderer.prepare(a, isBlended ? { blocks, picture, filter, isMoving: true } : { ...own, isMoving: true }).then((ready) => { if (this.isGone) page.renderer.forget(ready); else way.ready = ready; }, (problem) => { console.error(problem); way.failed = problem; });
+    way.made = page.renderer.prepare(a, isBlended ? { blocks, picture, sampled, filter, isMoving: true } : { ...own, isMoving: true }).then((ready) => { if (this.isGone) page.renderer.forget(ready); else way.ready = ready; }, (problem) => { console.error(problem); way.failed = problem; });
     return way;
   }
   /// A testing page's `?at=` holds the animation at one moment.
@@ -95,9 +95,9 @@ function list() {
   }));
   page.scenes = [...box.querySelectorAll('a')].map((a) => page.scenes.find((s) => s.link === a));   // in the order they are shown
 }
-const address = (s) => `#${s.id.split('/').map(encodeURIComponent).join('/')}`;
+const address = (s) => `#${s.id.split('/').map(encodeURIComponent).join('/')}${overrides.tail()}`;
 function mark() { for (const s of page.scenes) if (s === page.entry) { s.link.setAttribute('aria-current', 'true'); s.link.scrollIntoView({ block: 'nearest' }); } else s.link.removeAttribute('aria-current'); $('title').textContent = page.entry.name; document.title = `${page.entry.name} · Threshold`; if (location.hash !== address(page.entry)) history.replaceState(null, '', address(page.entry)); }
-function follow() { let id; try { id = decodeURIComponent(location.hash.slice(1)); } catch { id = ''; } const found = page.scenes.find((s) => s.id === id); if (id && !found) page.say('That scene is not in the examples folder.'); page.open(found ?? (page.entry ? null : page.scenes[0])); }
+function follow() { let id; try { id = decodeURIComponent(overrides.named(location.hash).slice(1)); } catch { id = ''; } const found = page.scenes.find((s) => s.id === id); if (id && !found) page.say('That scene is not in the examples folder.'); const isAgain = overrides.retake(); if (isAgain) for (const s of page.scenes) s.link.href = address(s); page.open(found ?? (page.entry ? null : page.scenes[0]), isAgain); }
 
 // ── The picture. It is drawn again only when something in it changed ──
 let isAsked = false, isDirty = false, last = 0, settled = 0, isSeen = true, isTouched = false;
@@ -112,7 +112,7 @@ function draw(now) {
   if (isDirty || isMoving) { isDirty = false; paint(pace.scale); settled = setTimeout(() => { if (!isMoving) paint(Math.min(1, 2 * pace.scale)); }, 250); ask(); }
 }
 function paint(scale) {
-  if (headset?.session) return;
+  if (headset?.session || !page.renderer) return;
   const { renderer, ready } = page, sharp = overrides.isMeasured ? devicePixelRatio || 1 : Math.min(devicePixelRatio || 1, 2), width = Math.max(Math.round(canvas.clientWidth * sharp), 1), height = Math.max(Math.round(canvas.clientHeight * sharp), 1);
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
   if (!ready) return renderer.blank();
@@ -169,6 +169,14 @@ new ResizeObserver(() => page.renderer && redraw()).observe(canvas); addEventLis
 const variants = () => { for (const a of document.querySelectorAll('#variants a[href^="?"], #variants a[href="./"]')) { const u = new URL(a.getAttribute('href').split('#')[0], location.href); u.hash = location.hash; a.href = u.href; a.toggleAttribute('aria-current', u.search === location.search); } };
 variants(); addEventListener('hashchange', variants); document.addEventListener('visibilitychange', () => redraw());
 
+// A page that fills the window has a button for the whole screen too. There its bar goes away while the pointer rests.
+function fillScreen() {
+  const button = $('whole'); if (!button) return; button.hidden = !document.fullscreenEnabled; let resting = 0;
+  const wake = () => { document.body.classList.remove('resting'); clearTimeout(resting); if (document.fullscreenElement) resting = setTimeout(() => document.body.classList.add('resting'), 2500); };
+  button.addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else { document.documentElement.requestFullscreen(); canvas.focus(); } });
+  document.addEventListener('fullscreenchange', () => { button.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; wake(); }); for (const name of ['pointermove', 'pointerdown', 'keydown', 'focusin']) addEventListener(name, wake);
+}
+
 // ── The headset ──
 let headset = null;
 async function offerHeadset() {
@@ -183,6 +191,6 @@ async function offerHeadset() {
 }
 
 try {
-  document.body.classList.toggle('embed', isEmbedded); showPause(); const { Renderer } = await (api === 'webgpu' ? import('./webgpu/renderer.js?v=') : import('./renderer.js?v='));
+  document.body.classList.toggle('embed', isEmbedded); showPause(); fillScreen(); const { Renderer } = await (api === 'webgpu' ? import('./webgpu/renderer.js?v=') : api === 'fragments' ? import('./fragments/renderer.js?v=') : import('./renderer.js?v='));
   page.renderer = await Renderer.open(canvas); page.renderer.lost = () => { page.ready = null; page.say('The graphics device was lost. Reload the page to go on.'); }; offerHeadset(); page.say('Reading the examples folder…'); page.library = await Library.open(options.get('ref') || 'main'); page.scenes = page.library.scenes; list(); $('count').textContent = `${page.scenes.length} scenes${page.library.isOld ? ', as of the last visit' : ''}`; follow();
 } catch (problem) { console.error(problem); page.say(problem.message); }

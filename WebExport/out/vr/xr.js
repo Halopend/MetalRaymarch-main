@@ -6,6 +6,7 @@
 // the left hand its "Min" X, Y and Z and the right hand its "Max", which is what the app gives a Kleinian.
 import { Pace } from './motion.js?v=';
 import { Panel } from './xr-panel.js?v=';
+import * as overrides from './overrides.js?v=';
 import { add, cross, dot, scaled } from './scene-file.js?v=';
 
 const three = (p) => [p.x, p.y, p.z], column = (m, k) => [m[k], m[k + 1], m[k + 2]];
@@ -13,26 +14,28 @@ const VERSION = new URL(import.meta.url).searchParams.get('v') ?? 'local';   // 
 // Ways of drawing to compare on a headset, chosen in the address of a testing page, webgl2/ or webgpu/ (testing.html lists them). The published page takes none of them:
 // ?foveate=1 draws the middle of each eye's view sharply and the rest at half the detail, ?flat=1 draws one eye and shows it to both,
 // ?steps=200 follows each ray for fewer steps, ?smooth=0 asks for a picture without smoothed edges (WebGL 2), ?depth=0 for one without depth (WebGPU), ?detail=0.5 fixes the detail.
-const isTesting = /\/(webgl2|webgpu)\/(index\.html)?$/.test(location.pathname), asked = new URLSearchParams(isTesting ? location.search : ''), number = (name) => asked.has(name) && Number.isFinite(Number(asked.get(name))) ? Number(asked.get(name)) : null;
-const TRY = { foveate: number('foveate') > 0, flat: number('flat') > 0, steps: number('steps'), isRough: number('smooth') === 0, isShallow: number('depth') === 0, detail: number('detail') ?? (asked.get('perf') === '1' ? 1 : null) };   // a performance test draws every pixel
-const STEPS = Math.min(Math.max(Math.round(TRY.steps ?? 400), 16), 2000), AWAY = 2, MIDDLE = 0.5, HOME = [0, 0, 3];   // the wearer begins where the app's camera is, one unit a metre
+const number = (name) => overrides.asked.has(name) && Number.isFinite(Number(overrides.asked.get(name))) ? Number(overrides.asked.get(name)) : null;
+const tried = () => ({ foveate: number('foveate') > 0, flat: number('flat') > 0, steps: number('steps'), isRough: number('smooth') === 0, isShallow: number('depth') === 0, detail: number('detail') ?? (overrides.asked.get('perf') === '1' ? 1 : null) });
+let TRY = tried();   // a performance test draws every pixel
+const AWAY = 2, MIDDLE = 0.5, HOME = [0, 0, 3];   // the wearer begins where the app's camera is, one unit a metre
 
 export const canEnter = async (renderer) => !!navigator.xr && renderer.canWear && await navigator.xr.isSessionSupported('immersive-vr').catch(() => false);
 
 export class Headset {
   /// - Parameter page: { renderer, motion, scenes, open(entry), tick(now) }, and `ready`, `entry` and `clock`: the scene being drawn and its time.
   constructor(page) {
-    this.page = page; this.hands = new Map(); this.pinches = {}; if (TRY.detail) this.detail = Math.min(Math.max(TRY.detail, 0.1), 1);
+    this.page = page; this.hands = new Map(); this.pinches = {};
     this.panel = new Panel(page.renderer.sheet(), (what, scene) => { if (what === 'open') page.open(scene); else if (what === 'reset') { page.motion.reset(); for (const h of page.ready?.scene.held ?? []) h.aim = h.initial; } else if (what === 'hide') this.panel.isShown = false; else if (what === 'finer') this.sharpen(0.1); else if (what === 'coarser') this.sharpen(-0.1); else if (what === 'auto') this.detail = null; else this.session?.end(); });
   }
   async enter(ended) {
+    TRY = tried(); if (TRY.detail) this.detail = Math.min(Math.max(TRY.detail, 0.1), 1);
     // Asked for first: a headset only allows it right after a press.
     const session = await navigator.xr.requestSession('immersive-vr', this.page.renderer.session); this.session = session;
     session.addEventListener('end', () => { this.session = null; this.hands.clear(); this.page.motion.reset(); ended(this.report()); });
     try {
       this.worn = await this.page.renderer.wear(session, TRY); this.space = await session.requestReferenceSpace('local').catch(() => session.requestReferenceSpace('viewer'));
     } catch (problem) { await session.end(); throw problem; }
-    this.seen = { frames: 0, poses: 0, eyes: 0, hands: 0, pinches: 0, problems: new Set() }; this.pinches = {}; this.before = 0; this.took = 0; this.shownTime = ''; this.pace = new Pace(this.detail ?? 0.3, 0.2, 1000 / (session.frameRate || 90)); this.home = null; this.page.motion.reset(); this.panel.show({ isShown: true, scenes: this.page.scenes, current: this.page.entry }); this.panel.turnToCurrent();
+    this.seen = { frames: 0, poses: 0, eyes: 0, hands: 0, pinches: 0, problems: new Set() }; this.pinches = {}; this.before = 0; this.took = 0; this.shownTime = ''; const period = 1000 / (session.frameRate || 90); this.asks = session.frameRate; this.pace = this.page.renderer.pace?.(period) ?? new Pace(0.3, 0.2, period); if (this.detail) this.pace.scale = this.detail; this.drew = null; this.home = null; this.page.motion.reset(); this.panel.show({ isShown: true, scenes: this.page.scenes, current: this.page.entry }); this.panel.turnToCurrent();
     session.addEventListener('selectstart', (e) => this.begin(e)); session.addEventListener('selectend', (e) => this.finish(e)); session.addEventListener('inputsourceschange', (e) => { for (const s of e.removed) this.hands.delete(s); });
     session.requestAnimationFrame((now, frame) => this.draw(now, frame));
   }
@@ -41,7 +44,7 @@ export class Headset {
   /// What happened while the page could not be seen. A headset gives no other way to tell.
   report() {
     const { frames, poses, eyes, hands, pinches, problems } = this.seen ?? {}; if (!this.seen) return 'VR: it ended before it began.';
-    return `VR ${VERSION}, ${this.page.renderer.name}: ${frames} frames, ${poses} with a head position, ${eyes} eyes drawn at ${Math.round(100 * this.pace.scale)}%, ${this.took.toFixed(1)} ms a frame, of ${this.worn.width}×${this.worn.height}. Fingers read ${hands} times, ${pinches} of them moving the formula. ${[...problems].join(' ') || 'No errors.'}`;
+    return `VR ${VERSION}, ${this.page.renderer.name}: ${frames} frames, ${poses} with a head position, ${eyes} eyes drawn at ${Math.round(100 * this.pace.scale)}%, ${this.took.toFixed(1)} ms a frame where the headset asks for ${this.asks ? (1000 / this.asks).toFixed(1) : 'nothing'}, of ${this.worn.width}×${this.worn.height}. Fingers read ${hands} times, ${pinches} of them moving the formula. ${[...problems].join(' ') || 'No errors.'}`;
   }
   /// The same in numbers, for a page that lists sessions: `interval` is the mean time from one frame to the next, in ms.
   get result() {
@@ -106,7 +109,7 @@ export class Headset {
     const m = pose.transform.matrix, at = three(pose.transform.position), forward = scaled(column(m, 8), -1); this.home ??= at; this.head = { at, forward, right: column(m, 0), up: column(m, 4) };
     if (!panel.middle || this.isNew !== session) { panel.place(at, forward); this.isNew = session; }
     seen.from ||= now; seen.to = now; if (this.before && now - this.before < 500) this.took += (now - this.before - this.took) * (this.took ? 0.05 : 1); this.before = now; if (seen.frames % 45 === 0) this.shownTime = this.took ? `${this.took.toFixed(0)} ms` : '';
-    this.attempt(() => this.move(frame)); this.attempt(() => this.fingers(frame)); if (this.detail == null) this.pace.frame(now); page.tick(now);
+    this.attempt(() => this.move(frame)); this.attempt(() => this.fingers(frame)); if (this.drew !== page.entry) { this.drew = page.entry; this.pace.rest(); } if (this.detail == null) this.pace.frame(now); page.tick(now);
     this.attempt(() => {
       let pointer = null; for (const s of session.inputSources) { const i = s.targetRayMode === 'gaze' ? null : this.read(s, frame); pointer ??= i && panel.meets(i.origin, i.way); }
       const detail = `${Math.round(100 * this.pace.scale)}%  ${this.shownTime}`, isAuto = this.detail == null;
@@ -119,7 +122,7 @@ export class Headset {
     for (const { view, part } of eyes) {
       const e = view.transform.matrix, p = view.projectionMatrix, target = { ...part, depth: Math.min(Math.max((p[14] - AWAY * p[10]) / AWAY, -1), 1) };   // the headset moves the picture by its depth
       const window = [(p[8] - 1) / p[0], (p[9] - 1) / p[5], 2 / p[0], 2 / p[5]], scale = this.pace.scale, isRepeat = TRY.flat && view !== eyes[0].view;
-      const paint = (window, target, scale, span) => page.renderer.draw(ready, { ...page.motion.view(world(three(view.transform.position)), column(e, 0), column(e, 4), scaled(column(e, 8), -1), window, viewer), span }, [target.width, target.height].map((x) => Math.max(Math.round(x * scale), 16)), target, { time: page.clock, steps: STEPS });
+      const paint = (window, target, scale, span) => page.renderer.draw(ready, { ...page.motion.view(world(three(view.transform.position)), column(e, 0), column(e, 4), scaled(column(e, 8), -1), window, viewer), span }, [target.width, target.height].map((x) => Math.max(Math.round(x * scale), 16)), target, { time: page.clock, steps: Math.round(overrides.steps ?? 400) });
       if (ready && this.attempt(() => {
         if (isRepeat) return page.renderer.again(target);
         if (!TRY.foveate) return paint(window, target, scale);
