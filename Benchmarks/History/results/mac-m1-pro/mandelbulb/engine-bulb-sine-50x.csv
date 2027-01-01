@@ -1,3 +1,0 @@
-date,session,commit,engine,change,ms,low,high,runs,scene_file,note
-2027-01-01,2027-01-01-bulb,bf564bc5,4da9665d,The formula's own file,56.75,56.30,56.92,3,,"Drawn by the new build, where this formula is unchanged"
-2027-01-01,2027-01-01-bulb,bafa1236,ca2dcb5a,Mandelbulb that follows the eye,25.34,25.31,25.70,3,,
