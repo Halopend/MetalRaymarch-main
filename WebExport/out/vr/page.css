@@ -41,3 +41,13 @@ canvas:focus-visible { outline-offset: -3px; }
 #variants { padding: .5rem 1rem 0; }
 #variants a { display: inline; padding: 0; color: var(--text); text-decoration: underline; }
 #variants a[aria-current] { background: none; color: var(--accent); }
+/* A page whose picture fills the window, with the bar and the list over it. */
+.full, .full.closed { display: block; }
+.full main { position: fixed; inset: 0; }
+.full header { position: relative; z-index: 2; border: 0; background: linear-gradient(rgba(7, 7, 11, .75), transparent); pointer-events: none; }
+.full header > *, .full .actions > * { pointer-events: auto; }
+.full h1 { text-shadow: 0 1px 4px #000; }
+.full nav { position: fixed; z-index: 1; inset: 0 auto 0 0; width: min(290px, 85vw); padding-top: 4rem; background: rgba(7, 7, 11, .88); }
+.full #switches { padding-top: .75rem; line-height: 1.7; } .full code { color: var(--text); overflow-wrap: anywhere; }
+.resting.full.closed header, .resting.full.closed #note { opacity: 0; transition: opacity .5s; }
+.resting.full.closed canvas { cursor: none; }

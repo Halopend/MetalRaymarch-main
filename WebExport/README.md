@@ -93,6 +93,14 @@ A testing page also takes changes to a scene's own settings (`out/vr/overrides.j
 `colors=`, `transforms=0`, `shadows=0`, `ao=0`, `glow=0`, `fog=0`, `filter=0`), and on a flat screen it says under the
 picture how long one picture takes at full detail. `testing.html` has a set of links that open Balanced with each one.
 
+`out/vr/fragments/` is an engine of its own for WebGL 2. `shader.js` puts each scene's shader together from
+fragments (space, march, light, finish), and `fragments/renderer.js` runs it on every second pixel each way, fills the gaps
+whose four neighbours agree, and follows rays only in the others, which a depth buffer marks. `fragments/steady.js` chooses
+Detail in VR by counting late frames instead of averaging them.
+Its page fills the window and has a Full screen button, and the same templates draw on the flat screen and in VR. The settings of a testing page
+(`overrides.js`) also go behind the scene's own address there, `fragments/#Scenes/Kettle_8FF3A67F.thresh&steps=88&glow=0`; changing one puts the
+shader together again without loading the page again, and they stay when another scene is picked. On the flat screen it always draws every pixel, also while the scene moves, unless `detail=0.5` or the like says otherwise.
+
 `out/vr/webgpu/` draws the same passes with WebGPU (`webgpu/renderer.js`). `webgpu/wgsl.js` turns the GLSL that
 `shader.js` writes into WGSL in the page, with naga, the wgpu project's shader translator. `webgpu/glsl-to-wgsl.wasm`
 is naga's GLSL reader and WGSL writer, built from `tools/glsl-to-wgsl`:

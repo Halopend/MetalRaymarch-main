@@ -1,0 +1,10 @@
+{
+  "what": "The web viewer's renderer alone in Chromium on the Mac, two eyes at about a headset's size",
+  "size": "1920x1824",
+  "eyes": 2,
+  "view": "the app's camera, looking straight ahead, eyes 64 mm apart",
+  "engine": "WebExport/out/vr, WebGL 2",
+  "steps": 400,
+  "detail": 1.0,
+  "time": "from the first draw call until the GPU is done, both eyes, median after one round to warm up, old and new drawn in turn"
+}

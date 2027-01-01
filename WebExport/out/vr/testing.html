@@ -62,6 +62,8 @@
   <li><a href="webgl2/?foveate=1&amp;smooth=0">webgl2/?foveate=1&amp;smooth=0</a>: sharp middle, no smoothing.</li>
 </ul>
 <p>A scene's address goes at the end as before, for example <code>webgl2/?foveate=1#Threshold/Resources/Examples/Fractals/Kettle.thresh</code>. The links on the testing page keep the scene you have open.</p>
+<h2>The fragments engine</h2>
+<p><a href="fragments/">fragments/</a> also draws with WebGL 2. Each scene's shader is put together from fragments and runs first on every second pixel each way, then only where those differ. In VR its Detail starts at 50%, never goes under 30% by itself, and is not cut by a single late frame. It takes the same switches, such as <a href="fragments/?detail=1">fragments/?detail=1</a>. After leaving VR, compare its line under the picture with the one from <a href="webgl2/">webgl2/</a>.</p>
 <h2>WebGPU</h2>
 <p>The same scenes and the same drawing steps, through WebGPU. The page turns each scene's shader into WGSL with naga, the wgpu project's shader translator, before the first picture, so a scene takes a moment longer to appear. On a flat screen it needs a browser with WebGPU: Safari 26, Chrome or Edge. In VR it also needs WebGPU for headsets, which Safari on Vision Pro has from visionOS 26.2. Where a browser lacks it, the page still draws, and Enter VR stays off.</p>
 <ul>
