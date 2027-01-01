@@ -39,11 +39,6 @@ is copied to replace the file. A scene with a saved view does not turn by itself
 
 ## Publishing
 
-A joke kept out of the way: `?recursion` on the front page, or three quick presses on the app's icon in the hero, frames
-the site inside itself as a browser window, four levels deep, each tinted so that it shows through less by the same
-step. Only the last level draws a scene. Three more presses, or the address without `?recursion`, end it.
-
-
 `out/` is published by `.github/workflows/web-export-pages.yml` on every push to `dev` that changes it.
 
 The front page (`out/index.html` and `out/gallery.js`) uses the viewer's scene reader. The live scene is
