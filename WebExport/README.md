@@ -159,7 +159,7 @@ smoothing unless `?smooth=0` asks otherwise, and a WebGPU layer never has it.
 ## The WebGPU engine, experimental
 
 `out/engine/` is an engine of its own for WebGPU, beside the viewer in `out/vr/`. Its page is the experiment
-`out/experiments/controls.html`. It has no WebGL 2 version. `engine.js` is the module and knows nothing of the page; `stages.js` writes its compute stages, in the order of
+`out/experiments/controls.html`, which the home page does not link to. It has no WebGL 2 version. `engine.js` is the module and knows nothing of the page; `stages.js` writes its compute stages, in the order of
 Threshold-engine's (clear, march, nearby, look); `controls.js` lists the Mac app's tabs, names and ranges; `page.js` is the page.
 
 It shares the viewer's readers, `shader.js`'s distance function, and the translator to WGSL. What most sliders
