@@ -40,6 +40,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
 BACKUP_ROOT="$REPO_ROOT/.build/reset-backups"
+REPLACED_ROOT="$REPO_ROOT/.build/reset-replaced"   # what --restore took the place of
 
 # Bundle ids whose state belongs to a fresh-install test. The typo'd
 # "com.pupppower.thresholdb3" container from development history is left
@@ -132,27 +133,37 @@ do_reset() {
 }
 
 do_restore() {
-    # Restore the newest backup set unless one was passed on argv.
-    local newest
+    # Put the newest backup back where it came from. What the app made since
+    # the reset is set aside, not deleted.
+    local newest src dest failed=0
     newest=$(ls -dt "$BACKUP_ROOT"/*/ 2>/dev/null | head -1)
+    newest="${newest%/}"
     [[ -n "$newest" ]] || { echo "No backups to restore in $BACKUP_ROOT" >&2; exit 1; }
-    echo "Restoring from ${newest%/}"
+    echo "Restoring from $newest"
     terminate_app
+    rm -rf "$REPLACED_ROOT"
+    # stow() keeps containers/<id>/<id> and saved-state/<name>.
     while IFS= read -r -d '' src; do
-        local rel dest_base
-        rel="${src#${newest%/}}"
-        # rel looks like "containers/com.puppypower.Threshold"
-        dest_base=$(dirname "$rel")
-        mkdir -p "$HOME/${dest_base}"
-        ln -sfn "$src" "$HOME/$rel" 2>/dev/null ||
-            cp -R "$src" "$HOME/$rel" ||
-            { echo "  FAILED: $src" >&2; continue; }
-        echo "  restored: $rel"
-    done < <(find "$newest" -mindepth 2 -maxdepth 2 -print0)
+        case "$src" in
+            "$newest"/containers/*)  dest="$CONTAINERS_BASE/$(basename "$src")" ;;
+            "$newest"/saved-state/*) dest="$SAVED_STATE_BASE/$(basename "$src")" ;;
+        esac
+        mkdir -p "$(dirname "$dest")"
+        if [[ -e "$dest" ]]; then
+            mkdir -p "$REPLACED_ROOT"
+            mv "$dest" "$REPLACED_ROOT/" 2>/dev/null || { echo "  FAILED to set aside: $dest" >&2; failed=1; continue; }
+        fi
+        cp -Rp "$src" "$dest" || { echo "  FAILED: $src" >&2; failed=1; continue; }
+        echo "  restored: $dest"
+    done < <(find "$newest/containers" -mindepth 2 -maxdepth 2 -print0 2>/dev/null
+             find "$newest/saved-state" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
+    [[ -d "$REPLACED_ROOT" ]] && echo "What was there is in $REPLACED_ROOT"
+    [[ $failed == 0 ]] || { echo "Not everything was restored." >&2; exit 1; }
     echo "Done. Relaunch Threshold to see the restored state."
 }
 
 do_purge() {
+    rm -rf "$REPLACED_ROOT"
     if [[ -d "$BACKUP_ROOT" ]]; then
         rm -rf "$BACKUP_ROOT"
         echo "Deleted all stowed backups under $BACKUP_ROOT"
