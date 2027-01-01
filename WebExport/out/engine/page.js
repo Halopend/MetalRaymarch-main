@@ -52,9 +52,20 @@ function draw(now) {
     isDirty = false; const sharp = Math.min(devicePixelRatio || 1, 2), [w, h] = [canvas.clientWidth, canvas.clientHeight].map((x) => Math.max(Math.round(x * sharp), 16)); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const scale = resolution * (isDriven ? pace.scale : 1), wide = HALF * w / h, size = [w, h].map((x) => Math.max(Math.round(x * scale), 16));
     // what is thinner than two pixels may be missing while the view moves, never once it rests
-    engine.draw(ready, motion.view([0, 0, 3], [1, 0, 0], [0, 1, 0], [0, 0, -1], [-wide, -HALF, 2 * wide, 2 * HALF]), size, { time: clock, sample, isAdaptive: isDriven }); measured(size);
+    engine.draw(ready, motion.view([0, 0, 3], [1, 0, 0], [0, 1, 0], [0, 0, -1], [-wide, -HALF, 2 * wide, 2 * HALF]), size, { time: clock, sample, isAdaptive: isDriven }); measured(size); drawn(size, moves || isDriven);
   }
   if (moves || isStirred || (rests && sample + 1 < SAMPLES)) ask();
+}
+
+/// How fast it draws, in a corner. While something moves: pictures a second, the time one takes the graphics device, and its size, which a drag
+/// lowers. A picture at rest is not drawn again and has no rate: then the time and the size of a full one.
+const speed = { times: [], size: null, isMoving: false, written: 0, timer: 0 };
+function drawn(size, moves) { if (moves !== speed.isMoving) speed.times = []; speed.size = size; speed.isMoving = moves; engine.finished ??= finished; }
+function finished(ms, now) { speed.times.push([now, ms]); clearTimeout(speed.timer); if (now - speed.written > 250) tell(now); else speed.timer = setTimeout(() => tell(now), 250); }
+function tell(now) {
+  const { times, size, isMoving } = speed; speed.written = performance.now(); while (times.length > 1 && now - times[0][0] > 1000) times.shift(); if (!times.length) return;
+  const each = times.map(([, ms]) => ms).sort((a, b) => a - b)[times.length >> 1], past = now - times[0][0], rate = past > 200 ? `${Math.round((times.length - 1) * 1000 / past)} fps` : '';
+  $('speed').textContent = [isMoving ? rate : 'At rest', `${each < 10 ? each.toFixed(1) : Math.round(each)} ms`, size.join('×')].filter(Boolean).join(' · ');
 }
 
 // ── The panel ──
