@@ -108,7 +108,7 @@ function marchMetal(scene) {
 
 // ── What lies on the surface and in the air ──
 const inShape = (rows) => `static float3 inShape(float3 v, float w) { const float4 x = float4(v, w); return float3(${rows.map((r) => `dot(float4(${r.map(n).join(', ')}), x)`).join(', ')}); }`;
-function surfaceMetal({ file, usesSceneColors }, scene) {
+export function surfaceMetal({ file, usesSceneColors }, scene) {
   const v = scene.palette, to = (p, w) => scene.rows.map((r) => r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3] * w), sun = scaled(to(v.sun, 0), scene.size);
   return `${file.source}
     ${inShape(scene.rows)}
@@ -123,7 +123,7 @@ function surfaceMetal({ file, usesSceneColors }, scene) {
       ${PARAMETERS} return max(${file.entry}(x, fp), 0.0f);
     }`;
 }
-const airMetal = (file, rows) => `${file.source}
+export const airMetal = (file, rows) => `${file.source}
     ${inShape(rows)}
     static float3 airAt(float3 color, float3 eye, float3 rd, bool hit, float distance, float2 passing, float time) {
       AtmosphereInput x; x.color = color; x.rayOrigin = inShape(eye, 1); x.rayDirection = normalize(inShape(rd, 0)); x.hit = hit; x.distance = hit ? distance : 1000.0f; x.time = time; x.glow = passing.x; x.steps = passing.y;
@@ -145,7 +145,7 @@ Aim aim(ivec2 id, int block) {
 const HEAD = '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n';
 
 /// The app's filters over the finished picture, or null. Row 0 is at the bottom here, and at the top in the app.
-function filterFor({ kernel, outline }) {
+export function filterFor({ kernel, outline }) {
   if (!kernel && !outline) return null;
   const places = kernel?.places ?? 0;
   return HEAD + `

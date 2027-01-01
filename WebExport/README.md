@@ -140,6 +140,23 @@ from one `shader.js`, and the headset's pacing, sharp middle and other switches 
 both renderers in the same change. One difference cannot be closed: in VR a WebGL 2 layer has the browser's edge
 smoothing unless `?smooth=0` asks otherwise, and a WebGPU layer never has it.
 
+## The WebGPU engine, experimental
+
+`out/engine/` is an engine of its own for WebGPU, beside the viewer in `out/vr/` and not linked from the site. It has no WebGL 2
+version. `engine.js` is the module and knows nothing of the page; `stages.js` writes its compute stages, in the order of
+Threshold-engine's (clear, march, nearby, look); `controls.js` lists the Mac app's tabs, names and ranges; `page.js` is the page.
+
+It shares the viewer's readers, `shader.js`'s distance function, and the translator to WGSL. What most sliders
+move is read from buffers, so moving one compiles nothing. Iterations and the switches compile, and so do the lights of a scene
+with a surface effect, but then only the look. A stage with nothing new to do does not run: a change of colour does not march
+again. Detail > Metrics shows the time of each stage. A control changes the scene's file, which is then read again.
+
+Not there yet: Input, View, the controls of transforms and primitives, the layers of Grading, animations, VR.
+
+What was measured on an M1 Pro: naga writes loops without a limit the browser can see, and Chromium then counts every turn in
+64 bits. `bounded` in `stages.js` gives them one, which saves 5 to 15%. Writing the numbers into the shader gained nothing.
+Neither did following rays in rounds with the unfinished ones packed together, nor other block sizes than 16 and 4.
+
 ## The GitHub Pages site
 
 A joke kept out of the way: `?recursion` on the front page, or three quick presses on the app's icon in the hero, frames
