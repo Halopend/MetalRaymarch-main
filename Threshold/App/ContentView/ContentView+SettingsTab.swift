@@ -537,11 +537,11 @@ extension ContentView {
         VStack(alignment: .leading, spacing: 8) {
             Label("Performance Display", systemImage: AppIcons.chartBarFill)
                 .font(.headline)
-            Toggle("Show Frame Rate in the Scene", isOn: Binding(
+            Toggle("Show Frame Rate Above the Window", isOn: Binding(
                 get: { FrameRateReadoutSwitch.shared.enabled },
                 set: { FrameRateReadoutSwitch.shared.enabled = $0 }
             ))
-            Text("Keeps the frame rate and GPU time in front of you while a scene is drawing, even with this window closed. Also available in the \(AppRoute.quickToggles.title) tab.")
+            Text("Shows the frame rate and GPU time at the window's top left corner while a scene is drawing. Also available in the \(AppRoute.quickToggles.title) tab.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

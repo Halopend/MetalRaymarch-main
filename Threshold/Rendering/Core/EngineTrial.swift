@@ -47,7 +47,7 @@ final class EngineTrial: @unchecked Sendable {
     private var baked: (values: [Float]?, far: Float)?, seenBake: UInt64?
     private(set) var shaderStatus = ShaderStatus()
     /// See EngineTrialSwitch.
-    var sharesGlow = false
+    var sharesGlow = false, adaptiveSampling = false, wavefront = false
     /// Whether a second program is made with the number of passes in it. Not worth its compile for a single picture.
     var fixesPasses = true
     /// A scene's formula stopped partway, in place of the whole one. Set by whoever shows one, see FormulaStepping.
@@ -142,7 +142,7 @@ final class EngineTrial: @unchecked Sendable {
         let scene = try scene(settings, u, viewer: viewer, head: head); var options = VerifiedEngine.Renderer.Options(castsShadows: u?.shadowsEnabled != 0)
         // Zoom to Surface puts the eye among the shape's values, and a Bake holds only while they stay the same: it is not taken.
         if case .formula(let shape) = scene.nodes.first?.content, shape.eyeValues != nil { baked = nil }
-        options.sharesPassing = sharesGlow; options.hitSize = settings.hitDistance; options.countedSteps = Int(u?.maxRaySteps ?? 100)
+        options.sharesPassing = sharesGlow; options.adaptiveSampling = adaptiveSampling; options.sharesQueue = wavefront; options.startsCoarse = wavefront; options.hitSize = settings.hitDistance; options.countedSteps = Int(u?.maxRaySteps ?? 100)
         // The number of passes is written into the program, which is faster. Music or an animation that moves it would compile at every change.
         // So would Zoom to Surface, which adds to it nearer the eye: the engine then never writes it in.
         options.fixesPasses = fixesPasses && settings.bakedIterations != nil && !(settings.shaderParameterDrivers.playing && settings.shaderParameterDrivers.keyframeChannels.contains(.iterations))
@@ -155,6 +155,15 @@ final class EngineTrial: @unchecked Sendable {
         if chosen != nil { if u != nil { last = scene; lastFractal = Self.fractal(settings); bake(scene, options, build: build) }; return true }
         build(scene, options)
         shaderStatus = ShaderStatus(level: .compiling, isBuilding: true)
+        // Until the program for Adaptive Sampling is built, the one that draws every pixel goes on.
+        if options.adaptiveSampling {
+            var whole = options; whole.adaptiveSampling = false; chosen = try renderer.ready(scene, options: whole)
+            if chosen != nil { if u != nil { last = scene; lastFractal = Self.fractal(settings) }; return true }
+        }
+        if options.sharesQueue {   // nor for Wavefront Rendering
+            var plainer = options; plainer.sharesQueue = false; plainer.startsCoarse = false; chosen = try renderer.ready(scene, options: plainer)
+            if chosen != nil { if u != nil { last = scene; lastFractal = Self.fractal(settings) }; return true }
+        }
         // Another fractal is another scene, and this one's shape has no place in it.
         guard let last, lastFractal == Self.fractal(settings) else { return false }
         var older = scene; older.surface = last.surface; older.atmospheres = last.atmospheres; chosen = try renderer.ready(older, options: options)
@@ -218,7 +227,7 @@ final class EngineTrial: @unchecked Sendable {
         p.stops = withUnsafeBytes(of: c.gradientStops) { Array($0.bindMemory(to: SIMD4<Float>.self).prefix(Int(c.gradientStopCount))) }
         if p.stops.isEmpty { p.stops = [SIMD4(1, 1, 1, 0)] }
         let tint = u?.precomputedFog.color ?? .zero
-        scene.atmospheres = [fog.atmosphere([0: u?.precomputedFog.fog.x ?? 0, 1: tint.x, 2: tint.y, 3: tint.z])]
+        scene.atmospheres = [fog.atmosphere([0: u?.precomputedFog.fog.x ?? 0, 1: tint.x, 2: tint.y, 3: tint.z, 4: settings.fogStart, 5: settings.fogEnd])]
         if c.glowEnabled != 0, c.glowIntensity > 0 { let halo = color(c.glowColorRGB10); scene.atmospheres.append(glow.atmosphere([0: c.glowIntensity, 1: halo.x, 2: halo.y, 3: halo.z])) }
         for (k, layer) in EngineEffects.drawn(config).enumerated() {
             guard case .atmosphere(let file) = try file(layer.effect, "atmosphere") else { continue }
@@ -231,7 +240,8 @@ final class EngineTrial: @unchecked Sendable {
         } else if c.cellShadingEnabled != 0 { scene.surface = cel.surface([0: c.cellShadingLevels]) }
         scene.palette = p
         guard let u else { return scene }
-        scene.nearnessFade = settings.glowFadesWithFog ? u.precomputedFog.fog.x : 0
+        scene.nearnessFade = settings.glowFadesWithFog ? u.precomputedFog.fog.x * settings.fogRate / 2 : 0
+        scene.nearnessClear = settings.fogStart * settings.fogRate
 
         // The room kept clear. Off is a strength of 0: leaving it out would compile another program.
         let clears = u.safetyBubbleEnabled != 0 && u.safetyBubbleRadius > 0

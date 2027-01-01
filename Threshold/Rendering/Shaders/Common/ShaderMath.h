@@ -58,9 +58,8 @@ FORCE_INLINE float4 computeSpotlight(float3 hitPos, float3 spotLightPosition) {
 FORCE_INLINE half3 applyFog(half3 col, float distance, PrecomputedFog fog) {
     float fogIntensity = fog.fog.x;
     if (fogIntensity <= 0.0001f) { return col; }
-    // exp(-distance * fogIntensity * 2.0 + 1.5) = exp(1.5) * exp(-distance * fogIntensity * 2.0)
-    // Precomputed: exp(1.5) ≈ 4.4817
-    float exponent = fma(distance, -fogIntensity * 2.0f, 1.5f);
+    // Clear up to fog.fog.z, then thicker at the rate fog.fog.w, both in distance * intensity.
+    float exponent = fma(distance, -fogIntensity * fog.fog.w, fog.fog.z * fog.fog.w);
     half fogFactor = half(saturate(exp(exponent)));
     return mix(half3(fog.color.xyz), col, fogFactor);
 }

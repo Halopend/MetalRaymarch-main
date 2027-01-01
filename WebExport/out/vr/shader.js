@@ -193,7 +193,7 @@ export function shadersFor(scene) {
   // An atmosphere may ask how close a ray passed to surfaces, or how many steps it took. The march then keeps count.
   const passing = atmospheres.some((a) => a.file.readsPassing), counts = `
 const float kNear = 0.04, kPixels = 3.0, kUnit = ${unit};
-float seen(float t) { return min(exp(1.5 - 2.0 * t * ${literal(scene.nearnessFade)}), 1.0); }`;
+float seen(float t) { return min(exp(${literal(scene.nearnessClear)} - 2.0 * t * ${literal(scene.nearnessFade)}), 1.0); }`;
   const FRAME = `${Frame} frameNow() { return ${Frame}(viewer, clearing, reach); }`;
 
   const blocks = steps ? null : HEAD + VIEW + AIM + written() + `

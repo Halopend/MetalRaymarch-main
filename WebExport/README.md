@@ -167,6 +167,10 @@ move is read from buffers, so moving one compiles nothing. Iterations and the sw
 with a surface effect, but then only the look. A stage with nothing new to do does not run: a change of colour does not march
 again. Detail > Metrics shows the time of each stage. A control changes the scene's file, which is then read again.
 
+A picture that stands still is averaged over 16 frames, each with its rays at another place in their pixels, before the scene's
+filters. While something moves there is one frame. Where two passes of a formula come equally near an orbit trap, the earlier one
+gives the colour (`TIES` in `stages.js`): rounding used to pick between them, and a sharpening Convolution made grain of it.
+
 Not there yet: Input, View, the controls of transforms and primitives, the layers of Grading, animations, VR.
 
 What was measured on an M1 Pro: naga writes loops without a limit the browser can see, and Chromium then counts every turn in

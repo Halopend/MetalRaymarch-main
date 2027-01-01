@@ -63,7 +63,28 @@ struct EffectControlLayoutView<Row: View>: View {
                                        blue: value(color.blue),
                                        sceneColors: color.offersSceneColors ? sceneColors : nil)
                 }
+            case .range(let range):
+                if let lower = parameter(range.lower), let upper = parameter(range.upper) {
+                    EffectRangeControl(title: range.title, lower: value(range.lower), upper: value(range.upper),
+                                       bounds: min(lower.min, upper.min)...max(lower.max, upper.max))
+                }
             }
+        }
+    }
+}
+
+/// Two parameters as the ends of one bar, under its name: the panel can be
+/// too narrow for the name beside it.
+struct EffectRangeControl: View {
+    let title: String
+    @Binding var lower: Float
+    @Binding var upper: Float
+    let bounds: ClosedRange<Float>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title.localizedDisplay).font(.subheadline).accessibilityHidden(true)
+            RangeBarRow(label: title, lower: $lower, upper: $upper, bounds: bounds, labelWidth: 0)
         }
     }
 }

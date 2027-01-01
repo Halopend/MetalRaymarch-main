@@ -301,7 +301,7 @@ enum RenderPrecompute {
         let fogIntensity = settings.fogEnabled ? settings.fogIntensity : 0.0
         let invFog = fogIntensity > 1e-6 ? 1.0 / fogIntensity : 0.0
         return PrecomputedFog(
-            fog: SIMD4<Float>(fogIntensity, invFog, 0.0, 0.0),
+            fog: SIMD4<Float>(fogIntensity, invFog, settings.fogStart, settings.fogRate),
             color: SIMD4<Float>(settings.fogColor.x, settings.fogColor.y, settings.fogColor.z, 0.0)
         )
     }
@@ -323,7 +323,7 @@ enum RenderPrecompute {
         let fogIntensity = baseFog * fogScale
         let invFog = fogIntensity > 1e-6 ? 1.0 / fogIntensity : 0.0
         return PrecomputedFog(
-            fog: SIMD4<Float>(fogIntensity, invFog, 0.0, 0.0),
+            fog: SIMD4<Float>(fogIntensity, invFog, fog.fog.z, fog.fog.w),
             color: fog.color
         )
     }
@@ -397,21 +397,14 @@ final class MarchHeatmapSwitch {
 }
 
 
-/// The frame rate over the scene on Vision Pro. Saved under the key the Mac's viewport indicator uses. The render
-/// thread reads the plain `isEnabled` mirror.
+/// The frame rate at the window's top left corner on Vision Pro. Saved under the key the Mac's viewport indicator uses.
 @Observable
 final class FrameRateReadoutSwitch {
     @MainActor static let shared = FrameRateReadoutSwitch()
     static let defaultsKey = "ContentView.showFPSInHUD"
 
-    /// Render-thread mirror; written only from the main thread.
-    nonisolated(unsafe) private(set) static var isEnabled = UserDefaults.standard.bool(forKey: defaultsKey)
-
-    var enabled: Bool = FrameRateReadoutSwitch.isEnabled {
-        didSet {
-            Self.isEnabled = enabled
-            UserDefaults.standard.set(enabled, forKey: Self.defaultsKey)
-        }
+    var enabled: Bool = UserDefaults.standard.bool(forKey: FrameRateReadoutSwitch.defaultsKey) {
+        didSet { UserDefaults.standard.set(enabled, forKey: Self.defaultsKey) }
     }
 }
 
