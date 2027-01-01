@@ -203,6 +203,10 @@ final class EngineTrial: @unchecked Sendable {
             // Zoom to Surface: more iterations nearer the eye. Only where the eye and the shape share a space, with no transform or mirror between them.
             let finer = partway == nil && chain.isEmpty && settings.headMirrors == nil ? settings.surfaceRefinement.map { FormulaFile.Finer(eye: viewer, reach: SurfaceRefinement.reach, rate: $0.rate, most: $0.most) } : nil
             var shape = formula.formula(values, iterations: iterations, finer: finer, turn: turn, container: far, step: step)
+            // The Mandelbulb has its own way to stay sharp, by the size of a pixel. It needs the eye in the shape's space, as above.
+            if settings.refinesSurface, settings.fractalType == .mandelbulb, partway == nil, chain.isEmpty, settings.headMirrors == nil {
+                shape = .mandelbulb(values, iterations: iterations, turn: turn, container: far)
+            }
             // A formula that says how its rays step gets the app's own steps, which its look was made with.
             if let u, var steps = shape.steps {
                 steps.start *= min(max(u.marchEpsilonScale, 1e-12), 1); steps.floor *= u.marchEpsilonScale; steps.cone = u.coneMarchScale; steps.count = Int(u.maxRaySteps); shape.steps = steps
