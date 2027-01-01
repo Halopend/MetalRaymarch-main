@@ -137,14 +137,17 @@ export class Engine {
     this.gathering = device.createBindGroup({ layout: this.gather.getBindGroupLayout(0), entries: [{ binding: 0, resource: this.drawn.createView() }] }); this.showing = [showing(this.smooth), showing(this.filtered)]; this.filterGroup = null;
   }
 
+  /// A picture of the size there is room for, for `draw` to leave one in.
+  picture() { return this.device.createTexture({ format: 'rgba16float', size: [this.width, this.height], usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }); }
+
   /// Draws a scene and shows it on the canvas.
   /// - Parameter view: { eye, right, up, forward, window, viewer, metre }, as vr/motion.js gives it.
   /// - Parameter sample: 0 begins a picture. 1, 2 and on, up to SAMPLES, each add to it, which smooths its edges: for a view, a scene and a time that stand still.
   /// - Parameter isAdaptive: whether only the pixels that need it are followed. Otherwise every one is.
-  /// - Parameter isShown: whether it goes on the canvas. Otherwise it stays in `smooth`, or in `filtered` where the scene has a filter.
+  /// - Parameter into: a place to leave the finished picture in, of the kind `picture()` makes, instead of showing it on the canvas.
   /// `waiting` is how many pictures the graphics device has yet to finish, and `finished` is called with each one's milliseconds and when it was done.
   /// - Returns: the names of the stages that ran. The others had nothing new to do.
-  draw(ready, view, [width, height], { time = 0, steps = 1000, sample = 0, isAdaptive = false, isShown = true } = {}) {
+  draw(ready, view, [width, height], { time = 0, steps = 1000, sample = 0, isAdaptive = false, into = null } = {}) {
     const { device, kept } = this, { scene } = ready, v = scene.palette, turn = (x) => x - Math.trunc(x); this.fit(width, height); device.queue.writeBuffer(this.shown, 0, new Float32Array([width, height, this.width, this.height]));
     const c = scene.clearing, m = view.metre, radius = c ? c.radius * m : 0, fade = c ? Math.max(c.fade * m, 1e-4) : 0, reach = radius * (c?.squareness > 0 ? Math.sqrt(3) : 1) + 2 * fade;
     const light = scene.surface?.file.sun ? turned(scene.rotation, scene.surface.file.sun) : v.sun, strong = length(light) || 1, [left, low, wide, high] = view.window, window = sample ? [left + (halton(sample, 2) - 0.5) * wide / width, low + (halton(sample, 3) - 0.5) * high / height, wide, high] : view.window;
@@ -173,12 +176,12 @@ export class Engine {
       follow('rest');
     }
     const render = (name, view, pipeline, group, share = 1) => { const pass = encoder.beginRenderPass({ colorAttachments: [{ view, loadOp: share < 1 ? 'load' : 'clear', storeOp: 'store' }], ...stamps() }); ran.push(name); pass.setBlendConstant([share, share, share, share]); pass.setPipeline(pipeline); pass.setBindGroup(0, group); if (name !== 'show') pass.setViewport(0, 0, width, height, 0, 1); pass.draw(3); pass.end(); };
-    render('gather', this.smooth.createView(), this.gather, this.gathering, 1 / (sample + 1));
+    render('gather', into && !ready.filter ? into : this.smooth.createView(), this.gather, this.gathering, 1 / (sample + 1));
     if (ready.filter) {
       const { fields, pipeline } = ready.filter, data = new Float32Array(4); data.set([width, height], fields.size.offset / 4); if (fields.whole) data.set([this.width, this.height], fields.whole.offset / 4); device.queue.writeBuffer(this.filtering, 0, data);
-      this.filterGroup ??= device.createBindGroup({ layout: this.filterLayout, entries: [{ binding: 0, resource: { buffer: this.filtering } }, { binding: 1, resource: this.smooth.createView() }, { binding: 2, resource: this.sampler }] }); render('filter', this.filtered.createView(), pipeline, this.filterGroup);
+      this.filterGroup ??= device.createBindGroup({ layout: this.filterLayout, entries: [{ binding: 0, resource: { buffer: this.filtering } }, { binding: 1, resource: this.smooth.createView() }, { binding: 2, resource: this.sampler }] }); render('filter', into ?? this.filtered.createView(), pipeline, this.filterGroup);
     }
-    if (isShown) render('show', this.context.getCurrentTexture().createView(), this.show, this.showing[ready.filter ? 1 : 0]);
+    if (!into) render('show', this.context.getCurrentTexture().createView(), this.show, this.showing[ready.filter ? 1 : 0]);
     if (timed) { encoder.resolveQuerySet(this.queries, 0, 2 * ran.length, this.answers, 0); encoder.copyBufferToBuffer(this.answers, 0, this.read, 0, 256); }
     device.queue.submit([encoder.finish()]); this.waiting = (this.waiting ?? 0) + 1; const begun = performance.now(); this.settle().finally(() => { const now = performance.now(); this.waiting--; this.finished?.(now - Math.max(begun, this.last ?? 0), now); this.last = now; }); if (timed) this.note([...ran]); return ran;
   }

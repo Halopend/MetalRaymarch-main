@@ -14,16 +14,20 @@ class Worn extends Renderer {
   get name() { return 'WebGPU engine'; }
   /// How a headset's Detail is chosen.
   pace(period) { return new Steady(0.5, 0.3, period); }
-  fit(width, height) { this.engine.fit(width, height); this.width = this.engine.width; this.height = this.engine.height; }
-  /// One eye. The engine sends its own work at once and has one place for a picture, so what was recorded before goes out first, in order.
-  draw(ready, view, [width, height], target, { time, steps }) {
-    if (this.frame) { this.send(this.frame); this.frame = this.device.createCommandEncoder(); }
-    const { scene } = ready, parameters = [...scene.parameters]; for (const h of scene.held) h.indices.forEach((index, k) => { parameters[index] = h.values[k]; });   // what the fingers moved
-    this.engine.draw({ ...ready, scene: { ...scene, parameters } }, view, [width, height], { time, steps, isAdaptive: true, isShown: false });
-    this.fit(width, height); this.last = { picture: this.picture(ready.filter ? this.engine.filtered : this.engine.smooth), width, height }; this.commands((encoder) => this.put(encoder, target));
+  /// Room for a picture of each eye.
+  fit(width, height) {
+    this.engine.fit(width, height); if (this.eyes && this.width === this.engine.width && this.height === this.engine.height) return;
+    this.width = this.engine.width; this.height = this.engine.height; this.old.push(...(this.eyes ?? []).map((e) => e.texture));
+    this.eyes = [0, 1].map(() => { const texture = this.engine.picture(); return { texture, view: texture.createView(), format: 'rgba8unorm-srgb' }; });   // read as colours are, with the pixels between
   }
-  /// An engine's texture as the last step reads one.
-  picture(texture) { if (!this.pictures?.has(texture)) (this.pictures ??= new WeakMap()).set(texture, { texture, view: texture.createView(), format: 'rgba8unorm-srgb' }); return this.pictures.get(texture); }
+  /// One eye. The engine sends its work at once, into a picture of its own for each eye. What goes onto the headset's picture is only recorded
+  /// here, and sent when the frame ends: both eyes change in one step. Before, the right eye was still empty while the left one was done.
+  draw(ready, view, [width, height], target, { time, steps }) {
+    this.fit(width, height); const picture = this.eyes[this.turn = this.turn ? 0 : 1];
+    const { scene } = ready, parameters = [...scene.parameters]; for (const h of scene.held) h.indices.forEach((index, k) => { parameters[index] = h.values[k]; });   // what the fingers moved
+    this.engine.draw({ ...ready, scene: { ...scene, parameters } }, view, [width, height], { time, steps, isAdaptive: true, into: picture.view });
+    this.last = { picture, width, height }; this.commands((encoder) => this.put(encoder, target));
+  }
 }
 
 /// - Parameter page: what xr.js asks of a page, without its renderer.
