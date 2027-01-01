@@ -6,8 +6,6 @@ name: Web viewer in other browsers
 
 # Run it by hand after a change to the viewer's shaders: gh workflow run web-browsers.yml --ref BRANCH
 on:
-  push:
-    branches: [check-other-browsers]
   workflow_dispatch:
 
 permissions:
