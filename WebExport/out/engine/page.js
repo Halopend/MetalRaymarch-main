@@ -48,7 +48,7 @@ function draw(now) {
   if (isFirst || sample) {
     isDirty = false; const sharp = Math.min(devicePixelRatio || 1, 2), [w, h] = [canvas.clientWidth, canvas.clientHeight].map((x) => Math.max(Math.round(x * sharp), 16)); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const scale = resolution * (isStirred ? pace.scale : 1), wide = HALF * w / h, size = [w, h].map((x) => Math.max(Math.round(x * scale), 16));
-    engine.draw(ready, motion.view([0, 0, 3], [1, 0, 0], [0, 1, 0], [0, 0, -1], [-wide, -HALF, 2 * wide, 2 * HALF]), size, { time: clock, sample }); measured(size);
+    engine.draw(ready, motion.view([0, 0, 3], [1, 0, 0], [0, 1, 0], [0, 0, -1], [-wide, -HALF, 2 * wide, 2 * HALF]), size, { time: clock, sample, isAdaptive: isStirred });   // what is thinner than two pixels may be missing while the view moves, never once it rests measured(size);
   }
   if (moves || isStirred || (rests && sample + 1 < SAMPLES)) ask();
 }
@@ -97,7 +97,7 @@ function tuning() {
   const row = make('div', { className: 'row' }, make('label', { htmlFor: 'resolution', textContent: 'Resolution Scale' }));
   return make('section', { className: 'card blue' }, sliderOf({ label: 'Resolution Scale', low: 0.25, high: 1, get: () => resolution }, 'resolution', row, (x) => { resolution = Math.min(Math.max(x, 0.1), 2); redraw(); }));
 }
-const STAGES = { clear: 'Clear the way', march: 'March the rays', nearby: 'Surfaces they land on', look: 'Look', gather: 'Smooth', filter: 'Filters', show: 'Show' };
+const STAGES = { clear: 'Clear the way', march: 'March the rays', nearby: 'Surfaces they land on', look: 'Look', between: 'Choose the pixels', gather: 'Smooth', filter: 'Filters', show: 'Show' };
 function metrics() {
   const rows = Object.entries(STAGES).map(([id, name]) => make('tr', {}, make('td', { textContent: name }), make('td', { id: `t-${id}`, textContent: '–' })));
   return make('section', { className: 'card teal' }, make('h2', { textContent: 'Graphics time' }), make('table', {}, make('tbody', {}, ...rows, make('tr', {}, make('td', { textContent: 'Picture' }), make('td', { id: 't-size' })))), make('p', { textContent: 'The last time each stage ran, in milliseconds. A stage with nothing new to do does not run.' }));

@@ -141,7 +141,7 @@ export class Engine {
   /// - Parameter sample: 0 begins a picture. 1, 2 and on, up to SAMPLES, each add to it, which smooths its edges: for a view, a scene and a time that stand still.
   /// - Parameter isAdaptive: whether only the pixels that need it are followed. Otherwise every one is.
   /// - Returns: the names of the stages that ran. The others had nothing new to do.
-  draw(ready, view, [width, height], { time = 0, steps = 1000, sample = 0, isAdaptive = true } = {}) {
+  draw(ready, view, [width, height], { time = 0, steps = 1000, sample = 0, isAdaptive = false } = {}) {
     const { device, kept } = this, { scene } = ready, v = scene.palette, turn = (x) => x - Math.trunc(x); this.fit(width, height);
     const c = scene.clearing, m = view.metre, radius = c ? c.radius * m : 0, fade = c ? Math.max(c.fade * m, 1e-4) : 0, reach = radius * (c?.squareness > 0 ? Math.sqrt(3) : 1) + 2 * fade;
     const light = scene.surface?.file.sun ? turned(scene.rotation, scene.surface.file.sun) : v.sun, strong = length(light) || 1, [left, low, wide, high] = view.window, window = sample ? [left + (halton(sample, 2) - 0.5) * wide / width, low + (halton(sample, 3) - 0.5) * high / height, wide, high] : view.window;
@@ -151,7 +151,8 @@ export class Engine {
     const hue = turn(v.hueSpeed * time) * 2 * Math.PI, look = Object.fromEntries(Object.entries(lookNumbers(scene)).map(([name, x]) => [named(name), x]));
     this.fill(1, ready.look.fields, Object.assign(look, { kStops: v.stops.flat(), hue: [Math.cos(hue), Math.sin(hue)], lean: view.lean ?? [0, 0], span: [window[2] / 2, window[3] / 2], turned: turn(v.offset + v.cycling * time) }, scene.surface && spread('skin', scene.surface.values), ...air));
     const marched = `${shape} ${rest} ${counts} ${knobs}`, isMarched = kept.shape === ready.shape && kept.marched === marched, isNear = isMarched && kept.lights === `${lights}`;
-    Object.assign(kept, { shape: ready.shape, marched, lights: `${lights}` });
+    const isWhole = isNear && kept.isWhole;   // whether every pixel was followed for this view and these lights, not only some
+    Object.assign(kept, { shape: ready.shape, marched, lights: `${lights}`, isWhole: isWhole || !isAdaptive });
     // Each view has a number, and each view with its lights, by which a pixel tells whether it was followed for this one.
     if (!isMarched) this.seen = (this.seen ?? 0) % 0xffffff + 1; if (!isNear) this.lit = (this.lit ?? 0) % 0xffffff + 1;
     const numbers = new Float32Array([...shape, ...lights, ...rest, time, ...counts, this.lit, 0, 0, 0, 0]); new Uint32Array(numbers.buffer)[numbers.length - 4] = this.seen; device.queue.writeBuffer(this.view, 0, numbers);
@@ -160,8 +161,8 @@ export class Engine {
     const stamps = () => { const k = 2 * ran.length; return timed ? { timestampWrites: { querySet: this.queries, beginningOfPassWriteIndex: k, endOfPassWriteIndex: k + 1 } } : {}; };
     const compute = (name, pipeline, values, groups, w, h) => { const pass = encoder.beginComputePass(stamps()); ran.push(name); pass.setPipeline(pipeline); pass.setBindGroup(0, values); for (const [k, group] of [groups].flat().entries()) { pass.setBindGroup(1, group); pass.dispatchWorkgroups(spread8(w[k] ?? w), spread8(h[k] ?? h)); } pass.end(); };
     if (!isMarched && ready.clears) compute('clear', ready.shape.clear, this.values[0], this.groups.clear, BLOCKS.map((b) => Math.ceil(width / b)), BLOCKS.map((b) => Math.ceil(height / b)));
-    // The stages of some of the pixels. The listed ones are always asked for: the colours decide which they are, and a new one has to be followed.
-    const follow = (part, w, h) => { const isListed = part === 'rest', groups = this.groups[part]; for (const [name, pipeline, isDone] of [['march', ready.shape.march, isMarched], ['nearby', ready.shape.nearby, isNear], ['look', ready.look.look, false]]) if (isListed || !isDone) { const values = this.values[name === 'look' ? 1 : 0]; if (!isListed) compute(name, pipeline, values, groups[name], w, h); else { const pass = encoder.beginComputePass(stamps()); ran.push(name); pass.setPipeline(pipeline); pass.setBindGroup(0, values); pass.setBindGroup(1, groups[name]); pass.dispatchWorkgroupsIndirect(this.work, 0); pass.end(); } } };
+    // The stages of some of the pixels. One that was followed for this view and these lights is left as it is (stages.js).
+    const follow = (part, w, h) => { const isListed = part === 'rest', groups = this.groups[part], isDone = part === 'all' && isWhole; for (const [name, pipeline] of [['march', ready.shape.march], ['nearby', ready.shape.nearby], ['look', ready.look.look]]) if (name === 'look' || !isDone) { const values = this.values[name === 'look' ? 1 : 0]; if (!isListed) compute(name, pipeline, values, groups[name], w, h); else { const pass = encoder.beginComputePass(stamps()); ran.push(name); pass.setPipeline(pipeline); pass.setBindGroup(0, values); pass.setBindGroup(1, groups[name]); pass.dispatchWorkgroupsIndirect(this.work, 0); pass.end(); } } };
     if (!isAdaptive) follow('all', width, height);
     else {
       follow('some', Math.ceil(width / 2), Math.ceil(height / 2)); encoder.clearBuffer(this.list, 0, 4);
