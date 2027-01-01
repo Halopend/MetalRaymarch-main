@@ -1,0 +1,3 @@
+date,session,commit,engine,change,ms,low,high,runs,scene_file,note
+2027-01-01,2027-01-01-vision-upscaling,1269d4b7,174704f7,"Before: one ray for each of fewer pixels, enlarged by Apple's scaler",9.48,9.44,9.49,11,112e0e7c,Same commit for both ways
+2027-01-01,2027-01-01-vision-upscaling,1269d4b7,174704f7,Edges traced on a 62% grid and enlarged along them,12.07,12.04,12.10,11,112e0e7c,Same commit for both ways

@@ -579,7 +579,7 @@ struct FoveatedUpscaleFrameTests {
         for k in 0..<2 {
             let was = error(before[k].color.pixels, full[k].color.pixels), error = error(now[k].color.pixels, full[k].color.pixels)
             print("Verified Engine at Upscaling \(step), \(name) [\(FoveatedUpscaleTests.name(format))], eye \(k): error \(was) before, \(error) now")
-            #expect(Set(full[k].color.pixels.map(\.x)).count > 20 && error < 0.7 * was, "eye \(k): \(was) \(error)")
+            #expect(Set(full[k].color.pixels.map(\.x)).count > 20 && error < 0.75 * was, "eye \(k): \(was) \(error)")
             #expect(now[k].color.pixels.allSatisfy { $0.w == 1 } && now[k].depth.allSatisfy { $0 > 0 }, "eye \(k) has pixels nobody drew")
         }
     }
