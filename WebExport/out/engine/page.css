@@ -10,10 +10,11 @@ button { font: inherit; color: inherit; background: none; border: 0; border-radi
 button:hover { background: rgba(255, 255, 255, .1); }
 [aria-current], [aria-pressed=true] { background: rgba(10, 132, 255, .32); }
 :root { --top: calc(max(.5rem, env(safe-area-inset-top)) + 2.1rem); }
-.back { position: fixed; z-index: 1; top: max(.5rem, env(safe-area-inset-top)); left: .9rem; right: .9rem; display: flex; gap: 1rem; overflow-x: auto; white-space: nowrap; scrollbar-width: none; font-size: .88rem; }
+.back { position: fixed; z-index: 1; top: max(.5rem, env(safe-area-inset-top)); left: .9rem; right: 8rem; display: flex; gap: 1rem; overflow-x: auto; white-space: nowrap; scrollbar-width: none; font-size: .88rem; }
 .back a { color: var(--text); text-decoration: none; text-shadow: 0 1px 4px #000, 0 0 2px #000; padding: .15rem 0; }
 .back a:hover { text-decoration: underline; }
 .back a[aria-current] { background: none; font-weight: 600; }
+#early { position: fixed; z-index: 1; top: max(.5rem, env(safe-area-inset-top)); right: .75rem; margin: 0; padding: .15rem .7rem; border-radius: 999px; background: #ffd60a; color: #1a1600; font-size: .85rem; font-weight: 700; pointer-events: none; }
 #bar { position: fixed; z-index: 1; top: var(--top); left: .75rem; right: .75rem; display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; pointer-events: none; }
 #bar > * { pointer-events: auto; display: flex; gap: .15rem; padding: .25rem; border-radius: 14px; background: var(--glass); border: 1px solid var(--line); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
 #bar [aria-current] { font-weight: 600; }
