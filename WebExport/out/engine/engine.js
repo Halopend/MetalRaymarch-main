@@ -31,7 +31,7 @@ export class Engine {
     if (!navigator.gpu) throw new Error('This browser has no WebGPU, which this page draws with.');
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }); if (!adapter) throw new Error('This device gives the page no WebGPU.');
     const { maxStorageBufferBindingSize, maxBufferSize } = adapter.limits, canTime = adapter.features.has('timestamp-query');
-    const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize, maxBufferSize }, requiredFeatures: [...(canTime ? ['timestamp-query'] : []), ...(adapter.features.has('float32-filterable') ? [] : [])] });
+    const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize, maxBufferSize }, requiredFeatures: canTime ? ['timestamp-query'] : [] });
     const context = canvas.getContext('webgpu'), format = navigator.gpu.getPreferredCanvasFormat(); if (!context) throw new Error('The picture cannot be drawn with WebGPU here.');
     context.configure({ device, format, alphaMode: 'opaque' }); return new Engine(device, context, format, canTime);
   }
