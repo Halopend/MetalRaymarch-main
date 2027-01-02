@@ -3506,6 +3506,8 @@ final class RenderSettings: @unchecked Sendable {
         set { withLock { _sceneWorldOffset = newValue } }
     }
     private var _orbitCameraPosition = SIMD3<Float>(0, 0, 3)
+    /// Where the viewer stands, in the same space as `position`.
+    var viewPosition: SIMD3<Float> { withLock { _orbitCameraPosition } }
     func updateViewPose(position: SIMD3<Float>, back: SIMD2<Float>) {
         withLock {
             _orbitCameraPosition = position

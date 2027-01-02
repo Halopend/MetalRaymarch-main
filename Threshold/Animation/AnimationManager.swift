@@ -1149,30 +1149,31 @@ final class AnimationManager {
 
     /// Create a new scene and add current settings as first keyframe
     func createScene(name: String) -> AnimationScene {
+        let scene = captureScene(name: name)
+        userScenes.append(scene)
+        saveScenes()
+        print("🎬 Created scene '\(name)'")
+        return scene
+    }
+
+    /// A scene with the current settings as its first keyframe, not in the library.
+    func captureScene(name: String) -> AnimationScene {
         guard let settings = renderSettings else {
             var scene = AnimationScene(name: name)
             scene.platformVisibility = .forNewScene
-            userScenes.append(scene)
-            saveScenes()
             return scene
         }
-        
-        var initialKeyframe = AnimationKeyframe(from: settings, name: "Start", duration: 0)
-        initialKeyframe.duration = 0  // First keyframe is the starting point
-        
+        // First keyframe is the starting point
+        let initialKeyframe = AnimationKeyframe(from: settings, name: "Start", duration: 0)
         var scene = AnimationScene(name: name, initialKeyframe: initialKeyframe, fractalType: settings.fractalType)
         let baseline = captureSceneBaseline(from: settings)
         scene.baseline = baseline
         scene.embeddedFormula = AppModel.shared?.activeEmbeddedFormula
         populateLegacySceneFields(&scene, from: baseline)
         scene.platformVisibility = .forNewScene
-        userScenes.append(scene)
-        saveScenes()
-        
-        print("🎬 Created scene '\(name)' with initial keyframe")
         return scene
     }
-    
+
     /// Delete a scene.
     /// Default scenes are hidden (not destroyed) — they can be restored.
     /// User scenes are permanently removed.

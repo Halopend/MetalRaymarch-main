@@ -40144,6 +40144,248 @@
           }
         }
       }
+    },
+    "Walk Between Scenes" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcher entre les scènes"
+          }
+        }
+      }
+    },
+    "No other scene has this formula with other numbers." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune autre scène n’a cette formule avec d’autres nombres."
+          }
+        }
+      }
+    },
+    "Walk to" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcher vers"
+          }
+        }
+      }
+    },
+    "Walk to %@" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marche vers %@"
+          }
+        }
+      }
+    },
+    "Through the keyframes of %@" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Par les images clés de %@"
+          }
+        }
+      }
+    },
+    "Walk There" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Y marcher"
+          }
+        }
+      }
+    },
+    "Walk Again" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcher de nouveau"
+          }
+        }
+      }
+    },
+    "Look for a way to the other scene's shape along which the picture changes as little as possible. The view, colors and transforms stay as they are." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chercher vers la forme de l’autre scène un chemin le long duquel l’image change le moins possible. La vue, les couleurs et les transformations restent telles quelles."
+          }
+        },
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Look for a way to the other scene's shape along which the picture changes as little as possible. The view, colours and transforms stay as they are."
+          }
+        }
+      }
+    },
+    "Only the formula's numbers change. The view, colors and transforms stay." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seuls les nombres de la formule changent. La vue, les couleurs et les transformations restent."
+          }
+        },
+        "en-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the formula's numbers change. The view, colours and transforms stay."
+          }
+        }
+      }
+    },
+    "Getting the shape ready…" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Préparation de la forme…"
+          }
+        }
+      }
+    },
+    "Feeling the way: %lld steps" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche du chemin : %lld pas"
+          }
+        }
+      }
+    },
+    "Bending the path: %lld bends tried, %lld kept" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Courbure du chemin : %1$lld courbes essayées, %2$lld gardées"
+          }
+        }
+      }
+    },
+    "The straight line was as good as anything the walker found. The whole picture changes %@ times over." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La ligne droite valait tout ce que le marcheur a trouvé. L’image entière change %@ fois."
+          }
+        }
+      }
+    },
+    "The whole picture changes %@ times over on the walked path, and %@ times on the straight line." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’image entière change %1$@ fois sur le chemin marché, et %2$@ fois sur la ligne droite."
+          }
+        }
+      }
+    },
+    "Walked Path" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chemin marché"
+          }
+        }
+      }
+    },
+    "Straight Line" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligne droite"
+          }
+        }
+      }
+    },
+    "%lld seconds" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld secondes"
+          }
+        }
+      }
+    },
+    "Save Animation" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer l’animation"
+          }
+        }
+      }
+    },
+    "Step %lld" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Étape %lld"
+          }
+        }
+      }
+    },
+    "This scene has no formula numbers to walk through." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette scène n’a pas de nombres de formule à parcourir."
+          }
+        }
+      }
+    },
+    "The walker can't read this scene's shape." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le marcheur ne peut pas lire la forme de cette scène."
+          }
+        }
+      }
+    },
+    "The walk didn't work: %@" : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La marche n’a pas fonctionné : %@"
+          }
+        }
+      }
+    },
+    "The view is nearly blank for %@ of the way." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vue est presque vide pendant %@ du chemin."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"
