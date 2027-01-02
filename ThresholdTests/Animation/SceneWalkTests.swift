@@ -98,4 +98,37 @@ struct SceneWalkTests {
         let back = try JSONDecoder().decode(AnimationScene.self, from: JSONEncoder().encode(made))
         #expect(back.keyframes.map(\.fractalScale) == made.keyframes.map(\.fractalScale) && back.baseline == made.baseline)
     }
+
+    /// Tearing an AppModel down while its launch work is still running can crash the test host, so this one lives as long as it does.
+    private static var apps: [AppModel] = []
+
+    @Test("A walk in the app plays at once, is saved only when asked, and begins again where it began")
+    func inTheApp() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString); try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        StorageLocation.shared.testRootOverride = root
+        defer { StorageLocation.shared.testRootOverride = nil; try? FileManager.default.removeItem(at: root) }
+        let app = AppModel(); Self.apps.append(app); app.pendingSceneEditsBackupTask?.cancel()
+        let manager = try #require(app.animationManager), walker = app.sceneWalker
+        for _ in 0..<200 where app.presetManager.sceneCatalogPresets.count < 30 { try await Task.sleep(for: .milliseconds(50)) }
+        let boxes = app.presetManager.sceneCatalogPresets.filter { $0.fractalType == .mandelbox }, start = try #require(boxes.first { !$0.resolved(in: app.effectCatalog).scene.resolvedSurfaceEffect.needsCustomLibrary })   // without a renderer no surface shader gets ready
+        app.renderSettings.withPersistenceSuppressed { start.resolved(in: app.effectCatalog).scene.apply(to: app.renderSettings) }
+        walker.refreshGoals()
+        #expect(walker.goals.count > 1 && app.renderSettings.surfaceEffect.needsCustomLibrary == false && !walker.goals.contains { $0.id == start.id })
+        let goal = try #require(walker.goals.last), target = try #require(boxes.first { $0.id == goal.id }); walker.goalID = goal.id
+        let scale = app.renderSettings.fractalScale, saved = manager.userScenes.count
+
+        // Stopping leaves everything as it was.
+        walker.walk(); #expect(walker.phase.isBusy); walker.stop(); #expect(walker.phase == .idle && walker.outcome == nil && !manager.isPlaying)
+        walker.walk()
+        for _ in 0..<600 where walker.phase.isBusy { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(walker.phase == .done); let shown = try #require(manager.currentScene)
+        #expect(manager.isPlaying && manager.userScenes.count == saved && shown.name.contains(goal.name))
+        #expect(shown.keyframes.first?.fractalScale == scale && shown.keyframes.last?.fractalScale == target.fractalScale)
+        #expect(shown.keyframes.allSatisfy { $0.position == shown.keyframes[0].position && $0.detailScale == shown.keyframes[0].detailScale })
+        walker.seconds = 40; #expect(abs((manager.currentScene?.totalDuration ?? 0) - 40) < 1e-6 && manager.isPlaying)
+        walker.save(); #expect(walker.isSaved && manager.userScenes.count == saved + 1)
+        // Once something else is selected the walk is forgotten.
+        manager.stop(); manager.currentScene = nil; walker.forgetIfGone(); #expect(walker.phase == .idle && walker.outcome == nil)
+    }
 }

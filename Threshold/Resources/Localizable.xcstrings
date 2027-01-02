@@ -40376,6 +40376,16 @@
           }
         }
       }
+    },
+    "The view is nearly blank for %@ of the way." : {
+      "localizations" : {
+        "fr-CA" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vue est presque vide pendant %@ du chemin."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

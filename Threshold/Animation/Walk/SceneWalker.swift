@@ -43,6 +43,8 @@ final class SceneWalker {
     @ObservationIgnored private var search: Task<Void, Never>?
     @ObservationIgnored private var subject: Subject?
     @ObservationIgnored private var shownID: UUID?
+    /// Another try goes by other chances, so that walking again may find another way.
+    @ObservationIgnored private var tries: UInt64 = 0
     init(app: AppModel) { self.app = app }
 
     /// Whether the animation that is selected is one this made and nobody saved.
@@ -113,11 +115,12 @@ final class SceneWalker {
         if manager.isPlaying { manager.stop() }
         subject = found; outcome = nil; isSaved = false; phase = .preparing
         let views = found.scene.keyframes.dropLast().map { Self.settings(of: found.scene, at: $0) }
-        let eye = app.renderSettings.viewPosition, space = found.space, stops = found.stops
+        let eye = app.renderSettings.viewPosition, space = found.space, stops = found.stops, chance = tries
+        tries += 1
         search = Task { [weak self] in
             let told: @Sendable (Phase) async -> Void = { [weak self] phase in await self?.tell(phase) }
             do {
-                let legs = try await Self.search(views, eye: eye, space: space, stops: stops, tell: told)
+                let legs = try await Self.search(views, eye: eye, space: space, stops: stops, chance: chance, tell: told)
                 try Task.checkCancellation()
                 self?.finish(Outcome(legs: legs))
             } catch is CancellationError {} catch WalkPictures.Problem.cannotDraw {
@@ -132,13 +135,14 @@ final class SceneWalker {
     private func tell(_ now: Phase) { if phase.isBusy, !Task.isCancelled { phase = now } }
     private func finish(_ found: Outcome) { search = nil; outcome = found; phase = .done; show(walked: true) }
 
-    nonisolated private static func search(_ views: [RenderSettingsSnapshot], eye: SIMD3<Float>, space: WalkSpace, stops: [[Float]],
+    nonisolated private static func search(_ views: [RenderSettingsSnapshot], eye: SIMD3<Float>, space: WalkSpace, stops: [[Float]], chance: UInt64,
                                            tell: @escaping @Sendable (Phase) async -> Void) async throws -> [PathWalker.Result] {
         var legs: [PathWalker.Result] = []
         for (i, view) in views.enumerated() {
             try Task.checkCancellation()
             let pictures = try await WalkPictures(view, eye: eye, space: space, base: stops[i])
             var walker = PathWalker(extent: space.numbers.map(\.extent), unlike: pictures.unlike) { try await pictures.look($0) }
+            walker.random.state &+= chance
             walker.time = views.count > 1 ? .seconds(max(5, 30 / Double(views.count))) : .seconds(15)
             walker.report = { progress in
                 switch progress {

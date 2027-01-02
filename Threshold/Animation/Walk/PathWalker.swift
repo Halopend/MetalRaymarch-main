@@ -56,7 +56,8 @@ struct PathWalker: Sendable {
         let straight = try await score(line)
         let felt = try await feel(from: start, to: goal, straight: straight)
         let bent = try await bend(worth(felt) < worth(straight) ? felt : straight)
-        return Result(walked: worth(bent) < worth(straight) ? bent : straight, straight: straight)
+        // A detour has to be worth it.
+        return Result(walked: worth(bent) < 0.95 * worth(straight) ? bent : straight, straight: straight)
     }
 
     // MARK: Feeling the way

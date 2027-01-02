@@ -11,6 +11,9 @@ import SwiftUI
 
 struct TransitionTabContent: View {
     @Bindable var animationManager: AnimationManager
+    let sceneWalker: SceneWalker
+    /// See SceneWalkControls.
+    let sceneLoads: UInt64
     @State private var isShowingMusicCueGroupEditor = false
 
     var body: some View {
@@ -19,6 +22,7 @@ struct TransitionTabContent: View {
                 VStack(spacing: 10) {
                     headerSection
                     transitionTimeSection
+                    SceneWalkControls(walker: sceneWalker, animationManager: animationManager, sceneLoads: sceneLoads)
                     musicCueSceneSection
                 }
                 .padding(.bottom, 10)

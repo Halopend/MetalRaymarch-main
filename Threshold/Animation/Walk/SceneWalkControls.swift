@@ -1,23 +1,23 @@
 import SwiftUI
 
-/// Walks from the open scene to another with the same formula, on the Animate page.
+/// Walks from the open scene to another with the same formula, on the Transition page.
 struct SceneWalkControls: View {
     @Bindable var walker: SceneWalker
-    let animationManager: AnimationManager?
+    let animationManager: AnimationManager
     /// Goes up with each scene that opens: its formula decides where a walk can go.
     let sceneLoads: UInt64
 
     private struct Shown: Equatable { var animation: UUID?, isPlaying: Bool, sceneLoads: UInt64 }
     private var shown: Shown {
-        Shown(animation: animationManager?.currentScene?.id, isPlaying: animationManager?.isPlaying == true, sceneLoads: sceneLoads)
+        Shown(animation: animationManager.currentScene?.id, isPlaying: animationManager.isPlaying, sceneLoads: sceneLoads)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Walk Between Scenes", systemImage: "figure.walk").font(.headline)
+            Label("Walk Between Scenes", systemImage: "figure.walk").font(.subheadline.bold())
             if walker.goals.isEmpty {
                 Text("No other scene has this formula with other numbers.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption2).foregroundStyle(.secondary)
             } else {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { goal; Spacer(minLength: 4); walkButton }
@@ -28,7 +28,7 @@ struct SceneWalkControls: View {
             }
         }
         .tint(.blue)
-        .padding(12)
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
         .onAppear { walker.forgetIfGone(); walker.refreshGoals() }
@@ -67,11 +67,11 @@ struct SceneWalkControls: View {
             case .preparing: Text("Getting the shape ready…")
             case .feeling(let steps): Text("Feeling the way: \(steps) steps")
             case .bending(let tried, let kept): Text("Bending the path: \(tried) bends tried, \(kept) kept")
-            case .done: summary
+            case .done: VStack(alignment: .leading, spacing: 4) { summary }
             case .failed(let why): Text(verbatim: why)
             }
         }
-        .font(.caption)
+        .font(.caption2)
         .monospacedDigit()
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
@@ -85,6 +85,8 @@ struct SceneWalkControls: View {
             } else {
                 Text("The whole picture changes \(walked) times over on the walked path, and \(straight) times on the straight line.")
             }
+            let blank = found.sum(walker.isWalked ? \.walked : \.straight).blank
+            if blank > 0.03 { Text("The view is nearly blank for \(Double(blank).formatted(.percent.precision(.fractionLength(0)))) of the way.") }
         }
     }
     private static func times(_ path: PathWalker.Path) -> String { Double(path.changes).formatted(.number.precision(.fractionLength(1))) }
@@ -98,22 +100,38 @@ struct SceneWalkControls: View {
             .pickerStyle(.segmented)
             .labelsHidden()
         }
-        HStack(spacing: 8) {
-            if walker.canSetSeconds {
-                Picker("Duration", selection: $walker.seconds) {
-                    ForEach([10.0, 20, 40, 90], id: \.self) { Text("\(Int($0)) seconds").tag($0) }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .accessibilityLabel("Duration")
-            }
-            Spacer(minLength: 4)
-            Button { walker.save() } label: {
-                if walker.isSaved { Label("Saved", systemImage: "checkmark") } else { Text("Save Animation") }
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .disabled(walker.isSaved)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { playback; Spacer(minLength: 4); saveButton }
+            VStack(alignment: .leading, spacing: 8) { HStack(spacing: 8) { playback }; saveButton }
         }
+    }
+
+    @ViewBuilder private var playback: some View {
+        Button { animationManager.togglePlayPause() } label: {
+            Image(systemName: animationManager.isPlaying ? "pause.fill" : "play.fill").frame(width: 16)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .accessibilityLabel(animationManager.isPlaying ? "Pause animation" : "Play animation")
+        .help(animationManager.isPlaying ? "Pause animation" : "Play animation")
+        if walker.canSetSeconds {
+            Picker("Duration", selection: $walker.seconds) {
+                ForEach([10.0, 20, 40, 90], id: \.self) { Text("\(Int($0)) seconds").tag($0) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityLabel("Duration")
+        }
+    }
+
+    private var saveButton: some View {
+        Button { walker.save() } label: {
+            if walker.isSaved { Label("Saved", systemImage: "checkmark") } else { Text("Save Animation") }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+        .disabled(walker.isSaved)
     }
 }
