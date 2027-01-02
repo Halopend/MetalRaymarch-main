@@ -74,6 +74,10 @@ extension ContentView {
             infiniteZoomControls
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
+            SceneWalkControls(walker: appModel.sceneWalker, animationManager: appModel.animationManager,
+                              sceneLoads: appModel.renderSettings.sceneLoadGeneration)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
             if let animationManager = appModel.animationManager {
                 List {
                     if animationManager.scenes.isEmpty {

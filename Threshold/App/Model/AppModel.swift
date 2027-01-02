@@ -576,6 +576,8 @@ class AppModel {
 
     // Animation/Scene playback manager
     var animationManager: AnimationManager?
+    /// Finds walks between scenes. Kept here, so that a search goes on while another page is open.
+    @ObservationIgnored lazy var sceneWalker = SceneWalker(app: self)
     
     /// Feature gate for the planted spatial radial menu. Disabled for now —
     /// the direct-hand interaction still needs on-device tuning — so menu

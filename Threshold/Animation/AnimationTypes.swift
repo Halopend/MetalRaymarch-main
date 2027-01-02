@@ -629,7 +629,7 @@ struct AnimationScene: Codable, Identifiable, Equatable, Sendable {
     /// Version 1 uses explicit formula slots as the canonical bound geometry
     /// values. Older built-in animations used the dedicated geometry fields.
     var geometryParameterVersion: Int = 1
-    let id: UUID
+    private(set) var id: UUID
     var name: String
     /// User-authored labels used to build flexible collections in Explore.
     /// Empty for scenes written before tagging was introduced.
@@ -768,6 +768,14 @@ struct AnimationScene: Codable, Identifiable, Equatable, Sendable {
         self.baseline = nil
         self.spaceWarpOps = nil
         self.mixedModeScene = nil
+    }
+
+    /// A new animation with everything of this one but its keyframes, and no folder yet.
+    func copied(with keyframes: [AnimationKeyframe]) -> AnimationScene {
+        var copy = self
+        copy.id = UUID(); copy.keyframes = keyframes; copy.categoryPath = nil
+        copy.createdAt = Date(); copy.modifiedAt = copy.createdAt
+        return copy
     }
 
     // Custom Codable for backward compatibility: old saved scenes without
